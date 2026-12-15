@@ -2,6 +2,8 @@ import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.0.2/firebas
 import {
   getAuth,
   GoogleAuthProvider,
+  setPersistence,
+  browserLocalPersistence,
   signInWithPopup,
   signInWithRedirect,
   getRedirectResult,
@@ -56,8 +58,10 @@ const NONE_IN_ODDS = { 1: 1.27, 2: 1.7, 3: 2.28, 4: 3.08, 5: 4.18, 6: 5.7, 7: 7.
 
 const app = initializeApp(FIREBASE_CONFIG);
 const auth = getAuth(app);
+setPersistence(auth, browserLocalPersistence).catch(() => {});
 const db = getFirestore(app, FIRESTORE_DB_ID);
 const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 const state = {
   user: null,
@@ -130,17 +134,47 @@ function setBanner(msg) {
   }
 }
 
-// --- AUTH FLOW ---
-document.querySelectorAll('[data-auth-tab]').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('[data-auth-tab]').forEach((b) => b.classList.remove('active'));
-    btn.classList.add('active');
-    const target = btn.dataset.authTab;
-    ['signin', 'signup', 'recovery'].forEach((p) => {
-      document.getElementById(`auth-panel-${p}`).classList.toggle('hidden', p !== target);
-    });
+// --- AUTH FLOW & FIRST SCREEN ACTIONS ---
+function switchAuthTab(target) {
+  document.querySelectorAll('[data-auth-tab]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.authTab === target);
   });
+  ['signin', 'signup', 'recovery'].forEach((p) => {
+    document.getElementById(`auth-panel-${p}`).classList.toggle('hidden', p !== target);
+  });
+  const errBox = document.getElementById('auth-error-box');
+  if (errBox) errBox.classList.add('hidden');
+}
+
+function focusAuthCard(tab) {
+  switchAuthTab(tab);
+  const card = document.getElementById('auth-card-section');
+  if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+document.querySelectorAll('[data-auth-tab]').forEach((btn) => {
+  btn.addEventListener('click', () => switchAuthTab(btn.dataset.authTab));
 });
+
+document.getElementById('btn-top-signin')?.addEventListener('click', () => focusAuthCard('signin'));
+document.getElementById('btn-top-signup')?.addEventListener('click', () => focusAuthCard('signup'));
+document.getElementById('btn-hero-claim-bonus')?.addEventListener('click', () => focusAuthCard('signup'));
+document.getElementById('btn-switch-to-signup')?.addEventListener('click', () => switchAuthTab('signup'));
+document.getElementById('btn-top-google')?.addEventListener('click', () => handleGoogleLogin(false));
+document.getElementById('btn-hero-play-google')?.addEventListener('click', () => handleGoogleLogin(false));
+document.getElementById('btn-google-switch')?.addEventListener('click', () => handleGoogleLogin(false));
+
+function formatAuthError(err) {
+  const code = err?.code || '';
+  if (code === 'auth/unauthorized-domain') {
+    const host = window.location.hostname || 'your-github-domain';
+    return `Domain "${host}" is not yet authorized in Firebase Auth. Add "${host}" under Firebase Console → Authentication → Settings → Authorized domains.`;
+  }
+  if (code === 'auth/popup-closed-by-user') {
+    return 'Google sign-in popup was closed before completing.';
+  }
+  return err?.message || 'Sign-in failed. Please try again.';
+}
 
 async function handleGoogleLogin(isSignup = false) {
   const errBox = document.getElementById('auth-error-box');
@@ -152,13 +186,24 @@ async function handleGoogleLogin(isSignup = false) {
     state.pendingSignupName = null;
     state.pendingPromoCode = null;
   }
+
+  try {
+    sessionStorage.setItem('novakeno_pending_name', state.pendingSignupName || '');
+    sessionStorage.setItem('novakeno_pending_promo', state.pendingPromoCode || '');
+  } catch (_) {}
+
   try {
     await signInWithPopup(auth, googleProvider);
   } catch (err) {
-    if (err?.code === 'auth/popup-blocked') {
-      await signInWithRedirect(auth, googleProvider);
+    if (err?.code === 'auth/popup-blocked' || err?.code === 'auth/operation-not-supported-in-this-environment') {
+      try {
+        await signInWithRedirect(auth, googleProvider);
+      } catch (redirErr) {
+        errBox.textContent = formatAuthError(redirErr);
+        errBox.classList.remove('hidden');
+      }
     } else {
-      errBox.textContent = err.message || 'Sign-in failed. If on GitHub Pages, add your domain under Firebase Auth Authorized Domains.';
+      errBox.textContent = formatAuthError(err);
       errBox.classList.remove('hidden');
     }
   }
@@ -166,7 +211,64 @@ async function handleGoogleLogin(isSignup = false) {
 
 document.getElementById('btn-google-signin').addEventListener('click', () => handleGoogleLogin(false));
 document.getElementById('btn-google-signup').addEventListener('click', () => handleGoogleLogin(true));
-getRedirectResult(auth).catch(() => {});
+
+getRedirectResult(auth)
+  .then(() => {
+    try {
+      const savedName = sessionStorage.getItem('novakeno_pending_name');
+      const savedPromo = sessionStorage.getItem('novakeno_pending_promo');
+      if (savedName) state.pendingSignupName = savedName;
+      if (savedPromo) state.pendingPromoCode = savedPromo;
+    } catch (_) {}
+  })
+  .catch((err) => {
+    const errBox = document.getElementById('auth-error-box');
+    if (errBox && err) {
+      errBox.textContent = formatAuthError(err);
+      errBox.classList.remove('hidden');
+    }
+  });
+
+// --- TERMS & CONDITIONS / PRIVACY POLICY MODAL ---
+function openLegalModal(type) {
+  const modal = document.getElementById('legal-modal');
+  const titleEl = document.getElementById('legal-modal-title');
+  const bodyEl = document.getElementById('legal-modal-body');
+  if (!modal || !titleEl || !bodyEl) return;
+
+  if (type === 'terms') {
+    titleEl.textContent = 'NovaKeno Terms & Conditions';
+    bodyEl.innerHTML = `
+      <h4 style="color:#ff8a80">1. STRICT 18+ AGE REQUIREMENT</h4>
+      <p>Access to NovaKeno website and mobile app is strictly forbidden to anyone under 18 years of age. By signing in or creating an account, you confirm you are at least 18 years old.</p>
+      <h4>2. REAL KENO WAGERING &amp; WINNING PAYOUTS</h4>
+      <p>NovaKeno is a live 80-ball Keno game where players place bets in IQD (minimum 1,000 IQD per set, up to 1,850,000 IQD) and win IQD payouts based on matched numbers and official round odds (up to 10,000x). All draws run synchronously across web and Android.</p>
+      <h4 style="color:#30d158">3. RESPONSIBLE GAMING &amp; FAIR PLAY</h4>
+      <p>Only wager amounts you can afford. Automated bots, multi-account abuse, or tampering with live round settlements results in permanent account suspension.</p>
+      <h4 style="color:#ffffff">4. INTELLECTUAL PROPERTY</h4>
+      <p>© 2026 NovaKeno. All Rights Reserved. All studio visuals, odds tables, and software are protected.</p>
+    `;
+  } else {
+    titleEl.textContent = 'NovaKeno Privacy Policy';
+    bodyEl.innerHTML = `
+      <h4 style="color:#64d2ff">1. INFORMATION WE COLLECT</h4>
+      <p>When you sign in or create an account with Google, NovaKeno receives your verified Google user ID, email address, display name, and avatar URL via Firebase Authentication.</p>
+      <h4 style="color:#30d158">2. HOW WE USE YOUR DATA</h4>
+      <p>Your profile, IQD balance, active Keno sets, ticket history, and promo redemptions are securely stored in Google Cloud Firestore and synchronized between the NovaKeno Android app and website.</p>
+      <h4>3. SECURITY &amp; NO PASSWORD STORAGE</h4>
+      <p>NovaKeno never collects or stores your Google password. All authentication tokens are encrypted and verified directly by Google Identity &amp; Firebase.</p>
+      <h4 style="color:#ff8a80">4. UNDER-18 PROTECTION</h4>
+      <p>Users under 18 are strictly prohibited. Accounts identified as belonging to minors are immediately restricted and removed.</p>
+      <p>© 2026 NovaKeno. All Rights Reserved.</p>
+    `;
+  }
+  modal.classList.remove('hidden');
+}
+
+document.getElementById('btn-open-terms')?.addEventListener('click', () => openLegalModal('terms'));
+document.getElementById('btn-open-privacy')?.addEventListener('click', () => openLegalModal('privacy'));
+document.getElementById('btn-close-legal')?.addEventListener('click', () => document.getElementById('legal-modal')?.classList.add('hidden'));
+document.getElementById('btn-accept-legal')?.addEventListener('click', () => document.getElementById('legal-modal')?.classList.add('hidden'));
 
 onAuthStateChanged(auth, async (user) => {
   state.unsubs.forEach((u) => u());
