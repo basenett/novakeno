@@ -1,0 +1,286 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default-deny all unmatched paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (request.auth.token.email == 'rayanitawfiq@gmail.com' &&
+         request.auth.token.email_verified == true)
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 50 &&
+             data.email is string && data.email.size() <= 120 &&
+             (!('avatarUrl' in data) || data.avatarUrl == null || (data.avatarUrl is string && data.avatarUrl.size() <= 500)) &&
+             data.role in ['player', 'admin'] &&
+             data.status in ['active', 'suspended'] &&
+             data.balance is int && data.balance >= 0 && data.balance <= 1000000000 &&
+             data.totalWagered is int && data.totalWagered >= 0 &&
+             data.totalWon is int && data.totalWon >= 0 &&
+             data.gamesPlayed is int && data.gamesPlayed >= 0 &&
+             data.gamesWon is int && data.gamesWon >= 0 &&
+             data.bestMultiplier is number && data.bestMultiplier >= 0 && data.bestMultiplier <= 1000000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAdminMember(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+             data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidKenoTicket(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.roundNumber is int && data.roundNumber >= 1 &&
+             data.selectedNumbers is list && data.selectedNumbers.size() >= 1 && data.selectedNumbers.size() <= 10 &&
+             data.selectedNumbers[0] is int &&
+             data.drawnNumbers is list && (data.drawnNumbers.size() == 0 || data.drawnNumbers.size() == 20) &&
+             (data.drawnNumbers.size() == 0 || data.drawnNumbers[0] is int) &&
+             data.matchedNumbers is list && data.matchedNumbers.size() <= 10 &&
+             (data.matchedNumbers.size() == 0 || data.matchedNumbers[0] is int) &&
+             data.stake is int && data.stake >= 1000 && data.stake <= 1850000 &&
+             data.multiplier is number && data.multiplier >= 0 && data.multiplier <= 1000000 &&
+             data.betType in ['SYSTEM', 'ALL_IN', 'NONE_IN'] &&
+             data.payout is int && data.payout >= 0 && data.payout <= 1000000000 &&
+             data.status in ['PENDING', 'SETTLED'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidKenoRound(data) {
+      return data.roundNumber is int && data.roundNumber >= 1 &&
+             data.drawnNumbers is list && (data.drawnNumbers.size() == 0 || data.drawnNumbers.size() == 20) &&
+             (data.drawnNumbers.size() == 0 || data.drawnNumbers[0] is int) &&
+             data.status in ['OPEN', 'DRAWING', 'COMPLETED'] &&
+             data.boostMultiplier is number && data.boostMultiplier >= 1 && data.boostMultiplier <= 10 &&
+             data.totalPool is int && data.totalPool >= 0 &&
+             data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidGameConfig(data) {
+      return data.roundDurationSeconds is int && data.roundDurationSeconds >= 30 && data.roundDurationSeconds <= 300 &&
+             data.happyHourMultiplier is number && data.happyHourMultiplier >= 1 && data.happyHourMultiplier <= 5 &&
+             data.autoDrawEnabled is bool &&
+             data.proModeBannerText is string && data.proModeBannerText.size() <= 120 &&
+             data.maintenanceMode is bool &&
+             data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPromoCode(data, codeId) {
+      return data.code is string && data.code == codeId && data.code.size() >= 3 && data.code.size() <= 24 &&
+             data.rewardCoins is int && data.rewardCoins >= 1000 && data.rewardCoins <= 5000000 &&
+             data.maxUses is int && data.maxUses >= 1 && data.maxUses <= 10000 &&
+             data.usedCount is int && data.usedCount >= 0 && data.usedCount <= data.maxUses &&
+             data.active is bool &&
+             data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidRedeemedPromo(data, userId, codeId) {
+      return data.userId == userId &&
+             data.code == codeId &&
+             data.rewardCoins is int && data.rewardCoins >= 1000 && data.rewardCoins <= 5000000 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    // 1. User Profiles & IQD Virtual Wallet (PII isolated to owner or admin)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId) &&
+                       isOwner(userId) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'email', 'role', 'status', 'balance', 'totalWagered', 'totalWon', 'gamesPlayed', 'gamesWon', 'bestMultiplier', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'avatarUrl', 'role', 'status', 'balance', 'totalWagered', 'totalWon', 'gamesPlayed', 'gamesWon', 'bestMultiplier', 'createdAt', 'updatedAt']) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().role == 'player' &&
+                       incoming().status == 'active' &&
+                       incoming().balance == 25000 &&
+                       incoming().totalWagered == 0 &&
+                       incoming().totalWon == 0 &&
+                       incoming().gamesPlayed == 0 &&
+                       incoming().gamesWon == 0 &&
+                       incoming().bestMultiplier == 0 &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isValidId(userId) &&
+                       isSignedIn() &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         (isAdmin() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'avatarUrl', 'role', 'status', 'balance', 'totalWagered', 'totalWon', 'gamesPlayed', 'gamesWon', 'bestMultiplier', 'updatedAt'])) ||
+                         (isOwner(userId) &&
+                          existing().status == 'active' &&
+                          incoming().role == existing().role &&
+                          incoming().status == existing().status &&
+                          incoming().email == existing().email &&
+                          incoming().balance <= existing().balance + 50000000 &&
+                          incoming().totalWagered >= existing().totalWagered &&
+                          incoming().totalWon >= existing().totalWon &&
+                          incoming().gamesPlayed >= existing().gamesPlayed &&
+                          incoming().gamesWon >= existing().gamesWon &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'avatarUrl', 'balance', 'totalWagered', 'totalWon', 'gamesPlayed', 'gamesWon', 'bestMultiplier', 'updatedAt']))
+                       );
+
+      allow delete: if isValidId(userId) && isAdmin();
+
+      // 1a. User-owned Keno Tickets (min 1,000 IQD stake enforced)
+      match /tickets/{ticketId} {
+        allow get: if isValidId(userId) && isValidId(ticketId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+
+        allow create: if isValidId(userId) && isValidId(ticketId) &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll(['userId', 'roundNumber', 'selectedNumbers', 'drawnNumbers', 'matchedNumbers', 'stake', 'multiplier', 'betType', 'payout', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'roundNumber', 'selectedNumbers', 'drawnNumbers', 'matchedNumbers', 'stake', 'multiplier', 'betType', 'payout', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().userId == userId &&
+                         isValidKenoTicket(incoming());
+
+        allow update: if isValidId(userId) && isValidId(ticketId) &&
+                         isSignedIn() &&
+                         isValidKenoTicket(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt && (
+                           isAdmin() ||
+                           (isOwner(userId) &&
+                            existing().status == 'PENDING' &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['drawnNumbers', 'matchedNumbers', 'multiplier', 'payout', 'status', 'updatedAt']))
+                         );
+
+        allow delete: if isValidId(userId) && isValidId(ticketId) && isAdmin();
+      }
+
+      // 1b. User-owned Redeemed Promo Records
+      match /redeemed_promos/{codeId} {
+        allow get: if isValidId(userId) && isValidId(codeId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+
+        allow create: if isValidId(userId) && isValidId(codeId) &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll(['userId', 'code', 'rewardCoins', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'code', 'rewardCoins', 'createdAt']) &&
+                         isValidRedeemedPromo(incoming(), userId, codeId) &&
+                         exists(/databases/$(database)/documents/promo_codes/$(codeId));
+
+        allow update, delete: if false;
+      }
+    }
+
+    // 2. Authoritative Admins Collection
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && isSignedIn() && (request.auth.uid == adminUid || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(adminUid) &&
+                               isAdmin() &&
+                               incoming().keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt']) &&
+                               incoming().keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt']) &&
+                               incoming().uid == adminUid &&
+                               isValidAdminMember(incoming());
+      allow delete: if isValidId(adminUid) && isAdmin();
+    }
+
+    // 3. Global Synchronized Live Keno Rounds
+    match /keno_rounds/{roundId} {
+      allow get: if isValidId(roundId) && isSignedIn();
+      allow list: if isSignedIn();
+
+      allow create: if isValidId(roundId) &&
+                       isSignedIn() &&
+                       incoming().keys().hasAll(['roundNumber', 'drawnNumbers', 'status', 'boostMultiplier', 'totalPool', 'createdByUid', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['roundNumber', 'drawnNumbers', 'status', 'boostMultiplier', 'totalPool', 'createdByUid', 'createdAt', 'updatedAt']) &&
+                       incoming().createdByUid == request.auth.uid &&
+                       isValidKenoRound(incoming());
+
+      allow update: if isValidId(roundId) &&
+                       isSignedIn() &&
+                       isValidKenoRound(incoming()) &&
+                       incoming().createdByUid == existing().createdByUid &&
+                       incoming().createdAt == existing().createdAt && (
+                         isAdmin() ||
+                         (existing().status != 'COMPLETED' &&
+                          existing().createdByUid == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['drawnNumbers', 'status', 'totalPool', 'updatedAt']))
+                       );
+
+      allow delete: if isValidId(roundId) && isAdmin();
+    }
+
+    // 4. Global Live Settings Singleton
+    match /game_config/{configId} {
+      allow get: if isValidId(configId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update: if isValidId(configId) &&
+                               isAdmin() &&
+                               incoming().keys().hasAll(['roundDurationSeconds', 'happyHourMultiplier', 'autoDrawEnabled', 'proModeBannerText', 'maintenanceMode', 'updatedByUid', 'updatedAt']) &&
+                               incoming().keys().hasOnly(['roundDurationSeconds', 'happyHourMultiplier', 'autoDrawEnabled', 'proModeBannerText', 'maintenanceMode', 'updatedByUid', 'updatedAt']) &&
+                               isValidGameConfig(incoming());
+      allow delete: if isValidId(configId) && isAdmin();
+    }
+
+    // 5. Promo Codes
+    match /promo_codes/{codeId} {
+      allow get: if isValidId(codeId) && isSignedIn();
+      allow list: if isAdmin();
+
+      allow create: if isValidId(codeId) &&
+                       isAdmin() &&
+                       incoming().keys().hasAll(['code', 'rewardCoins', 'maxUses', 'usedCount', 'active', 'createdByUid', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['code', 'rewardCoins', 'maxUses', 'usedCount', 'active', 'createdByUid', 'createdAt', 'updatedAt']) &&
+                       incoming().createdByUid == request.auth.uid &&
+                       isValidPromoCode(incoming(), codeId);
+
+      allow update: if isValidId(codeId) &&
+                       isSignedIn() &&
+                       isValidPromoCode(incoming(), codeId) &&
+                       incoming().createdByUid == existing().createdByUid &&
+                       incoming().createdAt == existing().createdAt && (
+                         isAdmin() ||
+                         (existing().active == true &&
+                          existing().usedCount < existing().maxUses &&
+                          incoming().usedCount == existing().usedCount + 1 &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['usedCount', 'updatedAt']))
+                       );
+
+      allow delete: if isValidId(codeId) && isAdmin();
+    }
+  }
+}

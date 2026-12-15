@@ -1,0 +1,147 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "NovaKeno player profile, IQD virtual balance, and lifetime statistics.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "avatarUrl": { "type": "string" },
+        "role": { "type": "string", "enum": ["player", "admin"] },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "balance": { "type": "integer" },
+        "totalWagered": { "type": "integer" },
+        "totalWon": { "type": "integer" },
+        "gamesPlayed": { "type": "integer" },
+        "gamesWon": { "type": "integer" },
+        "bestMultiplier": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "email", "role", "status", "balance", "totalWagered", "totalWon", "gamesPlayed", "gamesWon", "bestMultiplier", "createdAt", "updatedAt"]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Authoritative admin membership document.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "grantedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedBy", "createdAt"]
+    },
+    "KenoTicket": {
+      "title": "KenoTicket",
+      "description": "Player's Keno round ticket in IQD with System, All-In, or None-In bet type.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "roundNumber": { "type": "integer" },
+        "selectedNumbers": { "type": "array" },
+        "drawnNumbers": { "type": "array" },
+        "matchedNumbers": { "type": "array" },
+        "stake": { "type": "integer" },
+        "multiplier": { "type": "number" },
+        "betType": { "type": "string", "enum": ["SYSTEM", "ALL_IN", "NONE_IN"] },
+        "payout": { "type": "integer" },
+        "status": { "type": "string", "enum": ["PENDING", "SETTLED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "roundNumber", "selectedNumbers", "drawnNumbers", "matchedNumbers", "stake", "multiplier", "betType", "payout", "status", "createdAt", "updatedAt"]
+    },
+    "KenoRound": {
+      "title": "KenoRound",
+      "description": "Global synchronized 3-minute live Keno draw round.",
+      "type": "object",
+      "properties": {
+        "roundNumber": { "type": "integer" },
+        "drawnNumbers": { "type": "array" },
+        "status": { "type": "string", "enum": ["OPEN", "DRAWING", "COMPLETED"] },
+        "boostMultiplier": { "type": "number" },
+        "totalPool": { "type": "integer" },
+        "createdByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roundNumber", "drawnNumbers", "status", "boostMultiplier", "totalPool", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "GameConfig": {
+      "title": "GameConfig",
+      "description": "Live Keno global settings (default 180s = 3 minutes per round).",
+      "type": "object",
+      "properties": {
+        "roundDurationSeconds": { "type": "integer" },
+        "happyHourMultiplier": { "type": "number" },
+        "autoDrawEnabled": { "type": "boolean" },
+        "proModeBannerText": { "type": "string" },
+        "maintenanceMode": { "type": "boolean" },
+        "updatedByUid": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roundDurationSeconds", "happyHourMultiplier", "autoDrawEnabled", "proModeBannerText", "maintenanceMode", "updatedByUid", "updatedAt"]
+    },
+    "PromoCode": {
+      "title": "PromoCode",
+      "description": "Admin-created IQD promo bonus code.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "rewardCoins": { "type": "integer" },
+        "maxUses": { "type": "integer" },
+        "usedCount": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "createdByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "rewardCoins", "maxUses", "usedCount", "active", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "RedeemedPromo": {
+      "title": "RedeemedPromo",
+      "description": "Immutable record preventing duplicate promo code redemption.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "code": { "type": "string" },
+        "rewardCoins": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "code", "rewardCoins", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profiles and IQD virtual wallet balances."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Authoritative admin UID registry."
+    },
+    "/users/{userId}/tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/KenoTicket" },
+      "description": "User-owned Keno tickets."
+    },
+    "/users/{userId}/redeemed_promos/{codeId}": {
+      "schema": { "$ref": "#/entities/RedeemedPromo" },
+      "description": "User-owned redeemed promo code records."
+    },
+    "/keno_rounds/{roundId}": {
+      "schema": { "$ref": "#/entities/KenoRound" },
+      "description": "Global synchronized live Keno draw rounds."
+    },
+    "/game_config/{configId}": {
+      "schema": { "$ref": "#/entities/GameConfig" },
+      "description": "Global live settings singleton."
+    },
+    "/promo_codes/{codeId}": {
+      "schema": { "$ref": "#/entities/PromoCode" },
+      "description": "Promo bonus codes managed by admins."
+    }
+  }
+}

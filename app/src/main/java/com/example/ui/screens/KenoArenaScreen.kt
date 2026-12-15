@@ -1,0 +1,1446 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ConfirmationNumber
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.GridOn
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Toll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.model.BetType
+import com.example.model.GameConfig
+import com.example.model.KenoPayoutEngine
+import com.example.model.KenoRound
+import com.example.model.KenoTicket
+import com.example.model.LiveTicketLuck
+import com.example.model.StagedTicketDraft
+import com.example.model.UiState
+import com.example.model.UserProfile
+import com.example.model.formatIqd
+import com.example.ui.components.KenoLiveStudioStage
+import com.example.ui.components.StudioRedWhiteBallBadge
+import com.example.ui.theme.AppleCoral
+import com.example.ui.theme.AppleEmerald
+import com.example.ui.theme.AppleGold
+import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.viewmodel.ArenaUiState
+import java.text.SimpleDateFormat
+import java.util.Locale
+
+private val KenoGoldButton = Color(0xFFE5A419)
+private val KenoDarkCard = Color(0xFF131519)
+private val KenoInnerCard = Color(0xFF1C1F26)
+
+@Composable
+fun KenoArenaScreen(
+    isWideLayout: Boolean,
+    profileState: UiState<UserProfile?>,
+    ticketsState: UiState<List<KenoTicket>>,
+    roundsState: UiState<List<KenoRound>>,
+    gameConfig: GameConfig,
+    arenaState: ArenaUiState,
+    activeRoundTicketsSorted: List<LiveTicketLuck>,
+    onToggleNumber: (Int) -> Unit,
+    onToggleRow: (Int) -> Unit,
+    onRandomCountChange: (Int) -> Unit,
+    onQuickRandom: () -> Unit,
+    onQuickPerimeter: () -> Unit,
+    onQuickCenter: () -> Unit,
+    onClear: () -> Unit,
+    onBetTypeChange: (BetType) -> Unit,
+    onAdjustStake: (Long) -> Unit,
+    onSetStakeExact: (Long) -> Unit,
+    onToggleOneClick: (Boolean) -> Unit,
+    onConfirmSelection: () -> Unit,
+    onAddAnotherSet: () -> Unit,
+    onRemoveStagedDraft: (String) -> Unit,
+    onOpenBetSlip: () -> Unit,
+    onCloseBetSlip: () -> Unit,
+    onPlaceAllBets: () -> Unit,
+    onTriggerLiveDrawNow: () -> Unit,
+    onRedeemPromo: (String, (Boolean, String) -> Unit) -> Unit,
+    onDismissBanner: () -> Unit
+) {
+    val profile = (profileState as? UiState.Success)?.data
+    val allTickets = (ticketsState as? UiState.Success)?.data.orEmpty()
+    val recentRounds = (roundsState as? UiState.Success)?.data.orEmpty()
+
+    var showPromoDialog by remember { mutableStateOf(false) }
+    var outcomeTab by remember { mutableIntStateOf(0) } // 0 = TABLE, 1 = ODDS, 2 = STATS
+    var bottomTab by remember { mutableIntStateOf(0) } // 0 = BET HISTORY, 1 = LAST RESULTS, 2 = LAST WINS
+
+    val topThreeWins = remember(allTickets) {
+        allTickets.map { it.payout }.filter { it > 0L }.sortedDescending().take(3)
+    }
+
+    val scrollState = rememberScrollState()
+
+    Box(modifier = Modifier.fillMaxSize().background(Color(0xFF090A0D))) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(scrollState),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // 1. TOP BALANCE & JACKPOT BAR (Matches IMG_0289!)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF0E1015))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "BALANCE:",
+                        fontSize = 11.sp,
+                        color = Color(0xFF8C94A4)
+                    )
+                    Text(
+                        text = formatIqd(profile?.balance ?: 25000L),
+                        fontFamily = JetBrainsMonoFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        color = KenoGoldButton
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Surface(
+                        onClick = { showPromoDialog = true },
+                        shape = RoundedCornerShape(50),
+                        color = KenoInnerCard,
+                        border = BorderStroke(1.dp, KenoGoldButton.copy(alpha = 0.55f)),
+                        modifier = Modifier.testTag("wallet_promo_pill")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ConfirmationNumber,
+                                contentDescription = "Promo",
+                                tint = KenoGoldButton,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text("PROMO", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                        }
+                    }
+
+                    Surface(
+                        onClick = onTriggerLiveDrawNow,
+                        shape = RoundedCornerShape(50),
+                        color = AppleEmerald.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, AppleEmerald.copy(alpha = 0.7f)),
+                        modifier = Modifier.testTag("instant_live_draw_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = "Run Live Draw",
+                                tint = AppleEmerald,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(Modifier.width(3.dp))
+                            Text(
+                                text = if (arenaState.isDrawing) "LIVE" else "DRAW",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AppleEmerald
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Jackpot Pills Strip (matching IMG_0289!)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                JackpotPill(label = "JP", amount = "15,760 IQD", modifier = Modifier.weight(1f))
+                JackpotPill(label = "JP", amount = "39,200 IQD", modifier = Modifier.weight(1f))
+            }
+
+            // 2. LIVE STUDIO STAGE (Mixing Globe + Dual S-Tube Wide & Zoomed + 20-Ball Box)
+            KenoLiveStudioStage(
+                roundNumber = arenaState.drawingRoundNumber ?: arenaState.globalRoundNumber,
+                secondsRemaining = arenaState.secondsRemaining,
+                roundDurationSeconds = gameConfig.roundDurationSeconds,
+                isDrawing = arenaState.isDrawing,
+                revealedBalls = arenaState.revealedBalls,
+                lastCompletedRound = recentRounds.firstOrNull(),
+                activeSelectedNumbers = arenaState.selectedNumbers,
+                topThreeWinningsIqd = topThreeWins
+            )
+
+            AnimatedVisibility(visible = !arenaState.statusBanner.isNullOrBlank()) {
+                Surface(
+                    onClick = onDismissBanner,
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xFF17251C),
+                    border = BorderStroke(1.dp, AppleEmerald),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = arenaState.statusBanner ?: "",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(Icons.Rounded.Close, contentDescription = "Dismiss", tint = Color.White, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+
+            // 3. LIVE ACTIVE TICKETS ("MY SETS THIS ROUND" — Auto-Sorted by Best Luck!)
+            if (activeRoundTicketsSorted.isNotEmpty()) {
+                LiveActiveTicketsPanel(
+                    tickets = activeRoundTicketsSorted,
+                    isDrawing = arenaState.isDrawing,
+                    modifier = Modifier.padding(horizontal = 10.dp)
+                )
+            }
+
+            // 4. SELECT NUMBERS (10x8 COLORED GRID + QUICK MODES + ROW CIRCLES)
+            SelectNumbersSection(
+                arenaState = arenaState,
+                onBetTypeChange = onBetTypeChange,
+                onRandomCountChange = onRandomCountChange,
+                onQuickRandom = onQuickRandom,
+                onQuickPerimeter = onQuickPerimeter,
+                onQuickCenter = onQuickCenter,
+                onToggleNumber = onToggleNumber,
+                onToggleRow = onToggleRow,
+                onClear = onClear,
+                onConfirm = onConfirmSelection,
+                onOpenSlip = onOpenBetSlip,
+                modifier = Modifier.padding(horizontal = 10.dp)
+            )
+
+            // 5. ADDITIONAL OUTCOMES (TABLE / ODDS / STATS — matching IMG_0291 & IMG_0297)
+            AdditionalOutcomesSection(
+                selectedTab = outcomeTab,
+                onSelectTab = { outcomeTab = it },
+                recentRounds = recentRounds,
+                modifier = Modifier.padding(horizontal = 10.dp)
+            )
+
+            // 6. BOTTOM TABS: BET HISTORY / LAST RESULTS / LAST WINS (matching IMG_0292-0296)
+            BottomHistorySection(
+                selectedTab = bottomTab,
+                onSelectTab = { bottomTab = it },
+                tickets = allTickets,
+                rounds = recentRounds,
+                modifier = Modifier.padding(horizontal = 10.dp)
+            )
+
+            Spacer(Modifier.height(92.dp))
+        }
+
+        // FLOATING BET SLIP MODAL / BOTTOM DRAWER (matching IMG_0298 & IMG_0299!)
+        if (arenaState.isBetSlipOpen) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.65f))
+                    .clickable(onClick = onCloseBetSlip),
+                contentAlignment = Alignment.BottomCenter
+            ) {
+                BetSlipBottomSheetCard(
+                    arenaState = arenaState,
+                    balance = profile?.balance ?: 0L,
+                    onAddSelection = onAddAnotherSet,
+                    onRemoveDraft = onRemoveStagedDraft,
+                    onToggleOneClick = onToggleOneClick,
+                    onAdjustStake = { delta ->
+                        onAdjustStake(delta)
+                        onSetStakeExact((arenaState.stake + delta).coerceAtLeast(KenoPayoutEngine.MIN_STAKE_IQD))
+                    },
+                    onUpdateAllDraftsStake = onSetStakeExact,
+                    onPlaceBet = onPlaceAllBets,
+                    onClose = onCloseBetSlip,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = false, onClick = {})
+                )
+            }
+        }
+    }
+
+    if (showPromoDialog) {
+        PromoRedeemDialog(
+            onDismiss = { showPromoDialog = false },
+            onRedeem = onRedeemPromo
+        )
+    }
+}
+
+@Composable
+private fun JackpotPill(label: String, amount: String, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(10.dp),
+        color = KenoDarkCard,
+        border = BorderStroke(1.dp, Color(0xFF262A34))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .border(1.5.dp, KenoGoldButton, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(label, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = KenoGoldButton)
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = amount,
+                    fontFamily = JetBrainsMonoFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    color = Color.White
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveActiveTicketsPanel(
+    tickets: List<LiveTicketLuck>,
+    isDrawing: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = KenoDarkCard,
+        border = BorderStroke(1.dp, if (isDrawing) AppleEmerald else KenoGoldButton.copy(alpha = 0.5f))
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Star, contentDescription = null, tint = KenoGoldButton, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "MY ACTIVE SETS (${tickets.size}) • AUTO-SORTED BY LUCK",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = KenoGoldButton
+                    )
+                }
+            }
+
+            tickets.forEachIndexed { index, luck ->
+                val t = luck.ticket
+                val isTopLucky = index == 0 && (luck.liveMatched.isNotEmpty() || luck.currentPayout > 0L)
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (isTopLucky) Color(0xFF122719) else KenoInnerCard,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isTopLucky) AppleEmerald else Color(0xFF2B303B)
+                    )
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "#${index + 1} • ${BetType.fromRaw(t.betType).label} (${formatIqd(t.stake)})",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isTopLucky) AppleEmerald else Color.White
+                            )
+                            Text(
+                                text = if (luck.currentPayout > 0L) {
+                                    "WIN ${formatIqd(luck.currentPayout)} (${luck.currentMultiplier}x)"
+                                } else {
+                                    "Hits: ${luck.liveMatched.size}/${t.selectedNumbers.size}"
+                                },
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (luck.currentPayout > 0L) AppleEmerald else KenoGoldButton
+                            )
+                        }
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.horizontalScroll(rememberScrollState())
+                        ) {
+                            t.selectedNumbers.forEach { num ->
+                                val matched = num in luck.liveMatched
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(if (matched) AppleEmerald else Color(0xFF282D38))
+                                        .border(
+                                            1.dp,
+                                            if (matched) Color.White else Color(0xFF3E4554),
+                                            RoundedCornerShape(6.dp)
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = num.toString(),
+                                        fontFamily = JetBrainsMonoFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.sp,
+                                        color = if (matched) Color.Black else Color.White
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectNumbersSection(
+    arenaState: ArenaUiState,
+    onBetTypeChange: (BetType) -> Unit,
+    onRandomCountChange: (Int) -> Unit,
+    onQuickRandom: () -> Unit,
+    onQuickPerimeter: () -> Unit,
+    onQuickCenter: () -> Unit,
+    onToggleNumber: (Int) -> Unit,
+    onToggleRow: (Int) -> Unit,
+    onClear: () -> Unit,
+    onConfirm: () -> Unit,
+    onOpenSlip: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var showBetTypeMenu by remember { mutableStateOf(false) }
+    var showRandomCountMenu by remember { mutableStateOf(false) }
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = KenoDarkCard,
+        border = BorderStroke(1.dp, Color(0xFF252932))
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "SELECT NUMBERS",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    color = Color.White
+                )
+                if (arenaState.stagedDrafts.isNotEmpty()) {
+                    Surface(
+                        onClick = onOpenSlip,
+                        shape = RoundedCornerShape(50),
+                        color = KenoGoldButton,
+                        modifier = Modifier.testTag("open_staged_slip_chip")
+                    ) {
+                        Text(
+                            text = "SLIP (${arenaState.stagedDrafts.size})",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.Black,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+
+            // Bet Type Dropdown (SYSTEM BET / ALL TO BE DRAWN / ALL NOT TO BE DRAWN)
+            Box {
+                Surface(
+                    onClick = { showBetTypeMenu = true },
+                    shape = RoundedCornerShape(10.dp),
+                    color = KenoInnerCard,
+                    border = BorderStroke(1.dp, Color(0xFF2B303B)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Apps, contentDescription = null, tint = KenoGoldButton, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = arenaState.betType.label,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = Color.White
+                            )
+                        }
+                        Icon(Icons.Rounded.ExpandMore, contentDescription = null, tint = Color.White)
+                    }
+                }
+                DropdownMenu(
+                    expanded = showBetTypeMenu,
+                    onDismissRequest = { showBetTypeMenu = false }
+                ) {
+                    BetType.entries.forEach { bt ->
+                        DropdownMenuItem(
+                            text = { Text(bt.label) },
+                            onClick = {
+                                onBetTypeChange(bt)
+                                showBetTypeMenu = false
+                            }
+                        )
+                    }
+                }
+            }
+
+            // 4 Quick Buttons Row: RANDOM | AUTO (Count) | PERIMETER | CENTER (Matches IMG_0289!)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                QuickActionTile(
+                    title = "RANDOM",
+                    badge = arenaState.randomCount.toString(),
+                    onClick = onQuickRandom,
+                    modifier = Modifier.weight(1f).testTag("quick_random_button")
+                )
+                Box(modifier = Modifier.weight(1f)) {
+                    QuickActionTile(
+                        title = "COUNT",
+                        badge = arenaState.randomCount.toString(),
+                        onClick = { showRandomCountMenu = true },
+                        modifier = Modifier.fillMaxWidth().testTag("quick_count_button")
+                    )
+                    DropdownMenu(
+                        expanded = showRandomCountMenu,
+                        onDismissRequest = { showRandomCountMenu = false }
+                    ) {
+                        (1..10).forEach { cnt ->
+                            DropdownMenuItem(
+                                text = { Text("$cnt Numbers") },
+                                onClick = {
+                                    onRandomCountChange(cnt)
+                                    showRandomCountMenu = false
+                                }
+                            )
+                        }
+                    }
+                }
+                QuickActionTile(
+                    title = "PERIMETER",
+                    icon = Icons.Rounded.GridOn,
+                    onClick = onQuickPerimeter,
+                    modifier = Modifier.weight(1f).testTag("quick_perimeter_button")
+                )
+                QuickActionTile(
+                    title = "CENTER",
+                    icon = Icons.Rounded.AutoAwesome,
+                    onClick = onQuickCenter,
+                    modifier = Modifier.weight(1f).testTag("quick_center_button")
+                )
+            }
+
+            // 8 Rows x 10 Columns = 80 Color-Coded Keno Grid + Right Row Circle Selectors!
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (rowIdx in 0 until 8) {
+                    val rowColor = when (rowIdx) {
+                        0 -> Color(0xFF1CA81C) // 1..10 Green (Ball 2)
+                        1 -> Color(0xFF7EC412) // 11..20 Lime (Ball 9)
+                        2 -> Color(0xFF00A8C6) // 21..30 Cyan (Ball 4)
+                        3 -> Color(0xFF1B3AD6) // 31..40 Royal Blue (Ball 6)
+                        4 -> Color(0xFFD9B212) // 41..50 Yellow (Ball 3)
+                        5 -> Color(0xFFE86400) // 51..60 Orange (Ball 7)
+                        6 -> Color(0xFFC81A20) // 61..70 Crimson Red (Ball 1)
+                        else -> Color(0xFFC81A7E) // 71..80 Magenta (Ball 5)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        for (colIdx in 1..10) {
+                            val number = rowIdx * 10 + colIdx
+                            val isSelected = number in arenaState.selectedNumbers
+                            val isDrawn = number in arenaState.revealedBalls
+                            val isHit = isSelected && isDrawn
+
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(34.dp)
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .background(
+                                        when {
+                                            isHit -> AppleEmerald
+                                            isSelected -> Color.White
+                                            else -> rowColor
+                                        }
+                                    )
+                                    .border(
+                                        width = if (isSelected || isDrawn) 1.5.dp else 0.5.dp,
+                                        color = when {
+                                            isHit -> AppleGold
+                                            isSelected -> KenoGoldButton
+                                            isDrawn -> Color.White
+                                            else -> Color.Black.copy(alpha = 0.25f)
+                                        },
+                                        shape = RoundedCornerShape(5.dp)
+                                    )
+                                    .clickable { onToggleNumber(number) }
+                                    .testTag("keno_cell_$number"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = number.toString(),
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    color = if (isSelected || isHit) Color.Black else Color.White
+                                )
+                            }
+                        }
+
+                        // Right-side row circle selector (Matches IMG_0289 / IMG_0296!)
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .border(1.5.dp, Color(0xFF434A59), CircleShape)
+                                .clickable { onToggleRow(rowIdx) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(rowColor.copy(alpha = 0.7f))
+                            )
+                        }
+                    }
+                }
+            }
+
+            // CLEAR & CONFIRM GOLD PILL BUTTONS (Matches IMG_0296!)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    onClick = onClear,
+                    shape = RoundedCornerShape(50),
+                    color = KenoInnerCard,
+                    border = BorderStroke(1.dp, Color(0xFF343A46)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(46.dp)
+                        .testTag("clear_board_button")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text("CLEAR", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color.White)
+                    }
+                }
+
+                Surface(
+                    onClick = onConfirm,
+                    shape = RoundedCornerShape(50),
+                    color = KenoGoldButton,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(46.dp)
+                        .testTag("confirm_selection_button")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = if (arenaState.oneClickBet) "BET (${formatIqd(arenaState.stake)})" else "CONFIRM (${arenaState.selectedNumbers.size})",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 13.sp,
+                            color = Color.Black
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickActionTile(
+    title: String,
+    badge: String? = null,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(8.dp),
+        color = KenoInnerCard,
+        border = BorderStroke(1.dp, Color(0xFF2B303C)),
+        modifier = modifier.height(62.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(4.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            if (badge != null) {
+                Surface(
+                    shape = RoundedCornerShape(5.dp),
+                    color = Color(0xFF2C323F)
+                ) {
+                    Text(
+                        text = badge,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+            } else if (icon != null) {
+                Icon(icon, contentDescription = null, tint = Color(0xFF8B94A5), modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(title, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFFD2D8E4))
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AdditionalOutcomesSection(
+    selectedTab: Int,
+    onSelectTab: (Int) -> Unit,
+    recentRounds: List<KenoRound>,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = KenoDarkCard,
+        border = BorderStroke(1.dp, Color(0xFF252932))
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(modifier = Modifier.fillMaxWidth()) {
+                listOf("TABLE", "ODDS", "STATS").forEachIndexed { idx, label ->
+                    val active = selectedTab == idx
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onSelectTab(idx) }
+                            .padding(vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = label,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            color = if (active) KenoGoldButton else Color(0xFF8C94A4)
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.75f)
+                                .height(2.dp)
+                                .background(if (active) KenoGoldButton else Color.Transparent)
+                        )
+                    }
+                }
+            }
+
+            when (selectedTab) {
+                0 -> {
+                    Text(
+                        text = "ODDS TABLE FOR SYSTEM",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        color = Color.White,
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                    )
+                    // Column headers 1..10
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Box(modifier = Modifier.width(22.dp))
+                        (1..10).forEach { col ->
+                            Text(
+                                text = col.toString(),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF9EA6B8),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                    // Rows 0..10
+                    (0..10).forEach { rowHits ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = rowHits.toString(),
+                                fontSize = 10.sp,
+                                color = Color(0xFF9EA6B8),
+                                modifier = Modifier.width(22.dp),
+                                textAlign = TextAlign.End
+                            )
+                            (1..10).forEach { colPicks ->
+                                val mult = KenoPayoutEngine.systemOddsTable[colPicks]?.get(rowHits)
+                                val bg = when {
+                                    mult == null -> Color(0xFF171A20)
+                                    rowHits % 2 == 1 -> KenoGoldButton
+                                    else -> Color(0xFF3E4450)
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(22.dp)
+                                        .clip(RoundedCornerShape(3.dp))
+                                        .background(bg),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (mult != null) {
+                                        val txt = if (mult >= 100.0 || mult % 1.0 == 0.0) mult.toInt().toString() else mult.toString()
+                                        Text(
+                                            text = txt,
+                                            fontSize = if (txt.length >= 4) 8.sp else 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (rowHits % 2 == 1) Color.Black else Color.White
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                1 -> {
+                    // ODDS: ALL TO BE DRAWN vs ALL NOT TO BE DRAWN (IMG_0297!)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("BALLS", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFF8C94A4), modifier = Modifier.weight(0.8f), textAlign = TextAlign.Center)
+                        Text("ALL DRAWN", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFF8C94A4), modifier = Modifier.weight(1.1f), textAlign = TextAlign.Center)
+                        Text("NONE DRAWN", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFF8C94A4), modifier = Modifier.weight(1.1f), textAlign = TextAlign.Center)
+                    }
+                    HorizontalDivider(color = Color(0xFF262A34))
+                    (1..10).forEach { count ->
+                        val allIn = KenoPayoutEngine.allToBeDrawnOdds[count] ?: 0.0
+                        val noneIn = KenoPayoutEngine.allNotToBeDrawnOdds[count] ?: 0.0
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(count.toString(), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.weight(0.8f), textAlign = TextAlign.Center)
+                            Text(
+                                text = if (allIn >= 100) allIn.toInt().toString() else allIn.toString(),
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 12.sp,
+                                color = KenoGoldButton,
+                                modifier = Modifier.weight(1.1f),
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                text = noneIn.toString(),
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 12.sp,
+                                color = AppleEmerald,
+                                modifier = Modifier.weight(1.1f),
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+
+                else -> {
+                    // STATS: Hot numbers from Firestore rounds
+                    val freq = remember(recentRounds) {
+                        val map = mutableMapOf<Int, Int>()
+                        recentRounds.forEach { r -> r.drawnNumbers.forEach { n -> map[n] = (map[n] ?: 0) + 1 } }
+                        map.entries.sortedByDescending { it.value }.take(10)
+                    }
+                    Text("TOP HOT NUMBERS (LIVE ROUNDS)", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    if (freq.isEmpty()) {
+                        Text("Play or wait for 1+ live round to populate frequency stats.", fontSize = 12.sp, color = Color(0xFF8C94A4))
+                    } else {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            freq.forEach { (num, count) ->
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = KenoInnerCard,
+                                    border = BorderStroke(1.dp, KenoGoldButton.copy(alpha = 0.4f))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        StudioRedWhiteBallBadge(number = num, size = 22.dp)
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("${count}x", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp, color = KenoGoldButton)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BottomHistorySection(
+    selectedTab: Int,
+    onSelectTab: (Int) -> Unit,
+    tickets: List<KenoTicket>,
+    rounds: List<KenoRound>,
+    modifier: Modifier = Modifier
+) {
+    val dateFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(modifier = Modifier.fillMaxWidth()) {
+            listOf("BET HISTORY", "LAST RESULTS", "LAST WINS").forEachIndexed { idx, label ->
+                val active = selectedTab == idx
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { onSelectTab(idx) }
+                        .padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = label,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        color = if (active) KenoGoldButton else Color(0xFF8C94A4)
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.85f)
+                            .height(2.dp)
+                            .background(if (active) KenoGoldButton else Color.Transparent)
+                    )
+                }
+            }
+        }
+
+        when (selectedTab) {
+            0 -> {
+                if (tickets.isEmpty()) {
+                    Surface(shape = RoundedCornerShape(10.dp), color = KenoDarkCard, modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "No bets placed yet. Select numbers and tap CONFIRM (min 1,000 IQD).",
+                            fontSize = 12.sp,
+                            color = Color(0xFF8C94A4),
+                            modifier = Modifier.padding(14.dp)
+                        )
+                    }
+                } else {
+                    tickets.take(10).forEach { ticket ->
+                        val isWin = ticket.payout > 0L
+                        val isPending = ticket.status == "PENDING"
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = KenoDarkCard,
+                            border = BorderStroke(
+                                1.dp,
+                                when {
+                                    isPending -> KenoGoldButton.copy(alpha = 0.7f)
+                                    isWin -> AppleEmerald.copy(alpha = 0.7f)
+                                    else -> Color(0xFF3E181A)
+                                }
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("KENO KN${ticket.roundNumber}", fontSize = 11.sp, color = Color(0xFF9EA6B8))
+                                    Text(
+                                        text = "ANY OF ${ticket.selectedNumbers.size} SELECTED: ${ticket.selectedNumbers.joinToString(", ")}",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White,
+                                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
+                                    )
+                                    Icon(
+                                        imageVector = if (isWin) Icons.Rounded.Check else Icons.Rounded.Close,
+                                        contentDescription = null,
+                                        tint = if (isPending) KenoGoldButton else if (isWin) AppleEmerald else AppleCoral,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "${formatIqd(ticket.stake)} x ${ticket.multiplier}",
+                                        fontFamily = JetBrainsMonoFamily,
+                                        fontSize = 12.sp,
+                                        color = Color.White
+                                    )
+                                    Text(
+                                        text = if (isPending) "PENDING DRAW" else "PAYOUT ${formatIqd(ticket.payout)}",
+                                        fontFamily = JetBrainsMonoFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        color = if (isPending) KenoGoldButton else if (isWin) AppleEmerald else AppleCoral
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            1 -> {
+                if (rounds.isEmpty()) {
+                    Surface(shape = RoundedCornerShape(10.dp), color = KenoDarkCard, modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "Waiting for completed live rounds.",
+                            fontSize = 12.sp,
+                            color = Color(0xFF8C94A4),
+                            modifier = Modifier.padding(14.dp)
+                        )
+                    }
+                } else {
+                    rounds.take(6).forEach { round ->
+                        val timeStr = round.createdAt?.toDate()?.let { dateFmt.format(it) } ?: "LIVE"
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = KenoDarkCard,
+                            border = BorderStroke(1.dp, Color(0xFF262A34)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text("KN${round.roundNumber} • $timeStr", fontSize = 11.sp, color = Color(0xFF9EA6B8))
+                                    Text(
+                                        text = "TOTAL ${round.drawnNumbers.sum()}",
+                                        fontFamily = JetBrainsMonoFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.sp,
+                                        color = KenoGoldButton
+                                    )
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    for (r in 0..1) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            for (c in 0..9) {
+                                                val b = round.drawnNumbers.getOrNull(r * 10 + c)
+                                                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                                    if (b != null) StudioRedWhiteBallBadge(number = b, size = 24.dp)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            else -> {
+                val wins = tickets.filter { it.payout > 0L }.sortedByDescending { it.payout }.take(6)
+                if (wins.isEmpty()) {
+                    Surface(shape = RoundedCornerShape(10.dp), color = KenoDarkCard, modifier = Modifier.fillMaxWidth()) {
+                        Text("No wins recorded yet. Place a set to win IQD!", fontSize = 12.sp, color = Color(0xFF8C94A4), modifier = Modifier.padding(14.dp))
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        wins.take(3).forEach { w ->
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = KenoDarkCard,
+                                border = BorderStroke(1.dp, AppleEmerald.copy(alpha = 0.5f)),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = formatIqd(w.payout),
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp,
+                                    color = AppleEmerald,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(10.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BetSlipBottomSheetCard(
+    arenaState: ArenaUiState,
+    balance: Long,
+    onAddSelection: () -> Unit,
+    onRemoveDraft: (String) -> Unit,
+    onToggleOneClick: (Boolean) -> Unit,
+    onAdjustStake: (Long) -> Unit,
+    onUpdateAllDraftsStake: (Long) -> Unit,
+    onPlaceBet: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val totalStake = arenaState.stagedDrafts.sumOf { it.stake }
+    val potentialWin = arenaState.stagedDrafts.sumOf { KenoPayoutEngine.calculatePayout(it.stake, it.maxMultiplier) }
+
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        color = Color(0xFF15181E),
+        border = BorderStroke(1.dp, Color(0xFF2D323E))
+    ) {
+        Column(
+            modifier = Modifier
+                .padding(16.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("BET SLIP (${arenaState.stagedDrafts.size} SETS)", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = KenoGoldButton)
+                IconButton(onClick = onClose, modifier = Modifier.minimumInteractiveComponentSize()) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Close Bet Slip", tint = Color.White)
+                }
+            }
+
+            Surface(
+                onClick = onAddSelection,
+                shape = RoundedCornerShape(10.dp),
+                color = KenoInnerCard,
+                border = BorderStroke(1.dp, KenoGoldButton.copy(alpha = 0.5f)),
+                modifier = Modifier.fillMaxWidth().testTag("slip_add_selection_button")
+            ) {
+                Box(modifier = Modifier.padding(12.dp), contentAlignment = Alignment.Center) {
+                    Text("+ ADD SELECTION (BUY ANOTHER SET)", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = KenoGoldButton)
+                }
+            }
+
+            arenaState.stagedDrafts.forEach { draft ->
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xFF111419),
+                    border = BorderStroke(1.dp, AppleEmerald.copy(alpha = 0.55f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Accepted on Round KN${arenaState.globalRoundNumber}", fontSize = 11.sp, color = KenoGoldButton)
+                            Text(
+                                text = "${draft.betType.label}: ${draft.selectedNumbers.joinToString(", ")}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                            Text(
+                                text = "${formatIqd(draft.stake)} • Max x${draft.maxMultiplier.toInt()}",
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 11.sp,
+                                color = AppleEmerald
+                            )
+                        }
+                        IconButton(onClick = { onRemoveDraft(draft.localId) }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Remove set", tint = AppleCoral)
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("One-click Bet", fontSize = 13.sp, color = Color.White)
+                Switch(checked = arenaState.oneClickBet, onCheckedChange = onToggleOneClick)
+            }
+
+            // Stake Steppers & IQD Quick Chips (min 1,000 IQD enforced!)
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = Color(0xFF101217),
+                border = BorderStroke(1.dp, Color(0xFF282D38))
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            onClick = { onAdjustStake(-1000L) },
+                            shape = RoundedCornerShape(8.dp),
+                            color = KenoGoldButton,
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.Remove, contentDescription = "Decrease 1000 IQD", tint = Color.Black)
+                            }
+                        }
+
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = formatIqd(arenaState.stake),
+                                fontFamily = JetBrainsMonoFamily,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 17.sp,
+                                color = Color.White
+                            )
+                            Text("(Min 1,000 - 1,850,000 IQD)", fontSize = 10.sp, color = Color(0xFF8C94A4))
+                        }
+
+                        Surface(
+                            onClick = { onAdjustStake(1000L) },
+                            shape = RoundedCornerShape(8.dp),
+                            color = KenoGoldButton,
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.Add, contentDescription = "Increase 1000 IQD", tint = Color.Black)
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(1000L to "+1K", 2000L to "+2K", 5000L to "+5K", 10000L to "+10K").forEach { (amt, lbl) ->
+                            Surface(
+                                onClick = {
+                                    val next = (arenaState.stake + amt).coerceAtMost(KenoPayoutEngine.MAX_STAKE_IQD)
+                                    onUpdateAllDraftsStake(next)
+                                },
+                                shape = RoundedCornerShape(6.dp),
+                                color = KenoInnerCard,
+                                modifier = Modifier.weight(1f).height(34.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(lbl, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                }
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("Total Stake: ${formatIqd(totalStake)}", fontSize = 11.sp, color = Color(0xFF9EA6B8))
+                            Text("Max Win: ${formatIqd(potentialWin)}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppleEmerald)
+                        }
+                        Button(
+                            onClick = onPlaceBet,
+                            enabled = !arenaState.isBusy && arenaState.stagedDrafts.isNotEmpty() && balance >= totalStake,
+                            colors = ButtonDefaults.buttonColors(containerColor = KenoGoldButton, contentColor = Color.Black),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.height(48.dp).testTag("place_bet_final_button")
+                        ) {
+                            Text(
+                                text = if (arenaState.isBusy) "PLACING..." else "PLACE A BET",
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun PromoRedeemDialog(
+    onDismiss: () -> Unit,
+    onRedeem: (String, (Boolean, String) -> Unit) -> Unit
+) {
+    var code by remember { mutableStateOf("") }
+    var feedback by remember { mutableStateOf<String?>(null) }
+    var isSuccess by remember { mutableStateOf(false) }
+    var submitting by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text(stringResource(R.string.promo_redeem_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Enter a NovaKeno promo code to claim bonus virtual IQD.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = code,
+                    onValueChange = { if (it.length <= 24) code = it.uppercase() },
+                    label = { Text("Promo Code") },
+                    placeholder = { Text("KENO5000") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("promo_code_dialog_input")
+                )
+                if (!feedback.isNullOrBlank()) {
+                    Text(
+                        text = feedback ?: "",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (isSuccess) AppleEmerald else AppleCoral
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !submitting && code.trim().length >= 3,
+                onClick = {
+                    submitting = true
+                    onRedeem(code) { ok, msg ->
+                        submitting = false
+                        isSuccess = ok
+                        feedback = msg
+                    }
+                },
+                modifier = Modifier.testTag("promo_redeem_confirm_button")
+            ) {
+                Text(if (submitting) "Checking..." else "Redeem")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        }
+    )
+}

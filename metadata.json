@@ -1,0 +1,6 @@
+{
+  "name": "NovaKeno",
+  "description": "Apple-inspired Pro Mode Live Keno Android app with Google Sign-In, player dashboard, promo codes, and admin control panel.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

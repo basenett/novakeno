@@ -1,0 +1,682 @@
+package com.example.data
+
+import com.example.model.BetType
+import com.example.model.GameConfig
+import com.example.model.KenoPayoutEngine
+import com.example.model.KenoRound
+import com.example.model.KenoTicket
+import com.example.model.PromoCode
+import com.example.model.StagedTicketDraft
+import com.example.model.UserProfile
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.snapshots
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.tasks.await
+import kotlin.math.max
+
+class NovaKenoRepository(
+    private val db: FirebaseFirestore,
+    private val auth: FirebaseAuth = Firebase.auth
+) {
+    companion object {
+        const val BOOTSTRAP_ADMIN_EMAIL = "rayanitawfiq@gmail.com"
+        const val CONFIG_DOC_ID = "live_settings"
+    }
+
+    private fun requireUserId(): String =
+        auth.currentUser?.uid
+            ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
+
+    suspend fun ensureUserProfile(
+        uid: String,
+        displayName: String,
+        email: String,
+        avatarUrl: String?
+    ): Result<UserProfile> {
+        val docPath = "users/$uid"
+        return try {
+            val activeUid = requireUserId()
+            check(activeUid == uid) { "Authenticated user changed during profile sync." }
+            val docRef = db.collection("users").document(uid)
+            val snap = docRef.get().await()
+            if (snap.exists()) {
+                val existing = snap.toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    ?: UserProfile(id = uid, userId = uid, displayName = displayName, email = email)
+                Result.success(existing)
+            } else {
+                val cleanName = displayName.trim().ifBlank { "Nova Player" }.take(50)
+                val cleanEmail = email.trim().take(120)
+                val payload = mutableMapOf<String, Any>(
+                    "userId" to uid,
+                    "displayName" to cleanName,
+                    "email" to cleanEmail,
+                    "role" to "player",
+                    "status" to "active",
+                    "balance" to 25000L,
+                    "totalWagered" to 0L,
+                    "totalWon" to 0L,
+                    "gamesPlayed" to 0L,
+                    "gamesWon" to 0L,
+                    "bestMultiplier" to 0.0,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (!avatarUrl.isNullOrBlank()) {
+                    payload["avatarUrl"] = avatarUrl.take(500)
+                }
+                docRef.set(payload).await()
+                val created = docRef.get().await()
+                    .toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    ?: UserProfile(id = uid, userId = uid, displayName = cleanName, email = cleanEmail)
+                Result.success(created)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    fun observeUserProfile(uid: String): Flow<UserProfile?> = flow {
+        require(uid.isNotBlank()) { "User ID must not be blank." }
+        val path = "users/$uid"
+        emitAll(
+            db.collection("users").document(uid)
+                .snapshots()
+                .map { snap ->
+                    if (snap.exists()) {
+                        snap.toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    } else null
+                }
+                .catch { error ->
+                    logStreamErrorIfActive(error, OperationType.GET, path, uid)
+                    throw error
+                }
+        )
+    }
+
+    fun observeIsAdmin(uid: String, email: String?): Flow<Boolean> = flow {
+        require(uid.isNotBlank()) { "User ID must not be blank." }
+        val isBootstrapAdmin = email?.equals(BOOTSTRAP_ADMIN_EMAIL, ignoreCase = true) == true &&
+            auth.currentUser?.isEmailVerified == true
+        if (isBootstrapAdmin) {
+            emit(true)
+            return@flow
+        }
+        val path = "admins/$uid"
+        emitAll(
+            db.collection("admins").document(uid)
+                .snapshots()
+                .map { snap -> snap.exists() }
+                .catch { error ->
+                    val fsErr = extractFirestoreError(error)
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (fsErr?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                        emit(false)
+                    } else {
+                        logStreamErrorIfActive(error, OperationType.GET, path, uid)
+                        emit(false)
+                    }
+                }
+        )
+    }
+
+    fun observeUserTickets(uid: String): Flow<List<KenoTicket>> = flow {
+        require(uid.isNotBlank()) { "User ID must not be blank." }
+        val path = "users/$uid/tickets"
+        emitAll(
+            db.collection("users").document(uid).collection("tickets")
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(60)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(KenoTicket::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    logStreamErrorIfActive(error, OperationType.LIST, path, uid)
+                    throw error
+                }
+        )
+    }
+
+    fun observeRecentRounds(): Flow<List<KenoRound>> = flow {
+        val uid = requireUserId()
+        val path = "keno_rounds"
+        emitAll(
+            db.collection(path)
+                .orderBy("roundNumber", Query.Direction.DESCENDING)
+                .limit(20)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(KenoRound::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    logStreamErrorIfActive(error, OperationType.LIST, path, uid)
+                    throw error
+                }
+        )
+    }
+
+    fun observeGameConfig(): Flow<GameConfig> = flow {
+        val uid = requireUserId()
+        val path = "game_config/$CONFIG_DOC_ID"
+        emitAll(
+            db.collection("game_config").document(CONFIG_DOC_ID)
+                .snapshots()
+                .map { snap ->
+                    if (snap.exists()) {
+                        snap.toObject(GameConfig::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                            ?: GameConfig()
+                    } else GameConfig()
+                }
+                .catch { error ->
+                    logStreamErrorIfActive(error, OperationType.GET, path, uid)
+                    throw error
+                }
+        )
+    }
+
+    /**
+     * Places one or multiple staged Keno tickets (sets) for the active synchronized round.
+     * Enforces minimum 1,000 IQD per set.
+     */
+    suspend fun placeMultiTicketsForRound(
+        uid: String,
+        currentProfile: UserProfile,
+        roundNumber: Long,
+        drafts: List<StagedTicketDraft>
+    ): Result<Int> {
+        val path = "users/$uid/tickets"
+        return try {
+            val activeUid = requireUserId()
+            check(activeUid == uid) { "Authenticated user mismatch." }
+            require(currentProfile.status == "active") { "Account is currently suspended." }
+            require(drafts.isNotEmpty()) { "Add at least one number set before placing bets." }
+
+            val totalStake = drafts.sumOf { it.stake }
+            require(totalStake <= currentProfile.balance) { "Insufficient IQD balance for ${drafts.size} sets." }
+
+            drafts.forEach { d ->
+                require(d.selectedNumbers.size in 1..10) { "Each set must have 1 to 10 numbers." }
+                require(d.stake in KenoPayoutEngine.MIN_STAKE_IQD..KenoPayoutEngine.MAX_STAKE_IQD) {
+                    "Minimum stake is 1,000 IQD per set."
+                }
+            }
+
+            val batch = db.batch()
+            val ticketsColl = db.collection("users").document(uid).collection("tickets")
+            drafts.forEach { draft ->
+                val cleanNums = draft.selectedNumbers.distinct().filter { it in 1..80 }.sorted()
+                val docRef = ticketsColl.document()
+                batch.set(
+                    docRef,
+                    mapOf(
+                        "userId" to uid,
+                        "roundNumber" to roundNumber,
+                        "selectedNumbers" to cleanNums,
+                        "drawnNumbers" to emptyList<Int>(),
+                        "matchedNumbers" to emptyList<Int>(),
+                        "stake" to draft.stake,
+                        "multiplier" to 0.0,
+                        "betType" to draft.betType.name,
+                        "payout" to 0L,
+                        "status" to "PENDING",
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+
+            batch.update(
+                db.collection("users").document(uid),
+                mapOf(
+                    "balance" to (currentProfile.balance - totalStake).coerceAtLeast(0L),
+                    "totalWagered" to (currentProfile.totalWagered + totalStake),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.commit().await()
+            Result.success(drafts.size)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Gets or atomically creates the deterministic global live round document `round_{roundNumber}`
+     * so ALL players across ALL devices watch the exact same 20 balls!
+     */
+    suspend fun getOrCreateGlobalRound(
+        roundNumber: Long,
+        boostMultiplier: Double
+    ): Result<KenoRound> {
+        val roundId = "round_$roundNumber"
+        val path = "keno_rounds/$roundId"
+        return try {
+            val uid = requireUserId()
+            val roundRef = db.collection("keno_rounds").document(roundId)
+            val existingSnap = roundRef.get().await()
+            if (existingSnap.exists()) {
+                val round = existingSnap.toObject(KenoRound::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                if (round != null && round.drawnNumbers.size == 20) {
+                    return Result.success(round)
+                }
+            }
+
+            val drawn = KenoPayoutEngine.drawTwentyNumbersInOrder()
+            val payload = mapOf(
+                "roundNumber" to roundNumber,
+                "drawnNumbers" to drawn,
+                "status" to "COMPLETED",
+                "boostMultiplier" to boostMultiplier.coerceIn(1.0, 10.0),
+                "totalPool" to 0L,
+                "createdByUid" to uid,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            try {
+                roundRef.set(payload).await()
+                val created = roundRef.get().await()
+                    .toObject(KenoRound::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    ?: KenoRound(id = roundId, roundNumber = roundNumber, drawnNumbers = drawn, status = "COMPLETED")
+                Result.success(created)
+            } catch (writeErr: Exception) {
+                // Another player may have just created round_{roundNumber} concurrently -> read authoritative doc
+                val fallbackSnap = roundRef.get().await()
+                val round = fallbackSnap.toObject(KenoRound::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                if (round != null && round.drawnNumbers.size == 20) {
+                    Result.success(round)
+                } else {
+                    throw writeErr
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Settles all PENDING tickets belonging to the signed-in player for `roundNumber`.
+     */
+    suspend fun settlePendingTicketsForRound(
+        uid: String,
+        currentProfile: UserProfile,
+        roundNumber: Long,
+        drawnNumbers: List<Int>,
+        boostMultiplier: Double
+    ): Result<Long> {
+        val path = "users/$uid/tickets"
+        return try {
+            val activeUid = requireUserId()
+            check(activeUid == uid)
+            if (drawnNumbers.size != 20) return Result.success(0L)
+
+            val pendingSnap = db.collection("users").document(uid).collection("tickets")
+                .whereEqualTo("roundNumber", roundNumber)
+                .whereEqualTo("status", "PENDING")
+                .get()
+                .await()
+
+            val pendingTickets = pendingSnap.toObjects(KenoTicket::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            if (pendingTickets.isEmpty()) return Result.success(0L)
+
+            val drawnSet = drawnNumbers.toSet()
+            val batch = db.batch()
+            var totalPayout = 0L
+            var winsCount = 0L
+            var topMult = currentProfile.bestMultiplier
+
+            pendingTickets.forEach { ticket ->
+                val matched = ticket.selectedNumbers.filter { it in drawnSet }
+                val mult = KenoPayoutEngine.calculateMultiplier(
+                    picksCount = ticket.selectedNumbers.size,
+                    hits = matched.size,
+                    betType = BetType.fromRaw(ticket.betType),
+                    boostMultiplier = boostMultiplier,
+                    isDrawFinished = true
+                )
+                val payout = KenoPayoutEngine.calculatePayout(ticket.stake, mult)
+                totalPayout += payout
+                if (payout > 0L) winsCount++
+                topMult = max(topMult, mult)
+
+                val ticketRef = db.collection("users").document(uid).collection("tickets").document(ticket.id)
+                batch.update(
+                    ticketRef,
+                    mapOf(
+                        "drawnNumbers" to drawnNumbers,
+                        "matchedNumbers" to matched,
+                        "multiplier" to mult,
+                        "payout" to payout,
+                        "status" to "SETTLED",
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+
+            val newBalance = (currentProfile.balance + totalPayout).coerceIn(0L, 1_000_000_000L)
+            batch.update(
+                db.collection("users").document(uid),
+                mapOf(
+                    "balance" to newBalance,
+                    "totalWon" to (currentProfile.totalWon + totalPayout),
+                    "gamesPlayed" to (currentProfile.gamesPlayed + pendingTickets.size),
+                    "gamesWon" to (currentProfile.gamesWon + winsCount),
+                    "bestMultiplier" to topMult,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.commit().await()
+            Result.success(totalPayout)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun redeemPromoCode(
+        uid: String,
+        currentBalance: Long,
+        rawCode: String
+    ): Result<Long> {
+        val codeId = rawCode.trim().uppercase().replace(Regex("[^A-Z0-9_\\-]"), "")
+        val promoPath = "promo_codes/$codeId"
+        return try {
+            val activeUid = requireUserId()
+            check(activeUid == uid) { "Authenticated user mismatch." }
+            require(codeId.length in 3..24) { "Promo code must be 3–24 characters." }
+
+            val promoSnap = db.collection("promo_codes").document(codeId).get().await()
+            require(promoSnap.exists()) { "Promo code '$codeId' does not exist." }
+
+            val promo = promoSnap.toObject(PromoCode::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                ?: error("Invalid promo code payload.")
+            require(promo.active) { "Promo code '$codeId' is currently inactive." }
+            require(promo.usedCount < promo.maxUses) { "Promo code '$codeId' has reached its redemption limit." }
+
+            val redeemedRef = db.collection("users").document(uid)
+                .collection("redeemed_promos").document(codeId)
+            val alreadyRedeemed = redeemedRef.get().await().exists()
+            require(!alreadyRedeemed) { "You already redeemed '$codeId'." }
+
+            val newBalance = (currentBalance + promo.rewardCoins).coerceAtMost(1_000_000_000L)
+            val batch = db.batch()
+            batch.update(
+                db.collection("promo_codes").document(codeId),
+                mapOf(
+                    "usedCount" to (promo.usedCount + 1L),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.set(
+                redeemedRef,
+                mapOf(
+                    "userId" to uid,
+                    "code" to codeId,
+                    "rewardCoins" to promo.rewardCoins,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.update(
+                db.collection("users").document(uid),
+                mapOf(
+                    "balance" to newBalance,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.commit().await()
+            Result.success(promo.rewardCoins)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, promoPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateDisplayName(uid: String, newName: String): Result<Unit> {
+        val docPath = "users/$uid"
+        return try {
+            val activeUid = requireUserId()
+            check(activeUid == uid)
+            val clean = newName.trim()
+            require(clean.length in 1..50) { "Name must be 1 to 50 characters." }
+            db.collection("users").document(uid).update(
+                mapOf(
+                    "displayName" to clean,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    // --- ADMIN OPERATIONS ---
+
+    fun observeAllUsers(): Flow<List<UserProfile>> = flow {
+        val uid = requireUserId()
+        val path = "users"
+        emitAll(
+            db.collection(path)
+                .orderBy("updatedAt", Query.Direction.DESCENDING)
+                .limit(50)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    logStreamErrorIfActive(error, OperationType.LIST, path, uid)
+                    throw error
+                }
+        )
+    }
+
+    fun observePromoCodes(): Flow<List<PromoCode>> = flow {
+        val uid = requireUserId()
+        val path = "promo_codes"
+        emitAll(
+            db.collection(path)
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(50)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(PromoCode::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    logStreamErrorIfActive(error, OperationType.LIST, path, uid)
+                    throw error
+                }
+        )
+    }
+
+    suspend fun saveGameConfig(
+        roundDurationSeconds: Int,
+        happyHourMultiplier: Double,
+        autoDrawEnabled: Boolean,
+        proModeBannerText: String,
+        maintenanceMode: Boolean
+    ): Result<Unit> {
+        val path = "game_config/$CONFIG_DOC_ID"
+        return try {
+            val uid = requireUserId()
+            require(roundDurationSeconds in 30..300) { "Round duration must be 30–300 seconds." }
+            require(happyHourMultiplier in 1.0..5.0) { "Happy hour multiplier must be 1.0–5.0." }
+            val banner = proModeBannerText.trim().take(120)
+
+            db.collection("game_config").document(CONFIG_DOC_ID).set(
+                mapOf(
+                    "roundDurationSeconds" to roundDurationSeconds,
+                    "happyHourMultiplier" to happyHourMultiplier,
+                    "autoDrawEnabled" to autoDrawEnabled,
+                    "proModeBannerText" to banner,
+                    "maintenanceMode" to maintenanceMode,
+                    "updatedByUid" to uid,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun triggerAdminLiveDraw(
+        roundNumber: Long,
+        boostMultiplier: Double
+    ): Result<KenoRound> = getOrCreateGlobalRound(roundNumber, boostMultiplier)
+
+    suspend fun createPromoCode(
+        rawCode: String,
+        rewardCoins: Long,
+        maxUses: Long
+    ): Result<Unit> {
+        val codeId = rawCode.trim().uppercase().replace(Regex("[^A-Z0-9_\\-]"), "")
+        val path = "promo_codes/$codeId"
+        return try {
+            val uid = requireUserId()
+            require(codeId.length in 3..24) { "Code must be 3–24 alphanumeric characters." }
+            require(rewardCoins in 1000L..5_000_000L) { "Reward must be 1,000–5,000,000 IQD." }
+            require(maxUses in 1L..10_000L) { "Max uses must be 1–10,000." }
+
+            db.collection("promo_codes").document(codeId).set(
+                mapOf(
+                    "code" to codeId,
+                    "rewardCoins" to rewardCoins,
+                    "maxUses" to maxUses,
+                    "usedCount" to 0L,
+                    "active" to true,
+                    "createdByUid" to uid,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun togglePromoCode(codeId: String, active: Boolean): Result<Unit> {
+        val path = "promo_codes/$codeId"
+        return try {
+            requireUserId()
+            db.collection("promo_codes").document(codeId).update(
+                mapOf(
+                    "active" to active,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deletePromoCode(codeId: String): Result<Unit> {
+        val path = "promo_codes/$codeId"
+        return try {
+            requireUserId()
+            db.collection("promo_codes").document(codeId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adminAdjustUserBalance(targetUid: String, newBalance: Long): Result<Unit> {
+        val path = "users/$targetUid"
+        return try {
+            requireUserId()
+            val clamped = newBalance.coerceIn(0L, 1_000_000_000L)
+            db.collection("users").document(targetUid).update(
+                mapOf(
+                    "balance" to clamped,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adminSetUserStatus(targetUid: String, status: String): Result<Unit> {
+        val path = "users/$targetUid"
+        return try {
+            requireUserId()
+            require(status in listOf("active", "suspended"))
+            db.collection("users").document(targetUid).update(
+                mapOf(
+                    "status" to status,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    private fun extractFirestoreError(error: Throwable): FirebaseFirestoreException? =
+        generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+
+    private fun logStreamErrorIfActive(
+        error: Throwable,
+        op: OperationType,
+        path: String,
+        uid: String
+    ) {
+        val fsError = extractFirestoreError(error)
+        if (fsError == null && error is CancellationException) throw error
+        val exceptionToLog = fsError ?: (error as? Exception)
+        if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+            handleFirestoreError(exceptionToLog, op, path)
+        }
+    }
+}

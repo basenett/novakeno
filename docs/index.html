@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>NovaKeno • Pro Live Keno Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app-root">
+    <!-- AUTH VIEW -->
+    <section id="auth-view" class="auth-screen">
+      <div class="auth-container">
+        <div class="glass-card hero-card">
+          <div class="hero-badge-row">
+            <span class="brand-chip">NOVAKENO PRO</span>
+            <a href="./app-debug.apk" download="NovaKeno-app-debug.apk" class="apk-pill-link">
+              <span>⬇ Download Android APK</span>
+            </a>
+          </div>
+          <h1 class="brand-title">NovaKeno</h1>
+          <p class="brand-subtitle">Live 3-Minute 4K Keno Studio • Synced Web &amp; Android</p>
+        </div>
+
+        <div class="glass-card auth-card">
+          <div class="segmented-control" id="auth-tabs">
+            <button class="seg-btn active" data-auth-tab="signin">Sign In</button>
+            <button class="seg-btn" data-auth-tab="signup">Sign Up</button>
+            <button class="seg-btn" data-auth-tab="recovery">Recovery</button>
+          </div>
+
+          <div id="auth-panel-signin" class="auth-panel">
+            <h2 class="panel-heading">Welcome Back</h2>
+            <p class="panel-copy">Sync your virtual IQD wallet, live Keno sets, and Pro Dashboard instantly with Android.</p>
+            <button id="btn-google-signin" class="apple-pill-btn primary">
+              Continue with Google
+            </button>
+          </div>
+
+          <div id="auth-panel-signup" class="auth-panel hidden">
+            <h2 class="panel-heading">Create Pro Account</h2>
+            <p class="panel-copy emerald-text">Includes 25,000 IQD welcome virtual balance</p>
+            <label class="field-label">Player Nickname (Optional)
+              <input id="signup-nickname" type="text" maxlength="40" placeholder="e.g. ZerinPro" class="apple-input" />
+            </label>
+            <label class="field-label">Promo Code (Optional)
+              <input id="signup-promo" type="text" maxlength="24" placeholder="e.g. NOVAPRO" class="apple-input uppercase" />
+            </label>
+            <button id="btn-google-signup" class="apple-pill-btn emerald">
+              Create Account with Google
+            </button>
+          </div>
+
+          <div id="auth-panel-recovery" class="auth-panel hidden">
+            <h2 class="panel-heading">Forgot Password &amp; Recovery</h2>
+            <p class="panel-copy">NovaKeno uses passwordless Google Identity. Recover or switch your Google Account below.</p>
+            <a href="https://accounts.google.com/signin/recovery" target="_blank" rel="noopener noreferrer" class="apple-pill-btn gold">
+              Recover Google Account
+            </a>
+          </div>
+
+          <div id="auth-error-box" class="error-banner hidden"></div>
+        </div>
+
+        <p class="legal-note">Virtual IQD Live Keno Studio • Shared Firebase Backend • Copyright-Free Brand</p>
+      </div>
+    </section>
+
+    <!-- MAIN APP SHELL -->
+    <section id="shell-view" class="app-shell hidden">
+      <header class="top-nav-bar">
+        <div class="nav-brand">
+          <span class="nav-logo-dot"></span>
+          <span class="nav-brand-name">NovaKeno</span>
+        </div>
+        <nav class="nav-tabs" id="main-nav-tabs">
+          <button class="nav-tab active" data-nav="arena">Live Keno</button>
+          <button class="nav-tab" data-nav="dashboard">Dashboard</button>
+          <button class="nav-tab hidden" id="nav-tab-admin" data-nav="admin">Admin Pro</button>
+        </nav>
+        <a href="./app-debug.apk" download="NovaKeno-app-debug.apk" class="apk-mini-btn" title="Download app-debug.apk">
+          APK
+        </a>
+      </header>
+
+      <!-- ARENA VIEW -->
+      <main id="tab-arena" class="tab-content">
+        <div class="wallet-strip">
+          <div class="wallet-left">
+            <span class="wallet-label">BALANCE:</span>
+            <span id="arena-balance" class="wallet-value">25,000 IQD</span>
+          </div>
+          <div class="wallet-actions">
+            <button id="btn-open-promo" class="pill-chip gold">PROMO</button>
+            <button id="btn-trigger-draw" class="pill-chip emerald">LIVE DRAW</button>
+          </div>
+        </div>
+
+        <div class="jackpot-strip">
+          <div class="jp-pill"><span class="jp-badge">JP</span><strong>15,760 IQD</strong></div>
+          <div class="jp-pill"><span class="jp-badge">JP</span><strong>39,200 IQD</strong></div>
+        </div>
+
+        <!-- 4K HTML5 CANVAS STUDIO -->
+        <div class="studio-stage-wrapper">
+          <div class="studio-top-meta">
+            <span class="studio-live-badge"><span class="pulse-dot"></span> NOVAKENO HD</span>
+            <div class="studio-right-meta">
+              <button id="btn-toggle-zoom" class="studio-icon-btn" title="Toggle Zoom S-Tube">ZOOM CAM</button>
+              <span id="studio-round-pill" class="studio-round-pill">KENO KN839859</span>
+            </div>
+          </div>
+          <canvas id="keno-studio-canvas" width="1206" height="636"></canvas>
+          <div class="studio-overlay-hud">
+            <div id="countdown-ring" class="countdown-ring">
+              <span id="countdown-text">03:00</span>
+            </div>
+            <div id="studio-phase-pill" class="phase-pill">PLACE YOUR BETS</div>
+            <div class="live-result-card">
+              <div class="live-result-header">
+                <div>
+                  <div id="result-card-title" class="result-title">LAST GAME RESULT</div>
+                  <div id="result-card-total" class="result-total">TOTAL 0</div>
+                </div>
+                <div class="result-switch-dots">
+                  <button class="dot-btn active" id="dot-balls" title="20 Balls"></button>
+                  <button class="dot-btn" id="dot-top3" title="Top 3 Winnings"></button>
+                </div>
+              </div>
+              <div id="twenty-ball-box" class="twenty-ball-grid"></div>
+              <div id="top3-wins-box" class="top3-list hidden"></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="arena-status-banner" class="status-banner hidden"></div>
+
+        <!-- AUTO-SORTED ACTIVE SETS BY LUCK -->
+        <section id="active-sets-panel" class="keno-card hidden">
+          <div class="card-header-row">
+            <span class="gold-label" id="active-sets-title">★ MY ACTIVE SETS (0) • AUTO-SORTED BY LUCK</span>
+          </div>
+          <div id="active-sets-list" class="active-sets-list"></div>
+        </section>
+
+        <!-- SELECT NUMBERS -->
+        <section class="keno-card">
+          <div class="card-header-row">
+            <h2 class="section-title">SELECT NUMBERS</h2>
+            <button id="btn-open-slip-chip" class="slip-chip hidden">SLIP (0)</button>
+          </div>
+
+          <div class="controls-row">
+            <select id="bet-type-select" class="keno-select">
+              <option value="SYSTEM">SYSTEM BET</option>
+              <option value="ALL_IN">ALL TO BE DRAWN</option>
+              <option value="NONE_IN">ALL NOT TO BE DRAWN</option>
+            </select>
+          </div>
+
+          <div class="quick-actions-grid">
+            <button id="btn-quick-random" class="quick-tile">
+              <span id="badge-random-count" class="tile-badge">5</span>
+              <span class="tile-label">RANDOM</span>
+            </button>
+            <div class="quick-tile count-tile">
+              <select id="random-count-select" class="count-select" aria-label="Random pick count">
+                <option value="1">1</option><option value="2">2</option><option value="3">3</option>
+                <option value="4">4</option><option value="5" selected>5</option><option value="6">6</option>
+                <option value="7">7</option><option value="8">8</option><option value="9">9</option>
+                <option value="10">10</option>
+              </select>
+              <span class="tile-label">COUNT</span>
+            </div>
+            <button id="btn-quick-perimeter" class="quick-tile">
+              <span class="tile-icon">⊞</span>
+              <span class="tile-label">PERIMETER</span>
+            </button>
+            <button id="btn-quick-center" class="quick-tile">
+              <span class="tile-icon">✦</span>
+              <span class="tile-label">CENTER</span>
+            </button>
+          </div>
+
+          <div id="keno-grid-container" class="keno-grid-container"></div>
+
+          <div class="confirm-row">
+            <button id="btn-clear-board" class="keno-pill-btn dark">CLEAR</button>
+            <button id="btn-confirm-set" class="keno-pill-btn gold">CONFIRM (4)</button>
+          </div>
+        </section>
+
+        <!-- ADDITIONAL OUTCOMES: TABLE / ODDS / STATS -->
+        <section class="keno-card">
+          <div class="sub-tabs" id="outcome-tabs">
+            <button class="sub-tab active" data-outcome="table">TABLE</button>
+            <button class="sub-tab" data-outcome="odds">ODDS</button>
+            <button class="sub-tab" data-outcome="stats">STATS</button>
+          </div>
+          <div id="outcome-content"></div>
+        </section>
+
+        <!-- BOTTOM HISTORY: BET HISTORY / LAST RESULTS / LAST WINS -->
+        <section class="keno-card">
+          <div class="sub-tabs" id="history-tabs">
+            <button class="sub-tab active" data-history="bets">BET HISTORY</button>
+            <button class="sub-tab" data-history="results">LAST RESULTS</button>
+            <button class="sub-tab" data-history="wins">LAST WINS</button>
+          </div>
+          <div id="history-content"></div>
+        </section>
+      </main>
+
+      <!-- DASHBOARD VIEW -->
+      <main id="tab-dashboard" class="tab-content hidden">
+        <div class="glass-card profile-card">
+          <div class="profile-head">
+            <div>
+              <h2 id="dash-name" class="panel-heading">Nova Player</h2>
+              <p id="dash-email" class="panel-copy"></p>
+            </div>
+            <span id="dash-role-badge" class="role-badge">PRO PLAYER</span>
+          </div>
+          <div class="profile-actions">
+            <button id="btn-dash-promo" class="apple-pill-btn gold small">Redeem Promo</button>
+            <button id="btn-sign-out" class="apple-pill-btn coral small">Sign Out</button>
+          </div>
+        </div>
+
+        <div class="bento-grid">
+          <div class="glass-card bento-tile"><span class="tile-k">IQD Balance</span><strong id="dash-balance" class="mono">25,000 IQD</strong></div>
+          <div class="glass-card bento-tile"><span class="tile-k">Win Rate</span><strong id="dash-winrate" class="mono">0%</strong></div>
+          <div class="glass-card bento-tile"><span class="tile-k">Best Mult</span><strong id="dash-bestmult" class="mono">0.0x</strong></div>
+          <div class="glass-card bento-tile"><span class="tile-k">Net P/L</span><strong id="dash-net" class="mono">0 IQD</strong></div>
+        </div>
+
+        <div class="glass-card">
+          <h3 class="section-title">Ticket Ledger</h3>
+          <div id="dash-ledger" class="ledger-list"></div>
+        </div>
+      </main>
+
+      <!-- ADMIN PRO VIEW -->
+      <main id="tab-admin" class="tab-content hidden">
+        <div class="glass-card">
+          <h2 class="panel-heading">Admin Pro Command</h2>
+          <p class="panel-copy gold-label">Live Studio • Promo Codes • Player Economy</p>
+
+          <div class="admin-form">
+            <label class="field-label">Round Cycle Duration (30s - 300s): <span id="admin-dur-val">180s</span>
+              <input id="admin-duration-range" type="range" min="30" max="300" value="180" />
+            </label>
+            <label class="field-label">Pro Boost Multiplier
+              <select id="admin-boost-select" class="keno-select">
+                <option value="1">1.0x</option><option value="1.5">1.5x</option>
+                <option value="2">2.0x</option><option value="3">3.0x</option>
+              </select>
+            </label>
+            <button id="btn-admin-save-config" class="apple-pill-btn primary">Save Live Settings</button>
+          </div>
+        </div>
+
+        <div class="glass-card">
+          <h3 class="section-title">Create IQD Promo Code</h3>
+          <div class="admin-form">
+            <input id="admin-promo-code" type="text" placeholder="NOVAPRO" class="apple-input uppercase" />
+            <input id="admin-promo-reward" type="number" min="1000" max="5000000" value="5000" class="apple-input" />
+            <button id="btn-admin-create-promo" class="apple-pill-btn gold">Publish Promo Code</button>
+          </div>
+        </div>
+
+        <div class="glass-card">
+          <h3 class="section-title">Players</h3>
+          <div id="admin-users-list" class="ledger-list"></div>
+        </div>
+      </main>
+    </section>
+
+    <!-- BET SLIP MODAL -->
+    <div id="bet-slip-modal" class="modal-backdrop hidden">
+      <div class="bet-slip-sheet">
+        <div class="slip-header">
+          <h3 id="slip-title" class="gold-label">BET SLIP (0 SETS)</h3>
+          <button id="btn-close-slip" class="close-btn">✕</button>
+        </div>
+        <button id="btn-add-another-set" class="add-set-btn">+ ADD SELECTION (BUY ANOTHER SET)</button>
+        <div id="staged-drafts-list" class="staged-list"></div>
+
+        <div class="one-click-row">
+          <span>One-click Bet</span>
+          <input id="toggle-one-click" type="checkbox" />
+        </div>
+
+        <div class="stake-box">
+          <div class="stake-stepper">
+            <button id="btn-stake-minus" class="step-btn">−</button>
+            <div class="stake-center">
+              <strong id="slip-stake-display" class="mono">1,000 IQD</strong>
+              <small>(Min 1,000 - 1,850,000 IQD)</small>
+            </div>
+            <button id="btn-stake-plus" class="step-btn">+</button>
+          </div>
+          <div class="quick-stake-chips">
+            <button class="q-chip" data-add-stake="1000">+1K</button>
+            <button class="q-chip" data-add-stake="2000">+2K</button>
+            <button class="q-chip" data-add-stake="5000">+5K</button>
+            <button class="q-chip" data-add-stake="10000">+10K</button>
+          </div>
+          <div class="slip-footer">
+            <div>
+              <div id="slip-total-stake" class="muted-small">Total Stake: 1,000 IQD</div>
+              <div id="slip-max-win" class="emerald-small">Max Win: 0 IQD</div>
+            </div>
+            <button id="btn-place-all-bets" class="place-bet-btn">PLACE A BET</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- PROMO MODAL -->
+    <div id="promo-modal" class="modal-backdrop hidden">
+      <div class="promo-dialog glass-card">
+        <h3>Redeem Promo Code</h3>
+        <p class="panel-copy">Enter a NovaKeno promo code to claim bonus virtual IQD.</p>
+        <input id="promo-code-input" type="text" maxlength="24" placeholder="KENO5000" class="apple-input uppercase" />
+        <div id="promo-feedback" class="promo-feedback hidden"></div>
+        <div class="dialog-actions">
+          <button id="btn-close-promo" class="keno-pill-btn dark">Close</button>
+          <button id="btn-redeem-promo" class="keno-pill-btn gold">Redeem</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
