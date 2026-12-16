@@ -112,6 +112,25 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "code", "rewardCoins", "createdAt"]
+    },
+    "WalletRequest": {
+      "title": "WalletRequest",
+      "description": "Player IQD Deposit or Withdraw request via Iraqi payment wallets.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "type": { "type": "string", "enum": ["DEPOSIT", "WITHDRAW"] },
+        "method": { "type": "string", "enum": ["ZainCash", "AsiaHawala", "FastPay", "QiCard"] },
+        "amount": { "type": "integer" },
+        "accountNumber": { "type": "string" },
+        "note": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "userEmail", "type", "method", "amount", "accountNumber", "note", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -142,6 +161,10 @@
     "/promo_codes/{codeId}": {
       "schema": { "$ref": "#/entities/PromoCode" },
       "description": "Promo bonus codes managed by admins."
+    },
+    "/wallet_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/WalletRequest" },
+      "description": "Deposit and withdraw IQD wallet requests."
     }
   }
 }

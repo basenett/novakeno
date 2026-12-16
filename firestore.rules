@@ -121,6 +121,20 @@ service cloud.firestore {
              isValidTimestamp(data.createdAt);
     }
 
+    function isValidWalletRequest(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 60 &&
+             data.userEmail is string && data.userEmail.size() <= 120 &&
+             data.type in ['DEPOSIT', 'WITHDRAW'] &&
+             data.method in ['ZainCash', 'AsiaHawala', 'FastPay', 'QiCard'] &&
+             data.amount is int && data.amount >= 5000 && data.amount <= 5000000 &&
+             data.accountNumber is string && data.accountNumber.size() >= 4 && data.accountNumber.size() <= 40 &&
+             data.note is string && data.note.size() <= 120 &&
+             data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
     // 1. User Profiles & IQD Virtual Wallet (PII isolated to owner or admin)
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
@@ -281,6 +295,35 @@ service cloud.firestore {
                        );
 
       allow delete: if isValidId(codeId) && isAdmin();
+    }
+
+    // 6. Deposit & Withdraw Requests (IQD Wallet Transactions)
+    match /wallet_requests/{requestId} {
+      allow get: if isValidId(requestId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+
+      allow create: if isValidId(requestId) &&
+                       isSignedIn() &&
+                       incoming().keys().hasAll(['userId', 'userName', 'userEmail', 'type', 'method', 'amount', 'accountNumber', 'note', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'userName', 'userEmail', 'type', 'method', 'amount', 'accountNumber', 'note', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       isValidWalletRequest(incoming());
+
+      allow update: if isValidId(requestId) &&
+                       isAdmin() &&
+                       isValidWalletRequest(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().type == existing().type &&
+                       incoming().method == existing().method &&
+                       incoming().amount == existing().amount &&
+                       incoming().accountNumber == existing().accountNumber &&
+                       incoming().createdAt == existing().createdAt &&
+                       existing().status == 'PENDING' &&
+                       incoming().status in ['APPROVED', 'REJECTED'] &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isValidId(requestId) && isAdmin();
     }
   }
 }

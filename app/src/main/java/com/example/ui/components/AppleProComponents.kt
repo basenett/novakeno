@@ -72,17 +72,20 @@ fun AppleGlassCard(
     contentPadding: Dp = 18.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val variantColor = MaterialTheme.colorScheme.surfaceVariant
+    val outlineColor = MaterialTheme.colorScheme.outline
     val borderBrush = Brush.linearGradient(
         colors = listOf(
-            (accentGlow ?: Color.White).copy(alpha = 0.20f),
-            GlassBorder.copy(alpha = 0.55f),
-            Color.White.copy(alpha = 0.05f)
+            (accentGlow ?: outlineColor).copy(alpha = 0.28f),
+            outlineColor.copy(alpha = 0.55f),
+            outlineColor.copy(alpha = 0.14f)
         )
     )
     Surface(
         modifier = modifier.border(1.dp, borderBrush, RoundedCornerShape(24.dp)),
         shape = RoundedCornerShape(24.dp),
-        color = MidnightSurface.copy(alpha = 0.94f),
+        color = surfaceColor,
         tonalElevation = 4.dp
     ) {
         Column(
@@ -90,8 +93,8 @@ fun AppleGlassCard(
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            CardGlassHighlight.copy(alpha = 0.35f),
-                            MidnightSurface.copy(alpha = 0.96f)
+                            variantColor.copy(alpha = 0.38f),
+                            surfaceColor
                         )
                     )
                 )
@@ -204,8 +207,8 @@ fun AppleSecondaryPillButton(
         onClick = onClick,
         enabled = enabled,
         shape = RoundedCornerShape(50),
-        color = ElevatedGlass,
-        border = BorderStroke(1.dp, tint.copy(alpha = if (enabled) 0.42f else 0.15f)),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, tint.copy(alpha = if (enabled) 0.48f else 0.18f)),
         modifier = modifier
             .scale(scale)
             .minimumInteractiveComponentSize()
@@ -251,8 +254,8 @@ fun <T> AppleSegmentedControl(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(50),
-        color = ElevatedGlass,
-        border = BorderStroke(1.dp, GlassBorder)
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
     ) {
         BoxWithConstraints(
             modifier = Modifier
@@ -350,14 +353,14 @@ fun AppleProfitChart(
 ) {
     val lineColor = AppleCyan
     val positiveColor = AppleEmerald
-    val gridColor = GlassBorder.copy(alpha = 0.45f)
+    val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(150.dp)
             .clip(RoundedCornerShape(18.dp))
-            .background(ElevatedGlass.copy(alpha = 0.65f))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
             .padding(14.dp)
     ) {
         if (netValues.size < 2) {

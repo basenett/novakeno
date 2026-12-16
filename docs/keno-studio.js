@@ -22,22 +22,22 @@ function paletteForNumber(num) {
 }
 
 const TUBE_WAYPOINTS = [
-  [0.271, 0.500],
-  [0.271, 0.145],
-  [0.292, 0.140],
-  [0.545, 0.244],
-  [0.560, 0.268],
-  [0.560, 0.296],
-  [0.540, 0.318],
-  [0.415, 0.366],
-  [0.398, 0.394],
-  [0.398, 0.422],
-  [0.416, 0.452],
-  [0.542, 0.518],
-  [0.558, 0.546],
-  [0.558, 0.574],
-  [0.538, 0.594],
-  [0.392, 0.628]
+  [0.273, 0.500],
+  [0.273, 0.144],
+  [0.294, 0.144],
+  [0.542, 0.242],
+  [0.557, 0.258],
+  [0.557, 0.282],
+  [0.540, 0.298],
+  [0.416, 0.352],
+  [0.401, 0.368],
+  [0.401, 0.396],
+  [0.416, 0.414],
+  [0.540, 0.478],
+  [0.557, 0.494],
+  [0.557, 0.518],
+  [0.538, 0.536],
+  [0.392, 0.588]
 ];
 
 export class KenoStudioRenderer {
@@ -261,7 +261,7 @@ export class KenoStudioRenderer {
 
     // Arc-length S-tube stacking & flying ball
     const poly = this.buildArcPolyline(w, h);
-    const tubeBallR = 0.0072 * w;
+    const tubeBallR = 0.0074 * w;
     const spacing = tubeBallR * 2.04;
     const latestBall = this.revealedBalls[this.revealedBalls.length - 1];
     const settledCount = this.isDrawing && travelProgress < 0.94
@@ -289,7 +289,7 @@ export class KenoStudioRenderer {
 
     // Zoomed 2.1x PiP S-tube Inset
     if (this.isDrawing || this.zoomMode) {
-      const cropL = 0.390, cropT = 0.390, cropR = 0.582, cropB = 0.638;
+      const cropL = 0.386, cropT = 0.368, cropR = 0.582, cropB = 0.624;
       const pipL = 0.544 * w, pipT = 0.112 * h, pipW = 0.402 * w, pipH = 0.526 * h;
 
       ctx.save();
@@ -334,8 +334,8 @@ export class KenoStudioRenderer {
 
       if (latestBall != null && (!this.isDrawing || travelProgress >= 0.72)) {
         const sx = pipL + pipW * 0.22;
-        const sy = pipT + pipH * 0.56;
-        const sr = pipH * 0.145;
+        const sy = pipT + pipH * 0.515;
+        const sr = pipH * 0.135;
         ctx.fillStyle = 'rgba(0,0,0,0.55)';
         ctx.beginPath();
         ctx.arc(sx, sy + 5, sr * 1.08, 0, Math.PI * 2);
@@ -351,7 +351,7 @@ export class KenoStudioRenderer {
         ctx.textBaseline = 'middle';
         ctx.shadowColor = 'rgba(0,0,0,0.85)';
         ctx.shadowBlur = 6;
-        ctx.fillText(`TOTAL: ${sum}`, pipL + pipW * 0.36, pipT + pipH * 0.57);
+        ctx.fillText(`TOTAL: ${sum}`, pipL + pipW * 0.35, pipT + pipH * 0.52);
         ctx.shadowBlur = 0;
       }
 

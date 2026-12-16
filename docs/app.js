@@ -40,6 +40,9 @@ const FIRESTORE_DB_ID = 'ai-studio-android-novakeno-7555865c-4673-42f0-989a-4a93
 const BOOTSTRAP_ADMIN_EMAIL = 'rayanitawfiq@gmail.com';
 const MIN_STAKE_IQD = 1000;
 const MAX_STAKE_IQD = 1850000;
+const MIN_WALLET_IQD = 5000;
+const MAX_WALLET_IQD = 5000000;
+const DRAW_BALL_INTERVAL_MS = 2700;
 
 const SYSTEM_ODDS = {
   1: { 1: 3.8 },
@@ -63,13 +66,25 @@ const db = getFirestore(app, FIRESTORE_DB_ID);
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
+const roundNumbersCache = new Map(); // roundNumber -> number[20]
+const roundFetchInFlight = new Set();
+const settledRoundsDone = new Set();
+
 const state = {
   user: null,
   profile: null,
   isAdmin: false,
   tickets: [],
   rounds: [],
-  config: { roundDurationSeconds: 180, happyHourMultiplier: 1.0, autoDrawEnabled: true, maintenanceMode: false },
+  walletRequests: [],
+  adminWalletRequests: [],
+  config: {
+    roundDurationSeconds: 180,
+    happyHourMultiplier: 1.0,
+    autoDrawEnabled: true,
+    proModeBannerText: 'LIVE 3-MINUTE KENO STUDIO',
+    maintenanceMode: false
+  },
   globalRoundNumber: 839859,
   drawingRoundNumber: null,
   secondsRemaining: 180,
@@ -79,10 +94,14 @@ const state = {
   stake: 1000,
   stagedDrafts: [],
   oneClickBet: false,
+  isPlacingBet: false,
   isDrawing: false,
   revealedBalls: [],
   outcomeTab: 'table',
   historyTab: 'bets',
+  dashPage: 'overview',
+  depositMethod: 'ZainCash',
+  withdrawMethod: 'ZainCash',
   showTop3: false,
   zoomCam: false,
   pendingSignupName: null,
@@ -91,7 +110,14 @@ const state = {
 };
 
 let studioRenderer = null;
-let lastObservedRound = null;
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
 
 function formatIqd(amount) {
   return `${Number(amount || 0).toLocaleString('en-US')} IQD`;
@@ -125,6 +151,7 @@ function calcMultiplier(picksCount, hits, betType, boost = 1, finished = true) {
 
 function setBanner(msg) {
   const el = document.getElementById('arena-status-banner');
+  if (!el) return;
   if (!msg) {
     el.classList.add('hidden');
     el.textContent = '';
@@ -133,6 +160,443 @@ function setBanner(msg) {
     el.classList.remove('hidden');
   }
 }
+
+function setSlipError(msg) {
+  const el = document.getElementById('slip-error-msg');
+  if (!el) return;
+  if (!msg) {
+    el.classList.add('hidden');
+    el.textContent = '';
+  } else {
+    el.textContent = msg;
+    el.classList.remove('hidden');
+  }
+}
+
+// --- I18N (ENGLISH, KURDISH SORANI, KURDISH BADINI, ARABIC) & DARK/LIGHT THEME ---
+const I18N = {
+  en: {
+    dir: 'ltr',
+    shortLabel: 'EN',
+    darkLabel: 'Dark',
+    lightLabel: 'Light',
+    headlineHtml: 'Live Keno.<br />Every 3 minutes.',
+    subtitle: 'Pick your numbers and play live IQD draws.',
+    continueGoogle: 'Continue with Google',
+    newHereBonus: 'New here? Get 25,000 IQD bonus',
+    footerPrefix: '18+ · Play responsibly · ',
+    terms: 'Terms',
+    privacy: 'Privacy',
+    bonusTitle: 'Claim 25,000 IQD Bonus',
+    bonusCopy: 'New accounts receive 25,000 IQD automatically upon Google Sign-In.',
+    nicknamePlaceholder: 'Nickname (Optional)',
+    promoPlaceholder: 'Promo Code (Optional)',
+    termsTitle: 'Terms & Conditions',
+    privacyTitle: 'Privacy Policy',
+    termsBodyHtml: `
+      <h4>18+ Age Requirement</h4>
+      <p>NovaKeno is strictly forbidden for anyone under 18 years of age. Play responsibly.</p>
+      <h4>Real Keno Gameplay</h4>
+      <p>Place IQD wagers (1,000 to 1,850,000 IQD) and win IQD payouts in synchronized 3-minute studio rounds.</p>
+      <p style="color:#8e8e93">© 2026 NovaKeno. All Rights Reserved.</p>
+    `,
+    privacyBodyHtml: `
+      <h4>Google Identity</h4>
+      <p>NovaKeno authenticates solely via Google Sign-In and Firebase Authentication without storing passwords.</p>
+      <h4>Data Sync &amp; Protection</h4>
+      <p>Your profile, IQD balance, and ticket records are encrypted and synced in Cloud Firestore across Android and Web. Users under 18 are prohibited.</p>
+      <p style="color:#8e8e93">© 2026 NovaKeno. All Rights Reserved.</p>
+    `,
+    done: 'Done',
+    navArena: 'Live Keno',
+    navDashboard: 'Dashboard',
+    navAdmin: 'Admin Pro',
+    dashOverview: 'Overview',
+    dashDeposit: 'Deposit',
+    dashWithdraw: 'Withdraw',
+    dashPrefsTitle: 'Language & Theme',
+    dashRedeemPromo: 'Redeem Promo',
+    dashSignOut: 'Sign Out',
+    dashBalance: 'IQD Balance',
+    dashWinRate: 'Win Rate',
+    dashBestMult: 'Best Mult',
+    dashNet: 'Net P/L',
+    dashWalletHistoryTitle: 'Recent Deposit & Withdraw',
+    dashLedgerTitle: 'Ticket Ledger',
+    depositTitle: 'Deposit IQD',
+    depositCopy: 'Select a payment method, enter the IQD amount (5,000 – 5,000,000 IQD), and submit your transfer details.',
+    depositBalLabel: 'Current Balance',
+    depositAmtLabel: 'Amount (IQD)',
+    depositAcctLabel: 'Sender Phone / Wallet Number',
+    depositNoteLabel: 'Transfer Reference (Optional)',
+    depositSubmitBtn: 'Submit Deposit Request',
+    depositHistoryTitle: 'Deposit History',
+    withdrawTitle: 'Withdraw IQD',
+    withdrawCopy: 'Request a fast IQD payout to your wallet (min 5,000 IQD). Funds are reserved immediately while pending review.',
+    withdrawBalLabel: 'Available to Withdraw',
+    withdrawAmtLabel: 'Withdraw Amount (IQD)',
+    withdrawAcctLabel: 'Recipient Wallet / Phone Number',
+    withdrawNoteLabel: 'Note (Optional)',
+    withdrawSubmitBtn: 'Request Withdrawal',
+    withdrawHistoryTitle: 'Withdrawal History',
+    backBtn: '← Back'
+  },
+  ckb: {
+    dir: 'rtl',
+    shortLabel: 'سۆرانی',
+    darkLabel: 'تاریک',
+    lightLabel: 'ڕووناک',
+    headlineHtml: 'کینۆی ڕاستەوخۆ.<br />هەر ٣ خولەک جارێک.',
+    subtitle: 'ژمارەکانت هەڵبژێرە و یاری ڕاکێشانی ڕاستەوخۆی دینار بکە.',
+    continueGoogle: 'بەردەوامبە لەگەڵ گووگڵ',
+    newHereBonus: 'نوێیت لێرە؟ بۆنەسی ٢٥,٠٠٠ دینار وەربگرە',
+    footerPrefix: '١٨+ · بەرپرسانە یاری بکە · ',
+    terms: 'مەرجەکان',
+    privacy: 'نهێنی',
+    bonusTitle: 'بۆنەسی ٢٥,٠٠٠ دینار وەربگرە',
+    bonusCopy: 'هەژمارە نوێیەکان لەگەڵ چوونەژوورەوە بە گووگڵ ڕاستەوخۆ ٢٥,٠٠٠ دینار وەردەگرن.',
+    nicknamePlaceholder: 'نازناو (ئارەزوومەندانە)',
+    promoPlaceholder: 'کۆدی پرۆمۆ (ئارەزوومەندانە)',
+    termsTitle: 'مەرج و ڕێساکان',
+    privacyTitle: 'سیاسەتی نهێنی',
+    termsBodyHtml: `
+      <h4>مەرجی تەمەنی ١٨+</h4>
+      <p>بەکارهێنانی NovaKeno بە تەواوی قەدەغەیە بۆ کەسانی خوار تەمەنی ١٨ ساڵ. بەرپرسانە یاری بکە.</p>
+      <h4>یاری ڕاستەقینەی کینۆ</h4>
+      <p>بە دیناری عێراقی (١,٠٠٠ تا ١,٨٥٠,٠٠٠ دینار) گرەو بکە و لە گەڕە ٣ خولەکییە هاوکاتەکاندا ببەرەوە.</p>
+      <p style="color:#8e8e93">© ٢٠٢٦ NovaKeno. هەموو مافەکان پارێزراون.</p>
+    `,
+    privacyBodyHtml: `
+      <h4>ناسنامەی گووگڵ</h4>
+      <p>NovaKeno تەنها لە ڕێگەی Google Sign-In و Firebase Authentication کاردەکات و هیچ وشەی نهێنییەک هەڵناگرێت.</p>
+      <h4>هاوکاتکردن و پاراستنی زانیاری</h4>
+      <p>پرۆفایل، باڵانسی دینار و بلیتەکانت لە Cloud Firestore پارێزراون لە نێوان ئەندرۆید و وێبدا. خوار ١٨ ساڵ قەدەغەیە.</p>
+      <p style="color:#8e8e93">© ٢٠٢٦ NovaKeno. هەموو مافەکان پارێزراون.</p>
+    `,
+    done: 'تەواو',
+    navArena: 'کینۆی ڕاستەوخۆ',
+    navDashboard: 'داشبۆرد',
+    navAdmin: 'ئەدمین پرۆ',
+    dashOverview: 'گشتی',
+    dashDeposit: 'پارەدانان (Deposit)',
+    dashWithdraw: 'ڕاکێشان (Withdraw)',
+    dashPrefsTitle: 'زمان و ڕووکار',
+    dashRedeemPromo: 'کۆدی پرۆمۆ',
+    dashSignOut: 'دەرچوون',
+    dashBalance: 'باڵانسی دینار',
+    dashWinRate: 'ڕێژەی بردنەوە',
+    dashBestMult: 'باشترین لێکدان',
+    dashNet: 'قازانج / زیان',
+    dashWalletHistoryTitle: 'دوایین پارەدانان و ڕاکێشانەکان',
+    dashLedgerTitle: 'تۆماری بلیتەکان',
+    depositTitle: 'پارەدانان (Deposit IQD)',
+    depositCopy: 'ڕێگای پارەدان هەڵبژێرە، بڕی دینار بنووسە (٥,٠٠٠ – ٥,٠٠٠,٠٠٠ دینار) و زانیاری ناردنەکە بنێرە.',
+    depositBalLabel: 'باڵانسی ئێستا',
+    depositAmtLabel: 'بڕ (دینار)',
+    depositAcctLabel: 'ژمارەی مۆبایل / جزدانەکەت',
+    depositNoteLabel: 'کۆدی گواستنەوە (ئارەزوومەندانە)',
+    depositSubmitBtn: 'ناردنی داواکاری پارەدانان',
+    depositHistoryTitle: 'مێژووی پارەدانان',
+    withdrawTitle: 'ڕاکێشانی پارە (Withdraw IQD)',
+    withdrawCopy: 'داوای ڕاکێشانی خێرای دینار بکە بۆ جزدانەکەت (کەمترین ٥,٠٠٠ دینار). بڕەکە تەرخان دەکرێت تا پەسەند دەکرێت.',
+    withdrawBalLabel: 'بەردەست بۆ ڕاکێشان',
+    withdrawAmtLabel: 'بڕی ڕاکێشان (دینار)',
+    withdrawAcctLabel: 'ژمارەی مۆبایل / جزدانی وەرگر',
+    withdrawNoteLabel: 'تێبینی (ئارەزوومەندانە)',
+    withdrawSubmitBtn: 'ناردنی داواکاری ڕاکێشان',
+    withdrawHistoryTitle: 'مێژووی ڕاکێشان',
+    backBtn: '→ گەڕانەوە'
+  },
+  kmr: {
+    dir: 'rtl',
+    shortLabel: 'بادینی',
+    darkLabel: 'تاری',
+    lightLabel: 'ڕوناهی',
+    headlineHtml: 'کینۆیا لایڤ.<br />هەر ٣ خولەکان.',
+    subtitle: 'ژمارێن خو هەلبژێرە و یاریا دیناری ب شێوەیێ لایڤ بکە.',
+    continueGoogle: 'دگەل گۆگڵ بەردەوام بە',
+    newHereBonus: 'تۆ ل ڤێرێ نوی ی؟ دیاریا ٢٥,٠٠٠ دینار وەربگرە',
+    footerPrefix: '١٨+ · بەرپرسانە یاری بکە · ',
+    terms: 'مەرج',
+    privacy: 'نهێنی',
+    bonusTitle: 'دیاریا ٢٥,٠٠٠ دینار وەربگرە',
+    bonusCopy: 'هەژمارێن نوی دگەل چوونا ژوور ب گۆگڵ ئێکسەر ٢٥,٠٠٠ دیناران وەردگرن.',
+    nicknamePlaceholder: 'نازناڤ (ب دڵێ تە)',
+    promoPlaceholder: 'کۆدێ پرۆمۆ (ب دڵێ تە)',
+    termsTitle: 'مەرج و یاسا',
+    privacyTitle: 'پاراستنا نهێنیان',
+    termsBodyHtml: `
+      <h4>مەرجێ ژییێ ١٨+</h4>
+      <p>بکارئینانا NovaKeno بۆ کەسێن ژ ١٨ سالیێ کێمتر ب تەمامی قەدەغەیە. بەرپرسانە یاری بکە.</p>
+      <h4>یاریا کینۆیا دروست</h4>
+      <p>ب دینارێ عێراقی (١,٠٠٠ هەتا ١,٨٥٠,٠٠٠ دینار) یاریێ بکە د گەڕێن ٣ خولەکی یێن لایڤ دا.</p>
+      <p style="color:#8e8e93">© ٢٠٢٦ NovaKeno. هەمی ماف پاراستینە.</p>
+    `,
+    privacyBodyHtml: `
+      <h4>ناسناما گۆگڵ</h4>
+      <p>NovaKeno ب تنێ ب ڕێکا Google Sign-In و Firebase Authentication تە داخل دکەت بێی هەلگرتنا پەیڤا نهێنی.</p>
+      <h4>پاراستنا زانیاریان</h4>
+      <p>پرۆفایل، پارێ دیناری و تۆمارا سێتێن تە د Cloud Firestore دا ل سەر ئەندرۆید و وێبسایتی دهێنە پاراستن. ژ ١٨ سالیێ کێمتر قەدەغەیە.</p>
+      <p style="color:#8e8e93">© ٢٠٢٦ NovaKeno. هەمی ماف پاراستینە.</p>
+    `,
+    done: 'باشە',
+    navArena: 'کینۆیا لایڤ',
+    navDashboard: 'داشبۆرد',
+    navAdmin: 'ئەدمین پرۆ',
+    dashOverview: 'گشتی',
+    dashDeposit: 'پارەدانان (Deposit)',
+    dashWithdraw: 'ڕاکێشان (Withdraw)',
+    dashPrefsTitle: 'زمان و شێوە',
+    dashRedeemPromo: 'کۆدێ پرۆمۆ',
+    dashSignOut: 'دەرکەتن',
+    dashBalance: 'باڵانسێ دینار',
+    dashWinRate: 'ڕێژا بردنێ',
+    dashBestMult: 'باشترین زێدەبوون',
+    dashNet: 'قازانج / زیان',
+    dashWalletHistoryTitle: 'دوایین پارەدانان و ڕاکێشان',
+    dashLedgerTitle: 'تۆمارا سێتێن من',
+    depositTitle: 'پارەدانان (Deposit IQD)',
+    depositCopy: 'ڕێکا پارەدانێ هەلبژێرە، بڕێ دینار بنڤیسە (٥,٠٠٠ – ٥,٠٠٠,٠٠٠ دینار) و زانیاریان بنێرە.',
+    depositBalLabel: 'باڵانسێ نوکە',
+    depositAmtLabel: 'بڕ (دینار)',
+    depositAcctLabel: 'ژمارا مۆبایل / جزدانێ تە',
+    depositNoteLabel: 'کۆدێ حەواڵێ (ب دڵێ تە)',
+    depositSubmitBtn: 'ناردنا داخوازا پارەدانانێ',
+    depositHistoryTitle: 'تۆمارا پارەدانانێ',
+    withdrawTitle: 'ڕاکێشانا پارەی (Withdraw IQD)',
+    withdrawCopy: 'داخوازا ڕاکێشانا بلەز یا دیناری بکە بۆ جزدانێ خو (کێمترین ٥,٠٠٠ دینار).',
+    withdrawBalLabel: 'بەردەست بۆ ڕاکێشانێ',
+    withdrawAmtLabel: 'بڕێ ڕاکێشانێ (دینار)',
+    withdrawAcctLabel: 'ژمارا مۆبایل / جزدانێ وەرگری',
+    withdrawNoteLabel: 'تێبینی (ب دڵێ تە)',
+    withdrawSubmitBtn: 'ناردنا داخوازا ڕاکێشانێ',
+    withdrawHistoryTitle: 'تۆمارا ڕاکێشانێ',
+    backBtn: '→ زڤڕین'
+  },
+  ar: {
+    dir: 'rtl',
+    shortLabel: 'عربي',
+    darkLabel: 'داكن',
+    lightLabel: 'فاتح',
+    headlineHtml: 'كينو مباشر.<br />كل ٣ دقائق.',
+    subtitle: 'اختر أرقامك والعب سحوبات الدينار المباشرة.',
+    continueGoogle: 'المتابعة باستخدام جوجل',
+    newHereBonus: 'جديد هنا؟ احصل على مكافأة ٢٥,٠٠٠ دينار',
+    footerPrefix: '١٨+ · العب بمسؤولية · ',
+    terms: 'الشروط',
+    privacy: 'الخصوصية',
+    bonusTitle: 'احصل على مكافأة ٢٥,٠٠٠ دينار',
+    bonusCopy: 'تحصل الحسابات الجديدة على ٢٥,٠٠٠ دينار تلقائياً عند تسجيل الدخول عبر جوجل.',
+    nicknamePlaceholder: 'الاسم المستعار (اختياري)',
+    promoPlaceholder: 'رمز الترويج (اختياري)',
+    termsTitle: 'الشروط والأحكام',
+    privacyTitle: 'سياسة الخصوصية',
+    termsBodyHtml: `
+      <h4>شرط العمر ١٨+</h4>
+      <p>يُمنع منعاً باتاً استخدام NovaKeno لمن هم دون سن ١٨ عاماً. العب بمسؤولية.</p>
+      <h4>لعبة كينو حقيقية</h4>
+      <p>راهن بالدينار العراقي (من ١,٠٠٠ إلى ١,٨٥٠,٠٠٠ دينار) واربح في جولات متزامنة كل ٣ دقائق.</p>
+      <p style="color:#8e8e93">© ٢٠٢٦ NovaKeno. جميع الحقوق محفوظة.</p>
+    `,
+    privacyBodyHtml: `
+      <h4>هوية جوجل</h4>
+      <p>يعتمد NovaKeno على تسجيل الدخول عبر جوجل وFirebase Authentication دون حفظ أي كلمات مرور.</p>
+      <h4>مزامنة وحماية البيانات</h4>
+      <p>تتم مزامنة ملفك ورصيدك بالدينار وتذاكرك بأمان عبر Cloud Firestore على أندرويد والويب. يُحظر الاستخدام لمن هم دون ١٨ عاماً.</p>
+      <p style="color:#8e8e93">© ٢٠٢٦ NovaKeno. جميع الحقوق محفوظة.</p>
+    `,
+    done: 'تم',
+    navArena: 'كينو مباشر',
+    navDashboard: 'لوحة التحكم',
+    navAdmin: 'الإدارة',
+    dashOverview: 'نظرة عامة',
+    dashDeposit: 'إيداع',
+    dashWithdraw: 'سحب',
+    dashPrefsTitle: 'اللغة والمظهر',
+    dashRedeemPromo: 'تفعيل رمز',
+    dashSignOut: 'تسجيل الخروج',
+    dashBalance: 'الرصيد بالدينار',
+    dashWinRate: 'نسبة الفوز',
+    dashBestMult: 'أعلى مضاعف',
+    dashNet: 'صافي الربح/الخسارة',
+    dashWalletHistoryTitle: 'أحدث عمليات الإيداع والسحب',
+    dashLedgerTitle: 'سجل التذاكر',
+    depositTitle: 'إيداع دينار عراقي',
+    depositCopy: 'اختر طريقة الدفع، وأدخل المبلغ بالدينار (٥,٠٠٠ – ٥,٠٠٠,٠٠٠ د.ع)، وأرسل تفاصيل التحويل.',
+    depositBalLabel: 'الرصيد الحالي',
+    depositAmtLabel: 'المبلغ (د.ع)',
+    depositAcctLabel: 'رقم الهاتف / المحفظة المرسلة',
+    depositNoteLabel: 'رقم الحوالة / الملاحظة (اختياري)',
+    depositSubmitBtn: 'إرسال طلب الإيداع',
+    depositHistoryTitle: 'سجل الإيداعات',
+    withdrawTitle: 'سحب دينار عراقي',
+    withdrawCopy: 'اطلب سحباً سريعاً إلى محفظتك (الحد الأدنى ٥,٠٠٠ د.ع). يتم حجز المبلغ فورياً لحين المراجعة.',
+    withdrawBalLabel: 'المتاح للسحب',
+    withdrawAmtLabel: 'مبلغ السحب (د.ع)',
+    withdrawAcctLabel: 'رقم الهاتف / المحفظة المستلمة',
+    withdrawNoteLabel: 'ملاحظة (اختياري)',
+    withdrawSubmitBtn: 'إرسال طلب السحب',
+    withdrawHistoryTitle: 'سجل السحوبات',
+    backBtn: '→ رجوع'
+  }
+};
+
+let currentLang = (() => {
+  try {
+    const saved = localStorage.getItem('novakeno_lang');
+    return saved && I18N[saved] ? saved : 'en';
+  } catch (_) {
+    return 'en';
+  }
+})();
+
+let currentTheme = (() => {
+  try {
+    const saved = localStorage.getItem('novakeno_theme');
+    return saved === 'light' ? 'light' : 'dark';
+  } catch (_) {
+    return 'dark';
+  }
+})();
+
+function applyTheme(theme) {
+  currentTheme = theme === 'light' ? 'light' : 'dark';
+  document.body.classList.toggle('light-mode', currentTheme === 'light');
+  try { localStorage.setItem('novakeno_theme', currentTheme); } catch (_) {}
+
+  const t = I18N[currentLang] || I18N.en;
+  const iconChar = currentTheme === 'dark' ? '☀' : '☾';
+  const targetLabel = currentTheme === 'dark' ? t.lightLabel : t.darkLabel;
+
+  const iconEl = document.getElementById('theme-toggle-icon');
+  const labelEl = document.getElementById('theme-toggle-label');
+  if (iconEl) iconEl.textContent = iconChar;
+  if (labelEl) labelEl.textContent = targetLabel;
+
+  const dIcon = document.getElementById('dash-theme-icon');
+  const dLabel = document.getElementById('dash-theme-label');
+  if (dIcon) dIcon.textContent = iconChar;
+  if (dLabel) dLabel.textContent = targetLabel;
+}
+
+function applyLanguage(lang) {
+  currentLang = I18N[lang] ? lang : 'en';
+  const t = I18N[currentLang];
+  try { localStorage.setItem('novakeno_lang', currentLang); } catch (_) {}
+
+  document.documentElement.dir = t.dir;
+  document.documentElement.lang = currentLang;
+
+  const setText = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = val;
+  };
+  const headlineEl = document.getElementById('ios-headline');
+  if (headlineEl) headlineEl.innerHTML = t.headlineHtml;
+  setText('ios-subtitle', t.subtitle);
+  setText('google-btn-text', t.continueGoogle);
+  setText('btn-new-here-bonus', t.newHereBonus);
+  setText('footer-age-prefix', t.footerPrefix);
+  setText('btn-open-terms', t.terms);
+  setText('btn-open-privacy', t.privacy);
+  setText('lang-short-label', t.shortLabel);
+  setText('bonus-modal-title', t.bonusTitle);
+  setText('bonus-modal-copy', t.bonusCopy);
+  setText('btn-google-signup', t.continueGoogle);
+  setText('btn-accept-legal', t.done);
+
+  const nickInput = document.getElementById('signup-nickname');
+  if (nickInput) nickInput.placeholder = t.nicknamePlaceholder;
+  const promoInput = document.getElementById('signup-promo');
+  if (promoInput) promoInput.placeholder = t.promoPlaceholder;
+
+  const navArena = document.querySelector('[data-nav="arena"]');
+  const navDash = document.querySelector('[data-nav="dashboard"]');
+  const navAdmin = document.getElementById('nav-tab-admin');
+  if (navArena) navArena.textContent = t.navArena;
+  if (navDash) navDash.textContent = t.navDashboard;
+  if (navAdmin) navAdmin.textContent = t.navAdmin;
+
+  // Dashboard & Deposit/Withdraw localization
+  setText('dash-nav-overview', t.dashOverview);
+  setText('dash-nav-deposit', t.dashDeposit);
+  setText('dash-nav-withdraw', t.dashWithdraw);
+  setText('btn-open-deposit-page', `+ ${t.dashDeposit}`);
+  setText('btn-open-withdraw-page', t.dashWithdraw);
+  setText('btn-dash-promo', t.dashRedeemPromo);
+  setText('btn-sign-out', t.dashSignOut);
+  setText('dash-prefs-title', t.dashPrefsTitle);
+  setText('dash-lbl-balance', t.dashBalance);
+  setText('dash-lbl-winrate', t.dashWinRate);
+  setText('dash-lbl-bestmult', t.dashBestMult);
+  setText('dash-lbl-net', t.dashNet);
+  setText('dash-wallet-history-title', t.dashWalletHistoryTitle);
+  setText('dash-ledger-title', t.dashLedgerTitle);
+
+  setText('deposit-page-title', t.depositTitle);
+  setText('deposit-page-copy', t.depositCopy);
+  setText('deposit-bal-label', t.depositBalLabel);
+  setText('deposit-amt-label', t.depositAmtLabel);
+  setText('deposit-acct-label', t.depositAcctLabel);
+  setText('deposit-note-label', t.depositNoteLabel);
+  setText('btn-submit-deposit', t.depositSubmitBtn);
+  setText('deposit-history-title', t.depositHistoryTitle);
+  setText('btn-deposit-back', t.backBtn);
+
+  setText('withdraw-page-title', t.withdrawTitle);
+  setText('withdraw-page-copy', t.withdrawCopy);
+  setText('withdraw-bal-label', t.withdrawBalLabel);
+  setText('withdraw-amt-label', t.withdrawAmtLabel);
+  setText('withdraw-acct-label', t.withdrawAcctLabel);
+  setText('withdraw-note-label', t.withdrawNoteLabel);
+  setText('btn-submit-withdraw', t.withdrawSubmitBtn);
+  setText('withdraw-history-title', t.withdrawHistoryTitle);
+  setText('btn-withdraw-back', t.backBtn);
+
+  document.querySelectorAll('.ios-lang-option, .dash-lang-chip').forEach((opt) => {
+    opt.classList.toggle('active', opt.dataset.lang === currentLang);
+  });
+
+  applyTheme(currentTheme);
+}
+
+const langToggleBtn = document.getElementById('btn-lang-toggle');
+const langMenu = document.getElementById('lang-menu');
+langToggleBtn?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const isOpen = !langMenu?.classList.contains('hidden');
+  langMenu?.classList.toggle('hidden', isOpen);
+  langToggleBtn.setAttribute('aria-expanded', String(!isOpen));
+});
+
+document.querySelectorAll('.ios-lang-option').forEach((btn) => {
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    applyLanguage(btn.dataset.lang);
+    langMenu?.classList.add('hidden');
+    langToggleBtn?.setAttribute('aria-expanded', 'false');
+  });
+});
+
+document.querySelectorAll('.dash-lang-chip').forEach((btn) => {
+  btn.addEventListener('click', () => applyLanguage(btn.dataset.lang));
+});
+
+document.addEventListener('click', () => {
+  if (langMenu && !langMenu.classList.contains('hidden')) {
+    langMenu.classList.add('hidden');
+    langToggleBtn?.setAttribute('aria-expanded', 'false');
+  }
+});
+
+document.getElementById('btn-theme-toggle')?.addEventListener('click', () => {
+  applyTheme(currentTheme === 'dark' ? 'light' : 'dark');
+});
+document.getElementById('btn-dash-theme-toggle')?.addEventListener('click', () => {
+  applyTheme(currentTheme === 'dark' ? 'light' : 'dark');
+});
+
+applyLanguage(currentLang);
 
 // --- MINIMAL AUTH FLOW & MODALS ---
 function formatAuthError(err) {
@@ -216,24 +680,13 @@ function openLegalModal(type) {
   const bodyEl = document.getElementById('legal-modal-body');
   if (!modal || !titleEl || !bodyEl) return;
 
+  const t = I18N[currentLang] || I18N.en;
   if (type === 'terms') {
-    titleEl.textContent = 'Terms & Conditions';
-    bodyEl.innerHTML = `
-      <h4>18+ Age Requirement</h4>
-      <p>NovaKeno is strictly forbidden for anyone under 18 years of age. Play responsibly.</p>
-      <h4>Real Keno Gameplay</h4>
-      <p>Place IQD wagers (1,000 to 1,850,000 IQD) and win IQD payouts in synchronized 3-minute studio rounds.</p>
-      <p style="color:#8e8e93">© 2026 NovaKeno. All Rights Reserved.</p>
-    `;
+    titleEl.textContent = t.termsTitle;
+    bodyEl.innerHTML = t.termsBodyHtml;
   } else {
-    titleEl.textContent = 'Privacy Policy';
-    bodyEl.innerHTML = `
-      <h4>Google Identity</h4>
-      <p>NovaKeno authenticates solely via Google Sign-In and Firebase Authentication without storing passwords.</p>
-      <h4>Data Sync &amp; Protection</h4>
-      <p>Your profile, IQD balance, and ticket records are encrypted and synced in Cloud Firestore across Android and Web. Users under 18 are prohibited.</p>
-      <p style="color:#8e8e93">© 2026 NovaKeno. All Rights Reserved.</p>
-    `;
+    titleEl.textContent = t.privacyTitle;
+    bodyEl.innerHTML = t.privacyBodyHtml;
   }
   modal.classList.remove('hidden');
 }
@@ -247,6 +700,10 @@ onAuthStateChanged(auth, async (user) => {
   state.unsubs.forEach((u) => u());
   state.unsubs = [];
   state.user = user;
+  state.profile = null;
+  state.isDrawing = false;
+  state.drawingRoundNumber = null;
+  state.revealedBalls = [];
 
   const authView = document.getElementById('auth-view');
   const shellView = document.getElementById('shell-view');
@@ -266,38 +723,53 @@ onAuthStateChanged(auth, async (user) => {
 
   await ensureUserProfile(user);
   attachListeners(user);
+  syncLiveClockTick();
 });
 
 async function ensureUserProfile(user) {
   const ref = doc(db, 'users', user.uid);
-  const snap = await getDoc(ref);
-  const isBootAdmin = (user.email || '').toLowerCase() === BOOTSTRAP_ADMIN_EMAIL;
-  if (!snap.exists()) {
-    await setDoc(ref, {
-      userId: user.uid,
-      displayName: state.pendingSignupName || user.displayName || 'Nova Player',
-      email: user.email || '',
-      avatarUrl: user.photoURL || null,
-      role: isBootAdmin ? 'admin' : 'player',
-      status: 'active',
-      balance: 25000,
-      totalWagered: 0,
-      totalWon: 0,
-      gamesPlayed: 0,
-      gamesWon: 0,
-      bestMultiplier: 0,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp()
-    });
+  const cleanEmail = (user.email || '').trim().slice(0, 120);
+  const cleanName = (state.pendingSignupName || user.displayName || 'Nova Player').trim().slice(0, 50) || 'Nova Player';
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      const payload = {
+        userId: user.uid,
+        displayName: cleanName,
+        email: cleanEmail,
+        role: 'player', // Required by firestore.rules on initial create!
+        status: 'active',
+        balance: 25000,
+        totalWagered: 0,
+        totalWon: 0,
+        gamesPlayed: 0,
+        gamesWon: 0,
+        bestMultiplier: 0,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      };
+      if (user.photoURL) payload.avatarUrl = String(user.photoURL).slice(0, 500);
+      await setDoc(ref, payload);
+      state.profile = { ...payload, balance: 25000 };
+    } else {
+      state.profile = snap.data();
+    }
+  } catch (err) {
+    setBanner(err?.message || 'Profile sync error');
   }
+
+  const isBootAdmin = cleanEmail.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL && user.emailVerified;
   if (isBootAdmin) {
     state.isAdmin = true;
-    await setDoc(doc(db, 'admin_users', user.uid), {
-      userId: user.uid,
-      email: user.email || '',
+    document.getElementById('nav-tab-admin')?.classList.remove('hidden');
+    setDoc(doc(db, 'admins', user.uid), {
+      uid: user.uid,
+      email: cleanEmail,
+      grantedBy: user.uid,
       createdAt: serverTimestamp()
-    }, { merge: true }).catch(() => {});
+    }).catch(() => {});
   }
+
   if (state.pendingPromoCode) {
     const code = state.pendingPromoCode;
     state.pendingPromoCode = null;
@@ -309,9 +781,12 @@ async function ensureUserProfile(user) {
 }
 
 async function redeemPromoInternal(uid, code) {
-  const pRef = doc(db, 'promo_codes', code);
-  const rRef = doc(db, 'promo_codes', code, 'redemptions', uid);
+  const cleanCode = code.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  if (cleanCode.length < 3) throw new Error('Promo code must be 3–24 characters');
+  const pRef = doc(db, 'promo_codes', cleanCode);
+  const rRef = doc(db, 'users', uid, 'redeemed_promos', cleanCode);
   const uRef = doc(db, 'users', uid);
+
   return runTransaction(db, async (tx) => {
     const pSnap = await tx.get(pRef);
     if (!pSnap.exists() || !pSnap.data().active) throw new Error('Invalid or inactive promo code');
@@ -320,7 +795,9 @@ async function redeemPromoInternal(uid, code) {
     const pData = pSnap.data();
     if (pData.usedCount >= pData.maxUses) throw new Error('Promo usage limit reached');
     const uSnap = await tx.get(uRef);
-    tx.set(rRef, { userId: uid, code, rewardCoins: pData.rewardCoins, createdAt: serverTimestamp() });
+    if (!uSnap.exists()) throw new Error('Player profile not loaded');
+
+    tx.set(rRef, { userId: uid, code: cleanCode, rewardCoins: pData.rewardCoins, createdAt: serverTimestamp() });
     tx.update(pRef, { usedCount: pData.usedCount + 1, updatedAt: serverTimestamp() });
     tx.update(uRef, { balance: (uSnap.data().balance || 0) + pData.rewardCoins, updatedAt: serverTimestamp() });
     return pData.rewardCoins;
@@ -332,35 +809,58 @@ function attachListeners(user) {
     onSnapshot(doc(db, 'users', user.uid), (snap) => {
       if (snap.exists()) {
         state.profile = snap.data();
-        state.isAdmin = state.profile.role === 'admin' || (user.email || '').toLowerCase() === BOOTSTRAP_ADMIN_EMAIL;
-        document.getElementById('nav-tab-admin').classList.toggle('hidden', !state.isAdmin);
+        const isBoot = (user.email || '').toLowerCase() === BOOTSTRAP_ADMIN_EMAIL && user.emailVerified;
+        state.isAdmin = state.profile.role === 'admin' || isBoot;
+        document.getElementById('nav-tab-admin')?.classList.toggle('hidden', !state.isAdmin);
         renderAll();
       }
-    })
+    }, (err) => setBanner(err?.message || 'Profile listener error'))
   );
 
+  // Synced 1:1 with firestore.rules -> /users/{userId}/tickets/{ticketId}
   state.unsubs.push(
     onSnapshot(
-      query(collection(db, 'keno_tickets'), where('userId', '==', user.uid), orderBy('createdAt', 'desc'), limit(50)),
+      query(collection(db, 'users', user.uid, 'tickets'), orderBy('createdAt', 'desc'), limit(60)),
       (snap) => {
         state.tickets = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
         renderAll();
-      }
+      },
+      (err) => setBanner(err?.message || 'Tickets listener error')
+    )
+  );
+
+  // Player Deposit & Withdraw requests (query matches rule: resource.data.userId == request.auth.uid)
+  state.unsubs.push(
+    onSnapshot(
+      query(collection(db, 'wallet_requests'), where('userId', '==', user.uid), limit(30)),
+      (snap) => {
+        state.walletRequests = snap.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
+        renderDashboard();
+      },
+      () => {}
     )
   );
 
   state.unsubs.push(
     onSnapshot(
-      query(collection(db, 'keno_rounds'), orderBy('roundNumber', 'desc'), limit(15)),
+      query(collection(db, 'keno_rounds'), orderBy('roundNumber', 'desc'), limit(20)),
       (snap) => {
         state.rounds = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        state.rounds.forEach((r) => {
+          if (Array.isArray(r.drawnNumbers) && r.drawnNumbers.length === 20) {
+            roundNumbersCache.set(Number(r.roundNumber), r.drawnNumbers);
+          }
+        });
         renderAll();
       }
     )
   );
 
+  // Synced 1:1 with firestore.rules -> /game_config/live_settings
   state.unsubs.push(
-    onSnapshot(doc(db, 'app_config', 'live_settings'), (snap) => {
+    onSnapshot(doc(db, 'game_config', 'live_settings'), (snap) => {
       if (snap.exists()) {
         state.config = { ...state.config, ...snap.data() };
         renderAll();
@@ -368,21 +868,23 @@ function attachListeners(user) {
     })
   );
 
-  if ((user.email || '').toLowerCase() === BOOTSTRAP_ADMIN_EMAIL) {
+  const isBootAdmin = (user.email || '').toLowerCase() === BOOTSTRAP_ADMIN_EMAIL && user.emailVerified;
+  if (isBootAdmin) {
     state.unsubs.push(
       onSnapshot(query(collection(db, 'users'), limit(50)), (snap) => {
         const listEl = document.getElementById('admin-users-list');
+        if (!listEl) return;
         listEl.innerHTML = snap.docs.map((d) => {
           const u = d.data();
           return `
             <div class="ledger-card">
               <div class="card-header-row">
-                <strong>${u.displayName || 'Player'}</strong>
+                <strong>${escapeHtml(u.displayName || 'Player')}</strong>
                 <span class="gold-label">${formatIqd(u.balance)}</span>
               </div>
-              <div class="muted-small">${u.email || ''} • Games: ${u.gamesPlayed || 0}</div>
+              <div class="muted-small">${escapeHtml(u.email || '')} • Games: ${u.gamesPlayed || 0}</div>
               <div style="margin-top:8px;">
-                <button class="pill-chip emerald" data-grant-uid="${u.userId}" data-grant-bal="${u.balance}">+5,000 IQD</button>
+                <button class="pill-chip emerald" data-grant-uid="${escapeHtml(u.userId)}" data-grant-bal="${Number(u.balance || 0)}">+5,000 IQD</button>
               </div>
             </div>
           `;
@@ -397,51 +899,43 @@ function attachListeners(user) {
         });
       })
     );
+
+    state.unsubs.push(
+      onSnapshot(query(collection(db, 'wallet_requests'), orderBy('createdAt', 'desc'), limit(40)), (snap) => {
+        state.adminWalletRequests = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        renderAdminWalletRequests();
+      })
+    );
   }
 }
 
-// --- SYNCHRONIZED 3-MINUTE GLOBAL CLOCK ---
-setInterval(() => {
-  if (!state.user) return;
-  const dur = Math.max(30, Math.min(300, state.config.roundDurationSeconds || 180));
-  const nowSec = Math.floor(Date.now() / 1000);
-  const roundNum = Math.floor(nowSec / dur) + 839850;
-  const rem = dur - (nowSec % dur);
+// --- 100% CONTINUOUS EPOCH-SYNCHRONIZED LIVE DRAW ENGINE ---
+async function ensureGlobalRoundNumbers(roundNum) {
+  const num = Number(roundNum);
+  if (roundNumbersCache.has(num)) return roundNumbersCache.get(num);
+  if (roundFetchInFlight.has(num) || !state.user) return null;
 
-  const prev = lastObservedRound;
-  lastObservedRound = roundNum;
-  state.globalRoundNumber = roundNum;
-  state.secondsRemaining = rem;
-
-  const mins = String(Math.floor(rem / 60)).padStart(2, '0');
-  const secs = String(rem % 60).padStart(2, '0');
-  document.getElementById('countdown-text').textContent = `${mins}:${secs}`;
-  document.getElementById('studio-round-pill').textContent = `KENO KN${state.drawingRoundNumber || roundNum}`;
-
-  if (prev !== null && roundNum !== prev && state.config.autoDrawEnabled && !state.config.maintenanceMode && !state.isDrawing) {
-    runSynchronizedLiveDraw(prev);
-  }
-}, 1000);
-
-async function runSynchronizedLiveDraw(targetRound) {
-  if (state.isDrawing || !state.user) return;
-  state.isDrawing = true;
-  state.drawingRoundNumber = targetRound;
-  state.revealedBalls = [];
-  setBanner(`Round KN${targetRound} Live Draw started!`);
-  renderStudioAndActiveSets();
-
-  const roundRef = doc(db, 'keno_rounds', `round_${targetRound}`);
+  roundFetchInFlight.add(num);
+  const roundRef = doc(db, 'keno_rounds', `round_${num}`);
   try {
+    const existing = await getDoc(roundRef);
+    if (existing.exists() && Array.isArray(existing.data()?.drawnNumbers) && existing.data().drawnNumbers.length === 20) {
+      const nums = existing.data().drawnNumbers;
+      roundNumbersCache.set(num, nums);
+      return nums;
+    }
+
     const roundData = await runTransaction(db, async (tx) => {
       const snap = await tx.get(roundRef);
-      if (snap.exists()) return snap.data();
+      if (snap.exists() && Array.isArray(snap.data()?.drawnNumbers) && snap.data().drawnNumbers.length === 20) {
+        return snap.data();
+      }
       const drawn = drawTwentyInOrder();
       const created = {
-        roundNumber: targetRound,
+        roundNumber: num,
         drawnNumbers: drawn,
         status: 'COMPLETED',
-        boostMultiplier: state.config.happyHourMultiplier || 1.0,
+        boostMultiplier: Math.max(1.0, Math.min(10.0, Number(state.config.happyHourMultiplier || 1.0))),
         totalPool: 0,
         createdByUid: state.user.uid,
         createdAt: serverTimestamp(),
@@ -450,106 +944,260 @@ async function runSynchronizedLiveDraw(targetRound) {
       tx.set(roundRef, created);
       return created;
     });
+    if (Array.isArray(roundData?.drawnNumbers) && roundData.drawnNumbers.length === 20) {
+      roundNumbersCache.set(num, roundData.drawnNumbers);
+      return roundData.drawnNumbers;
+    }
+  } catch (err) {
+    // Fallback read if concurrent creation raced
+    try {
+      const snap = await getDoc(roundRef);
+      if (snap.exists() && Array.isArray(snap.data()?.drawnNumbers)) {
+        roundNumbersCache.set(num, snap.data().drawnNumbers);
+        return snap.data().drawnNumbers;
+      }
+    } catch (_) {}
+  } finally {
+    roundFetchInFlight.delete(num);
+  }
+  return null;
+}
 
-    const balls = roundData.drawnNumbers || [];
-    for (const ball of balls) {
-      state.revealedBalls.push(ball);
-      renderStudioAndActiveSets();
-      renderKenoGrid();
-      await new Promise((r) => setTimeout(r, 2700));
+async function syncLiveClockTick() {
+  if (!state.user) return;
+  const dur = Math.max(30, Math.min(300, Number(state.config.roundDurationSeconds || 180)));
+  const nowMs = Date.now();
+  const cycleMs = dur * 1000;
+  const currentRound = Math.floor(nowMs / cycleMs) + 839850;
+  const elapsedMs = nowMs % cycleMs;
+  const rem = Math.max(1, dur - Math.floor(elapsedMs / 1000));
+
+  state.globalRoundNumber = currentRound;
+  state.secondsRemaining = rem;
+
+  const mins = String(Math.floor(rem / 60)).padStart(2, '0');
+  const secs = String(rem % 60).padStart(2, '0');
+  const cdEl = document.getElementById('countdown-text');
+  if (cdEl) cdEl.textContent = `${mins}:${secs}`;
+
+  // Continuous live draw broadcast runs ONLY during [0 .. drawWindowMs) of each cycle for the just-closed round (currentRound - 1)
+  const drawWindowMs = Math.min(20 * DRAW_BALL_INTERVAL_MS, Math.max(20000, (dur - 4) * 1000));
+  const ballIntervalMs = drawWindowMs / 20;
+  const justClosedRound = currentRound - 1;
+  const autoDrawActive = state.config.autoDrawEnabled !== false && !state.config.maintenanceMode;
+
+  if (autoDrawActive && elapsedMs < drawWindowMs) {
+    const targetBallCount = Math.min(20, Math.floor(elapsedMs / ballIntervalMs) + 1);
+    const prevCount = state.revealedBalls.length;
+    const prevDrawRound = state.drawingRoundNumber;
+    const drawNums = await ensureGlobalRoundNumbers(justClosedRound);
+
+    if (drawNums && drawNums.length === 20) {
+      state.isDrawing = true;
+      state.drawingRoundNumber = justClosedRound;
+      state.revealedBalls = drawNums.slice(0, targetBallCount);
+      if (prevDrawRound !== justClosedRound || prevCount !== state.revealedBalls.length) {
+        renderStudioAndActiveSets();
+        renderKenoGrid();
+      }
+    }
+  } else {
+    // Betting phase (PLACE YOUR BETS): S-tube & live draw state clear cleanly so nobody sees an old round as live!
+    const wasDrawing = state.isDrawing || state.revealedBalls.length > 0;
+    state.isDrawing = false;
+    state.drawingRoundNumber = null;
+    state.revealedBalls = [];
+
+    if (autoDrawActive && state.rounds[0]?.roundNumber !== justClosedRound && !roundFetchInFlight.has(justClosedRound)) {
+      // Silently ensure latest closed round exists for static LAST GAME RESULT card
+      ensureGlobalRoundNumbers(justClosedRound);
     }
 
-    await settlePendingTickets(targetRound, balls, roundData.boostMultiplier || 1.0);
-  } catch (e) {
-    setBanner(e.message || 'Live draw sync error');
-  } finally {
-    state.isDrawing = false;
-    renderStudioAndActiveSets();
+    if (wasDrawing) {
+      renderStudioAndActiveSets();
+      renderKenoGrid();
+    }
+  }
+
+  const pillEl = document.getElementById('studio-round-pill');
+  if (pillEl) pillEl.textContent = `KENO KN${state.drawingRoundNumber || currentRound}`;
+
+  // Automatically settle any PENDING tickets for rounds whose live draw window is already completed
+  const pendingFinishedRounds = new Set(
+    state.tickets
+      .filter((t) => {
+        if (t.status !== 'PENDING') return false;
+        if (t.roundNumber < justClosedRound) return true;
+        if (t.roundNumber === justClosedRound && elapsedMs >= drawWindowMs) return true;
+        return false;
+      })
+      .map((t) => Number(t.roundNumber))
+  );
+
+  for (const rNum of pendingFinishedRounds) {
+    if (settledRoundsDone.has(rNum)) continue;
+    const balls = await ensureGlobalRoundNumbers(rNum);
+    if (balls && balls.length === 20) {
+      settledRoundsDone.add(rNum);
+      await settlePendingTickets(rNum, balls, state.config.happyHourMultiplier || 1.0);
+    }
   }
 }
 
+setInterval(() => {
+  syncLiveClockTick();
+}, 1000);
+
 async function settlePendingTickets(roundNum, balls, boost) {
   if (!state.user || !state.profile) return;
-  const pending = state.tickets.filter((t) => t.roundNumber === roundNum && t.status === 'PENDING');
+  const pending = state.tickets.filter((t) => Number(t.roundNumber) === Number(roundNum) && t.status === 'PENDING');
   if (pending.length === 0) return;
 
   const ballSet = new Set(balls);
   let totalPayout = 0;
-  let wins = 0;
-  let bestMult = state.profile.bestMultiplier || 0;
 
-  await runTransaction(db, async (tx) => {
-    const userRef = doc(db, 'users', state.user.uid);
-    const uSnap = await tx.get(userRef);
-    const curBal = uSnap.data()?.balance || 0;
+  try {
+    await runTransaction(db, async (tx) => {
+      const userRef = doc(db, 'users', state.user.uid);
+      const uSnap = await tx.get(userRef);
+      if (!uSnap.exists()) return;
+      const uData = uSnap.data();
+      const curBal = Number(uData.balance || 0);
+      let wins = 0;
+      let playedCount = 0;
+      let bestMult = Number(uData.bestMultiplier || 0);
 
-    for (const t of pending) {
-      const tRef = doc(db, 'keno_tickets', t.id);
-      const tSnap = await tx.get(tRef);
-      if (!tSnap.exists() || tSnap.data().status !== 'PENDING') continue;
+      for (const t of pending) {
+        const tRef = doc(db, 'users', state.user.uid, 'tickets', t.id);
+        const tSnap = await tx.get(tRef);
+        if (!tSnap.exists() || tSnap.data().status !== 'PENDING') continue;
 
-      const matched = t.selectedNumbers.filter((n) => ballSet.has(n));
-      const mult = calcMultiplier(t.selectedNumbers.length, matched.length, t.betType || 'SYSTEM', boost, true);
-      const payout = mult > 0 ? Math.round(t.stake * mult) : 0;
-      totalPayout += payout;
-      if (payout > 0) wins++;
-      if (mult > bestMult) bestMult = mult;
+        const tData = tSnap.data();
+        const matched = (tData.selectedNumbers || []).filter((n) => ballSet.has(n));
+        const mult = calcMultiplier(tData.selectedNumbers.length, matched.length, tData.betType || 'SYSTEM', boost, true);
+        const payout = mult > 0 ? Math.round(Number(tData.stake) * mult) : 0;
+        totalPayout += payout;
+        playedCount++;
+        if (payout > 0) wins++;
+        if (mult > bestMult) bestMult = mult;
 
-      tx.update(tRef, {
-        drawnNumbers: balls,
-        matchedNumbers: matched,
-        multiplier: mult,
-        payout,
-        status: 'SETTLED',
-        updatedAt: serverTimestamp()
-      });
-    }
+        tx.update(tRef, {
+          drawnNumbers: balls,
+          matchedNumbers: matched,
+          multiplier: mult,
+          payout,
+          status: 'SETTLED',
+          updatedAt: serverTimestamp()
+        });
+      }
 
-    tx.update(userRef, {
-      balance: curBal + totalPayout,
-      totalWon: (uSnap.data()?.totalWon || 0) + totalPayout,
-      gamesWon: (uSnap.data()?.gamesWon || 0) + wins,
-      bestMultiplier: bestMult,
-      updatedAt: serverTimestamp()
+      if (playedCount > 0) {
+        tx.update(userRef, {
+          balance: Math.min(1000000000, curBal + totalPayout),
+          totalWon: (uData.totalWon || 0) + totalPayout,
+          gamesPlayed: (uData.gamesPlayed || 0) + playedCount,
+          gamesWon: (uData.gamesWon || 0) + wins,
+          bestMultiplier: bestMult,
+          updatedAt: serverTimestamp()
+        });
+      }
     });
-  });
 
-  if (totalPayout > 0) setBanner(`Round KN${roundNum} Won ${formatIqd(totalPayout)}!`);
+    if (totalPayout > 0) {
+      setBanner(`Round KN${roundNum} Won ${formatIqd(totalPayout)}!`);
+    }
+  } catch (err) {
+    settledRoundsDone.delete(Number(roundNum));
+    console.error('Settlement error:', err);
+  }
 }
 
-// --- MULTI-SET BETTING ---
+// --- MULTI-SET BETTING (100% ALIGNED WITH firestore.rules) ---
 async function placeDrafts(drafts) {
-  if (!state.profile || drafts.length === 0) return;
-  const totalStake = drafts.reduce((s, d) => s + d.stake, 0);
-  if (state.profile.balance < totalStake) {
-    setBanner(`Insufficient balance (Need ${formatIqd(totalStake)}).`);
+  if (state.isPlacingBet) return;
+  setSlipError(null);
+
+  if (!state.user) {
+    setSlipError('Please sign in with Google first.');
     return;
+  }
+  if (!state.profile) {
+    await ensureUserProfile(state.user);
+  }
+  if (!state.profile) {
+    setSlipError('Player profile is still syncing. Try again in a moment.');
+    return;
+  }
+  if (state.config.maintenanceMode) {
+    setSlipError('Studio is currently in Maintenance Mode.');
+    return;
+  }
+  if (drafts.length === 0) {
+    setSlipError('Add at least 1 number set before placing a bet.');
+    return;
+  }
+
+  const sanitizedDrafts = drafts.map((d) => ({
+    ...d,
+    selectedNumbers: [...new Set(d.selectedNumbers)].filter((n) => n >= 1 && n <= 80).sort((a, b) => a - b),
+    stake: Math.round(Number(d.stake || MIN_STAKE_IQD)),
+    betType: ['SYSTEM', 'ALL_IN', 'NONE_IN'].includes(d.betType) ? d.betType : 'SYSTEM'
+  }));
+
+  for (const d of sanitizedDrafts) {
+    if (d.selectedNumbers.length < 1 || d.selectedNumbers.length > 10) {
+      setSlipError('Each set must contain 1 to 10 numbers.');
+      return;
+    }
+    if (d.stake < MIN_STAKE_IQD || d.stake > MAX_STAKE_IQD) {
+      setSlipError('Stake must be between 1,000 and 1,850,000 IQD per set.');
+      return;
+    }
+  }
+
+  const totalStake = sanitizedDrafts.reduce((s, d) => s + d.stake, 0);
+  if (Number(state.profile.balance || 0) < totalStake) {
+    const msg = `Insufficient balance (Need ${formatIqd(totalStake)}).`;
+    setSlipError(msg);
+    setBanner(msg);
+    return;
+  }
+
+  const betRound = Math.floor(state.globalRoundNumber);
+  const btn = document.getElementById('btn-place-all-bets');
+  state.isPlacingBet = true;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'PLACING...';
   }
 
   try {
     await runTransaction(db, async (tx) => {
       const uRef = doc(db, 'users', state.user.uid);
       const uSnap = await tx.get(uRef);
-      const bal = uSnap.data().balance;
-      if (bal < totalStake) throw new Error('Insufficient IQD balance');
+      if (!uSnap.exists()) throw new Error('Profile document not found.');
+      const uData = uSnap.data();
+      if (uData.status !== 'active') throw new Error('Account is currently suspended.');
+      const bal = Number(uData.balance || 0);
+      if (bal < totalStake) throw new Error(`Insufficient IQD balance (Need ${formatIqd(totalStake)}).`);
 
       tx.update(uRef, {
-        balance: bal - totalStake,
-        totalWagered: (uSnap.data().totalWagered || 0) + totalStake,
-        gamesPlayed: (uSnap.data().gamesPlayed || 0) + drafts.length,
+        balance: Math.max(0, bal - totalStake),
+        totalWagered: Number(uData.totalWagered || 0) + totalStake,
         updatedAt: serverTimestamp()
       });
 
-      drafts.forEach((d) => {
-        const tRef = doc(collection(db, 'keno_tickets'));
+      const ticketsColl = collection(db, 'users', state.user.uid, 'tickets');
+      sanitizedDrafts.forEach((d) => {
+        const tRef = doc(ticketsColl);
         tx.set(tRef, {
           userId: state.user.uid,
-          roundNumber: state.globalRoundNumber,
+          roundNumber: betRound,
           selectedNumbers: d.selectedNumbers,
           drawnNumbers: [],
           matchedNumbers: [],
           stake: d.stake,
-          multiplier: d.maxMultiplier,
+          multiplier: 0,
           betType: d.betType,
           payout: 0,
           status: 'PENDING',
@@ -558,19 +1206,186 @@ async function placeDrafts(drafts) {
         });
       });
     });
+
     state.stagedDrafts = [];
-    document.getElementById('bet-slip-modal').classList.add('hidden');
-    setBanner(`${drafts.length} set(s) locked for Round KN${state.globalRoundNumber}!`);
+    document.getElementById('bet-slip-modal')?.classList.add('hidden');
+    setSlipError(null);
+    setBanner(`${sanitizedDrafts.length} set(s) locked for Round KN${betRound}!`);
     renderAll();
   } catch (e) {
-    setBanner(e.message || 'Bet failed');
+    const msg = e?.message || 'Bet failed';
+    setSlipError(msg);
+    setBanner(msg);
+  } finally {
+    state.isPlacingBet = false;
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'PLACE A BET';
+    }
+  }
+}
+
+// --- DEPOSIT & WITHDRAW (DASHBOARD WALLET PAGES) ---
+async function submitDepositRequest() {
+  const fb = document.getElementById('deposit-feedback');
+  const btn = document.getElementById('btn-submit-deposit');
+  const amt = Math.round(Number(document.getElementById('deposit-amount-input')?.value || 0));
+  const account = (document.getElementById('deposit-account-input')?.value || '').trim().slice(0, 40);
+  const note = (document.getElementById('deposit-note-input')?.value || '').trim().slice(0, 120);
+
+  const showFb = (msg, ok) => {
+    if (!fb) return;
+    fb.textContent = msg;
+    fb.style.color = ok ? '#30d158' : '#ff453a';
+    fb.classList.remove('hidden');
+  };
+
+  if (!state.user || !state.profile) {
+    showFb('Please wait for profile sync.', false);
+    return;
+  }
+  if (amt < MIN_WALLET_IQD || amt > MAX_WALLET_IQD) {
+    showFb('Deposit amount must be 5,000 – 5,000,000 IQD.', false);
+    return;
+  }
+  if (account.length < 4) {
+    showFb('Enter a valid sender phone / wallet number (min 4 chars).', false);
+    return;
+  }
+
+  if (btn) btn.disabled = true;
+  try {
+    const reqRef = doc(collection(db, 'wallet_requests'));
+    await setDoc(reqRef, {
+      userId: state.user.uid,
+      userName: (state.profile.displayName || 'Nova Player').slice(0, 60),
+      userEmail: (state.profile.email || state.user.email || '').slice(0, 120),
+      type: 'DEPOSIT',
+      method: state.depositMethod,
+      amount: amt,
+      accountNumber: account,
+      note,
+      status: 'PENDING',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+    document.getElementById('deposit-account-input').value = '';
+    document.getElementById('deposit-note-input').value = '';
+    showFb(`Deposit request (${formatIqd(amt)}) submitted! Status: PENDING`, true);
+  } catch (err) {
+    showFb(err?.message || 'Deposit request failed', false);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function submitWithdrawRequest() {
+  const fb = document.getElementById('withdraw-feedback');
+  const btn = document.getElementById('btn-submit-withdraw');
+  const amt = Math.round(Number(document.getElementById('withdraw-amount-input')?.value || 0));
+  const account = (document.getElementById('withdraw-account-input')?.value || '').trim().slice(0, 40);
+  const note = (document.getElementById('withdraw-note-input')?.value || '').trim().slice(0, 120);
+
+  const showFb = (msg, ok) => {
+    if (!fb) return;
+    fb.textContent = msg;
+    fb.style.color = ok ? '#30d158' : '#ff453a';
+    fb.classList.remove('hidden');
+  };
+
+  if (!state.user || !state.profile) {
+    showFb('Please wait for profile sync.', false);
+    return;
+  }
+  if (amt < MIN_WALLET_IQD || amt > MAX_WALLET_IQD) {
+    showFb('Withdraw amount must be 5,000 – 5,000,000 IQD.', false);
+    return;
+  }
+  if (amt > Number(state.profile.balance || 0)) {
+    showFb(`Insufficient balance (Available: ${formatIqd(state.profile.balance)}).`, false);
+    return;
+  }
+  if (account.length < 4) {
+    showFb('Enter a valid recipient wallet / phone number.', false);
+    return;
+  }
+
+  if (btn) btn.disabled = true;
+  try {
+    await runTransaction(db, async (tx) => {
+      const uRef = doc(db, 'users', state.user.uid);
+      const uSnap = await tx.get(uRef);
+      if (!uSnap.exists()) throw new Error('Profile not found');
+      const curBal = Number(uSnap.data().balance || 0);
+      if (curBal < amt) throw new Error('Insufficient IQD balance');
+
+      tx.update(uRef, {
+        balance: curBal - amt,
+        updatedAt: serverTimestamp()
+      });
+
+      const reqRef = doc(collection(db, 'wallet_requests'));
+      tx.set(reqRef, {
+        userId: state.user.uid,
+        userName: (state.profile.displayName || 'Nova Player').slice(0, 60),
+        userEmail: (state.profile.email || state.user.email || '').slice(0, 120),
+        type: 'WITHDRAW',
+        method: state.withdrawMethod,
+        amount: amt,
+        accountNumber: account,
+        note,
+        status: 'PENDING',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+    });
+    document.getElementById('withdraw-account-input').value = '';
+    document.getElementById('withdraw-note-input').value = '';
+    showFb(`Withdrawal request (${formatIqd(amt)}) sent! Reserved & pending approval.`, true);
+  } catch (err) {
+    showFb(err?.message || 'Withdrawal failed', false);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function resolveAdminWalletRequest(reqId, nextStatus) {
+  try {
+    await runTransaction(db, async (tx) => {
+      const rRef = doc(db, 'wallet_requests', reqId);
+      const rSnap = await tx.get(rRef);
+      if (!rSnap.exists()) throw new Error('Request missing');
+      const rData = rSnap.data();
+      if (rData.status !== 'PENDING') throw new Error('Request already processed');
+
+      const shouldCreditUser =
+        (rData.type === 'DEPOSIT' && nextStatus === 'APPROVED') ||
+        (rData.type === 'WITHDRAW' && nextStatus === 'REJECTED');
+
+      if (shouldCreditUser) {
+        const uRef = doc(db, 'users', rData.userId);
+        const uSnap = await tx.get(uRef);
+        if (uSnap.exists()) {
+          const curBal = Number(uSnap.data().balance || 0);
+          tx.update(uRef, {
+            balance: Math.min(1000000000, curBal + Number(rData.amount || 0)),
+            updatedAt: serverTimestamp()
+          });
+        }
+      }
+      tx.update(rRef, { status: nextStatus, updatedAt: serverTimestamp() });
+    });
+    setBanner(`Wallet request ${nextStatus}`);
+  } catch (err) {
+    setBanner(err?.message || 'Failed to resolve request');
   }
 }
 
 // --- RENDERERS ---
 function renderAll() {
   if (!state.profile) return;
-  document.getElementById('arena-balance').textContent = formatIqd(state.profile.balance);
+  const balEl = document.getElementById('arena-balance');
+  if (balEl) balEl.textContent = formatIqd(state.profile.balance);
   renderStudioAndActiveSets();
   renderKenoGrid();
   renderBetSlipControls();
@@ -584,45 +1399,61 @@ function renderStudioAndActiveSets() {
   const titleEl = document.getElementById('result-card-title');
   const totalEl = document.getElementById('result-card-total');
   const ballBox = document.getElementById('twenty-ball-box');
+  const liveSyncPill = document.getElementById('live-sync-pill');
 
-  const displayBalls = state.revealedBalls.length > 0 ? state.revealedBalls : (state.rounds[0]?.drawnNumbers || []);
-  titleEl.textContent = state.isDrawing ? `LIVE DRAW • KN${state.drawingRoundNumber}` : 'LAST GAME RESULT';
-  phasePill.textContent = state.isDrawing ? 'DRAWING IN PROGRESS' : 'PLACE YOUR BETS';
-  totalEl.textContent = `TOTAL ${displayBalls.reduce((a, b) => a + b, 0)}`;
+  // Strict separation: ONLY show live balls during active live draw; otherwise show static LAST GAME RESULT example!
+  const lastCompleted = state.rounds.find((r) => Number(r.roundNumber) < state.globalRoundNumber) || state.rounds[0];
+  const displayBalls = state.isDrawing && state.revealedBalls.length > 0
+    ? state.revealedBalls
+    : (lastCompleted?.drawnNumbers || []);
+
+  if (titleEl) {
+    titleEl.textContent = state.isDrawing
+      ? `LIVE DRAW • KN${state.drawingRoundNumber} (${state.revealedBalls.length}/20)`
+      : `LAST GAME RESULT${lastCompleted ? ` • KN${lastCompleted.roundNumber}` : ''}`;
+  }
+  if (phasePill) phasePill.textContent = state.isDrawing ? 'DRAWING IN PROGRESS' : 'PLACE YOUR BETS';
+  if (liveSyncPill) liveSyncPill.textContent = state.isDrawing ? 'LIVE NOW' : 'LIVE 3M SYNC';
+  if (totalEl) totalEl.textContent = `TOTAL ${displayBalls.reduce((a, b) => a + b, 0)}`;
 
   if (studioRenderer) {
     studioRenderer.setState({
-      revealedBalls: state.revealedBalls,
+      revealedBalls: state.isDrawing ? state.revealedBalls : [],
       isDrawing: state.isDrawing,
       zoomMode: state.zoomCam
     });
   }
 
-  ballBox.innerHTML = '';
-  for (let i = 0; i < 20; i++) {
-    const b = displayBalls[i];
-    const div = document.createElement('div');
-    if (b != null) {
-      const cIdx = Math.floor(Math.max(0, Math.min(79, b - 1)) / 10);
-      div.className = `studio-ball c${cIdx}${state.selectedNumbers.has(b) ? ' hit' : ''}`;
-      div.innerHTML = `<span>${b}</span>`;
-    } else {
-      div.className = 'studio-ball empty';
+  if (ballBox) {
+    ballBox.innerHTML = '';
+    for (let i = 0; i < 20; i++) {
+      const b = displayBalls[i];
+      const div = document.createElement('div');
+      if (b != null) {
+        const cIdx = Math.floor(Math.max(0, Math.min(79, b - 1)) / 10);
+        div.className = `studio-ball c${cIdx}${state.selectedNumbers.has(b) ? ' hit' : ''}`;
+        div.innerHTML = `<span>${b}</span>`;
+      } else {
+        div.className = 'studio-ball empty';
+      }
+      ballBox.appendChild(div);
     }
-    ballBox.appendChild(div);
   }
 
   // Top 3 Wins
   const top3El = document.getElementById('top3-wins-box');
-  const topWins = state.tickets.filter((t) => t.payout > 0).sort((a, b) => b.payout - a.payout).slice(0, 3);
-  top3El.innerHTML = topWins.length
-    ? topWins.map((w, i) => `<div class="top3-row"><span class="medal" style="background:${['#ffd60a', '#d1d5db', '#d97736'][i]}">${i + 1}</span><span>${formatIqd(w.payout)}</span></div>`).join('')
-    : '<p class="panel-copy">No wins recorded yet.</p>';
+  if (top3El) {
+    const topWins = state.tickets.filter((t) => t.payout > 0).sort((a, b) => b.payout - a.payout).slice(0, 3);
+    top3El.innerHTML = topWins.length
+      ? topWins.map((w, i) => `<div class="top3-row"><span class="medal" style="background:${['#ffd60a', '#d1d5db', '#d97736'][i]}">${i + 1}</span><span>${formatIqd(w.payout)}</span></div>`).join('')
+      : '<p class="panel-copy">No wins recorded yet.</p>';
+  }
 
   // Active sets auto-sorted by luck!
   const targetRound = state.drawingRoundNumber || state.globalRoundNumber;
-  const active = state.tickets.filter((t) => t.roundNumber === targetRound);
+  const active = state.tickets.filter((t) => Number(t.roundNumber) === Number(targetRound));
   const panel = document.getElementById('active-sets-panel');
+  if (!panel) return;
   if (active.length === 0) {
     panel.classList.add('hidden');
     return;
@@ -632,7 +1463,7 @@ function renderStudioAndActiveSets() {
 
   const drawnSet = new Set(state.revealedBalls);
   const evaluated = active.map((t) => {
-    const hits = t.selectedNumbers.filter((n) => drawnSet.has(n));
+    const hits = (t.selectedNumbers || []).filter((n) => drawnSet.has(n));
     const mult = t.status === 'SETTLED' ? t.multiplier : calcMultiplier(t.selectedNumbers.length, hits.length, t.betType, state.config.happyHourMultiplier, state.revealedBalls.length >= 20);
     const pay = t.status === 'SETTLED' ? t.payout : Math.round(t.stake * mult);
     const score = pay * 10 + hits.length * 1000 + (hits.length / Math.max(1, t.selectedNumbers.length)) * 500;
@@ -642,11 +1473,11 @@ function renderStudioAndActiveSets() {
   document.getElementById('active-sets-list').innerHTML = evaluated.map((e, idx) => `
     <div class="active-set-card ${idx === 0 && (e.hits.length > 0 || e.pay > 0) ? 'top-lucky' : ''}">
       <div class="card-header-row">
-        <strong>#${idx + 1} • ${e.t.betType} (${formatIqd(e.t.stake)})</strong>
+        <strong>#${idx + 1} • ${escapeHtml(e.t.betType)} (${formatIqd(e.t.stake)})</strong>
         <span class="${e.pay > 0 ? 'emerald-text' : 'gold-label'}">${e.pay > 0 ? `WIN ${formatIqd(e.pay)}` : `Hits: ${e.hits.length}/${e.t.selectedNumbers.length}`}</span>
       </div>
       <div class="mini-nums-row">
-        ${e.t.selectedNumbers.map((n) => `<span class="mini-num ${drawnSet.has(n) ? 'hit' : ''}">${n}</span>`).join('')}
+        ${(e.t.selectedNumbers || []).map((n) => `<span class="mini-num ${drawnSet.has(n) ? 'hit' : ''}">${n}</span>`).join('')}
       </div>
     </div>
   `).join('');
@@ -654,6 +1485,7 @@ function renderStudioAndActiveSets() {
 
 function renderKenoGrid() {
   const container = document.getElementById('keno-grid-container');
+  if (!container) return;
   container.innerHTML = '';
   const drawnSet = new Set(state.revealedBalls);
 
@@ -667,6 +1499,7 @@ function renderKenoGrid() {
       const isSel = state.selectedNumbers.has(n);
       const isDrawn = drawnSet.has(n);
       const btn = document.createElement('button');
+      btn.type = 'button';
       btn.className = `keno-cell ${colorClass}${isSel && isDrawn ? ' hit' : isSel ? ' selected' : isDrawn ? ' drawn' : ''}`;
       btn.textContent = String(n);
       btn.addEventListener('click', () => {
@@ -680,6 +1513,7 @@ function renderKenoGrid() {
     }
 
     const rowBtn = document.createElement('button');
+    rowBtn.type = 'button';
     rowBtn.className = 'row-circle-btn';
     rowBtn.innerHTML = '<span></span>';
     rowBtn.addEventListener('click', () => {
@@ -697,16 +1531,21 @@ function renderKenoGrid() {
 
 function renderBetSlipControls() {
   const confirmBtn = document.getElementById('btn-confirm-set');
-  confirmBtn.textContent = state.oneClickBet ? `BET (${formatIqd(state.stake)})` : `CONFIRM (${state.selectedNumbers.size})`;
+  if (confirmBtn) confirmBtn.textContent = state.oneClickBet ? `BET (${formatIqd(state.stake)})` : `CONFIRM (${state.selectedNumbers.size})`;
 
   const slipChip = document.getElementById('btn-open-slip-chip');
-  slipChip.classList.toggle('hidden', state.stagedDrafts.length === 0);
-  slipChip.textContent = `SLIP (${state.stagedDrafts.length})`;
+  if (slipChip) {
+    slipChip.classList.toggle('hidden', state.stagedDrafts.length === 0);
+    slipChip.textContent = `SLIP (${state.stagedDrafts.length})`;
+  }
 
   document.getElementById('slip-title').textContent = `BET SLIP (${state.stagedDrafts.length} SETS)`;
   document.getElementById('slip-stake-display').textContent = formatIqd(state.stake);
-  const total = state.stagedDrafts.reduce((s, d) => s + d.stake, 0);
-  const maxWin = state.stagedDrafts.reduce((s, d) => s + Math.round(d.stake * d.maxMultiplier), 0);
+  const total = state.stagedDrafts.reduce((s, d) => s + Number(d.stake || 0), 0);
+  const maxWin = state.stagedDrafts.reduce((s, d) => {
+    const m = maxMultiplierFor(d.selectedNumbers.length, d.betType, state.config.happyHourMultiplier);
+    return s + Math.round(Number(d.stake || 0) * m);
+  }, 0);
   document.getElementById('slip-total-stake').textContent = `Total Stake: ${formatIqd(total)}`;
   document.getElementById('slip-max-win').textContent = `Max Win: ${formatIqd(maxWin)}`;
 
@@ -714,17 +1553,18 @@ function renderBetSlipControls() {
     <div class="staged-draft">
       <div>
         <div class="gold-label">Accepted on Round KN${state.globalRoundNumber}</div>
-        <div><strong>${d.betType}: ${d.selectedNumbers.join(', ')}</strong></div>
+        <div><strong>${escapeHtml(d.betType)}: ${d.selectedNumbers.join(', ')}</strong></div>
         <div class="emerald-small">${formatIqd(d.stake)} • Max x${d.maxMultiplier}</div>
       </div>
-      <button class="close-btn" data-remove-draft="${d.id}">✕</button>
+      <button class="close-btn" type="button" data-remove-draft="${escapeHtml(d.id)}">✕</button>
     </div>
   `).join('');
 
   document.querySelectorAll('[data-remove-draft]').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.stagedDrafts = state.stagedDrafts.filter((d) => d.id !== btn.dataset.removeDraft);
-      if (state.stagedDrafts.length === 0) document.getElementById('bet-slip-modal').classList.add('hidden');
+      setSlipError(null);
+      if (state.stagedDrafts.length === 0) document.getElementById('bet-slip-modal')?.classList.add('hidden');
       renderBetSlipControls();
     });
   });
@@ -732,6 +1572,7 @@ function renderBetSlipControls() {
 
 function renderOutcomeSection() {
   const el = document.getElementById('outcome-content');
+  if (!el) return;
   if (state.outcomeTab === 'table') {
     let html = '<div class="odds-grid-table">';
     html += `<div class="odds-row"><span></span>${Array.from({ length: 10 }, (_, i) => `<span style="text-align:center">${i + 1}</span>`).join('')}</div>`;
@@ -765,6 +1606,7 @@ function renderOutcomeSection() {
 
 function renderHistorySection() {
   const el = document.getElementById('history-content');
+  if (!el) return;
   if (state.historyTab === 'bets') {
     el.innerHTML = state.tickets.length
       ? state.tickets.slice(0, 10).map((t) => `
@@ -773,7 +1615,7 @@ function renderHistorySection() {
             <span>KENO KN${t.roundNumber}</span>
             <strong class="${t.payout > 0 ? 'emerald-text' : ''}">${t.status === 'PENDING' ? 'PENDING' : formatIqd(t.payout)}</strong>
           </div>
-          <div class="muted-small">${t.selectedNumbers.join(', ')} • ${formatIqd(t.stake)}</div>
+          <div class="muted-small">${(t.selectedNumbers || []).join(', ')} • ${formatIqd(t.stake)}</div>
         </div>
       `).join('')
       : '<p class="panel-copy">No bets placed yet (min 1,000 IQD).</p>';
@@ -792,6 +1634,23 @@ function renderHistorySection() {
   }
 }
 
+function renderWalletReqCard(r) {
+  const st = (r.status || 'PENDING').toLowerCase();
+  const sign = r.type === 'DEPOSIT' ? '+' : '−';
+  return `
+    <div class="ledger-card">
+      <div class="card-header-row">
+        <strong>${escapeHtml(r.type)} • ${escapeHtml(r.method)}</strong>
+        <span class="status-pill ${st}">${escapeHtml(r.status)}</span>
+      </div>
+      <div class="card-header-row" style="margin-top:6px;">
+        <span class="muted-small">${escapeHtml(r.accountNumber)} ${r.note ? `• ${escapeHtml(r.note)}` : ''}</span>
+        <strong class="mono ${r.type === 'DEPOSIT' ? 'emerald-text' : 'gold-label'}">${sign}${formatIqd(r.amount)}</strong>
+      </div>
+    </div>
+  `;
+}
+
 function renderDashboard() {
   if (!state.profile) return;
   const p = state.profile;
@@ -799,23 +1658,92 @@ function renderDashboard() {
   document.getElementById('dash-email').textContent = p.email || '';
   document.getElementById('dash-role-badge').textContent = state.isAdmin ? 'ADMIN PRO' : 'PRO PLAYER';
   document.getElementById('dash-balance').textContent = formatIqd(p.balance);
+  const depBalEl = document.getElementById('deposit-current-balance');
+  if (depBalEl) depBalEl.textContent = formatIqd(p.balance);
+  const wdBalEl = document.getElementById('withdraw-current-balance');
+  if (wdBalEl) wdBalEl.textContent = formatIqd(p.balance);
+
   const wr = p.gamesPlayed > 0 ? Math.round((p.gamesWon * 100) / p.gamesPlayed) : 0;
   document.getElementById('dash-winrate').textContent = `${wr}%`;
   document.getElementById('dash-bestmult').textContent = `${p.bestMultiplier || 0}x`;
   const net = (p.totalWon || 0) - (p.totalWagered || 0);
   document.getElementById('dash-net').textContent = net >= 0 ? `+${formatIqd(net)}` : `-${formatIqd(-net)}`;
+
+  const miniWalletEl = document.getElementById('dash-wallet-history-mini');
+  if (miniWalletEl) {
+    miniWalletEl.innerHTML = state.walletRequests.length
+      ? state.walletRequests.slice(0, 5).map(renderWalletReqCard).join('')
+      : '<p class="panel-copy" style="margin:0;">No deposit or withdraw requests yet.</p>';
+  }
+
+  const depListEl = document.getElementById('deposit-history-list');
+  if (depListEl) {
+    const deps = state.walletRequests.filter((r) => r.type === 'DEPOSIT');
+    depListEl.innerHTML = deps.length ? deps.map(renderWalletReqCard).join('') : '<p class="panel-copy" style="margin:0;">No deposit history yet.</p>';
+  }
+
+  const wdListEl = document.getElementById('withdraw-history-list');
+  if (wdListEl) {
+    const wds = state.walletRequests.filter((r) => r.type === 'WITHDRAW');
+    wdListEl.innerHTML = wds.length ? wds.map(renderWalletReqCard).join('') : '<p class="panel-copy" style="margin:0;">No withdrawal history yet.</p>';
+  }
+
   const ledgerEl = document.getElementById('dash-ledger');
-  ledgerEl.innerHTML = state.tickets.length
-    ? state.tickets.slice(0, 20).map((t) => `
+  if (ledgerEl) {
+    ledgerEl.innerHTML = state.tickets.length
+      ? state.tickets.slice(0, 20).map((t) => `
+        <div class="ledger-card">
+          <div class="card-header-row">
+            <strong>KN${t.roundNumber} • ${escapeHtml(t.betType)}</strong>
+            <span class="${t.payout > 0 ? 'emerald-text' : 'gold-label'}">${t.status === 'PENDING' ? 'PENDING' : t.payout > 0 ? `+${formatIqd(t.payout)}` : `-${formatIqd(t.stake)}`}</span>
+          </div>
+          <div class="muted-small">${(t.selectedNumbers || []).join(', ')} • Hits: ${(t.matchedNumbers || []).length}/${(t.selectedNumbers || []).length}</div>
+        </div>
+      `).join('')
+      : '<p class="panel-copy">No Keno tickets yet.</p>';
+  }
+}
+
+function renderAdminWalletRequests() {
+  const el = document.getElementById('admin-wallet-requests-list');
+  if (!el) return;
+  if (state.adminWalletRequests.length === 0) {
+    el.innerHTML = '<p class="panel-copy" style="margin:0;">No deposit or withdraw requests.</p>';
+    return;
+  }
+  el.innerHTML = state.adminWalletRequests.map((r) => {
+    const st = (r.status || 'PENDING').toLowerCase();
+    const isPending = r.status === 'PENDING';
+    return `
       <div class="ledger-card">
         <div class="card-header-row">
-          <strong>KN${t.roundNumber} • ${t.betType}</strong>
-          <span class="${t.payout > 0 ? 'emerald-text' : 'gold-label'}">${t.status === 'PENDING' ? 'PENDING' : t.payout > 0 ? `+${formatIqd(t.payout)}` : `-${formatIqd(t.stake)}`}</span>
+          <strong>${escapeHtml(r.type)} • ${formatIqd(r.amount)}</strong>
+          <span class="status-pill ${st}">${escapeHtml(r.status)}</span>
         </div>
-        <div class="muted-small">${t.selectedNumbers.join(', ')} • Hits: ${(t.matchedNumbers || []).length}/${t.selectedNumbers.length}</div>
+        <div class="muted-small">${escapeHtml(r.userName)} (${escapeHtml(r.userEmail)}) • ${escapeHtml(r.method)}: ${escapeHtml(r.accountNumber)}</div>
+        ${isPending ? `
+          <div style="display:flex;gap:8px;margin-top:8px;">
+            <button class="pill-chip emerald" data-resolve-req="${escapeHtml(r.id)}" data-resolve-status="APPROVED">Approve</button>
+            <button class="pill-chip gold" style="border-color:#ff453a;color:#ff453a;" data-resolve-req="${escapeHtml(r.id)}" data-resolve-status="REJECTED">Reject</button>
+          </div>
+        ` : ''}
       </div>
-    `).join('')
-    : '<p class="panel-copy">No Keno tickets yet.</p>';
+    `;
+  }).join('');
+
+  el.querySelectorAll('[data-resolve-req]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      resolveAdminWalletRequest(btn.dataset.resolveReq, btn.dataset.resolveStatus);
+    });
+  });
+}
+
+function switchDashboardPage(page) {
+  state.dashPage = page;
+  ['overview', 'deposit', 'withdraw'].forEach((p) => {
+    document.getElementById(`dash-page-${p}`)?.classList.toggle('hidden', p !== page);
+    document.getElementById(`dash-nav-${p}`)?.classList.toggle('active', p === page);
+  });
 }
 
 // --- EVENT WIRING ---
@@ -824,32 +1752,64 @@ document.querySelectorAll('[data-nav]').forEach((btn) => {
     document.querySelectorAll('[data-nav]').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
     const tab = btn.dataset.nav;
-    ['arena', 'dashboard', 'admin'].forEach((t) => document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tab));
+    ['arena', 'dashboard', 'admin'].forEach((t) => document.getElementById(`tab-${t}`)?.classList.toggle('hidden', t !== tab));
   });
 });
 
-document.getElementById('btn-toggle-zoom').addEventListener('click', () => {
+document.querySelectorAll('[data-dash-page]').forEach((btn) => {
+  btn.addEventListener('click', () => switchDashboardPage(btn.dataset.dashPage));
+});
+document.getElementById('btn-open-deposit-page')?.addEventListener('click', () => switchDashboardPage('deposit'));
+document.getElementById('btn-open-withdraw-page')?.addEventListener('click', () => switchDashboardPage('withdraw'));
+
+document.querySelectorAll('[data-dep-method]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    state.depositMethod = btn.dataset.depMethod;
+    document.querySelectorAll('[data-dep-method]').forEach((b) => b.classList.toggle('active', b === btn));
+  });
+});
+document.querySelectorAll('[data-wd-method]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    state.withdrawMethod = btn.dataset.wdMethod;
+    document.querySelectorAll('[data-wd-method]').forEach((b) => b.classList.toggle('active', b === btn));
+  });
+});
+document.querySelectorAll('[data-dep-amt]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const inp = document.getElementById('deposit-amount-input');
+    if (inp) inp.value = btn.dataset.depAmt;
+  });
+});
+document.querySelectorAll('[data-wd-amt]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const inp = document.getElementById('withdraw-amount-input');
+    if (inp) inp.value = btn.dataset.wdAmt;
+  });
+});
+document.getElementById('btn-submit-deposit')?.addEventListener('click', submitDepositRequest);
+document.getElementById('btn-submit-withdraw')?.addEventListener('click', submitWithdrawRequest);
+
+document.getElementById('btn-toggle-zoom')?.addEventListener('click', () => {
   state.zoomCam = !state.zoomCam;
   renderStudioAndActiveSets();
 });
-document.getElementById('dot-balls').addEventListener('click', () => {
+document.getElementById('dot-balls')?.addEventListener('click', () => {
   state.showTop3 = false;
-  document.getElementById('twenty-ball-box').classList.remove('hidden');
-  document.getElementById('top3-wins-box').classList.add('hidden');
+  document.getElementById('twenty-ball-box')?.classList.remove('hidden');
+  document.getElementById('top3-wins-box')?.classList.add('hidden');
 });
-document.getElementById('dot-top3').addEventListener('click', () => {
+document.getElementById('dot-top3')?.addEventListener('click', () => {
   state.showTop3 = true;
-  document.getElementById('twenty-ball-box').classList.add('hidden');
-  document.getElementById('top3-wins-box').classList.remove('hidden');
+  document.getElementById('twenty-ball-box')?.classList.add('hidden');
+  document.getElementById('top3-wins-box')?.classList.remove('hidden');
 });
 
-document.getElementById('btn-trigger-draw').addEventListener('click', () => runSynchronizedLiveDraw(state.globalRoundNumber));
-document.getElementById('bet-type-select').addEventListener('change', (e) => { state.betType = e.target.value; });
-document.getElementById('random-count-select').addEventListener('change', (e) => {
+document.getElementById('bet-type-select')?.addEventListener('change', (e) => { state.betType = e.target.value; });
+document.getElementById('random-count-select')?.addEventListener('change', (e) => {
   state.randomCount = Number(e.target.value);
   document.getElementById('badge-random-count').textContent = String(state.randomCount);
 });
-document.getElementById('btn-quick-random').addEventListener('click', () => {
+document.getElementById('btn-quick-random')?.addEventListener('click', () => {
   const pool = Array.from({ length: 80 }, (_, i) => i + 1);
   state.selectedNumbers = new Set();
   for (let i = 0; i < state.randomCount; i++) {
@@ -858,7 +1818,7 @@ document.getElementById('btn-quick-random').addEventListener('click', () => {
   renderKenoGrid();
   renderBetSlipControls();
 });
-document.getElementById('btn-quick-perimeter').addEventListener('click', () => {
+document.getElementById('btn-quick-perimeter')?.addEventListener('click', () => {
   const border = Array.from({ length: 80 }, (_, i) => i + 1).filter((n) => {
     const r = Math.floor((n - 1) / 10); const c = (n - 1) % 10;
     return r === 0 || r === 7 || c === 0 || c === 9;
@@ -867,7 +1827,7 @@ document.getElementById('btn-quick-perimeter').addEventListener('click', () => {
   renderKenoGrid();
   renderBetSlipControls();
 });
-document.getElementById('btn-quick-center').addEventListener('click', () => {
+document.getElementById('btn-quick-center')?.addEventListener('click', () => {
   const center = Array.from({ length: 80 }, (_, i) => i + 1).filter((n) => {
     const r = Math.floor((n - 1) / 10); const c = (n - 1) % 10;
     return r >= 2 && r <= 5 && c >= 2 && c <= 7;
@@ -876,17 +1836,17 @@ document.getElementById('btn-quick-center').addEventListener('click', () => {
   renderKenoGrid();
   renderBetSlipControls();
 });
-document.getElementById('btn-clear-board').addEventListener('click', () => {
+document.getElementById('btn-clear-board')?.addEventListener('click', () => {
   state.selectedNumbers.clear();
   renderKenoGrid();
   renderBetSlipControls();
 });
 
-document.getElementById('btn-confirm-set').addEventListener('click', () => {
+document.getElementById('btn-confirm-set')?.addEventListener('click', () => {
   if (state.selectedNumbers.size === 0) { setBanner('Select 1 to 10 numbers first'); return; }
   const picks = Array.from(state.selectedNumbers).sort((a, b) => a - b);
   const draft = {
-    id: crypto.randomUUID(),
+    id: (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}_${Math.random()}`),
     selectedNumbers: picks,
     betType: state.betType,
     stake: state.stake,
@@ -897,23 +1857,27 @@ document.getElementById('btn-confirm-set').addEventListener('click', () => {
     return;
   }
   state.stagedDrafts.push(draft);
-  document.getElementById('bet-slip-modal').classList.remove('hidden');
+  setSlipError(null);
+  document.getElementById('bet-slip-modal')?.classList.remove('hidden');
   renderBetSlipControls();
 });
 
-document.getElementById('btn-open-slip-chip').addEventListener('click', () => document.getElementById('bet-slip-modal').classList.remove('hidden'));
-document.getElementById('btn-close-slip').addEventListener('click', () => document.getElementById('bet-slip-modal').classList.add('hidden'));
-document.getElementById('toggle-one-click').addEventListener('change', (e) => { state.oneClickBet = e.target.checked; renderBetSlipControls(); });
-document.getElementById('btn-add-another-set').addEventListener('click', () => {
-  document.getElementById('btn-quick-random').click();
-  document.getElementById('btn-confirm-set').click();
+document.getElementById('btn-open-slip-chip')?.addEventListener('click', () => {
+  setSlipError(null);
+  document.getElementById('bet-slip-modal')?.classList.remove('hidden');
 });
-document.getElementById('btn-stake-minus').addEventListener('click', () => {
+document.getElementById('btn-close-slip')?.addEventListener('click', () => document.getElementById('bet-slip-modal')?.classList.add('hidden'));
+document.getElementById('toggle-one-click')?.addEventListener('change', (e) => { state.oneClickBet = e.target.checked; renderBetSlipControls(); });
+document.getElementById('btn-add-another-set')?.addEventListener('click', () => {
+  document.getElementById('btn-quick-random')?.click();
+  document.getElementById('btn-confirm-set')?.click();
+});
+document.getElementById('btn-stake-minus')?.addEventListener('click', () => {
   state.stake = Math.max(MIN_STAKE_IQD, state.stake - 1000);
   state.stagedDrafts.forEach((d) => { d.stake = state.stake; });
   renderBetSlipControls();
 });
-document.getElementById('btn-stake-plus').addEventListener('click', () => {
+document.getElementById('btn-stake-plus')?.addEventListener('click', () => {
   state.stake = Math.min(MAX_STAKE_IQD, state.stake + 1000);
   state.stagedDrafts.forEach((d) => { d.stake = state.stake; });
   renderBetSlipControls();
@@ -925,7 +1889,7 @@ document.querySelectorAll('[data-add-stake]').forEach((btn) => {
     renderBetSlipControls();
   });
 });
-document.getElementById('btn-place-all-bets').addEventListener('click', () => placeDrafts(state.stagedDrafts));
+document.getElementById('btn-place-all-bets')?.addEventListener('click', () => placeDrafts(state.stagedDrafts));
 
 document.querySelectorAll('[data-outcome]').forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -944,11 +1908,11 @@ document.querySelectorAll('[data-history]').forEach((btn) => {
   });
 });
 
-document.getElementById('btn-sign-out').addEventListener('click', () => signOut(auth));
-document.getElementById('btn-open-promo').addEventListener('click', () => document.getElementById('promo-modal').classList.remove('hidden'));
-document.getElementById('btn-dash-promo').addEventListener('click', () => document.getElementById('promo-modal').classList.remove('hidden'));
-document.getElementById('btn-close-promo').addEventListener('click', () => document.getElementById('promo-modal').classList.add('hidden'));
-document.getElementById('btn-redeem-promo').addEventListener('click', async () => {
+document.getElementById('btn-sign-out')?.addEventListener('click', () => signOut(auth));
+document.getElementById('btn-open-promo')?.addEventListener('click', () => document.getElementById('promo-modal')?.classList.remove('hidden'));
+document.getElementById('btn-dash-promo')?.addEventListener('click', () => document.getElementById('promo-modal')?.classList.remove('hidden'));
+document.getElementById('btn-close-promo')?.addEventListener('click', () => document.getElementById('promo-modal')?.classList.add('hidden'));
+document.getElementById('btn-redeem-promo')?.addEventListener('click', async () => {
   const code = document.getElementById('promo-code-input').value.trim().toUpperCase();
   const fb = document.getElementById('promo-feedback');
   fb.classList.remove('hidden');
@@ -962,27 +1926,36 @@ document.getElementById('btn-redeem-promo').addEventListener('click', async () =
   }
 });
 
-// Admin save settings & create promo
+// Admin save settings & create promo (aligned 1:1 with firestore.rules -> /game_config/live_settings)
 const durRange = document.getElementById('admin-duration-range');
-durRange.addEventListener('input', () => { document.getElementById('admin-dur-val').textContent = `${durRange.value}s`; });
-document.getElementById('btn-admin-save-config').addEventListener('click', async () => {
-  await setDoc(doc(db, 'app_config', 'live_settings'), {
-    roundDurationSeconds: Number(durRange.value),
-    happyHourMultiplier: Number(document.getElementById('admin-boost-select').value),
-    autoDrawEnabled: true,
-    maintenanceMode: false,
-    updatedByUid: state.user.uid,
-    updatedAt: serverTimestamp()
-  }, { merge: true });
-  setBanner('Admin Live Settings saved');
+durRange?.addEventListener('input', () => { document.getElementById('admin-dur-val').textContent = `${durRange.value}s`; });
+document.getElementById('btn-admin-save-config')?.addEventListener('click', async () => {
+  try {
+    await setDoc(doc(db, 'game_config', 'live_settings'), {
+      roundDurationSeconds: Number(durRange.value),
+      happyHourMultiplier: Number(document.getElementById('admin-boost-select').value),
+      autoDrawEnabled: true,
+      proModeBannerText: state.config.proModeBannerText || 'LIVE 3-MINUTE KENO STUDIO',
+      maintenanceMode: false,
+      updatedByUid: state.user.uid,
+      updatedAt: serverTimestamp()
+    }, { merge: true });
+    setBanner('Admin Live Settings saved');
+  } catch (err) {
+    setBanner(err?.message || 'Failed to save config');
+  }
 });
-document.getElementById('btn-admin-create-promo').addEventListener('click', async () => {
-  const code = document.getElementById('admin-promo-code').value.trim().toUpperCase();
-  const reward = Math.max(1000, Math.min(5000000, Number(document.getElementById('admin-promo-reward').value) || 5000));
+document.getElementById('btn-admin-create-promo')?.addEventListener('click', async () => {
+  const code = document.getElementById('admin-promo-code').value.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  const reward = Math.max(1000, Math.min(5000000, Math.round(Number(document.getElementById('admin-promo-reward').value) || 5000)));
   if (code.length < 3) return;
-  await setDoc(doc(db, 'promo_codes', code), {
-    code, rewardCoins: reward, maxUses: 100, usedCount: 0, active: true,
-    createdByUid: state.user.uid, createdAt: serverTimestamp(), updatedAt: serverTimestamp()
-  });
-  setBanner(`Promo ${code} (${formatIqd(reward)}) published!`);
+  try {
+    await setDoc(doc(db, 'promo_codes', code), {
+      code, rewardCoins: reward, maxUses: 100, usedCount: 0, active: true,
+      createdByUid: state.user.uid, createdAt: serverTimestamp(), updatedAt: serverTimestamp()
+    });
+    setBanner(`Promo ${code} (${formatIqd(reward)}) published!`);
+  } catch (err) {
+    setBanner(err?.message || 'Failed to publish promo code');
+  }
 });

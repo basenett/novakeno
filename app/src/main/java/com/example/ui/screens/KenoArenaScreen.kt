@@ -54,11 +54,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,6 +74,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.localization.AppLanguage
+import com.example.localization.stringsFor
 import com.example.model.BetType
 import com.example.model.GameConfig
 import com.example.model.KenoPayoutEngine
@@ -98,6 +103,7 @@ private val KenoInnerCard = Color(0xFF1C1F26)
 @Composable
 fun KenoArenaScreen(
     isWideLayout: Boolean,
+    language: AppLanguage,
     profileState: UiState<UserProfile?>,
     ticketsState: UiState<List<KenoTicket>>,
     roundsState: UiState<List<KenoRound>>,
@@ -121,10 +127,10 @@ fun KenoArenaScreen(
     onOpenBetSlip: () -> Unit,
     onCloseBetSlip: () -> Unit,
     onPlaceAllBets: () -> Unit,
-    onTriggerLiveDrawNow: () -> Unit,
     onRedeemPromo: (String, (Boolean, String) -> Unit) -> Unit,
     onDismissBanner: () -> Unit
 ) {
+    val strings = remember(language) { stringsFor(language) }
     val profile = (profileState as? UiState.Success)?.data
     val allTickets = (ticketsState as? UiState.Success)?.data.orEmpty()
     val recentRounds = (roundsState as? UiState.Success)?.data.orEmpty()
@@ -197,25 +203,24 @@ fun KenoArenaScreen(
                     }
 
                     Surface(
-                        onClick = onTriggerLiveDrawNow,
                         shape = RoundedCornerShape(50),
                         color = AppleEmerald.copy(alpha = 0.16f),
                         border = BorderStroke(1.dp, AppleEmerald.copy(alpha = 0.7f)),
-                        modifier = Modifier.testTag("instant_live_draw_button")
+                        modifier = Modifier.testTag("live_sync_status_pill")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = "Run Live Draw",
-                                tint = AppleEmerald,
-                                modifier = Modifier.size(14.dp)
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(AppleEmerald)
                             )
-                            Spacer(Modifier.width(3.dp))
+                            Spacer(Modifier.width(5.dp))
                             Text(
-                                text = if (arenaState.isDrawing) "LIVE" else "DRAW",
+                                text = if (arenaState.isDrawing) strings.liveNowBadge else strings.liveSyncBadge,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = AppleEmerald
@@ -237,16 +242,19 @@ fun KenoArenaScreen(
             }
 
             // 2. LIVE STUDIO STAGE (Mixing Globe + Dual S-Tube Wide & Zoomed + 20-Ball Box)
-            KenoLiveStudioStage(
-                roundNumber = arenaState.drawingRoundNumber ?: arenaState.globalRoundNumber,
-                secondsRemaining = arenaState.secondsRemaining,
-                roundDurationSeconds = gameConfig.roundDurationSeconds,
-                isDrawing = arenaState.isDrawing,
-                revealedBalls = arenaState.revealedBalls,
-                lastCompletedRound = recentRounds.firstOrNull(),
-                activeSelectedNumbers = arenaState.selectedNumbers,
-                topThreeWinningsIqd = topThreeWins
-            )
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                KenoLiveStudioStage(
+                    roundNumber = arenaState.drawingRoundNumber ?: arenaState.globalRoundNumber,
+                    secondsRemaining = arenaState.secondsRemaining,
+                    roundDurationSeconds = gameConfig.roundDurationSeconds,
+                    isDrawing = arenaState.isDrawing,
+                    revealedBalls = arenaState.revealedBalls,
+                    lastCompletedRound = recentRounds.firstOrNull { it.roundNumber < arenaState.globalRoundNumber }
+                        ?: recentRounds.firstOrNull(),
+                    activeSelectedNumbers = arenaState.selectedNumbers,
+                    topThreeWinningsIqd = topThreeWins
+                )
+            }
 
             AnimatedVisibility(visible = !arenaState.statusBanner.isNullOrBlank()) {
                 Surface(
@@ -639,80 +647,82 @@ private fun SelectNumbersSection(
             }
 
             // 8 Rows x 10 Columns = 80 Color-Coded Keno Grid + Right Row Circle Selectors!
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                for (rowIdx in 0 until 8) {
-                    val rowColor = when (rowIdx) {
-                        0 -> Color(0xFF1CA81C) // 1..10 Green (Ball 2)
-                        1 -> Color(0xFF7EC412) // 11..20 Lime (Ball 9)
-                        2 -> Color(0xFF00A8C6) // 21..30 Cyan (Ball 4)
-                        3 -> Color(0xFF1B3AD6) // 31..40 Royal Blue (Ball 6)
-                        4 -> Color(0xFFD9B212) // 41..50 Yellow (Ball 3)
-                        5 -> Color(0xFFE86400) // 51..60 Orange (Ball 7)
-                        6 -> Color(0xFFC81A20) // 61..70 Crimson Red (Ball 1)
-                        else -> Color(0xFFC81A7E) // 71..80 Magenta (Ball 5)
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        for (colIdx in 1..10) {
-                            val number = rowIdx * 10 + colIdx
-                            val isSelected = number in arenaState.selectedNumbers
-                            val isDrawn = number in arenaState.revealedBalls
-                            val isHit = isSelected && isDrawn
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (rowIdx in 0 until 8) {
+                        val rowColor = when (rowIdx) {
+                            0 -> Color(0xFF1CA81C) // 1..10 Green (Ball 2)
+                            1 -> Color(0xFF7EC412) // 11..20 Lime (Ball 9)
+                            2 -> Color(0xFF00A8C6) // 21..30 Cyan (Ball 4)
+                            3 -> Color(0xFF1B3AD6) // 31..40 Royal Blue (Ball 6)
+                            4 -> Color(0xFFD9B212) // 41..50 Yellow (Ball 3)
+                            5 -> Color(0xFFE86400) // 51..60 Orange (Ball 7)
+                            6 -> Color(0xFFC81A20) // 61..70 Crimson Red (Ball 1)
+                            else -> Color(0xFFC81A7E) // 71..80 Magenta (Ball 5)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            for (colIdx in 1..10) {
+                                val number = rowIdx * 10 + colIdx
+                                val isSelected = number in arenaState.selectedNumbers
+                                val isDrawn = number in arenaState.revealedBalls
+                                val isHit = isSelected && isDrawn
 
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(34.dp)
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(
+                                            when {
+                                                isHit -> AppleEmerald
+                                                isSelected -> Color.White
+                                                else -> rowColor
+                                            }
+                                        )
+                                        .border(
+                                            width = if (isSelected || isDrawn) 1.5.dp else 0.5.dp,
+                                            color = when {
+                                                isHit -> AppleGold
+                                                isSelected -> KenoGoldButton
+                                                isDrawn -> Color.White
+                                                else -> Color.Black.copy(alpha = 0.25f)
+                                            },
+                                            shape = RoundedCornerShape(5.dp)
+                                        )
+                                        .clickable { onToggleNumber(number) }
+                                        .testTag("keno_cell_$number"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = number.toString(),
+                                        fontFamily = JetBrainsMonoFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        color = if (isSelected || isHit) Color.Black else Color.White
+                                    )
+                                }
+                            }
+
+                            // Right-side row circle selector (Matches IMG_0289 / IMG_0296!)
                             Box(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .height(34.dp)
-                                    .clip(RoundedCornerShape(5.dp))
-                                    .background(
-                                        when {
-                                            isHit -> AppleEmerald
-                                            isSelected -> Color.White
-                                            else -> rowColor
-                                        }
-                                    )
-                                    .border(
-                                        width = if (isSelected || isDrawn) 1.5.dp else 0.5.dp,
-                                        color = when {
-                                            isHit -> AppleGold
-                                            isSelected -> KenoGoldButton
-                                            isDrawn -> Color.White
-                                            else -> Color.Black.copy(alpha = 0.25f)
-                                        },
-                                        shape = RoundedCornerShape(5.dp)
-                                    )
-                                    .clickable { onToggleNumber(number) }
-                                    .testTag("keno_cell_$number"),
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .border(1.5.dp, Color(0xFF434A59), CircleShape)
+                                    .clickable { onToggleRow(rowIdx) },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    text = number.toString(),
-                                    fontFamily = JetBrainsMonoFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp,
-                                    color = if (isSelected || isHit) Color.Black else Color.White
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(rowColor.copy(alpha = 0.7f))
                                 )
                             }
-                        }
-
-                        // Right-side row circle selector (Matches IMG_0289 / IMG_0296!)
-                        Box(
-                            modifier = Modifier
-                                .size(24.dp)
-                                .clip(CircleShape)
-                                .border(1.5.dp, Color(0xFF434A59), CircleShape)
-                                .clickable { onToggleRow(rowIdx) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(rowColor.copy(alpha = 0.7f))
-                            )
                         }
                     }
                 }

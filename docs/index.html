@@ -14,6 +14,31 @@
     <!-- MINIMAL APPLE-STYLE AUTH / HOME VIEW -->
     <section id="auth-view" class="auth-screen">
       <div class="auth-minimal-shell">
+        <div class="ios-top-controls">
+          <div class="ios-lang-wrap">
+            <button id="btn-lang-toggle" class="ios-top-pill" type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="Change language">
+              <svg class="ios-pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="10"></circle>
+                <line x1="2" y1="12" x2="22" y2="12"></line>
+                <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+              </svg>
+              <span id="lang-short-label">EN</span>
+              <span class="ios-chevron" aria-hidden="true">▾</span>
+            </button>
+            <div id="lang-menu" class="ios-lang-menu hidden" role="listbox" aria-label="Languages">
+              <button class="ios-lang-option" type="button" data-lang="ckb" role="option">کوردی (سۆرانی)</button>
+              <button class="ios-lang-option" type="button" data-lang="kmr" role="option">کوردی (بادینی)</button>
+              <button class="ios-lang-option" type="button" data-lang="ar" role="option">العربية</button>
+              <button class="ios-lang-option" type="button" data-lang="en" role="option">English</button>
+            </div>
+          </div>
+
+          <button id="btn-theme-toggle" class="ios-top-pill" type="button" aria-label="Toggle theme">
+            <span id="theme-toggle-icon" class="ios-pill-emoji" aria-hidden="true">☀</span>
+            <span id="theme-toggle-label">Light</span>
+          </button>
+        </div>
+
         <div class="auth-center-stack">
           <!-- 1. Small app logo + "NovaKeno" -->
           <div class="ios-brand-row">
@@ -22,13 +47,13 @@
           </div>
 
           <!-- 2. One short headline + one short subtitle line -->
-          <h1 class="ios-headline">Live Keno.<br />Every 3 minutes.</h1>
-          <p class="ios-subtitle">Pick your numbers and play live IQD draws.</p>
+          <h1 id="ios-headline" class="ios-headline">Live Keno.<br />Every 3 minutes.</h1>
+          <p id="ios-subtitle" class="ios-subtitle">Pick your numbers and play live IQD draws.</p>
 
           <!-- 3. One large rounded "Continue with Google" button -->
           <button id="btn-google-signin" class="ios-google-btn" type="button">
             <span class="ios-g-badge" aria-hidden="true">G</span>
-            <span>Continue with Google</span>
+            <span id="google-btn-text">Continue with Google</span>
           </button>
 
           <!-- 4. Small text link: "New here? Get 25,000 IQD bonus" -->
@@ -41,7 +66,7 @@
 
         <!-- 5. Tiny footer: "18+ · Play responsibly · Terms · Privacy" -->
         <footer class="ios-tiny-footer">
-          <span>18+ · Play responsibly · </span>
+          <span id="footer-age-prefix">18+ · Play responsibly · </span>
           <button id="btn-open-terms" class="ios-footer-link" type="button">Terms</button>
           <span> · </span>
           <button id="btn-open-privacy" class="ios-footer-link" type="button">Privacy</button>
@@ -75,7 +100,7 @@
           </div>
           <div class="wallet-actions">
             <button id="btn-open-promo" class="pill-chip gold">PROMO</button>
-            <button id="btn-trigger-draw" class="pill-chip emerald">LIVE DRAW</button>
+            <span id="live-sync-pill" class="pill-chip emerald" aria-live="polite">LIVE 3M SYNC</span>
           </div>
         </div>
 
@@ -93,7 +118,7 @@
               <span id="studio-round-pill" class="studio-round-pill">KENO KN839859</span>
             </div>
           </div>
-          <canvas id="keno-studio-canvas" width="1206" height="636"></canvas>
+          <canvas id="keno-studio-canvas" width="1206" height="636" dir="ltr"></canvas>
           <div class="studio-overlay-hud">
             <div id="countdown-ring" class="countdown-ring">
               <span id="countdown-text">03:00</span>
@@ -110,7 +135,7 @@
                   <button class="dot-btn" id="dot-top3" title="Top 3 Winnings"></button>
                 </div>
               </div>
-              <div id="twenty-ball-box" class="twenty-ball-grid"></div>
+              <div id="twenty-ball-box" class="twenty-ball-grid" dir="ltr"></div>
               <div id="top3-wins-box" class="top3-list hidden"></div>
             </div>
           </div>
@@ -165,7 +190,7 @@
             </button>
           </div>
 
-          <div id="keno-grid-container" class="keno-grid-container"></div>
+          <div id="keno-grid-container" class="keno-grid-container" dir="ltr"></div>
 
           <div class="confirm-row">
             <button id="btn-clear-board" class="keno-pill-btn dark">CLEAR</button>
@@ -196,30 +221,170 @@
 
       <!-- DASHBOARD VIEW -->
       <main id="tab-dashboard" class="tab-content hidden">
-        <div class="glass-card profile-card">
-          <div class="profile-head">
-            <div>
-              <h2 id="dash-name" class="panel-heading">Nova Player</h2>
-              <p id="dash-email" class="panel-copy"></p>
+        <!-- Dashboard Page Switcher (Overview | Deposit | Withdraw) -->
+        <div class="dash-subnav" role="tablist" aria-label="Dashboard pages">
+          <button class="dash-subnav-btn active" type="button" data-dash-page="overview" id="dash-nav-overview">Overview</button>
+          <button class="dash-subnav-btn" type="button" data-dash-page="deposit" id="dash-nav-deposit">Deposit</button>
+          <button class="dash-subnav-btn" type="button" data-dash-page="withdraw" id="dash-nav-withdraw">Withdraw</button>
+        </div>
+
+        <!-- OVERVIEW SUB-PAGE -->
+        <div id="dash-page-overview" class="dash-page">
+          <div class="glass-card profile-card">
+            <div class="profile-head">
+              <div>
+                <h2 id="dash-name" class="panel-heading">Nova Player</h2>
+                <p id="dash-email" class="panel-copy"></p>
+              </div>
+              <span id="dash-role-badge" class="role-badge">PRO PLAYER</span>
             </div>
-            <span id="dash-role-badge" class="role-badge">PRO PLAYER</span>
+            <div class="profile-actions">
+              <button id="btn-open-deposit-page" class="apple-pill-btn emerald small" type="button">+ Deposit</button>
+              <button id="btn-open-withdraw-page" class="apple-pill-btn primary small" type="button">Withdraw</button>
+            </div>
+            <div class="profile-actions">
+              <button id="btn-dash-promo" class="apple-pill-btn gold small" type="button">Redeem Promo</button>
+              <button id="btn-sign-out" class="apple-pill-btn coral small" type="button">Sign Out</button>
+            </div>
           </div>
-          <div class="profile-actions">
-            <button id="btn-dash-promo" class="apple-pill-btn gold small">Redeem Promo</button>
-            <button id="btn-sign-out" class="apple-pill-btn coral small">Sign Out</button>
+
+          <!-- Language & Appearance Switcher inside Dashboard -->
+          <div class="glass-card">
+            <div class="card-header-row" style="margin-bottom: 10px;">
+              <h3 id="dash-prefs-title" class="section-title">Language &amp; Theme</h3>
+              <button id="btn-dash-theme-toggle" class="ios-top-pill" type="button">
+                <span id="dash-theme-icon" class="ios-pill-emoji" aria-hidden="true">☀</span>
+                <span id="dash-theme-label">Light</span>
+              </button>
+            </div>
+            <div id="dash-lang-pills" class="dash-lang-grid">
+              <button class="dash-lang-chip" type="button" data-lang="ckb">کوردی (سۆرانی)</button>
+              <button class="dash-lang-chip" type="button" data-lang="kmr">کوردی (بادینی)</button>
+              <button class="dash-lang-chip" type="button" data-lang="ar">العربية</button>
+              <button class="dash-lang-chip" type="button" data-lang="en">English</button>
+            </div>
+          </div>
+
+          <div class="bento-grid">
+            <div class="glass-card bento-tile"><span id="dash-lbl-balance" class="tile-k">IQD Balance</span><strong id="dash-balance" class="mono">25,000 IQD</strong></div>
+            <div class="glass-card bento-tile"><span id="dash-lbl-winrate" class="tile-k">Win Rate</span><strong id="dash-winrate" class="mono">0%</strong></div>
+            <div class="glass-card bento-tile"><span id="dash-lbl-bestmult" class="tile-k">Best Mult</span><strong id="dash-bestmult" class="mono">0.0x</strong></div>
+            <div class="glass-card bento-tile"><span id="dash-lbl-net" class="tile-k">Net P/L</span><strong id="dash-net" class="mono">0 IQD</strong></div>
+          </div>
+
+          <div class="glass-card">
+            <h3 id="dash-wallet-history-title" class="section-title" style="margin-bottom:10px;">Recent Deposit &amp; Withdraw</h3>
+            <div id="dash-wallet-history-mini" class="ledger-list"></div>
+          </div>
+
+          <div class="glass-card">
+            <h3 id="dash-ledger-title" class="section-title" style="margin-bottom:10px;">Ticket Ledger</h3>
+            <div id="dash-ledger" class="ledger-list"></div>
           </div>
         </div>
 
-        <div class="bento-grid">
-          <div class="glass-card bento-tile"><span class="tile-k">IQD Balance</span><strong id="dash-balance" class="mono">25,000 IQD</strong></div>
-          <div class="glass-card bento-tile"><span class="tile-k">Win Rate</span><strong id="dash-winrate" class="mono">0%</strong></div>
-          <div class="glass-card bento-tile"><span class="tile-k">Best Mult</span><strong id="dash-bestmult" class="mono">0.0x</strong></div>
-          <div class="glass-card bento-tile"><span class="tile-k">Net P/L</span><strong id="dash-net" class="mono">0 IQD</strong></div>
+        <!-- DEPOSIT SUB-PAGE -->
+        <div id="dash-page-deposit" class="dash-page hidden">
+          <div class="glass-card">
+            <div class="card-header-row" style="margin-bottom:12px;">
+              <h2 id="deposit-page-title" class="panel-heading" style="margin:0;">Deposit IQD</h2>
+              <button class="ios-top-pill" type="button" data-dash-page="overview" id="btn-deposit-back">← Back</button>
+            </div>
+            <p id="deposit-page-copy" class="panel-copy">Select a payment method, enter the IQD amount (5,000 – 5,000,000 IQD), and submit your transfer details.</p>
+
+            <div class="wallet-balance-pill">
+              <span id="deposit-bal-label" class="tile-k">Current Balance</span>
+              <strong id="deposit-current-balance" class="mono gold-label">25,000 IQD</strong>
+            </div>
+
+            <div class="wallet-method-grid" id="deposit-method-grid">
+              <button type="button" class="method-chip active" data-dep-method="ZainCash">ZainCash</button>
+              <button type="button" class="method-chip" data-dep-method="AsiaHawala">AsiaHawala</button>
+              <button type="button" class="method-chip" data-dep-method="FastPay">FastPay</button>
+              <button type="button" class="method-chip" data-dep-method="QiCard">QiCard</button>
+            </div>
+
+            <div class="wallet-quick-amounts">
+              <button type="button" class="q-chip" data-dep-amt="5000">5,000</button>
+              <button type="button" class="q-chip" data-dep-amt="10000">10,000</button>
+              <button type="button" class="q-chip" data-dep-amt="25000">25,000</button>
+              <button type="button" class="q-chip" data-dep-amt="50000">50,000</button>
+            </div>
+
+            <div class="admin-form" style="margin-top:10px;">
+              <label class="field-label">
+                <span id="deposit-amt-label">Amount (IQD)</span>
+                <input id="deposit-amount-input" type="number" min="5000" max="5000000" step="1000" value="25000" class="apple-input mono" />
+              </label>
+              <label class="field-label">
+                <span id="deposit-acct-label">Sender Phone / Wallet Number</span>
+                <input id="deposit-account-input" type="text" maxlength="40" placeholder="0780 123 4567" class="apple-input" />
+              </label>
+              <label class="field-label">
+                <span id="deposit-note-label">Transfer Reference (Optional)</span>
+                <input id="deposit-note-input" type="text" maxlength="120" placeholder="TXN / Receipt ID" class="apple-input" />
+              </label>
+              <div id="deposit-feedback" class="promo-feedback hidden"></div>
+              <button id="btn-submit-deposit" class="apple-pill-btn emerald" type="button">Submit Deposit Request</button>
+            </div>
+          </div>
+
+          <div class="glass-card">
+            <h3 id="deposit-history-title" class="section-title" style="margin-bottom:10px;">Deposit History</h3>
+            <div id="deposit-history-list" class="ledger-list"></div>
+          </div>
         </div>
 
-        <div class="glass-card">
-          <h3 class="section-title">Ticket Ledger</h3>
-          <div id="dash-ledger" class="ledger-list"></div>
+        <!-- WITHDRAW SUB-PAGE -->
+        <div id="dash-page-withdraw" class="dash-page hidden">
+          <div class="glass-card">
+            <div class="card-header-row" style="margin-bottom:12px;">
+              <h2 id="withdraw-page-title" class="panel-heading" style="margin:0;">Withdraw IQD</h2>
+              <button class="ios-top-pill" type="button" data-dash-page="overview" id="btn-withdraw-back">← Back</button>
+            </div>
+            <p id="withdraw-page-copy" class="panel-copy">Request a fast IQD payout to your wallet (min 5,000 IQD). Funds are reserved immediately while pending review.</p>
+
+            <div class="wallet-balance-pill">
+              <span id="withdraw-bal-label" class="tile-k">Available to Withdraw</span>
+              <strong id="withdraw-current-balance" class="mono emerald-text">25,000 IQD</strong>
+            </div>
+
+            <div class="wallet-method-grid" id="withdraw-method-grid">
+              <button type="button" class="method-chip active" data-wd-method="ZainCash">ZainCash</button>
+              <button type="button" class="method-chip" data-wd-method="AsiaHawala">AsiaHawala</button>
+              <button type="button" class="method-chip" data-wd-method="FastPay">FastPay</button>
+              <button type="button" class="method-chip" data-wd-method="QiCard">QiCard</button>
+            </div>
+
+            <div class="wallet-quick-amounts">
+              <button type="button" class="q-chip" data-wd-amt="5000">5,000</button>
+              <button type="button" class="q-chip" data-wd-amt="10000">10,000</button>
+              <button type="button" class="q-chip" data-wd-amt="25000">25,000</button>
+              <button type="button" class="q-chip" data-wd-amt="50000">50,000</button>
+            </div>
+
+            <div class="admin-form" style="margin-top:10px;">
+              <label class="field-label">
+                <span id="withdraw-amt-label">Withdraw Amount (IQD)</span>
+                <input id="withdraw-amount-input" type="number" min="5000" max="5000000" step="1000" value="10000" class="apple-input mono" />
+              </label>
+              <label class="field-label">
+                <span id="withdraw-acct-label">Recipient Wallet / Phone Number</span>
+                <input id="withdraw-account-input" type="text" maxlength="40" placeholder="0770 123 4567" class="apple-input" />
+              </label>
+              <label class="field-label">
+                <span id="withdraw-note-label">Note (Optional)</span>
+                <input id="withdraw-note-input" type="text" maxlength="120" placeholder="Account holder name" class="apple-input" />
+              </label>
+              <div id="withdraw-feedback" class="promo-feedback hidden"></div>
+              <button id="btn-submit-withdraw" class="apple-pill-btn primary" type="button">Request Withdrawal</button>
+            </div>
+          </div>
+
+          <div class="glass-card">
+            <h3 id="withdraw-history-title" class="section-title" style="margin-bottom:10px;">Withdrawal History</h3>
+            <div id="withdraw-history-list" class="ledger-list"></div>
+          </div>
         </div>
       </main>
 
@@ -241,6 +406,11 @@
             </label>
             <button id="btn-admin-save-config" class="apple-pill-btn primary">Save Live Settings</button>
           </div>
+        </div>
+
+        <div class="glass-card">
+          <h3 class="section-title" style="margin-bottom:10px;">Deposit &amp; Withdraw Requests</h3>
+          <div id="admin-wallet-requests-list" class="ledger-list"></div>
         </div>
 
         <div class="glass-card">
@@ -289,12 +459,13 @@
             <button class="q-chip" data-add-stake="5000">+5K</button>
             <button class="q-chip" data-add-stake="10000">+10K</button>
           </div>
+          <div id="slip-error-msg" class="slip-error hidden" role="alert"></div>
           <div class="slip-footer">
             <div>
               <div id="slip-total-stake" class="muted-small">Total Stake: 1,000 IQD</div>
               <div id="slip-max-win" class="emerald-small">Max Win: 0 IQD</div>
             </div>
-            <button id="btn-place-all-bets" class="place-bet-btn">PLACE A BET</button>
+            <button id="btn-place-all-bets" class="place-bet-btn" type="button">PLACE A BET</button>
           </div>
         </div>
       </div>
@@ -321,7 +492,7 @@
           <h3 id="bonus-modal-title">Claim 25,000 IQD Bonus</h3>
           <button id="btn-close-bonus" class="close-btn" type="button" aria-label="Close bonus dialog">✕</button>
         </div>
-        <p class="ios-dialog-copy">New accounts receive 25,000 IQD automatically upon Google Sign-In.</p>
+        <p id="bonus-modal-copy" class="ios-dialog-copy">New accounts receive 25,000 IQD automatically upon Google Sign-In.</p>
         <input id="signup-nickname" type="text" maxlength="40" placeholder="Nickname (Optional)" class="ios-field" />
         <input id="signup-promo" type="text" maxlength="24" placeholder="Promo Code (Optional)" class="ios-field uppercase" />
         <button id="btn-google-signup" class="ios-accent-btn" type="button">Continue with Google</button>

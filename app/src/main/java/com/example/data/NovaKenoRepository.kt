@@ -8,6 +8,9 @@ import com.example.model.KenoTicket
 import com.example.model.PromoCode
 import com.example.model.StagedTicketDraft
 import com.example.model.UserProfile
+import com.example.model.WalletMethod
+import com.example.model.WalletRequest
+import com.example.model.WalletRequestType
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -216,39 +219,47 @@ class NovaKenoRepository(
                 }
             }
 
-            val batch = db.batch()
-            val ticketsColl = db.collection("users").document(uid).collection("tickets")
-            drafts.forEach { draft ->
-                val cleanNums = draft.selectedNumbers.distinct().filter { it in 1..80 }.sorted()
-                val docRef = ticketsColl.document()
-                batch.set(
-                    docRef,
+            db.runTransaction { tx ->
+                val userRef = db.collection("users").document(uid)
+                val userSnap = tx.get(userRef)
+                val bal = userSnap.getLong("balance") ?: currentProfile.balance
+                val wagered = userSnap.getLong("totalWagered") ?: currentProfile.totalWagered
+                val userStatus = userSnap.getString("status") ?: currentProfile.status
+                check(userStatus == "active") { "Account is currently suspended." }
+                check(bal >= totalStake) { "Insufficient IQD balance for ${drafts.size} sets." }
+
+                val ticketsColl = userRef.collection("tickets")
+                drafts.forEach { draft ->
+                    val cleanNums = draft.selectedNumbers.distinct().filter { it in 1..80 }.sorted()
+                    val docRef = ticketsColl.document()
+                    tx.set(
+                        docRef,
+                        mapOf(
+                            "userId" to uid,
+                            "roundNumber" to roundNumber,
+                            "selectedNumbers" to cleanNums,
+                            "drawnNumbers" to emptyList<Int>(),
+                            "matchedNumbers" to emptyList<Int>(),
+                            "stake" to draft.stake,
+                            "multiplier" to 0.0,
+                            "betType" to draft.betType.name,
+                            "payout" to 0L,
+                            "status" to "PENDING",
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+
+                tx.update(
+                    userRef,
                     mapOf(
-                        "userId" to uid,
-                        "roundNumber" to roundNumber,
-                        "selectedNumbers" to cleanNums,
-                        "drawnNumbers" to emptyList<Int>(),
-                        "matchedNumbers" to emptyList<Int>(),
-                        "stake" to draft.stake,
-                        "multiplier" to 0.0,
-                        "betType" to draft.betType.name,
-                        "payout" to 0L,
-                        "status" to "PENDING",
-                        "createdAt" to FieldValue.serverTimestamp(),
+                        "balance" to (bal - totalStake).coerceAtLeast(0L),
+                        "totalWagered" to (wagered + totalStake),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
-            }
-
-            batch.update(
-                db.collection("users").document(uid),
-                mapOf(
-                    "balance" to (currentProfile.balance - totalStake).coerceAtLeast(0L),
-                    "totalWagered" to (currentProfile.totalWagered + totalStake),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-            batch.commit().await()
+            }.await()
             Result.success(drafts.size)
         } catch (e: CancellationException) {
             throw e
@@ -652,6 +663,206 @@ class NovaKenoRepository(
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    // --- WALLET DEPOSIT & WITHDRAW REQUESTS ---
+
+    fun observeUserWalletRequests(uid: String): Flow<List<WalletRequest>> = flow {
+        require(uid.isNotBlank()) { "User ID must not be blank." }
+        val path = "wallet_requests"
+        emitAll(
+            db.collection(path)
+                .whereEqualTo("userId", uid)
+                .limit(30)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(WalletRequest::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .catch { error ->
+                    logStreamErrorIfActive(error, OperationType.LIST, path, uid)
+                    throw error
+                }
+        )
+    }
+
+    fun observeAllWalletRequests(): Flow<List<WalletRequest>> = flow {
+        val uid = requireUserId()
+        val path = "wallet_requests"
+        emitAll(
+            db.collection(path)
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(50)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(WalletRequest::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    logStreamErrorIfActive(error, OperationType.LIST, path, uid)
+                    throw error
+                }
+        )
+    }
+
+    suspend fun submitDepositRequest(
+        uid: String,
+        profile: UserProfile,
+        method: WalletMethod,
+        amount: Long,
+        accountNumber: String,
+        note: String
+    ): Result<Unit> {
+        val path = "wallet_requests"
+        return try {
+            val activeUid = requireUserId()
+            check(activeUid == uid) { "Authenticated user mismatch." }
+            require(amount in KenoPayoutEngine.MIN_WALLET_IQD..KenoPayoutEngine.MAX_WALLET_IQD) {
+                "Deposit amount must be 5,000 – 5,000,000 IQD."
+            }
+            val cleanAccount = accountNumber.trim().take(40)
+            require(cleanAccount.length >= 4) { "Enter a valid sender phone / wallet number (min 4 characters)." }
+            val cleanNote = note.trim().take(120)
+            val cleanName = profile.displayName.trim().ifBlank { "Nova Player" }.take(60)
+            val cleanEmail = profile.email.trim().take(120)
+
+            db.collection(path).document().set(
+                mapOf(
+                    "userId" to uid,
+                    "userName" to cleanName,
+                    "userEmail" to cleanEmail,
+                    "type" to WalletRequestType.DEPOSIT.id,
+                    "method" to method.id,
+                    "amount" to amount,
+                    "accountNumber" to cleanAccount,
+                    "note" to cleanNote,
+                    "status" to "PENDING",
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun submitWithdrawRequest(
+        uid: String,
+        profile: UserProfile,
+        method: WalletMethod,
+        amount: Long,
+        accountNumber: String,
+        note: String
+    ): Result<Unit> {
+        val path = "wallet_requests"
+        return try {
+            val activeUid = requireUserId()
+            check(activeUid == uid) { "Authenticated user mismatch." }
+            require(amount in KenoPayoutEngine.MIN_WALLET_IQD..KenoPayoutEngine.MAX_WALLET_IQD) {
+                "Withdraw amount must be 5,000 – 5,000,000 IQD."
+            }
+            val cleanAccount = accountNumber.trim().take(40)
+            require(cleanAccount.length >= 4) { "Enter a valid recipient phone / wallet number (min 4 characters)." }
+            val cleanNote = note.trim().take(120)
+            val cleanName = profile.displayName.trim().ifBlank { "Nova Player" }.take(60)
+            val cleanEmail = profile.email.trim().take(120)
+
+            db.runTransaction { tx ->
+                val userRef = db.collection("users").document(uid)
+                val userSnap = tx.get(userRef)
+                check(userSnap.exists()) { "Player profile not found." }
+                val curBal = userSnap.getLong("balance") ?: 0L
+                check(curBal >= amount) { "Insufficient IQD balance." }
+
+                tx.update(
+                    userRef,
+                    mapOf(
+                        "balance" to (curBal - amount).coerceAtLeast(0L),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+
+                val reqRef = db.collection(path).document()
+                tx.set(
+                    reqRef,
+                    mapOf(
+                        "userId" to uid,
+                        "userName" to cleanName,
+                        "userEmail" to cleanEmail,
+                        "type" to WalletRequestType.WITHDRAW.id,
+                        "method" to method.id,
+                        "amount" to amount,
+                        "accountNumber" to cleanAccount,
+                        "note" to cleanNote,
+                        "status" to "PENDING",
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adminResolveWalletRequest(requestId: String, nextStatus: String): Result<Unit> {
+        val path = "wallet_requests/$requestId"
+        return try {
+            requireUserId()
+            require(nextStatus in listOf("APPROVED", "REJECTED")) { "Invalid target status." }
+
+            db.runTransaction { tx ->
+                val reqRef = db.collection("wallet_requests").document(requestId)
+                val reqSnap = tx.get(reqRef)
+                check(reqSnap.exists()) { "Wallet request not found." }
+                val status = reqSnap.getString("status") ?: ""
+                check(status == "PENDING") { "Wallet request already processed." }
+
+                val reqType = reqSnap.getString("type") ?: ""
+                val reqUid = reqSnap.getString("userId") ?: ""
+                val reqAmount = reqSnap.getLong("amount") ?: 0L
+
+                val shouldCreditUser =
+                    (reqType == WalletRequestType.DEPOSIT.id && nextStatus == "APPROVED") ||
+                        (reqType == WalletRequestType.WITHDRAW.id && nextStatus == "REJECTED")
+
+                if (shouldCreditUser && reqUid.isNotBlank() && reqAmount > 0L) {
+                    val userRef = db.collection("users").document(reqUid)
+                    val userSnap = tx.get(userRef)
+                    if (userSnap.exists()) {
+                        val curBal = userSnap.getLong("balance") ?: 0L
+                        tx.update(
+                            userRef,
+                            mapOf(
+                                "balance" to (curBal + reqAmount).coerceAtMost(1_000_000_000L),
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                    }
+                }
+
+                tx.update(
+                    reqRef,
+                    mapOf(
+                        "status" to nextStatus,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }.await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

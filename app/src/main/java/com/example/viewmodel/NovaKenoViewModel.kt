@@ -14,8 +14,12 @@ import com.example.model.PromoCode
 import com.example.model.StagedTicketDraft
 import com.example.model.UiState
 import com.example.model.UserProfile
+import com.example.model.WalletMethod
+import com.example.model.WalletRequest
 import com.example.model.formatIqd
 import com.google.firebase.firestore.FirebaseFirestoreException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArraySet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -119,6 +123,20 @@ class NovaKenoViewModel(
             initialValue = UiState.Loading
         )
 
+    val walletRequestsState: StateFlow<UiState<List<WalletRequest>>> =
+        repository.observeUserWalletRequests(currentUserId)
+            .toUiStateFlow("Failed to load wallet requests")
+
+    val adminWalletRequestsState: StateFlow<UiState<List<WalletRequest>>> =
+        isAdmin.flatMapLatest { admin ->
+            if (admin) repository.observeAllWalletRequests().toUiStateFlow("Failed to load wallet queue")
+            else flowOf(UiState.Success(emptyList()))
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = UiState.Loading
+        )
+
     private val _arenaState = MutableStateFlow(ArenaUiState())
     val arenaState: StateFlow<ArenaUiState> = _arenaState.asStateFlow()
 
@@ -145,7 +163,9 @@ class NovaKenoViewModel(
             initialValue = emptyList()
         )
 
-    private var lastObservedRoundNumber: Long? = null
+    private val roundNumbersCache = ConcurrentHashMap<Long, List<Int>>()
+    private val roundFetchInFlight = CopyOnWriteArraySet<Long>()
+    private val settledRoundsDone = CopyOnWriteArraySet<Long>()
 
     init {
         initializeProfile()
@@ -178,103 +198,112 @@ class NovaKenoViewModel(
         }
     }
 
+    private suspend fun fetchOrCreateRoundNumbers(roundNum: Long, boost: Double): List<Int>? {
+        roundNumbersCache[roundNum]?.let { cached ->
+            if (cached.size == 20) return cached
+        }
+        if (!roundFetchInFlight.add(roundNum)) return null
+        return try {
+            val res = repository.getOrCreateGlobalRound(roundNum, boost)
+            val nums = res.getOrNull()?.drawnNumbers
+            if (nums != null && nums.size == 20) {
+                roundNumbersCache[roundNum] = nums
+                nums
+            } else null
+        } finally {
+            roundFetchInFlight.remove(roundNum)
+        }
+    }
+
     /**
-     * Global 3-minute (180s) synchronized clock across all devices!
-     * Whenever the epoch bucket rolls over to a new round, every client triggers & animates
-     * the exact same shared Firestore `keno_rounds/round_{closedRound}` draw!
+     * Continuous global synchronized live Keno clock:
+     * - During [0 .. drawWindowMs) of each cycle, streams `currentRound - 1` ball-by-ball in real time.
+     * - After `drawWindowMs`, clears S-tube cleanly for betting and settles finished PENDING tickets.
      */
     private fun startSynchronizedGlobalClock() {
         viewModelScope.launch {
             while (true) {
                 val cfg = gameConfig.value
                 val duration = cfg.roundDurationSeconds.coerceIn(30, 300)
-                val nowSec = System.currentTimeMillis() / 1000L
-                val roundNum = (nowSec / duration) + 839850L
-                val remaining = (duration - (nowSec % duration)).toInt()
+                val nowMs = System.currentTimeMillis()
+                val cycleMs = duration * 1000L
+                val roundNum = (nowMs / cycleMs) + 839850L
+                val elapsedMs = nowMs % cycleMs
+                val remaining = (duration - (elapsedMs / 1000L).toInt()).coerceAtLeast(1)
 
-                val prev = lastObservedRoundNumber
-                lastObservedRoundNumber = roundNum
+                val drawWindowMs = minOf(20L * DRAW_BALL_INTERVAL_MS, maxOf(20_000L, (duration - 4L) * 1000L))
+                val ballIntervalMs = (drawWindowMs / 20L).coerceAtLeast(1000L)
+                val justClosedRound = roundNum - 1L
+                val autoDrawActive = cfg.autoDrawEnabled && !cfg.maintenanceMode
 
-                val current = _arenaState.value
-                _arenaState.value = current.copy(
-                    globalRoundNumber = roundNum,
-                    secondsRemaining = remaining
-                )
-
-                if (prev != null && roundNum != prev && cfg.autoDrawEnabled && !cfg.maintenanceMode && !current.isDrawing) {
-                    runSynchronizedLiveDraw(targetRoundNumber = prev)
-                }
-
-                delay(1000L)
-            }
-        }
-    }
-
-    fun triggerLiveDrawNow() {
-        val state = _arenaState.value
-        if (state.isDrawing || state.isBusy) return
-        runSynchronizedLiveDraw(targetRoundNumber = state.globalRoundNumber)
-    }
-
-    private fun runSynchronizedLiveDraw(targetRoundNumber: Long) {
-        val cfg = gameConfig.value
-        if (cfg.maintenanceMode) return
-
-        viewModelScope.launch {
-            _arenaState.value = _arenaState.value.copy(
-                isDrawing = true,
-                drawingRoundNumber = targetRoundNumber,
-                revealedBalls = emptyList(),
-                statusBanner = "Round KN$targetRoundNumber Live Draw started!"
-            )
-
-            val roundRes = repository.getOrCreateGlobalRound(
-                roundNumber = targetRoundNumber,
-                boostMultiplier = cfg.happyHourMultiplier
-            )
-
-            roundRes.onSuccess { round ->
-                val balls = round.drawnNumbers
-                val revealed = mutableListOf<Int>()
-                for (ball in balls) {
-                    revealed.add(ball)
-                    _arenaState.value = _arenaState.value.copy(revealedBalls = revealed.toList())
-                    delay(2700L)
-                }
-
-                val profile = (userProfileState.value as? UiState.Success)?.data
-                if (profile != null) {
-                    val settleRes = repository.settlePendingTicketsForRound(
-                        uid = currentUserId,
-                        currentProfile = profile,
-                        roundNumber = targetRoundNumber,
-                        drawnNumbers = balls,
-                        boostMultiplier = round.boostMultiplier
-                    )
-                    settleRes.onSuccess { totalWon ->
-                        val msg = if (totalWon > 0L) {
-                            "Round KN$targetRoundNumber Won ${formatIqd(totalWon)}!"
-                        } else {
-                            "Round KN$targetRoundNumber Complete • Total ${balls.sum()}"
-                        }
+                if (autoDrawActive && elapsedMs < drawWindowMs) {
+                    val targetBallCount = ((elapsedMs / ballIntervalMs).toInt() + 1).coerceIn(1, 20)
+                    val nums = fetchOrCreateRoundNumbers(justClosedRound, cfg.happyHourMultiplier)
+                    if (nums != null && nums.size == 20) {
                         _arenaState.value = _arenaState.value.copy(
-                            isDrawing = false,
-                            statusBanner = msg
+                            globalRoundNumber = roundNum,
+                            secondsRemaining = remaining,
+                            isDrawing = true,
+                            drawingRoundNumber = justClosedRound,
+                            revealedBalls = nums.take(targetBallCount)
                         )
-                    }.onFailure { err ->
+                    } else {
                         _arenaState.value = _arenaState.value.copy(
-                            isDrawing = false,
-                            statusBanner = err.message ?: "Settlement issue"
+                            globalRoundNumber = roundNum,
+                            secondsRemaining = remaining
                         )
                     }
                 } else {
-                    _arenaState.value = _arenaState.value.copy(isDrawing = false)
+                    if (autoDrawActive && !roundFetchInFlight.contains(justClosedRound) && !roundNumbersCache.containsKey(justClosedRound)) {
+                        viewModelScope.launch {
+                            fetchOrCreateRoundNumbers(justClosedRound, cfg.happyHourMultiplier)
+                        }
+                    }
+                    _arenaState.value = _arenaState.value.copy(
+                        globalRoundNumber = roundNum,
+                        secondsRemaining = remaining,
+                        isDrawing = false,
+                        drawingRoundNumber = null,
+                        revealedBalls = emptyList()
+                    )
                 }
-            }.onFailure { err ->
-                _arenaState.value = _arenaState.value.copy(
-                    isDrawing = false,
-                    statusBanner = err.message ?: "Failed to sync live draw"
-                )
+
+                // Auto-settle any PENDING tickets whose draw window finished
+                val profile = (userProfileState.value as? UiState.Success)?.data
+                val tickets = (ticketsState.value as? UiState.Success)?.data.orEmpty()
+                if (profile != null && tickets.isNotEmpty()) {
+                    val finishedPendingRounds = tickets
+                        .filter { t ->
+                            t.status == "PENDING" &&
+                                (t.roundNumber < justClosedRound || (t.roundNumber == justClosedRound && elapsedMs >= drawWindowMs))
+                        }
+                        .map { it.roundNumber }
+                        .distinct()
+
+                    for (rNum in finishedPendingRounds) {
+                        if (settledRoundsDone.contains(rNum)) continue
+                        val balls = fetchOrCreateRoundNumbers(rNum, cfg.happyHourMultiplier)
+                        if (balls != null && balls.size == 20) {
+                            settledRoundsDone.add(rNum)
+                            val settleRes = repository.settlePendingTicketsForRound(
+                                uid = currentUserId,
+                                currentProfile = profile,
+                                roundNumber = rNum,
+                                drawnNumbers = balls,
+                                boostMultiplier = cfg.happyHourMultiplier
+                            )
+                            settleRes.onSuccess { totalWon ->
+                                if (totalWon > 0L) {
+                                    setBanner("Round KN$rNum Won ${formatIqd(totalWon)}!")
+                                }
+                            }.onFailure {
+                                settledRoundsDone.remove(rNum)
+                            }
+                        }
+                    }
+                }
+
+                delay(1000L)
             }
         }
     }
@@ -533,8 +562,78 @@ class NovaKenoViewModel(
     }
 
     fun triggerInstantAdminDraw(onResult: (Boolean, String) -> Unit) {
-        triggerLiveDrawNow()
-        onResult(true, "Live Draw KN${_arenaState.value.globalRoundNumber} started!")
+        val targetRound = _arenaState.value.globalRoundNumber
+        val cfg = gameConfig.value
+        viewModelScope.launch {
+            val balls = fetchOrCreateRoundNumbers(targetRound, cfg.happyHourMultiplier)
+            if (balls != null) {
+                onResult(true, "Round KN$targetRound pre-generated (${balls.size} balls) for live stream!")
+            } else {
+                onResult(false, "Unable to sync round KN$targetRound")
+            }
+        }
+    }
+
+    fun submitDepositRequest(
+        method: WalletMethod,
+        amount: Long,
+        accountNumber: String,
+        note: String,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        val profile = (userProfileState.value as? UiState.Success)?.data ?: run {
+            onResult(false, "Profile still syncing")
+            return
+        }
+        viewModelScope.launch {
+            repository.submitDepositRequest(
+                uid = currentUserId,
+                profile = profile,
+                method = method,
+                amount = amount,
+                accountNumber = accountNumber,
+                note = note
+            ).onSuccess {
+                onResult(true, "Deposit request (${formatIqd(amount)}) submitted!")
+            }.onFailure { err ->
+                onResult(false, err.message ?: "Deposit request failed")
+            }
+        }
+    }
+
+    fun submitWithdrawRequest(
+        method: WalletMethod,
+        amount: Long,
+        accountNumber: String,
+        note: String,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        val profile = (userProfileState.value as? UiState.Success)?.data ?: run {
+            onResult(false, "Profile still syncing")
+            return
+        }
+        viewModelScope.launch {
+            repository.submitWithdrawRequest(
+                uid = currentUserId,
+                profile = profile,
+                method = method,
+                amount = amount,
+                accountNumber = accountNumber,
+                note = note
+            ).onSuccess {
+                onResult(true, "Withdrawal (${formatIqd(amount)}) sent! Reserved & pending approval.")
+            }.onFailure { err ->
+                onResult(false, err.message ?: "Withdrawal failed")
+            }
+        }
+    }
+
+    fun resolveWalletRequest(requestId: String, nextStatus: String, onResult: (Boolean, String) -> Unit) {
+        viewModelScope.launch {
+            repository.adminResolveWalletRequest(requestId, nextStatus)
+                .onSuccess { onResult(true, "Wallet request $nextStatus") }
+                .onFailure { err -> onResult(false, err.message ?: "Failed to resolve request") }
+        }
     }
 
     fun createPromoCode(code: String, reward: Long, maxUses: Long, onResult: (Boolean, String) -> Unit) {
@@ -598,5 +697,6 @@ class NovaKenoViewModel(
     private companion object {
         const val TAG = "NovaKenoVM"
         const val STOP_TIMEOUT_MILLIS = 5000L
+        const val DRAW_BALL_INTERVAL_MS = 2700L
     }
 }

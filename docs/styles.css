@@ -51,16 +51,119 @@ body {
   display: flex;
   justify-content: center;
   align-items: stretch;
-  padding: env(safe-area-inset-top, 16px) 24px env(safe-area-inset-bottom, 16px);
+  padding: env(safe-area-inset-top, 14px) 24px env(safe-area-inset-bottom, 16px);
+  transition: background-color 220ms ease, color 220ms ease;
 }
 
 .auth-minimal-shell {
   width: 100%;
   max-width: 400px;
-  min-height: calc(100dvh - 32px);
+  min-height: calc(100dvh - 30px);
   display: flex;
   flex-direction: column;
   align-items: center;
+}
+
+.ios-top-controls {
+  width: 100%;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  padding-top: 4px;
+  position: relative;
+  z-index: 15;
+}
+
+.ios-lang-wrap {
+  position: relative;
+}
+
+.ios-top-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 6px 11px;
+  border-radius: 16px;
+  border: 1px solid #2c2c2e;
+  background: #1c1c1e;
+  color: #ffffff;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 180ms ease, border-color 180ms ease, transform 140ms ease;
+}
+
+.ios-top-pill:active {
+  transform: scale(0.97);
+}
+
+.ios-pill-icon {
+  width: 14px;
+  height: 14px;
+  color: #0a84ff;
+  flex-shrink: 0;
+}
+
+.ios-pill-emoji {
+  font-size: 13px;
+  line-height: 1;
+  color: #0a84ff;
+}
+
+.ios-chevron {
+  font-size: 10px;
+  color: #8e8e93;
+}
+
+.ios-lang-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  inset-inline-end: 0;
+  min-width: 170px;
+  background: #1c1c1e;
+  border: 1px solid #2c2c2e;
+  border-radius: 16px;
+  padding: 6px;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.42);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 30;
+}
+
+.ios-lang-option {
+  width: 100%;
+  text-align: start;
+  border: none;
+  background: transparent;
+  color: #ffffff;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 13px;
+  font-weight: 400;
+  padding: 9px 12px;
+  border-radius: 12px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ios-lang-option:hover {
+  background: rgba(120, 120, 128, 0.16);
+}
+
+.ios-lang-option.active {
+  color: #0a84ff;
+  font-weight: 600;
+}
+
+.ios-lang-option.active::after {
+  content: '✓';
+  font-size: 12px;
+  color: #0a84ff;
 }
 
 @keyframes iosFadeUp {
@@ -798,4 +901,278 @@ body {
 
 .legal-modal-body p {
   margin: 0;
+}
+
+/* CLEAN APPLE LIGHT MODE FOR HOME SCREEN & SHEETS */
+body.light-mode .auth-screen {
+  background: #f5f5f7;
+}
+
+body.light-mode .ios-top-pill {
+  background: #ffffff;
+  border-color: #e5e5ea;
+  color: #0b0b0f;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+}
+
+body.light-mode .ios-chevron {
+  color: #6e6e73;
+}
+
+body.light-mode .ios-lang-menu {
+  background: #ffffff;
+  border-color: #e5e5ea;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.12);
+}
+
+body.light-mode .ios-lang-option {
+  color: #0b0b0f;
+}
+
+body.light-mode .ios-lang-option.active {
+  color: #0a84ff;
+}
+
+body.light-mode .ios-app-logo {
+  background: #ffffff;
+  border-color: #e5e5ea;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.07);
+}
+
+body.light-mode .ios-brand-name,
+body.light-mode .ios-headline {
+  color: #0b0b0f;
+}
+
+body.light-mode .ios-subtitle {
+  color: #6e6e73;
+}
+
+body.light-mode .ios-google-btn {
+  background: #ffffff;
+  color: #0b0b0f;
+  border: 1px solid #dcdce1;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08);
+}
+
+body.light-mode .ios-error-pill {
+  color: #d70015;
+}
+
+body.light-mode .ios-tiny-footer {
+  color: #8e8e93;
+}
+
+body.light-mode .ios-footer-link {
+  color: #6e6e73;
+}
+
+body.light-mode .ios-sheet-dialog {
+  background: #ffffff;
+  border-color: #e5e5ea;
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.16);
+}
+
+body.light-mode .ios-sheet-dialog h3,
+body.light-mode .legal-modal-body h4 {
+  color: #0b0b0f;
+}
+
+body.light-mode .ios-sheet-dialog .close-btn {
+  color: #6e6e73;
+}
+
+body.light-mode .ios-dialog-copy {
+  color: #6e6e73;
+}
+
+body.light-mode .ios-field {
+  background: #f5f5f7;
+  border-color: #d1d1d6;
+  color: #0b0b0f;
+}
+
+body.light-mode .legal-modal-body {
+  color: #3a3a3c;
+}
+
+/* SLIP ERROR & PLACE BET STATES */
+.slip-error {
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(255, 69, 58, 0.16);
+  border: 1px solid rgba(255, 69, 58, 0.5);
+  color: #ffb3ae;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.place-bet-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* DASHBOARD SUBNAV, LANGUAGE GRID, DEPOSIT & WITHDRAW */
+.dash-subnav {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 5px;
+}
+
+.dash-subnav-btn {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 700;
+  font-size: 13px;
+  min-height: 40px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background-color 160ms ease, color 160ms ease;
+}
+
+.dash-subnav-btn.active {
+  background: var(--blue);
+  color: #ffffff;
+}
+
+.dash-page {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dash-lang-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.dash-lang-chip {
+  min-height: 42px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid #2b303c;
+  background: var(--inner);
+  color: #e6ebf5;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.dash-lang-chip.active {
+  border-color: var(--blue);
+  background: rgba(10, 132, 255, 0.18);
+  color: #ffffff;
+}
+
+.wallet-balance-pill {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--inner);
+  border: 1px solid var(--border);
+  margin-bottom: 12px;
+}
+
+.wallet-method-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.method-chip {
+  min-height: 44px;
+  border-radius: 12px;
+  border: 1px solid #2b303c;
+  background: var(--inner);
+  color: #e6ebf5;
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.method-chip.active {
+  border-color: var(--gold);
+  background: rgba(229, 164, 25, 0.16);
+  color: var(--gold);
+}
+
+.wallet-quick-amounts {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.status-pill {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 99px;
+  font-size: 10px;
+  font-weight: 800;
+}
+.status-pill.pending { background: rgba(229, 164, 25, 0.18); color: var(--gold); }
+.status-pill.approved { background: rgba(48, 209, 88, 0.18); color: var(--emerald); }
+.status-pill.rejected { background: rgba(255, 69, 58, 0.18); color: var(--coral); }
+
+/* LIGHT MODE FOR APP SHELL & DASHBOARD */
+body.light-mode {
+  background: #f5f5f7;
+  color: #0b0b0f;
+}
+
+body.light-mode .top-nav-bar {
+  background: rgba(255, 255, 255, 0.92);
+  border-bottom-color: #e5e5ea;
+}
+
+body.light-mode .nav-brand-name,
+body.light-mode #tab-dashboard .panel-heading,
+body.light-mode #tab-dashboard .section-title,
+body.light-mode #tab-dashboard .bento-tile strong {
+  color: #0b0b0f;
+}
+
+body.light-mode #tab-dashboard .glass-card,
+body.light-mode #tab-dashboard .dash-subnav {
+  background: #ffffff;
+  border-color: #e5e5ea;
+}
+
+body.light-mode #tab-dashboard .panel-copy,
+body.light-mode #tab-dashboard .muted-small,
+body.light-mode #tab-dashboard .tile-k,
+body.light-mode #tab-dashboard .field-label {
+  color: #6e6e73;
+}
+
+body.light-mode #tab-dashboard .ledger-card,
+body.light-mode #tab-dashboard .dash-lang-chip,
+body.light-mode #tab-dashboard .wallet-balance-pill,
+body.light-mode #tab-dashboard .method-chip,
+body.light-mode #tab-dashboard .q-chip,
+body.light-mode #tab-dashboard .apple-input {
+  background: #f5f5f7;
+  border-color: #dcdce1;
+  color: #0b0b0f;
+}
+
+body.light-mode #tab-dashboard .dash-lang-chip.active {
+  background: rgba(10, 132, 255, 0.12);
+  border-color: #0a84ff;
+  color: #0a84ff;
+}
+
+body.light-mode #tab-dashboard .method-chip.active {
+  background: rgba(229, 164, 25, 0.14);
+  border-color: #d49200;
+  color: #8f6200;
 }

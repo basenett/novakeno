@@ -110,22 +110,22 @@ private fun paletteForKenoNumber(number: Int): BallShadePalette {
 
 // Calibrated centerline waypoints strictly inside the clear S-tube channel of keno_studio_real_bg.jpg (1206x636)
 private val TUBE_WAYPOINTS = listOf(
-    0.271f to 0.500f, // Suction nozzle inside glass globe
-    0.271f to 0.145f, // Top of vertical neck
-    0.292f to 0.140f, // Elbow into top rail
-    0.545f to 0.244f, // End of top rail
-    0.560f to 0.268f, // U-turn 1 top
-    0.560f to 0.296f, // U-turn 1 mid
-    0.540f to 0.318f, // U-turn 1 exit
-    0.415f to 0.366f, // End of upper-middle rail
-    0.398f to 0.394f, // U-turn 2 top
-    0.398f to 0.422f, // U-turn 2 mid
-    0.416f to 0.452f, // U-turn 2 exit
-    0.542f to 0.518f, // End of lower-middle rail
-    0.558f to 0.546f, // U-turn 3 top
-    0.558f to 0.574f, // U-turn 3 mid
-    0.538f to 0.594f, // U-turn 3 exit
-    0.392f to 0.628f  // Bottom rail stopper at right side of globe
+    0.273f to 0.500f, // Suction nozzle inside glass globe
+    0.273f to 0.144f, // Top of vertical neck
+    0.294f to 0.144f, // Elbow into top rail
+    0.542f to 0.242f, // End of top rail
+    0.557f to 0.258f, // U-turn 1 top
+    0.557f to 0.282f, // U-turn 1 mid
+    0.540f to 0.298f, // U-turn 1 exit
+    0.416f to 0.352f, // End of upper-middle rail
+    0.401f to 0.368f, // U-turn 2 top
+    0.401f to 0.396f, // U-turn 2 mid
+    0.416f to 0.414f, // U-turn 2 exit
+    0.540f to 0.478f, // End of lower-middle rail
+    0.557f to 0.494f, // U-turn 3 top
+    0.557f to 0.518f, // U-turn 3 mid
+    0.538f to 0.536f, // U-turn 3 exit
+    0.392f to 0.588f  // Bottom rail stopper at right side of globe
 )
 
 private data class StudioMixingBall(
@@ -345,24 +345,25 @@ fun KenoLiveStudioStage(
 
                 // C. Arc-Length Parameterized S-Tube Stacking + Smooth 2.25s Rolling Physics
                 val polyline = buildArcPolyline(w, h)
-                val tubeBallR = 0.0072f * w
+                val tubeBallR = 0.0074f * w
                 val ballSpacing = tubeBallR * 2.04f
 
+                val tubeBalls = if (isDrawing || revealedBalls.isNotEmpty()) revealedBalls else emptyList()
                 val settledCount = if (isDrawing && travelProgress.value < 0.94f) {
-                    (displayed20Balls.size - 1).coerceAtLeast(0)
+                    (tubeBalls.size - 1).coerceAtLeast(0)
                 } else {
-                    displayed20Balls.size
+                    tubeBalls.size
                 }
 
                 val wideBallPositions = mutableListOf<Pair<Offset, Int>>()
                 for (i in 0 until settledCount.coerceAtMost(20)) {
                     val slotDist = (polyline.totalLength - tubeBallR * 0.8f - i * ballSpacing).coerceAtLeast(0f)
                     val pos = polyline.sampleAtDistance(slotDist)
-                    wideBallPositions.add(pos to displayed20Balls[i])
+                    wideBallPositions.add(pos to tubeBalls[i])
                     drawRealisticMultiFaceKenoBall(
                         center = pos,
                         radius = tubeBallR,
-                        number = displayed20Balls[i],
+                        number = tubeBalls[i],
                         rotationRad = i * 0.7f,
                         showDigits = true,
                         glassDepthAlpha = 0.92f
@@ -372,7 +373,7 @@ fun KenoLiveStudioStage(
                 // Active ejecting ball rolling smoothly along the full S-tube path (2.25s travel!)
                 var flyingPos: Offset? = null
                 if (isDrawing && latestBall != null && travelProgress.value < 0.94f) {
-                    val idx = (displayed20Balls.size - 1).coerceAtLeast(0)
+                    val idx = (tubeBalls.size - 1).coerceAtLeast(0)
                     val targetDist = (polyline.totalLength - tubeBallR * 0.8f - idx * ballSpacing).coerceAtLeast(0f)
                     val normalizedMove = (travelProgress.value / 0.94f).coerceIn(0f, 1f)
                     val eased = normalizedMove * normalizedMove * (3f - 2f * normalizedMove)
@@ -390,10 +391,10 @@ fun KenoLiveStudioStage(
 
                 // D. ZOOMED S-TUBE PiP CAMERA INSET (Calibrated cleanly to IMG_0307!)
                 if (showZoomedPip) {
-                    val cropLeftN = 0.390f
-                    val cropTopN = 0.390f
+                    val cropLeftN = 0.386f
+                    val cropTopN = 0.368f
                     val cropRightN = 0.582f
-                    val cropBottomN = 0.638f
+                    val cropBottomN = 0.624f
 
                     val pipLeft = 0.544f * w
                     val pipTop = 0.112f * h
@@ -465,9 +466,9 @@ fun KenoLiveStudioStage(
 
                         // Spotlight Multi-Color 3D Ball + "TOTAL: XXX" in open gap inside PiP
                         val showSpotlight = latestBall != null && (!isDrawing || travelProgress.value >= 0.72f)
-                        val spotBall = latestBall ?: displayed20Balls.lastOrNull()
-                        val spotCenter = Offset(pipLeft + pipWidth * 0.22f, pipTop + pipHeight * 0.56f)
-                        val spotRadius = pipHeight * 0.145f
+                        val spotBall = latestBall ?: tubeBalls.lastOrNull()
+                        val spotCenter = Offset(pipLeft + pipWidth * 0.22f, pipTop + pipHeight * 0.515f)
+                        val spotRadius = pipHeight * 0.135f
 
                         if (showSpotlight && spotBall != null) {
                             drawCircle(
@@ -485,7 +486,7 @@ fun KenoLiveStudioStage(
                             )
                         }
 
-                        if (displayed20Balls.isNotEmpty()) {
+                        if (tubeBalls.isNotEmpty()) {
                             val totalPaint = android.graphics.Paint().apply {
                                 color = android.graphics.Color.WHITE
                                 textSize = pipHeight * 0.088f
@@ -494,9 +495,9 @@ fun KenoLiveStudioStage(
                                 setShadowLayer(4f, 0f, 2f, android.graphics.Color.BLACK)
                             }
                             drawContext.canvas.nativeCanvas.drawText(
-                                "TOTAL: $runningTotal",
+                                "TOTAL: ${tubeBalls.sum()}",
                                 pipLeft + pipWidth * 0.35f,
-                                pipTop + pipHeight * 0.59f,
+                                pipTop + pipHeight * 0.54f,
                                 totalPaint
                             )
                         }

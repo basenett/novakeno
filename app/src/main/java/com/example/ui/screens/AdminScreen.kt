@@ -49,6 +49,7 @@ import com.example.model.GameConfig
 import com.example.model.PromoCode
 import com.example.model.UiState
 import com.example.model.UserProfile
+import com.example.model.WalletRequest
 import com.example.model.formatIqd
 import com.example.ui.components.AppleGlassCard
 import com.example.ui.components.ApplePillButton
@@ -65,8 +66,9 @@ import com.example.ui.theme.JetBrainsMonoFamily
 import kotlin.math.roundToInt
 
 enum class AdminSection(val label: String) {
-    STUDIO("Live Studio"),
-    PROMOS("Promo Codes"),
+    STUDIO("Studio"),
+    PROMOS("Promos"),
+    WALLET("Wallet"),
     PLAYERS("Players")
 }
 
@@ -76,11 +78,13 @@ fun AdminScreen(
     gameConfig: GameConfig,
     usersState: UiState<List<UserProfile>>,
     promoCodesState: UiState<List<PromoCode>>,
+    walletRequestsState: UiState<List<WalletRequest>>,
     onSaveConfig: (Int, Double, Boolean, String, Boolean, (Boolean, String) -> Unit) -> Unit,
     onTriggerLiveDraw: ((Boolean, String) -> Unit) -> Unit,
     onCreatePromo: (String, Long, Long, (Boolean, String) -> Unit) -> Unit,
     onTogglePromo: (String, Boolean) -> Unit,
     onDeletePromo: (String) -> Unit,
+    onResolveWalletRequest: (String, String, (Boolean, String) -> Unit) -> Unit,
     onGrantCoins: (String, Long, Long) -> Unit,
     onToggleUserStatus: (String, String) -> Unit
 ) {
@@ -236,6 +240,37 @@ fun AdminScreen(
                 }
             }
 
+            AdminSection.WALLET -> {
+                val requests = (walletRequestsState as? UiState.Success)?.data.orEmpty()
+                if (requests.isEmpty()) {
+                    item {
+                        AppleGlassCard {
+                            Text(
+                                text = "No deposit or withdrawal requests yet.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else {
+                    items(requests, key = { it.id }) { req ->
+                        AdminWalletRequestCard(
+                            request = req,
+                            onApprove = {
+                                onResolveWalletRequest(req.id, "APPROVED") { _, msg ->
+                                    statusMessage = msg
+                                }
+                            },
+                            onReject = {
+                                onResolveWalletRequest(req.id, "REJECTED") { _, msg ->
+                                    statusMessage = msg
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+
             AdminSection.PLAYERS -> {
                 val users = (usersState as? UiState.Success)?.data.orEmpty()
                 if (users.isEmpty()) {
@@ -261,6 +296,77 @@ fun AdminScreen(
         }
 
         item { Spacer(Modifier.height(16.dp)) }
+    }
+}
+
+@Composable
+private fun AdminWalletRequestCard(
+    request: WalletRequest,
+    onApprove: () -> Unit,
+    onReject: () -> Unit
+) {
+    val statusColor = when (request.status) {
+        "APPROVED" -> AppleEmerald
+        "REJECTED" -> AppleCoral
+        else -> AppleGold
+    }
+    AppleGlassCard(accentGlow = statusColor, contentPadding = 14.dp) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "${request.type} • ${formatIqd(request.amount)}",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "${request.method} • ${request.accountNumber} • ${request.userName}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (request.note.isNotBlank()) {
+                    Text(
+                        text = "Note: ${request.note}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AppleCyan
+                    )
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = statusColor.copy(alpha = 0.16f),
+                border = BorderStroke(1.dp, statusColor)
+            ) {
+                Text(
+                    text = request.status,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = statusColor,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
+        }
+        if (request.status == "PENDING") {
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppleSecondaryPillButton(
+                    text = "Approve",
+                    tag = "admin_wallet_approve_${request.id}",
+                    tint = AppleEmerald,
+                    onClick = onApprove,
+                    modifier = Modifier.weight(1f)
+                )
+                AppleSecondaryPillButton(
+                    text = "Reject",
+                    tag = "admin_wallet_reject_${request.id}",
+                    tint = AppleCoral,
+                    onClick = onReject,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
     }
 }
 

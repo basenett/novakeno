@@ -106,6 +106,40 @@ data class PromoCode(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
+@Keep
+@IgnoreExtraProperties
+data class WalletRequest(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val userName: String = "",
+    val userEmail: String = "",
+    val type: String = "DEPOSIT",
+    val method: String = "ZainCash",
+    val amount: Long = 5000L,
+    val accountNumber: String = "",
+    val note: String = "",
+    val status: String = "PENDING",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+enum class WalletMethod(val id: String, val displayName: String) {
+    ZAINCASH("ZainCash", "ZainCash"),
+    ASIAHAWALA("AsiaHawala", "AsiaHawala"),
+    FASTPAY("FastPay", "FastPay"),
+    QICARD("QiCard", "QiCard");
+
+    companion object {
+        fun fromId(raw: String?): WalletMethod =
+            entries.firstOrNull { it.id.equals(raw, ignoreCase = true) } ?: ZAINCASH
+    }
+}
+
+enum class WalletRequestType(val id: String) {
+    DEPOSIT("DEPOSIT"),
+    WITHDRAW("WITHDRAW")
+}
+
 data class StagedTicketDraft(
     val localId: String,
     val selectedNumbers: List<Int>,
@@ -131,6 +165,8 @@ fun formatIqd(amount: Long): String {
 object KenoPayoutEngine {
     const val MIN_STAKE_IQD = 1000L
     const val MAX_STAKE_IQD = 1_850_000L
+    const val MIN_WALLET_IQD = 5000L
+    const val MAX_WALLET_IQD = 5_000_000L
 
     private val secureRandom = SecureRandom()
 

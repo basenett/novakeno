@@ -267,3 +267,63 @@ test("Global live rounds & IQD promo codes", async () => {
     })
   );
 });
+
+test("Deposit & Withdraw wallet requests enforce ownership, limits, and admin approval", async () => {
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 2000);
+
+  // Valid deposit request by Alice
+  await assertSucceeds(
+    aliceDb.collection("wallet_requests").doc("req_dep_1").set({
+      userId: ALICE_UID,
+      userName: "Alice Nova",
+      userEmail: "alice@example.com",
+      type: "DEPOSIT",
+      method: "ZainCash",
+      amount: 25000,
+      accountNumber: "07801234567",
+      note: "ZainCash ref #991",
+      status: "PENDING",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Reject user trying to self-approve or under minimum 5,000 IQD
+  await assertFails(
+    aliceDb.collection("wallet_requests").doc("req_dep_bad").set({
+      userId: ALICE_UID,
+      userName: "Alice Nova",
+      userEmail: "alice@example.com",
+      type: "DEPOSIT",
+      method: "ZainCash",
+      amount: 1000,
+      accountNumber: "07801234567",
+      note: "",
+      status: "APPROVED",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Filtered owner list succeeds; unfiltered list fails for normal player
+  await assertSucceeds(
+    aliceDb.collection("wallet_requests").where("userId", "==", ALICE_UID).get()
+  );
+  await assertFails(bobDb.collection("wallet_requests").get());
+  await assertFails(bobDb.collection("wallet_requests").doc("req_dep_1").get());
+
+  // Admin can list and approve
+  await assertSucceeds(adminDb.collection("wallet_requests").get());
+  await assertSucceeds(
+    adminDb.collection("wallet_requests").doc("req_dep_1").update({
+      status: "APPROVED",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+});

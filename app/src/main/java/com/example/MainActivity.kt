@@ -34,6 +34,8 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -45,9 +47,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -57,6 +63,9 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.auth.authStateFlow
 import com.example.auth.signOutUser
 import com.example.data.NovaKenoRepository
+import com.example.localization.AppLanguage
+import com.example.localization.NovaPreferences
+import com.example.localization.stringsFor
 import com.example.ui.screens.AdminScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.DashboardScreen
@@ -87,41 +96,79 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            NovaKenoTheme {
-                AppContent()
-            }
+            AppContent()
         }
     }
 }
 
 @Composable
 fun AppContent() {
+    val context = LocalContext.current
+    val view = LocalView.current
     val auth = Firebase.auth
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
 
+    var selectedLanguage by remember { mutableStateOf(NovaPreferences.loadLanguage(context)) }
+    var isDarkMode by remember { mutableStateOf(NovaPreferences.loadDarkMode(context)) }
     var pendingSignupName by remember { mutableStateOf<String?>(null) }
     var pendingPromoCode by remember { mutableStateOf<String?>(null) }
 
     val user = currentUser
-    if (user == null) {
-        AuthScreen(
-            onPrepareSignupExtras = { name, promo ->
-                pendingSignupName = name
-                pendingPromoCode = promo
-            },
-            onAuthSuccess = {}
-        )
-    } else {
-        key(user.uid) {
-            AuthenticatedNovaShell(
-                user = user,
-                pendingSignupName = pendingSignupName,
-                pendingPromoCode = pendingPromoCode,
-                onConsumeSignupExtras = {
-                    pendingSignupName = null
-                    pendingPromoCode = null
+    SideEffect {
+        val window = (context as? android.app.Activity)?.window
+        if (window != null) {
+            val useLightStatusIcons = !isDarkMode
+            WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = useLightStatusIcons
+            WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = useLightStatusIcons
+        }
+    }
+
+    val layoutDirection = if (selectedLanguage.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+    NovaKenoTheme(darkTheme = isDarkMode) {
+        CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
+            if (user == null) {
+                AuthScreen(
+                    language = selectedLanguage,
+                    isDarkMode = isDarkMode,
+                    onSelectLanguage = { lang ->
+                        selectedLanguage = lang
+                        NovaPreferences.saveLanguage(context, lang)
+                    },
+                    onToggleDarkMode = {
+                        val next = !isDarkMode
+                        isDarkMode = next
+                        NovaPreferences.saveDarkMode(context, next)
+                    },
+                    onPrepareSignupExtras = { name, promo ->
+                        pendingSignupName = name
+                        pendingPromoCode = promo
+                    },
+                    onAuthSuccess = {}
+                )
+            } else {
+                key(user.uid) {
+                    AuthenticatedNovaShell(
+                        user = user,
+                        language = selectedLanguage,
+                        isDarkMode = isDarkMode,
+                        onSelectLanguage = { lang ->
+                            selectedLanguage = lang
+                            NovaPreferences.saveLanguage(context, lang)
+                        },
+                        onToggleDarkMode = {
+                            val next = !isDarkMode
+                            isDarkMode = next
+                            NovaPreferences.saveDarkMode(context, next)
+                        },
+                        pendingSignupName = pendingSignupName,
+                        pendingPromoCode = pendingPromoCode,
+                        onConsumeSignupExtras = {
+                            pendingSignupName = null
+                            pendingPromoCode = null
+                        }
+                    )
                 }
-            )
+            }
         }
     }
 }
@@ -129,6 +176,10 @@ fun AppContent() {
 @Composable
 private fun AuthenticatedNovaShell(
     user: FirebaseUser,
+    language: AppLanguage,
+    isDarkMode: Boolean,
+    onSelectLanguage: (AppLanguage) -> Unit,
+    onToggleDarkMode: () -> Unit,
     pendingSignupName: String?,
     pendingPromoCode: String?,
     onConsumeSignupExtras: () -> Unit
@@ -136,6 +187,12 @@ private fun AuthenticatedNovaShell(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
+    val strings = remember(language) { stringsFor(language) }
+    fun tabLabel(tab: NovaTab): String = when (tab) {
+        NovaTab.ARENA -> strings.navArena
+        NovaTab.DASHBOARD -> strings.navDashboard
+        NovaTab.ADMIN -> strings.navAdmin
+    }
 
     val viewModel: NovaKenoViewModel = viewModel(
         key = user.uid,
@@ -168,8 +225,10 @@ private fun AuthenticatedNovaShell(
     val gameConfig by viewModel.gameConfig.collectAsStateWithLifecycle()
     val arenaState by viewModel.arenaState.collectAsStateWithLifecycle()
     val activeRoundTicketsSorted by viewModel.activeRoundTicketsSorted.collectAsStateWithLifecycle()
+    val walletRequestsState by viewModel.walletRequestsState.collectAsStateWithLifecycle()
     val adminUsersState by viewModel.adminUsersState.collectAsStateWithLifecycle()
     val adminPromoCodesState by viewModel.adminPromoCodesState.collectAsStateWithLifecycle()
+    val adminWalletRequestsState by viewModel.adminWalletRequestsState.collectAsStateWithLifecycle()
 
     var currentTab by remember { mutableStateOf(NovaTab.ARENA) }
 
@@ -181,16 +240,19 @@ private fun AuthenticatedNovaShell(
         if (isAdmin) NovaTab.entries else listOf(NovaTab.ARENA, NovaTab.DASHBOARD)
     }
 
+    val shellBgModifier = if (isDarkMode) {
+        Modifier.background(Brush.verticalGradient(colors = listOf(Color(0xFF0A1120), ObsidianBg)))
+    } else {
+        Modifier.background(MaterialTheme.colorScheme.background)
+    }
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(Color(0xFF0A1120), ObsidianBg)
-                )
-            )
+            .then(shellBgModifier)
     ) {
         val isWide = maxWidth >= 720.dp
+        val navSurface = if (isDarkMode) MidnightSurface else MaterialTheme.colorScheme.surface
 
         if (isWide) {
             Row(
@@ -199,7 +261,7 @@ private fun AuthenticatedNovaShell(
                     .windowInsetsPadding(WindowInsets.statusBars)
             ) {
                 NavigationRail(
-                    containerColor = MidnightSurface,
+                    containerColor = navSurface,
                     modifier = Modifier.fillMaxHeight()
                 ) {
                     visibleTabs.forEach { tab ->
@@ -210,10 +272,10 @@ private fun AuthenticatedNovaShell(
                             icon = {
                                 Icon(
                                     imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                    contentDescription = stringResource(tab.labelRes)
+                                    contentDescription = tabLabel(tab)
                                 )
                             },
-                            label = { Text(stringResource(tab.labelRes)) },
+                            label = { Text(tabLabel(tab)) },
                             colors = NavigationRailItemDefaults.colors(
                                 selectedIconColor = Color.White,
                                 selectedTextColor = AppleBlue,
@@ -227,16 +289,22 @@ private fun AuthenticatedNovaShell(
                     TabContent(
                         currentTab = currentTab,
                         isWideLayout = true,
+                        language = language,
+                        isDarkMode = isDarkMode,
+                        onSelectLanguage = onSelectLanguage,
+                        onToggleDarkMode = onToggleDarkMode,
                         viewModel = viewModel,
                         profileState = profileState,
                         isAdmin = isAdmin,
                         ticketsState = ticketsState,
                         roundsState = roundsState,
+                        walletRequestsState = walletRequestsState,
                         gameConfig = gameConfig,
                         arenaState = arenaState,
                         activeRoundTicketsSorted = activeRoundTicketsSorted,
                         adminUsersState = adminUsersState,
                         adminPromoCodesState = adminPromoCodesState,
+                        adminWalletRequestsState = adminWalletRequestsState,
                         onSignOut = { signOutUser(credentialManager, scope) }
                     )
                 }
@@ -247,7 +315,7 @@ private fun AuthenticatedNovaShell(
                 contentWindowInsets = WindowInsets.statusBars,
                 bottomBar = {
                     NavigationBar(
-                        containerColor = MidnightSurface.copy(alpha = 0.96f),
+                        containerColor = navSurface.copy(alpha = 0.96f),
                         tonalElevation = 8.dp
                     ) {
                         visibleTabs.forEach { tab ->
@@ -258,10 +326,10 @@ private fun AuthenticatedNovaShell(
                                 icon = {
                                     Icon(
                                         imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = stringResource(tab.labelRes)
+                                        contentDescription = tabLabel(tab)
                                     )
                                 },
-                                label = { Text(stringResource(tab.labelRes)) },
+                                label = { Text(tabLabel(tab)) },
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = Color.White,
                                     selectedTextColor = AppleBlue,
@@ -277,16 +345,22 @@ private fun AuthenticatedNovaShell(
                     TabContent(
                         currentTab = currentTab,
                         isWideLayout = false,
+                        language = language,
+                        isDarkMode = isDarkMode,
+                        onSelectLanguage = onSelectLanguage,
+                        onToggleDarkMode = onToggleDarkMode,
                         viewModel = viewModel,
                         profileState = profileState,
                         isAdmin = isAdmin,
                         ticketsState = ticketsState,
                         roundsState = roundsState,
+                        walletRequestsState = walletRequestsState,
                         gameConfig = gameConfig,
                         arenaState = arenaState,
                         activeRoundTicketsSorted = activeRoundTicketsSorted,
                         adminUsersState = adminUsersState,
                         adminPromoCodesState = adminPromoCodesState,
+                        adminWalletRequestsState = adminWalletRequestsState,
                         onSignOut = { signOutUser(credentialManager, scope) }
                     )
                 }
@@ -299,21 +373,28 @@ private fun AuthenticatedNovaShell(
 private fun TabContent(
     currentTab: NovaTab,
     isWideLayout: Boolean,
+    language: AppLanguage,
+    isDarkMode: Boolean,
+    onSelectLanguage: (AppLanguage) -> Unit,
+    onToggleDarkMode: () -> Unit,
     viewModel: NovaKenoViewModel,
     profileState: com.example.model.UiState<com.example.model.UserProfile?>,
     isAdmin: Boolean,
     ticketsState: com.example.model.UiState<List<com.example.model.KenoTicket>>,
     roundsState: com.example.model.UiState<List<com.example.model.KenoRound>>,
+    walletRequestsState: com.example.model.UiState<List<com.example.model.WalletRequest>>,
     gameConfig: com.example.model.GameConfig,
     arenaState: com.example.viewmodel.ArenaUiState,
     activeRoundTicketsSorted: List<com.example.model.LiveTicketLuck>,
     adminUsersState: com.example.model.UiState<List<com.example.model.UserProfile>>,
     adminPromoCodesState: com.example.model.UiState<List<com.example.model.PromoCode>>,
+    adminWalletRequestsState: com.example.model.UiState<List<com.example.model.WalletRequest>>,
     onSignOut: () -> Unit
 ) {
     when (currentTab) {
         NovaTab.ARENA -> KenoArenaScreen(
             isWideLayout = isWideLayout,
+            language = language,
             profileState = profileState,
             ticketsState = ticketsState,
             roundsState = roundsState,
@@ -337,16 +418,22 @@ private fun TabContent(
             onOpenBetSlip = viewModel::openBetSlip,
             onCloseBetSlip = viewModel::closeBetSlip,
             onPlaceAllBets = viewModel::placeAllStagedBets,
-            onTriggerLiveDrawNow = viewModel::triggerLiveDrawNow,
             onRedeemPromo = viewModel::redeemPromo,
             onDismissBanner = viewModel::dismissBanner
         )
 
         NovaTab.DASHBOARD -> DashboardScreen(
             isWideLayout = isWideLayout,
+            language = language,
+            isDarkMode = isDarkMode,
+            onSelectLanguage = onSelectLanguage,
+            onToggleDarkMode = onToggleDarkMode,
             profileState = profileState,
             ticketsState = ticketsState,
+            walletRequestsState = walletRequestsState,
             isAdmin = isAdmin,
+            onSubmitDeposit = viewModel::submitDepositRequest,
+            onSubmitWithdraw = viewModel::submitWithdrawRequest,
             onRedeemPromo = viewModel::redeemPromo,
             onUpdateDisplayName = viewModel::updateProfileName,
             onSignOut = onSignOut
@@ -357,11 +444,13 @@ private fun TabContent(
             gameConfig = gameConfig,
             usersState = adminUsersState,
             promoCodesState = adminPromoCodesState,
+            walletRequestsState = adminWalletRequestsState,
             onSaveConfig = viewModel::saveAdminConfig,
             onTriggerLiveDraw = viewModel::triggerInstantAdminDraw,
             onCreatePromo = viewModel::createPromoCode,
             onTogglePromo = viewModel::togglePromoCode,
             onDeletePromo = viewModel::deletePromoCode,
+            onResolveWalletRequest = viewModel::resolveWalletRequest,
             onGrantCoins = viewModel::grantCoinsToUser,
             onToggleUserStatus = viewModel::toggleUserSuspension
         )
