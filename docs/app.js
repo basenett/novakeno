@@ -78,6 +78,7 @@ const state = {
   rounds: [],
   walletRequests: [],
   adminWalletRequests: [],
+  adminUsers: [],
   config: {
     roundDurationSeconds: 180,
     happyHourMultiplier: 1.0,
@@ -211,24 +212,90 @@ const I18N = {
     navArena: 'Live Keno',
     navDashboard: 'Dashboard',
     navAdmin: 'Admin Pro',
+    balancePrefix: 'BALANCE:',
+    promoChip: 'PROMO',
+    liveSyncPill: 'LIVE 3M SYNC',
+    liveNowPill: 'LIVE NOW',
+    zoomCamBtn: 'ZOOM CAM',
+    phasePlaceBets: 'PLACE YOUR BETS',
+    phaseDrawing: 'DRAWING IN PROGRESS',
+    liveDrawLabel: 'LIVE DRAW',
+    lastGameResult: 'LAST GAME RESULT',
+    totalLabel: 'TOTAL',
+    noWinsYet: 'No wins recorded yet.',
+    activeSetsTitle: (count) => `★ MY ACTIVE SETS (${count}) • AUTO-SORTED BY LUCK`,
+    winWord: 'WIN',
+    hitsWord: 'Hits',
+    selectNumbers: 'SELECT NUMBERS',
+    slipChip: (n) => `SLIP (${n})`,
+    betSystem: 'SYSTEM BET',
+    betAllIn: 'ALL TO BE DRAWN',
+    betNoneIn: 'ALL NOT TO BE DRAWN',
+    quickRandom: 'RANDOM',
+    quickCount: 'COUNT',
+    quickPerimeter: 'PERIMETER',
+    quickCenter: 'CENTER',
+    clearBtn: 'CLEAR',
+    confirmBtn: (n) => `CONFIRM (${n})`,
+    betOneClickBtn: (amt) => `BET (${amt})`,
+    tabTable: 'TABLE',
+    tabOdds: 'ODDS',
+    tabStats: 'STATS',
+    ballsWord: 'Balls',
+    allLabel: 'ALL',
+    noneLabel: 'NONE',
+    emptyStats: 'Play or wait for 1+ live round to populate stats.',
+    tabBetHistory: 'BET HISTORY',
+    tabLastResults: 'LAST RESULTS',
+    tabLastWins: 'LAST WINS',
+    emptyBets: 'No bets placed yet (min 1,000 IQD).',
+    emptyWins: 'No wins yet.',
+    statusPending: 'PENDING',
+    statusApproved: 'APPROVED',
+    statusRejected: 'REJECTED',
+    slipTitle: (n) => `BET SLIP (${n} SETS)`,
+    addAnotherSet: '+ ADD SELECTION (BUY ANOTHER SET)',
+    oneClickBet: 'One-click Bet',
+    stakeRangeHint: '(Min 1,000 - 1,850,000 IQD)',
+    totalStakeLabel: (amt) => `Total Stake: ${amt}`,
+    maxWinLabel: (amt) => `Max Win: ${amt}`,
+    placeBetBtn: 'PLACE A BET',
+    placingBtn: 'PLACING...',
+    acceptedOnRound: (r) => `Accepted on Round KN${r}`,
+    maxMultLabel: (m) => `Max x${m}`,
+    promoModalTitle: 'Redeem Promo Code',
+    promoModalCopy: 'Enter a NovaKeno promo code to claim bonus virtual IQD.',
+    closeBtn: 'Close',
+    redeemBtn: 'Redeem',
+    creditedSuffix: 'credited!',
+    redeemFailed: 'Redeem failed',
     dashOverview: 'Overview',
     dashDeposit: 'Deposit',
     dashWithdraw: 'Withdraw',
     dashPrefsTitle: 'Language & Theme',
     dashRedeemPromo: 'Redeem Promo',
     dashSignOut: 'Sign Out',
+    roleProPlayer: 'PRO PLAYER',
+    roleAdminPro: 'ADMIN PRO',
     dashBalance: 'IQD Balance',
     dashWinRate: 'Win Rate',
     dashBestMult: 'Best Mult',
     dashNet: 'Net P/L',
     dashWalletHistoryTitle: 'Recent Deposit & Withdraw',
     dashLedgerTitle: 'Ticket Ledger',
+    emptyWalletReq: 'No deposit or withdraw requests yet.',
+    emptyDepositReq: 'No deposit history yet.',
+    emptyWithdrawReq: 'No withdrawal history yet.',
+    emptyTickets: 'No Keno tickets yet.',
+    typeDeposit: 'DEPOSIT',
+    typeWithdraw: 'WITHDRAW',
     depositTitle: 'Deposit IQD',
     depositCopy: 'Select a payment method, enter the IQD amount (5,000 – 5,000,000 IQD), and submit your transfer details.',
     depositBalLabel: 'Current Balance',
     depositAmtLabel: 'Amount (IQD)',
     depositAcctLabel: 'Sender Phone / Wallet Number',
     depositNoteLabel: 'Transfer Reference (Optional)',
+    depositNotePlaceholder: 'TXN / Receipt ID',
     depositSubmitBtn: 'Submit Deposit Request',
     depositHistoryTitle: 'Deposit History',
     withdrawTitle: 'Withdraw IQD',
@@ -237,9 +304,49 @@ const I18N = {
     withdrawAmtLabel: 'Withdraw Amount (IQD)',
     withdrawAcctLabel: 'Recipient Wallet / Phone Number',
     withdrawNoteLabel: 'Note (Optional)',
+    withdrawNotePlaceholder: 'Account holder name',
     withdrawSubmitBtn: 'Request Withdrawal',
     withdrawHistoryTitle: 'Withdrawal History',
-    backBtn: '← Back'
+    backBtn: '← Back',
+    adminHeading: 'Admin Pro Command',
+    adminSubheading: 'Live Studio • Promo Codes • Player Economy',
+    adminDurLabel: 'Round Cycle Duration (30s - 300s):',
+    adminBoostLabel: 'Pro Boost Multiplier',
+    adminSaveBtn: 'Save Live Settings',
+    adminWalletReqTitle: 'Deposit & Withdraw Requests',
+    adminNoWalletReq: 'No deposit or withdraw requests.',
+    adminApprove: 'Approve',
+    adminReject: 'Reject',
+    adminPromoTitle: 'Create IQD Promo Code',
+    adminPromoBtn: 'Publish Promo Code',
+    adminPlayersTitle: 'Players',
+    gamesWord: 'Games',
+    grant5kBtn: '+5,000 IQD',
+    errMaxNumbers: 'Maximum 10 numbers per set',
+    errSelectRange: 'Select 1 to 10 numbers first',
+    errSignInFirst: 'Please sign in with Google first.',
+    errProfileSyncing: 'Player profile is still syncing. Try again in a moment.',
+    errMaintenance: 'Studio is currently in Maintenance Mode.',
+    errAddSetFirst: 'Add at least 1 number set before placing a bet.',
+    errSetCountRange: 'Each set must contain 1 to 10 numbers.',
+    errStakeRange: 'Stake must be between 1,000 and 1,850,000 IQD per set.',
+    errInsufficientNeed: (amt) => `Insufficient balance (Need ${amt}).`,
+    errBetFailed: 'Bet failed',
+    msgSetsLocked: (count, r) => `${count} set(s) locked for Round KN${r}!`,
+    msgRoundWon: (r, amt) => `Round KN${r} Won ${amt}!`,
+    errDepositRange: 'Deposit amount must be 5,000 – 5,000,000 IQD.',
+    errValidSenderAcct: 'Enter a valid sender phone / wallet number (min 4 chars).',
+    msgDepositSent: (amt) => `Deposit request (${amt}) submitted! Status: PENDING`,
+    errDepositFailed: 'Deposit request failed',
+    errWithdrawRange: 'Withdraw amount must be 5,000 – 5,000,000 IQD.',
+    errInsufficientAvail: (amt) => `Insufficient balance (Available: ${amt}).`,
+    errValidRecipientAcct: 'Enter a valid recipient wallet / phone number.',
+    msgWithdrawSent: (amt) => `Withdrawal request (${amt}) sent! Reserved & pending approval.`,
+    errWithdrawFailed: 'Withdrawal failed',
+    msgWalletResolved: (st) => `Wallet request ${st}`,
+    msgAdminSaved: 'Admin Live Settings saved',
+    msgPromoPublished: (code, amt) => `Promo ${code} (${amt}) published!`,
+    msgGranted5k: 'Granted +5,000 IQD'
   },
   ckb: {
     dir: 'rtl',
@@ -277,24 +384,90 @@ const I18N = {
     navArena: 'کینۆی ڕاستەوخۆ',
     navDashboard: 'داشبۆرد',
     navAdmin: 'ئەدمین پرۆ',
+    balancePrefix: 'باڵانس:',
+    promoChip: 'پرۆمۆ',
+    liveSyncPill: 'هاوکاتی ٣ خولەک',
+    liveNowPill: 'ئێستا ڕاستەوخۆ',
+    zoomCamBtn: 'کامێرای زووم',
+    phasePlaceBets: 'گرەوەکانت بکە',
+    phaseDrawing: 'ڕاکێشان بەردەوامە',
+    liveDrawLabel: 'ڕاکێشانی ڕاستەوخۆ',
+    lastGameResult: 'ئەنجامی گەڕی پێشوو',
+    totalLabel: 'کۆی گشتی',
+    noWinsYet: 'هێشتا هیچ بردنەوەیەک نییە.',
+    activeSetsTitle: (count) => `★ سێتە چالاکەکانم (${count}) • ڕیزبەندی بەخت`,
+    winWord: 'بردنەوە',
+    hitsWord: 'لێدان',
+    selectNumbers: 'ژمارەکان هەڵبژێرە',
+    slipChip: (n) => `بلیت (${n})`,
+    betSystem: 'گرەوی سیستەم',
+    betAllIn: 'هەموویان دەربچن',
+    betNoneIn: 'هیچیان دەرنەچن',
+    quickRandom: 'هەڕەمەکی',
+    quickCount: 'ژمارە',
+    quickPerimeter: 'چوارچێوە',
+    quickCenter: 'ناوەڕاست',
+    clearBtn: 'سڕینەوە',
+    confirmBtn: (n) => `دڵنیاکردنەوە (${n})`,
+    betOneClickBtn: (amt) => `گرەو (${amt})`,
+    tabTable: 'خشتە',
+    tabOdds: 'نرخەکان',
+    tabStats: 'ئامار',
+    ballsWord: 'تۆپ',
+    allLabel: 'هەمووی',
+    noneLabel: 'هیچی',
+    emptyStats: 'گەڕێک یاری بکە یان چاوەڕێ بکە بۆ بینینی ئامارەکان.',
+    tabBetHistory: 'مێژووی گرەو',
+    tabLastResults: 'دوایین ئەنجامەکان',
+    tabLastWins: 'دوایین بردنەوەکان',
+    emptyBets: 'هێشتا هیچ گرەوێک نەکراوە (کەمترین ١,٠٠٠ دینار).',
+    emptyWins: 'هێشتا هیچ بردنەوەیەک نییە.',
+    statusPending: 'چاوەڕوان',
+    statusApproved: 'پەسەندکراو',
+    statusRejected: 'ڕەتکراوە',
+    slipTitle: (n) => `بلیتی گرەو (${n} سێت)`,
+    addAnotherSet: '+ سێتێکی تر زیاد بکە',
+    oneClickBet: 'گرەوی یەک کلیک',
+    stakeRangeHint: '(١,٠٠٠ – ١,٨٥٠,٠٠٠ دینار)',
+    totalStakeLabel: (amt) => `کۆی گرەو: ${amt}`,
+    maxWinLabel: (amt) => `زۆرترین بردنەوە: ${amt}`,
+    placeBetBtn: 'گرەو بکە',
+    placingBtn: 'دەنێردرێت...',
+    acceptedOnRound: (r) => `پەسەندکراو بۆ گەڕی KN${r}`,
+    maxMultLabel: (m) => `زۆرترین x${m}`,
+    promoModalTitle: 'کۆدی پرۆمۆ بەکاربهێنە',
+    promoModalCopy: 'کۆدی پرۆمۆی NovaKeno بنووسە بۆ وەرگرتنی دیاری دینار.',
+    closeBtn: 'داخستن',
+    redeemBtn: 'چالاککردن',
+    creditedSuffix: 'خرایە سەر باڵانس!',
+    redeemFailed: 'چالاککردن سەرکەوتوو نەبوو',
     dashOverview: 'گشتی',
     dashDeposit: 'پارەدانان (Deposit)',
     dashWithdraw: 'ڕاکێشان (Withdraw)',
     dashPrefsTitle: 'زمان و ڕووکار',
     dashRedeemPromo: 'کۆدی پرۆمۆ',
     dashSignOut: 'دەرچوون',
+    roleProPlayer: 'یاریزانی پرۆ',
+    roleAdminPro: 'ئەدمین پرۆ',
     dashBalance: 'باڵانسی دینار',
     dashWinRate: 'ڕێژەی بردنەوە',
     dashBestMult: 'باشترین لێکدان',
     dashNet: 'قازانج / زیان',
     dashWalletHistoryTitle: 'دوایین پارەدانان و ڕاکێشانەکان',
     dashLedgerTitle: 'تۆماری بلیتەکان',
+    emptyWalletReq: 'هێشتا هیچ داواکارییەکی پارەدانان یان ڕاکێشان نییە.',
+    emptyDepositReq: 'هێشتا مێژووی پارەدانان نییە.',
+    emptyWithdrawReq: 'هێشتا مێژووی ڕاکێشان نییە.',
+    emptyTickets: 'هێشتا هیچ بلیتێکی کینۆ نییە.',
+    typeDeposit: 'پارەدانان',
+    typeWithdraw: 'ڕاکێشان',
     depositTitle: 'پارەدانان (Deposit IQD)',
     depositCopy: 'ڕێگای پارەدان هەڵبژێرە، بڕی دینار بنووسە (٥,٠٠٠ – ٥,٠٠٠,٠٠٠ دینار) و زانیاری ناردنەکە بنێرە.',
     depositBalLabel: 'باڵانسی ئێستا',
     depositAmtLabel: 'بڕ (دینار)',
     depositAcctLabel: 'ژمارەی مۆبایل / جزدانەکەت',
     depositNoteLabel: 'کۆدی گواستنەوە (ئارەزوومەندانە)',
+    depositNotePlaceholder: 'ژمارەی پسوڵە / حەواڵە',
     depositSubmitBtn: 'ناردنی داواکاری پارەدانان',
     depositHistoryTitle: 'مێژووی پارەدانان',
     withdrawTitle: 'ڕاکێشانی پارە (Withdraw IQD)',
@@ -303,9 +476,49 @@ const I18N = {
     withdrawAmtLabel: 'بڕی ڕاکێشان (دینار)',
     withdrawAcctLabel: 'ژمارەی مۆبایل / جزدانی وەرگر',
     withdrawNoteLabel: 'تێبینی (ئارەزوومەندانە)',
+    withdrawNotePlaceholder: 'ناوی خاوەن هەژمار',
     withdrawSubmitBtn: 'ناردنی داواکاری ڕاکێشان',
     withdrawHistoryTitle: 'مێژووی ڕاکێشان',
-    backBtn: '→ گەڕانەوە'
+    backBtn: '→ گەڕانەوە',
+    adminHeading: 'پانێڵی ئەدمین پرۆ',
+    adminSubheading: 'ستۆدیۆی ڕاستەوخۆ • پرۆمۆ کۆد • ئابووری یاری',
+    adminDurLabel: 'ماوەی گەڕ (٣٠ – ٣٠٠ چرکە):',
+    adminBoostLabel: 'زیادکردنی لێکدان (Boost)',
+    adminSaveBtn: 'پاشەکەوتکردنی ڕێکخستنەکان',
+    adminWalletReqTitle: 'داواکاری پارەدانان و ڕاکێشان',
+    adminNoWalletReq: 'هیچ داواکارییەک نییە.',
+    adminApprove: 'پەسەندکردن',
+    adminReject: 'ڕەتکردنەوە',
+    adminPromoTitle: 'دروستکردنی کۆدی پرۆمۆ',
+    adminPromoBtn: 'بڵاوکردنەوەی کۆدی پرۆمۆ',
+    adminPlayersTitle: 'یاریزانەکان',
+    gamesWord: 'یاری',
+    grant5kBtn: '+٥,٠٠٠ دینار',
+    errMaxNumbers: 'زۆرترین ١٠ ژمارە بۆ هەر سێتێک',
+    errSelectRange: 'سەرەتا ١ تا ١٠ ژمارە هەڵبژێرە',
+    errSignInFirst: 'تکایە سەرەتا بە گووگڵ بچۆ ژوورەوە.',
+    errProfileSyncing: 'پرۆفایل خەریکە هاوکات دەبێت، کەمێکی تر هەوڵ بدەوە.',
+    errMaintenance: 'ستۆدیۆ لە دۆخی چاکسازیدایە.',
+    errAddSetFirst: 'لانیکەم ١ سێتی ژمارە زیاد بکە پێش گرەوکردن.',
+    errSetCountRange: 'هەر سێتێک دەبێت ١ تا ١٠ ژمارە لەخۆ بگرێت.',
+    errStakeRange: 'گرەو دەبێت لە نێوان ١,٠٠٠ تا ١,٨٥٠,٠٠٠ دینار بێت.',
+    errInsufficientNeed: (amt) => `باڵانس بەش ناکات (پێویستت بە ${amt} هەیە).`,
+    errBetFailed: 'گرەو سەرکەوتوو نەبوو',
+    msgSetsLocked: (count, r) => `${count} سێت بۆ گەڕی KN${r} تۆمارکرا!`,
+    msgRoundWon: (r, amt) => `لە گەڕی KN${r} بڕی ${amt} ت بردەوە!`,
+    errDepositRange: 'بڕی پارەدانان دەبێت ٥,٠٠٠ – ٥,٠٠٠,٠٠٠ دینار بێت.',
+    errValidSenderAcct: 'ژمارەی مۆبایل یان جزدانی دروست بنووسە (کەمترین ٤ پیت/ژمارە).',
+    msgDepositSent: (amt) => `داواکاری پارەدانان (${amt}) نێردرا! دۆخ: چاوەڕوان`,
+    errDepositFailed: 'ناردنی داواکاری پارەدانان سەرکەوتوو نەبوو',
+    errWithdrawRange: 'بڕی ڕاکێشان دەبێت ٥,٠٠٠ – ٥,٠٠٠,٠٠٠ دینار بێت.',
+    errInsufficientAvail: (amt) => `باڵانس بەش ناکات (بەردەست: ${amt}).`,
+    errValidRecipientAcct: 'ژمارەی جزدانی وەرگر یان مۆبایل بنووسە.',
+    msgWithdrawSent: (amt) => `داواکاری ڕاکێشان (${amt}) نێردرا! لە چاوەڕوانی پەسەندکردندایە.`,
+    errWithdrawFailed: 'ڕاکێشان سەرکەوتوو نەبوو',
+    msgWalletResolved: (st) => `دۆخی داواکاری جزدان: ${st}`,
+    msgAdminSaved: 'ڕێکخستنە ڕاستەوخۆکانی ئەدمین پاشەکەوت کران',
+    msgPromoPublished: (code, amt) => `کۆدی ${code} (${amt}) بڵاوکرایەوە!`,
+    msgGranted5k: '+٥,٠٠٠ دینار بەخشرا'
   },
   kmr: {
     dir: 'rtl',
@@ -343,24 +556,90 @@ const I18N = {
     navArena: 'کینۆیا لایڤ',
     navDashboard: 'داشبۆرد',
     navAdmin: 'ئەدمین پرۆ',
+    balancePrefix: 'باڵانس:',
+    promoChip: 'پرۆمۆ',
+    liveSyncPill: 'لایف ٣ خولەک',
+    liveNowPill: 'نۆکە لایڤ',
+    zoomCamBtn: 'زۆم کام',
+    phasePlaceBets: 'گرەوێ خو بکە',
+    phaseDrawing: 'کێشان بەردەوامە',
+    liveDrawLabel: 'کێشانا لایڤ',
+    lastGameResult: 'ئەنجامێ گەڕا بوری',
+    totalLabel: 'سەرجەم',
+    noWinsYet: 'هێشتا چ بردن نینن.',
+    activeSetsTitle: (count) => `★ سێتێن من یێن کارا (${count}) • ڕێزبەندا بەختی`,
+    winWord: 'بردن',
+    hitsWord: 'لێدان',
+    selectNumbers: 'ژماران هەلبژێرە',
+    slipChip: (n) => `بلیت (${n})`,
+    betSystem: 'گرەوێ سیستەم',
+    betAllIn: 'هەمی دەربکەڤن',
+    betNoneIn: 'چ ژ وان دەرنەکەڤن',
+    quickRandom: 'هەڕەمەکی',
+    quickCount: 'ژمارە',
+    quickPerimeter: 'چوارچێوە',
+    quickCenter: 'ناڤەڕاست',
+    clearBtn: 'ژێبرن',
+    confirmBtn: (n) => `پشتڕاستکرن (${n})`,
+    betOneClickBtn: (amt) => `گرەو (${amt})`,
+    tabTable: 'خشتە',
+    tabOdds: 'ڕێژە',
+    tabStats: 'ئامار',
+    ballsWord: 'تۆپ',
+    allLabel: 'هەمی',
+    noneLabel: 'چنە',
+    emptyStats: 'گەڕەکێ یاری بکە یان چاڤەڕێ بە دا ئامار دیار بن.',
+    tabBetHistory: 'تۆمارا گرەوان',
+    tabLastResults: 'دوماهی ئەنجام',
+    tabLastWins: 'دوماهی بردن',
+    emptyBets: 'هێشتا چ گرەو نەهاتینە کرن (کێمترین ١,٠٠٠ دینار).',
+    emptyWins: 'هێشتا چ بردن نینن.',
+    statusPending: 'ل هێڤیێ',
+    statusApproved: 'پەسەندکری',
+    statusRejected: 'ڕەتکری',
+    slipTitle: (n) => `سلیپا گرەوی (${n} سێت)`,
+    addAnotherSet: '+ سێتەکێ دی زێدە بکە',
+    oneClickBet: 'گرەو ب ئێک کلیک',
+    stakeRangeHint: '(١,٠٠٠ – ١,٨٥٠,٠٠٠ دینار)',
+    totalStakeLabel: (amt) => `کۆمێ گرەوی: ${amt}`,
+    maxWinLabel: (amt) => `زۆرترین بردن: ${amt}`,
+    placeBetBtn: 'گرەوی بکە',
+    placingBtn: 'دهێتە هنارتن...',
+    acceptedOnRound: (r) => `قەبیلکری بۆ گەڕا KN${r}`,
+    maxMultLabel: (m) => `زۆرترین x${m}`,
+    promoModalTitle: 'کۆدێ پرۆمۆ بکاربینە',
+    promoModalCopy: 'کۆدێ پرۆمۆیێ NovaKeno بنڤیسە بۆ وەرگرتنا دیاریا دیناری.',
+    closeBtn: 'گرتن',
+    redeemBtn: 'چالاککرن',
+    creditedSuffix: 'هاتە زێدەکرن!',
+    redeemFailed: 'چالاککرن سەرنەکەفت',
     dashOverview: 'گشتی',
     dashDeposit: 'پارەدانان (Deposit)',
     dashWithdraw: 'ڕاکێشان (Withdraw)',
     dashPrefsTitle: 'زمان و شێوە',
     dashRedeemPromo: 'کۆدێ پرۆمۆ',
     dashSignOut: 'دەرکەتن',
+    roleProPlayer: 'یاریزانێ پرۆ',
+    roleAdminPro: 'ئەدمین پرۆ',
     dashBalance: 'باڵانسێ دینار',
     dashWinRate: 'ڕێژا بردنێ',
     dashBestMult: 'باشترین زێدەبوون',
     dashNet: 'قازانج / زیان',
     dashWalletHistoryTitle: 'دوایین پارەدانان و ڕاکێشان',
     dashLedgerTitle: 'تۆمارا سێتێن من',
+    emptyWalletReq: 'هێشتا چ داخوازا پارەدانان یان ڕاکێشانێ نینە.',
+    emptyDepositReq: 'هێشتا تۆمارا پارەدانانێ نینە.',
+    emptyWithdrawReq: 'هێشتا تۆمارا ڕاکێشانێ نینە.',
+    emptyTickets: 'هێشتا چ بلیتێن کینۆ نینن.',
+    typeDeposit: 'پارەدانان',
+    typeWithdraw: 'ڕاکێشان',
     depositTitle: 'پارەدانان (Deposit IQD)',
     depositCopy: 'ڕێکا پارەدانێ هەلبژێرە، بڕێ دینار بنڤیسە (٥,٠٠٠ – ٥,٠٠٠,٠٠٠ دینار) و زانیاریان بنێرە.',
     depositBalLabel: 'باڵانسێ نوکە',
     depositAmtLabel: 'بڕ (دینار)',
     depositAcctLabel: 'ژمارا مۆبایل / جزدانێ تە',
     depositNoteLabel: 'کۆدێ حەواڵێ (ب دڵێ تە)',
+    depositNotePlaceholder: 'ژمارا پسۆلە / حەواڵێ',
     depositSubmitBtn: 'ناردنا داخوازا پارەدانانێ',
     depositHistoryTitle: 'تۆمارا پارەدانانێ',
     withdrawTitle: 'ڕاکێشانا پارەی (Withdraw IQD)',
@@ -369,9 +648,49 @@ const I18N = {
     withdrawAmtLabel: 'بڕێ ڕاکێشانێ (دینار)',
     withdrawAcctLabel: 'ژمارا مۆبایل / جزدانێ وەرگری',
     withdrawNoteLabel: 'تێبینی (ب دڵێ تە)',
+    withdrawNotePlaceholder: 'ناڤێ خودانێ هەژمارێ',
     withdrawSubmitBtn: 'ناردنا داخوازا ڕاکێشانێ',
     withdrawHistoryTitle: 'تۆمارا ڕاکێشانێ',
-    backBtn: '→ زڤڕین'
+    backBtn: '→ زڤڕین',
+    adminHeading: 'پانێڵا ئەدمین پرۆ',
+    adminSubheading: 'ستۆدیۆیا لایڤ • کۆدێن پرۆمۆ • ئابووریا یاریێ',
+    adminDurLabel: 'دەمێ گەڕێ (٣٠ – ٣٠٠ چرکە):',
+    adminBoostLabel: 'زێدەکرنا قازانجێ (Boost)',
+    adminSaveBtn: 'هەلگرتنا ڕێکخستنان',
+    adminWalletReqTitle: 'داخوازێن پارەدانان و ڕاکێشانێ',
+    adminNoWalletReq: 'چ داخواز نینن.',
+    adminApprove: 'پەسەندکرن',
+    adminReject: 'ڕەتکرن',
+    adminPromoTitle: 'دروستکرنا کۆدێ پرۆمۆ',
+    adminPromoBtn: 'بەلاڤکرنا کۆدێ پرۆمۆ',
+    adminPlayersTitle: 'یاریزان',
+    gamesWord: 'یاری',
+    grant5kBtn: '+٥,٠٠٠ دینار',
+    errMaxNumbers: 'زۆرترین ١٠ ژمارە بۆ هەر سێتەکێ',
+    errSelectRange: 'بەری هینگێ ١ هەتا ١٠ ژماران هەلبژێرە',
+    errSignInFirst: 'تکایە بەری هینگێ ب گۆگڵ وەرە ژوور.',
+    errProfileSyncing: 'پرۆفایل خەریکە دگونجیت، پاش کێمەکێ دووبارە بکە.',
+    errMaintenance: 'ستۆدیۆ نوکە د دۆخێ چاککرنێ دایە.',
+    errAddSetFirst: 'بەری گرەوکرنێ ل کێمترین ١ سێت زێدە بکە.',
+    errSetCountRange: 'هەر سێتەک دڤێت ١ هەتا ١٠ ژماران تێدا بن.',
+    errStakeRange: 'گرەو دڤێت د ناڤبەرا ١,٠٠٠ و ١,٨٥٠,٠٠٠ دیناران دا بیت.',
+    errInsufficientNeed: (amt) => `باڵانس بەس نینە (${amt} پێدڤییە).`,
+    errBetFailed: 'گرەو سەرنەکەفت',
+    msgSetsLocked: (count, r) => `${count} سێت بۆ گەڕا KN${r} هاتنە تۆمارکرن!`,
+    msgRoundWon: (r, amt) => `د گەڕا KN${r} دا تە ${amt} بر!`,
+    errDepositRange: 'بڕێ پارەدانانێ دڤێت ٥,٠٠٠ – ٥,٠٠٠,٠٠٠ دینار بیت.',
+    errValidSenderAcct: 'ژمارا مۆبایل یان جزدانێ دروست بنڤیسە (کێمترین ٤ پیت).',
+    msgDepositSent: (amt) => `داخوازا پارەدانانێ (${amt}) هاتە هنارتن! ل هێڤیێ یە`,
+    errDepositFailed: 'داخوازا پارەدانانێ سەرنەکەفت',
+    errWithdrawRange: 'بڕێ ڕاکێشانێ دڤێت ٥,٠٠٠ – ٥,٠٠٠,٠٠٠ دینار بیت.',
+    errInsufficientAvail: (amt) => `باڵانس بەس نینە (بەردەست: ${amt}).`,
+    errValidRecipientAcct: 'ژمارا جزدانێ وەرگری یان مۆبایلێ بنڤیسە.',
+    msgWithdrawSent: (amt) => `داخوازا ڕاکێشانێ (${amt}) هاتە هنارتن! ل هێڤییا پەسەندکرنێ یە.`,
+    errWithdrawFailed: 'ڕاکێشان سەرنەکەفت',
+    msgWalletResolved: (st) => `داخوازا جزدانێ: ${st}`,
+    msgAdminSaved: 'ڕێکخستنێن ئەدمین هاتنە هەلگرتن',
+    msgPromoPublished: (code, amt) => `پرۆمۆ ${code} (${amt}) هاتە بەلاڤکرن!`,
+    msgGranted5k: '+٥,٠٠٠ دینار هاتە دان'
   },
   ar: {
     dir: 'rtl',
@@ -409,24 +728,90 @@ const I18N = {
     navArena: 'كينو مباشر',
     navDashboard: 'لوحة التحكم',
     navAdmin: 'الإدارة',
+    balancePrefix: 'الرصيد:',
+    promoChip: 'برومو',
+    liveSyncPill: 'مباشر ٣ دقائق',
+    liveNowPill: 'مباشر الآن',
+    zoomCamBtn: 'زوم الكاميرا',
+    phasePlaceBets: 'ضع رهاناتك',
+    phaseDrawing: 'السحب جارٍ الآن',
+    liveDrawLabel: 'السحب المباشر',
+    lastGameResult: 'نتيجة الجولة السابقة',
+    totalLabel: 'المجموع',
+    noWinsYet: 'لا توجد أرباح مسجلة بعد.',
+    activeSetsTitle: (count) => `★ تذاكري النشطة (${count}) • مرتبة حسب الحظ`,
+    winWord: 'ربح',
+    hitsWord: 'إصابات',
+    selectNumbers: 'اختر الأرقام',
+    slipChip: (n) => `القسيمة (${n})`,
+    betSystem: 'رهان النظام',
+    betAllIn: 'ظهور الكل',
+    betNoneIn: 'عدم ظهور الكل',
+    quickRandom: 'عشوائي',
+    quickCount: 'العدد',
+    quickPerimeter: 'المحيط',
+    quickCenter: 'الوسط',
+    clearBtn: 'مسح',
+    confirmBtn: (n) => `تأكيد (${n})`,
+    betOneClickBtn: (amt) => `رهان (${amt})`,
+    tabTable: 'الجدول',
+    tabOdds: 'المضاعفات',
+    tabStats: 'الإحصائيات',
+    ballsWord: 'كرات',
+    allLabel: 'الكل',
+    noneLabel: 'لا شيء',
+    emptyStats: 'العب أو انتظر جولة مباشرة لعرض الإحصائيات.',
+    tabBetHistory: 'سجل الرهانات',
+    tabLastResults: 'آخر النتائج',
+    tabLastWins: 'آخر الأرباح',
+    emptyBets: 'لا توجد رهانات بعد (الحد الأدنى ١,٠٠٠ د.ع).',
+    emptyWins: 'لا توجد أرباح بعد.',
+    statusPending: 'قيد الانتظار',
+    statusApproved: 'مقبول',
+    statusRejected: 'مرفوض',
+    slipTitle: (n) => `قسيمة الرهان (${n} مجموعات)`,
+    addAnotherSet: '+ إضافة اختيار آخر',
+    oneClickBet: 'رهان بنقرة واحدة',
+    stakeRangeHint: '(١,٠٠٠ – ١,٨٥٠,٠٠٠ د.ع)',
+    totalStakeLabel: (amt) => `إجمالي الرهان: ${amt}`,
+    maxWinLabel: (amt) => `أقصى ربح: ${amt}`,
+    placeBetBtn: 'تأكيد الرهان',
+    placingBtn: 'جاري الإرسال...',
+    acceptedOnRound: (r) => `مقبولة في الجولة KN${r}`,
+    maxMultLabel: (m) => `أقصى x${m}`,
+    promoModalTitle: 'استبدال رمز الترويج',
+    promoModalCopy: 'أدخل رمز NovaKeno الترويجي للحصول على رصيد إضافي بالدينار.',
+    closeBtn: 'إغلاق',
+    redeemBtn: 'تفعيل',
+    creditedSuffix: 'تمت إضافتها للرصيد!',
+    redeemFailed: 'فشل تفعيل الرمز',
     dashOverview: 'نظرة عامة',
     dashDeposit: 'إيداع',
     dashWithdraw: 'سحب',
     dashPrefsTitle: 'اللغة والمظهر',
     dashRedeemPromo: 'تفعيل رمز',
     dashSignOut: 'تسجيل الخروج',
+    roleProPlayer: 'لاعب محترف',
+    roleAdminPro: 'إدارة برو',
     dashBalance: 'الرصيد بالدينار',
     dashWinRate: 'نسبة الفوز',
     dashBestMult: 'أعلى مضاعف',
     dashNet: 'صافي الربح/الخسارة',
     dashWalletHistoryTitle: 'أحدث عمليات الإيداع والسحب',
     dashLedgerTitle: 'سجل التذاكر',
+    emptyWalletReq: 'لا توجد طلبات إيداع أو سحب بعد.',
+    emptyDepositReq: 'لا يوجد سجل إيداعات بعد.',
+    emptyWithdrawReq: 'لا يوجد سجل سحوبات بعد.',
+    emptyTickets: 'لا توجد تذاكر كينو بعد.',
+    typeDeposit: 'إيداع',
+    typeWithdraw: 'سحب',
     depositTitle: 'إيداع دينار عراقي',
     depositCopy: 'اختر طريقة الدفع، وأدخل المبلغ بالدينار (٥,٠٠٠ – ٥,٠٠٠,٠٠٠ د.ع)، وأرسل تفاصيل التحويل.',
     depositBalLabel: 'الرصيد الحالي',
     depositAmtLabel: 'المبلغ (د.ع)',
     depositAcctLabel: 'رقم الهاتف / المحفظة المرسلة',
     depositNoteLabel: 'رقم الحوالة / الملاحظة (اختياري)',
+    depositNotePlaceholder: 'رقم الإيصال / الحوالة',
     depositSubmitBtn: 'إرسال طلب الإيداع',
     depositHistoryTitle: 'سجل الإيداعات',
     withdrawTitle: 'سحب دينار عراقي',
@@ -435,9 +820,49 @@ const I18N = {
     withdrawAmtLabel: 'مبلغ السحب (د.ع)',
     withdrawAcctLabel: 'رقم الهاتف / المحفظة المستلمة',
     withdrawNoteLabel: 'ملاحظة (اختياري)',
+    withdrawNotePlaceholder: 'اسم صاحب الحساب',
     withdrawSubmitBtn: 'إرسال طلب السحب',
     withdrawHistoryTitle: 'سجل السحوبات',
-    backBtn: '→ رجوع'
+    backBtn: '→ رجوع',
+    adminHeading: 'لوحة الإدارة برو',
+    adminSubheading: 'الاستوديو المباشر • رموز الترويج • اقتصاد اللاعبين',
+    adminDurLabel: 'مدة الجولة (٣٠ – ٣٠٠ ثانية):',
+    adminBoostLabel: 'مضاعف التعزيز (Boost)',
+    adminSaveBtn: 'حفظ الإعدادات المباشرة',
+    adminWalletReqTitle: 'طلبات الإيداع والسحب',
+    adminNoWalletReq: 'لا توجد طلبات إيداع أو سحب.',
+    adminApprove: 'موافقة',
+    adminReject: 'رفض',
+    adminPromoTitle: 'إنشاء رمز ترويجي بالدينار',
+    adminPromoBtn: 'نشر رمز الترويج',
+    adminPlayersTitle: 'اللاعبون',
+    gamesWord: 'ألعاب',
+    grant5kBtn: '+٥,٠٠٠ د.ع',
+    errMaxNumbers: 'الحد الأقصى ١٠ أرقام لكل مجموعة',
+    errSelectRange: 'اختر من ١ إلى ١٠ أرقام أولاً',
+    errSignInFirst: 'يرجى تسجيل الدخول بحساب جوجل أولاً.',
+    errProfileSyncing: 'جاري مزامنة الملف الشخصي، حاول بعد لحظة.',
+    errMaintenance: 'الاستوديو في وضع الصيانة حالياً.',
+    errAddSetFirst: 'أضف مجموعة أرقام واحدة على الأقل قبل الرهان.',
+    errSetCountRange: 'يجب أن تحتوي كل مجموعة على ١ إلى ١٠ أرقام.',
+    errStakeRange: 'الرهان يجب أن يكون بين ١,٠٠٠ و ١,٨٥٠,٠٠٠ د.ع.',
+    errInsufficientNeed: (amt) => `الرصيد غير كافٍ (المطلوب ${amt}).`,
+    errBetFailed: 'فشل إرسال الرهان',
+    msgSetsLocked: (count, r) => `تم تثبيت ${count} تذكرة للجولة KN${r}!`,
+    msgRoundWon: (r, amt) => `ربحت ${amt} في الجولة KN${r}!`,
+    errDepositRange: 'يجب أن يكون مبلغ الإيداع ٥,٠٠٠ – ٥,٠٠٠,٠٠٠ د.ع.',
+    errValidSenderAcct: 'أدخل رقم هاتف أو محفظة صحيحاً (٤ أحرف على الأقل).',
+    msgDepositSent: (amt) => `تم إرسال طلب الإيداع (${amt})! الحالة: قيد الانتظار`,
+    errDepositFailed: 'فشل إرسال طلب الإيداع',
+    errWithdrawRange: 'يجب أن يكون مبلغ السحب ٥,٠٠٠ – ٥,٠٠٠,٠٠٠ د.ع.',
+    errInsufficientAvail: (amt) => `الرصيد غير كافٍ (المتاح: ${amt}).`,
+    errValidRecipientAcct: 'أدخل رقم المحفظة أو الهاتف المستلم الصحيح.',
+    msgWithdrawSent: (amt) => `تم إرسال طلب السحب (${amt})! قيد المراجعة.`,
+    errWithdrawFailed: 'فشل طلب السحب',
+    msgWalletResolved: (st) => `تحديث طلب المحفظة: ${st}`,
+    msgAdminSaved: 'تم حفظ إعدادات الاستوديو المباشر',
+    msgPromoPublished: (code, amt) => `تم نشر الرمز ${code} (${amt})!`,
+    msgGranted5k: 'تمت إضافة +٥,٠٠٠ د.ع'
   }
 };
 
@@ -479,6 +904,19 @@ function applyTheme(theme) {
   if (dLabel) dLabel.textContent = targetLabel;
 }
 
+function betTypeLabel(type, t) {
+  if (type === 'ALL_IN') return t.betAllIn;
+  if (type === 'NONE_IN') return t.betNoneIn;
+  return t.betSystem;
+}
+
+function statusLabel(st, t) {
+  const s = (st || 'PENDING').toUpperCase();
+  if (s === 'APPROVED') return t.statusApproved;
+  if (s === 'REJECTED') return t.statusRejected;
+  return t.statusPending;
+}
+
 function applyLanguage(lang) {
   currentLang = I18N[lang] ? lang : 'en';
   const t = I18N[currentLang];
@@ -517,6 +955,34 @@ function applyLanguage(lang) {
   if (navDash) navDash.textContent = t.navDashboard;
   if (navAdmin) navAdmin.textContent = t.navAdmin;
 
+  // Arena, Studio, Grid & Slip localization
+  setText('arena-bal-label', t.balancePrefix);
+  setText('btn-open-promo', t.promoChip);
+  setText('btn-toggle-zoom', t.zoomCamBtn);
+  setText('select-numbers-title', t.selectNumbers);
+  setText('opt-bet-system', t.betSystem);
+  setText('opt-bet-all', t.betAllIn);
+  setText('opt-bet-none', t.betNoneIn);
+  setText('lbl-quick-random', t.quickRandom);
+  setText('lbl-quick-count', t.quickCount);
+  setText('lbl-quick-perimeter', t.quickPerimeter);
+  setText('lbl-quick-center', t.quickCenter);
+  setText('btn-clear-board', t.clearBtn);
+  setText('tab-outcome-table', t.tabTable);
+  setText('tab-outcome-odds', t.tabOdds);
+  setText('tab-outcome-stats', t.tabStats);
+  setText('tab-history-bets', t.tabBetHistory);
+  setText('tab-history-results', t.tabLastResults);
+  setText('tab-history-wins', t.tabLastWins);
+  setText('btn-add-another-set', t.addAnotherSet);
+  setText('slip-one-click-label', t.oneClickBet);
+  setText('slip-stake-range', t.stakeRangeHint);
+  if (!state.isPlacingBet) setText('btn-place-all-bets', t.placeBetBtn);
+  setText('promo-modal-title', t.promoModalTitle);
+  setText('promo-modal-copy', t.promoModalCopy);
+  setText('btn-close-promo', t.closeBtn);
+  setText('btn-redeem-promo', t.redeemBtn);
+
   // Dashboard & Deposit/Withdraw localization
   setText('dash-nav-overview', t.dashOverview);
   setText('dash-nav-deposit', t.dashDeposit);
@@ -539,6 +1005,8 @@ function applyLanguage(lang) {
   setText('deposit-amt-label', t.depositAmtLabel);
   setText('deposit-acct-label', t.depositAcctLabel);
   setText('deposit-note-label', t.depositNoteLabel);
+  const depNoteInp = document.getElementById('deposit-note-input');
+  if (depNoteInp) depNoteInp.placeholder = t.depositNotePlaceholder;
   setText('btn-submit-deposit', t.depositSubmitBtn);
   setText('deposit-history-title', t.depositHistoryTitle);
   setText('btn-deposit-back', t.backBtn);
@@ -549,15 +1017,34 @@ function applyLanguage(lang) {
   setText('withdraw-amt-label', t.withdrawAmtLabel);
   setText('withdraw-acct-label', t.withdrawAcctLabel);
   setText('withdraw-note-label', t.withdrawNoteLabel);
+  const wdNoteInp = document.getElementById('withdraw-note-input');
+  if (wdNoteInp) wdNoteInp.placeholder = t.withdrawNotePlaceholder;
   setText('btn-submit-withdraw', t.withdrawSubmitBtn);
   setText('withdraw-history-title', t.withdrawHistoryTitle);
   setText('btn-withdraw-back', t.backBtn);
+
+  // Admin Pro localization
+  setText('admin-heading', t.adminHeading);
+  setText('admin-subheading', t.adminSubheading);
+  setText('admin-lbl-duration', t.adminDurLabel);
+  setText('admin-lbl-boost', t.adminBoostLabel);
+  setText('btn-admin-save-config', t.adminSaveBtn);
+  setText('admin-wallet-req-title', t.adminWalletReqTitle);
+  setText('admin-promo-title', t.adminPromoTitle);
+  setText('btn-admin-create-promo', t.adminPromoBtn);
+  setText('admin-players-title', t.adminPlayersTitle);
 
   document.querySelectorAll('.ios-lang-option, .dash-lang-chip').forEach((opt) => {
     opt.classList.toggle('active', opt.dataset.lang === currentLang);
   });
 
   applyTheme(currentTheme);
+
+  if (state.profile) {
+    renderAll();
+    renderAdminWalletRequests();
+    renderAdminUsers();
+  }
 }
 
 const langToggleBtn = document.getElementById('btn-lang-toggle');
@@ -872,31 +1359,8 @@ function attachListeners(user) {
   if (isBootAdmin) {
     state.unsubs.push(
       onSnapshot(query(collection(db, 'users'), limit(50)), (snap) => {
-        const listEl = document.getElementById('admin-users-list');
-        if (!listEl) return;
-        listEl.innerHTML = snap.docs.map((d) => {
-          const u = d.data();
-          return `
-            <div class="ledger-card">
-              <div class="card-header-row">
-                <strong>${escapeHtml(u.displayName || 'Player')}</strong>
-                <span class="gold-label">${formatIqd(u.balance)}</span>
-              </div>
-              <div class="muted-small">${escapeHtml(u.email || '')} • Games: ${u.gamesPlayed || 0}</div>
-              <div style="margin-top:8px;">
-                <button class="pill-chip emerald" data-grant-uid="${escapeHtml(u.userId)}" data-grant-bal="${Number(u.balance || 0)}">+5,000 IQD</button>
-              </div>
-            </div>
-          `;
-        }).join('');
-        document.querySelectorAll('[data-grant-uid]').forEach((btn) => {
-          btn.addEventListener('click', async () => {
-            const uid = btn.dataset.grantUid;
-            const bal = Number(btn.dataset.grantBal || 0);
-            await updateDoc(doc(db, 'users', uid), { balance: bal + 5000, updatedAt: serverTimestamp() });
-            setBanner('Granted +5,000 IQD');
-          });
-        });
+        state.adminUsers = snap.docs.map((d) => d.data());
+        renderAdminUsers();
       })
     );
 
@@ -1104,7 +1568,8 @@ async function settlePendingTickets(roundNum, balls, boost) {
     });
 
     if (totalPayout > 0) {
-      setBanner(`Round KN${roundNum} Won ${formatIqd(totalPayout)}!`);
+      const tr = I18N[currentLang] || I18N.en;
+      setBanner(tr.msgRoundWon(roundNum, formatIqd(totalPayout)));
     }
   } catch (err) {
     settledRoundsDone.delete(Number(roundNum));
@@ -1116,24 +1581,25 @@ async function settlePendingTickets(roundNum, balls, boost) {
 async function placeDrafts(drafts) {
   if (state.isPlacingBet) return;
   setSlipError(null);
+  const tr = I18N[currentLang] || I18N.en;
 
   if (!state.user) {
-    setSlipError('Please sign in with Google first.');
+    setSlipError(tr.errSignInFirst);
     return;
   }
   if (!state.profile) {
     await ensureUserProfile(state.user);
   }
   if (!state.profile) {
-    setSlipError('Player profile is still syncing. Try again in a moment.');
+    setSlipError(tr.errProfileSyncing);
     return;
   }
   if (state.config.maintenanceMode) {
-    setSlipError('Studio is currently in Maintenance Mode.');
+    setSlipError(tr.errMaintenance);
     return;
   }
   if (drafts.length === 0) {
-    setSlipError('Add at least 1 number set before placing a bet.');
+    setSlipError(tr.errAddSetFirst);
     return;
   }
 
@@ -1146,18 +1612,18 @@ async function placeDrafts(drafts) {
 
   for (const d of sanitizedDrafts) {
     if (d.selectedNumbers.length < 1 || d.selectedNumbers.length > 10) {
-      setSlipError('Each set must contain 1 to 10 numbers.');
+      setSlipError(tr.errSetCountRange);
       return;
     }
     if (d.stake < MIN_STAKE_IQD || d.stake > MAX_STAKE_IQD) {
-      setSlipError('Stake must be between 1,000 and 1,850,000 IQD per set.');
+      setSlipError(tr.errStakeRange);
       return;
     }
   }
 
   const totalStake = sanitizedDrafts.reduce((s, d) => s + d.stake, 0);
   if (Number(state.profile.balance || 0) < totalStake) {
-    const msg = `Insufficient balance (Need ${formatIqd(totalStake)}).`;
+    const msg = tr.errInsufficientNeed(formatIqd(totalStake));
     setSlipError(msg);
     setBanner(msg);
     return;
@@ -1168,18 +1634,18 @@ async function placeDrafts(drafts) {
   state.isPlacingBet = true;
   if (btn) {
     btn.disabled = true;
-    btn.textContent = 'PLACING...';
+    btn.textContent = tr.placingBtn;
   }
 
   try {
     await runTransaction(db, async (tx) => {
       const uRef = doc(db, 'users', state.user.uid);
       const uSnap = await tx.get(uRef);
-      if (!uSnap.exists()) throw new Error('Profile document not found.');
+      if (!uSnap.exists()) throw new Error(tr.errProfileSyncing);
       const uData = uSnap.data();
       if (uData.status !== 'active') throw new Error('Account is currently suspended.');
       const bal = Number(uData.balance || 0);
-      if (bal < totalStake) throw new Error(`Insufficient IQD balance (Need ${formatIqd(totalStake)}).`);
+      if (bal < totalStake) throw new Error(tr.errInsufficientNeed(formatIqd(totalStake)));
 
       tx.update(uRef, {
         balance: Math.max(0, bal - totalStake),
@@ -1210,23 +1676,24 @@ async function placeDrafts(drafts) {
     state.stagedDrafts = [];
     document.getElementById('bet-slip-modal')?.classList.add('hidden');
     setSlipError(null);
-    setBanner(`${sanitizedDrafts.length} set(s) locked for Round KN${betRound}!`);
+    setBanner(tr.msgSetsLocked(sanitizedDrafts.length, betRound));
     renderAll();
   } catch (e) {
-    const msg = e?.message || 'Bet failed';
+    const msg = e?.message || tr.errBetFailed;
     setSlipError(msg);
     setBanner(msg);
   } finally {
     state.isPlacingBet = false;
     if (btn) {
       btn.disabled = false;
-      btn.textContent = 'PLACE A BET';
+      btn.textContent = (I18N[currentLang] || I18N.en).placeBetBtn;
     }
   }
 }
 
 // --- DEPOSIT & WITHDRAW (DASHBOARD WALLET PAGES) ---
 async function submitDepositRequest() {
+  const tr = I18N[currentLang] || I18N.en;
   const fb = document.getElementById('deposit-feedback');
   const btn = document.getElementById('btn-submit-deposit');
   const amt = Math.round(Number(document.getElementById('deposit-amount-input')?.value || 0));
@@ -1241,15 +1708,15 @@ async function submitDepositRequest() {
   };
 
   if (!state.user || !state.profile) {
-    showFb('Please wait for profile sync.', false);
+    showFb(tr.errProfileSyncing, false);
     return;
   }
   if (amt < MIN_WALLET_IQD || amt > MAX_WALLET_IQD) {
-    showFb('Deposit amount must be 5,000 – 5,000,000 IQD.', false);
+    showFb(tr.errDepositRange, false);
     return;
   }
   if (account.length < 4) {
-    showFb('Enter a valid sender phone / wallet number (min 4 chars).', false);
+    showFb(tr.errValidSenderAcct, false);
     return;
   }
 
@@ -1271,15 +1738,16 @@ async function submitDepositRequest() {
     });
     document.getElementById('deposit-account-input').value = '';
     document.getElementById('deposit-note-input').value = '';
-    showFb(`Deposit request (${formatIqd(amt)}) submitted! Status: PENDING`, true);
+    showFb(tr.msgDepositSent(formatIqd(amt)), true);
   } catch (err) {
-    showFb(err?.message || 'Deposit request failed', false);
+    showFb(err?.message || tr.errDepositFailed, false);
   } finally {
     if (btn) btn.disabled = false;
   }
 }
 
 async function submitWithdrawRequest() {
+  const tr = I18N[currentLang] || I18N.en;
   const fb = document.getElementById('withdraw-feedback');
   const btn = document.getElementById('btn-submit-withdraw');
   const amt = Math.round(Number(document.getElementById('withdraw-amount-input')?.value || 0));
@@ -1294,19 +1762,19 @@ async function submitWithdrawRequest() {
   };
 
   if (!state.user || !state.profile) {
-    showFb('Please wait for profile sync.', false);
+    showFb(tr.errProfileSyncing, false);
     return;
   }
   if (amt < MIN_WALLET_IQD || amt > MAX_WALLET_IQD) {
-    showFb('Withdraw amount must be 5,000 – 5,000,000 IQD.', false);
+    showFb(tr.errWithdrawRange, false);
     return;
   }
   if (amt > Number(state.profile.balance || 0)) {
-    showFb(`Insufficient balance (Available: ${formatIqd(state.profile.balance)}).`, false);
+    showFb(tr.errInsufficientAvail(formatIqd(state.profile.balance)), false);
     return;
   }
   if (account.length < 4) {
-    showFb('Enter a valid recipient wallet / phone number.', false);
+    showFb(tr.errValidRecipientAcct, false);
     return;
   }
 
@@ -1315,9 +1783,9 @@ async function submitWithdrawRequest() {
     await runTransaction(db, async (tx) => {
       const uRef = doc(db, 'users', state.user.uid);
       const uSnap = await tx.get(uRef);
-      if (!uSnap.exists()) throw new Error('Profile not found');
+      if (!uSnap.exists()) throw new Error(tr.errProfileSyncing);
       const curBal = Number(uSnap.data().balance || 0);
-      if (curBal < amt) throw new Error('Insufficient IQD balance');
+      if (curBal < amt) throw new Error(tr.errInsufficientAvail(formatIqd(curBal)));
 
       tx.update(uRef, {
         balance: curBal - amt,
@@ -1341,15 +1809,16 @@ async function submitWithdrawRequest() {
     });
     document.getElementById('withdraw-account-input').value = '';
     document.getElementById('withdraw-note-input').value = '';
-    showFb(`Withdrawal request (${formatIqd(amt)}) sent! Reserved & pending approval.`, true);
+    showFb(tr.msgWithdrawSent(formatIqd(amt)), true);
   } catch (err) {
-    showFb(err?.message || 'Withdrawal failed', false);
+    showFb(err?.message || tr.errWithdrawFailed, false);
   } finally {
     if (btn) btn.disabled = false;
   }
 }
 
 async function resolveAdminWalletRequest(reqId, nextStatus) {
+  const tr = I18N[currentLang] || I18N.en;
   try {
     await runTransaction(db, async (tx) => {
       const rRef = doc(db, 'wallet_requests', reqId);
@@ -1375,7 +1844,7 @@ async function resolveAdminWalletRequest(reqId, nextStatus) {
       }
       tx.update(rRef, { status: nextStatus, updatedAt: serverTimestamp() });
     });
-    setBanner(`Wallet request ${nextStatus}`);
+    setBanner(tr.msgWalletResolved(statusLabel(nextStatus, tr)));
   } catch (err) {
     setBanner(err?.message || 'Failed to resolve request');
   }
@@ -1395,6 +1864,7 @@ function renderAll() {
 }
 
 function renderStudioAndActiveSets() {
+  const tr = I18N[currentLang] || I18N.en;
   const phasePill = document.getElementById('studio-phase-pill');
   const titleEl = document.getElementById('result-card-title');
   const totalEl = document.getElementById('result-card-total');
@@ -1409,18 +1879,19 @@ function renderStudioAndActiveSets() {
 
   if (titleEl) {
     titleEl.textContent = state.isDrawing
-      ? `LIVE DRAW • KN${state.drawingRoundNumber} (${state.revealedBalls.length}/20)`
-      : `LAST GAME RESULT${lastCompleted ? ` • KN${lastCompleted.roundNumber}` : ''}`;
+      ? `${tr.liveDrawLabel} • KN${state.drawingRoundNumber} (${state.revealedBalls.length}/20)`
+      : `${tr.lastGameResult}${lastCompleted ? ` • KN${lastCompleted.roundNumber}` : ''}`;
   }
-  if (phasePill) phasePill.textContent = state.isDrawing ? 'DRAWING IN PROGRESS' : 'PLACE YOUR BETS';
-  if (liveSyncPill) liveSyncPill.textContent = state.isDrawing ? 'LIVE NOW' : 'LIVE 3M SYNC';
-  if (totalEl) totalEl.textContent = `TOTAL ${displayBalls.reduce((a, b) => a + b, 0)}`;
+  if (phasePill) phasePill.textContent = state.isDrawing ? tr.phaseDrawing : tr.phasePlaceBets;
+  if (liveSyncPill) liveSyncPill.textContent = state.isDrawing ? tr.liveNowPill : tr.liveSyncPill;
+  if (totalEl) totalEl.textContent = `${tr.totalLabel} ${displayBalls.reduce((a, b) => a + b, 0)}`;
 
   if (studioRenderer) {
     studioRenderer.setState({
       revealedBalls: state.isDrawing ? state.revealedBalls : [],
       isDrawing: state.isDrawing,
-      zoomMode: state.zoomCam
+      zoomMode: state.zoomCam,
+      totalLabel: tr.totalLabel
     });
   }
 
@@ -1446,7 +1917,7 @@ function renderStudioAndActiveSets() {
     const topWins = state.tickets.filter((t) => t.payout > 0).sort((a, b) => b.payout - a.payout).slice(0, 3);
     top3El.innerHTML = topWins.length
       ? topWins.map((w, i) => `<div class="top3-row"><span class="medal" style="background:${['#ffd60a', '#d1d5db', '#d97736'][i]}">${i + 1}</span><span>${formatIqd(w.payout)}</span></div>`).join('')
-      : '<p class="panel-copy">No wins recorded yet.</p>';
+      : `<p class="panel-copy">${escapeHtml(tr.noWinsYet)}</p>`;
   }
 
   // Active sets auto-sorted by luck!
@@ -1459,7 +1930,7 @@ function renderStudioAndActiveSets() {
     return;
   }
   panel.classList.remove('hidden');
-  document.getElementById('active-sets-title').textContent = `★ MY ACTIVE SETS (${active.length}) • AUTO-SORTED BY LUCK`;
+  document.getElementById('active-sets-title').textContent = tr.activeSetsTitle(active.length);
 
   const drawnSet = new Set(state.revealedBalls);
   const evaluated = active.map((t) => {
@@ -1473,8 +1944,8 @@ function renderStudioAndActiveSets() {
   document.getElementById('active-sets-list').innerHTML = evaluated.map((e, idx) => `
     <div class="active-set-card ${idx === 0 && (e.hits.length > 0 || e.pay > 0) ? 'top-lucky' : ''}">
       <div class="card-header-row">
-        <strong>#${idx + 1} • ${escapeHtml(e.t.betType)} (${formatIqd(e.t.stake)})</strong>
-        <span class="${e.pay > 0 ? 'emerald-text' : 'gold-label'}">${e.pay > 0 ? `WIN ${formatIqd(e.pay)}` : `Hits: ${e.hits.length}/${e.t.selectedNumbers.length}`}</span>
+        <strong>#${idx + 1} • ${escapeHtml(betTypeLabel(e.t.betType, tr))} (${formatIqd(e.t.stake)})</strong>
+        <span class="${e.pay > 0 ? 'emerald-text' : 'gold-label'}">${e.pay > 0 ? `${escapeHtml(tr.winWord)} ${formatIqd(e.pay)}` : `${escapeHtml(tr.hitsWord)}: ${e.hits.length}/${e.t.selectedNumbers.length}`}</span>
       </div>
       <div class="mini-nums-row">
         ${(e.t.selectedNumbers || []).map((n) => `<span class="mini-num ${drawnSet.has(n) ? 'hit' : ''}">${n}</span>`).join('')}
@@ -1484,6 +1955,7 @@ function renderStudioAndActiveSets() {
 }
 
 function renderKenoGrid() {
+  const tr = I18N[currentLang] || I18N.en;
   const container = document.getElementById('keno-grid-container');
   if (!container) return;
   container.innerHTML = '';
@@ -1505,7 +1977,7 @@ function renderKenoGrid() {
       btn.addEventListener('click', () => {
         if (state.selectedNumbers.has(n)) state.selectedNumbers.delete(n);
         else if (state.selectedNumbers.size < 10) state.selectedNumbers.add(n);
-        else setBanner('Maximum 10 numbers per set');
+        else setBanner(tr.errMaxNumbers);
         renderKenoGrid();
         renderBetSlipControls();
       });
@@ -1530,31 +2002,32 @@ function renderKenoGrid() {
 }
 
 function renderBetSlipControls() {
+  const tr = I18N[currentLang] || I18N.en;
   const confirmBtn = document.getElementById('btn-confirm-set');
-  if (confirmBtn) confirmBtn.textContent = state.oneClickBet ? `BET (${formatIqd(state.stake)})` : `CONFIRM (${state.selectedNumbers.size})`;
+  if (confirmBtn) confirmBtn.textContent = state.oneClickBet ? tr.betOneClickBtn(formatIqd(state.stake)) : tr.confirmBtn(state.selectedNumbers.size);
 
   const slipChip = document.getElementById('btn-open-slip-chip');
   if (slipChip) {
     slipChip.classList.toggle('hidden', state.stagedDrafts.length === 0);
-    slipChip.textContent = `SLIP (${state.stagedDrafts.length})`;
+    slipChip.textContent = tr.slipChip(state.stagedDrafts.length);
   }
 
-  document.getElementById('slip-title').textContent = `BET SLIP (${state.stagedDrafts.length} SETS)`;
+  document.getElementById('slip-title').textContent = tr.slipTitle(state.stagedDrafts.length);
   document.getElementById('slip-stake-display').textContent = formatIqd(state.stake);
   const total = state.stagedDrafts.reduce((s, d) => s + Number(d.stake || 0), 0);
   const maxWin = state.stagedDrafts.reduce((s, d) => {
     const m = maxMultiplierFor(d.selectedNumbers.length, d.betType, state.config.happyHourMultiplier);
     return s + Math.round(Number(d.stake || 0) * m);
   }, 0);
-  document.getElementById('slip-total-stake').textContent = `Total Stake: ${formatIqd(total)}`;
-  document.getElementById('slip-max-win').textContent = `Max Win: ${formatIqd(maxWin)}`;
+  document.getElementById('slip-total-stake').textContent = tr.totalStakeLabel(formatIqd(total));
+  document.getElementById('slip-max-win').textContent = tr.maxWinLabel(formatIqd(maxWin));
 
   document.getElementById('staged-drafts-list').innerHTML = state.stagedDrafts.map((d) => `
     <div class="staged-draft">
       <div>
-        <div class="gold-label">Accepted on Round KN${state.globalRoundNumber}</div>
-        <div><strong>${escapeHtml(d.betType)}: ${d.selectedNumbers.join(', ')}</strong></div>
-        <div class="emerald-small">${formatIqd(d.stake)} • Max x${d.maxMultiplier}</div>
+        <div class="gold-label">${escapeHtml(tr.acceptedOnRound(state.globalRoundNumber))}</div>
+        <div><strong>${escapeHtml(betTypeLabel(d.betType, tr))}: ${d.selectedNumbers.join(', ')}</strong></div>
+        <div class="emerald-small">${formatIqd(d.stake)} • ${escapeHtml(tr.maxMultLabel(d.maxMultiplier))}</div>
       </div>
       <button class="close-btn" type="button" data-remove-draft="${escapeHtml(d.id)}">✕</button>
     </div>
@@ -1571,6 +2044,7 @@ function renderBetSlipControls() {
 }
 
 function renderOutcomeSection() {
+  const tr = I18N[currentLang] || I18N.en;
   const el = document.getElementById('outcome-content');
   if (!el) return;
   if (state.outcomeTab === 'table') {
@@ -1589,9 +2063,9 @@ function renderOutcomeSection() {
   } else if (state.outcomeTab === 'odds') {
     el.innerHTML = Array.from({ length: 10 }, (_, i) => i + 1).map((n) => `
       <div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid #262a34;font-size:12px;">
-        <strong>${n} Balls</strong>
-        <span class="gold-label">ALL: ${ALL_IN_ODDS[n]}x</span>
-        <span class="emerald-text">NONE: ${NONE_IN_ODDS[n]}x</span>
+        <strong>${n} ${escapeHtml(tr.ballsWord)}</strong>
+        <span class="gold-label">${escapeHtml(tr.allLabel)}: ${ALL_IN_ODDS[n]}x</span>
+        <span class="emerald-text">${escapeHtml(tr.noneLabel)}: ${NONE_IN_ODDS[n]}x</span>
       </div>
     `).join('');
   } else {
@@ -1600,11 +2074,12 @@ function renderOutcomeSection() {
     const top = Object.entries(freq).sort((a, b) => b[1] - a[1]).slice(0, 10);
     el.innerHTML = top.length
       ? `<div class="mini-nums-row">${top.map(([n, c]) => `<span class="mini-num hit">${n} (${c}x)</span>`).join('')}</div>`
-      : '<p class="panel-copy">Play or wait for 1+ live round to populate stats.</p>';
+      : `<p class="panel-copy">${escapeHtml(tr.emptyStats)}</p>`;
   }
 }
 
 function renderHistorySection() {
+  const tr = I18N[currentLang] || I18N.en;
   const el = document.getElementById('history-content');
   if (!el) return;
   if (state.historyTab === 'bets') {
@@ -1613,16 +2088,16 @@ function renderHistorySection() {
         <div class="ledger-card">
           <div class="card-header-row">
             <span>KENO KN${t.roundNumber}</span>
-            <strong class="${t.payout > 0 ? 'emerald-text' : ''}">${t.status === 'PENDING' ? 'PENDING' : formatIqd(t.payout)}</strong>
+            <strong class="${t.payout > 0 ? 'emerald-text' : ''}">${t.status === 'PENDING' ? escapeHtml(tr.statusPending) : formatIqd(t.payout)}</strong>
           </div>
           <div class="muted-small">${(t.selectedNumbers || []).join(', ')} • ${formatIqd(t.stake)}</div>
         </div>
       `).join('')
-      : '<p class="panel-copy">No bets placed yet (min 1,000 IQD).</p>';
+      : `<p class="panel-copy">${escapeHtml(tr.emptyBets)}</p>`;
   } else if (state.historyTab === 'results') {
     el.innerHTML = state.rounds.slice(0, 6).map((r) => `
       <div class="ledger-card">
-        <div class="card-header-row"><strong>KN${r.roundNumber}</strong><span class="gold-label">TOTAL ${(r.drawnNumbers || []).reduce((a, b) => a + b, 0)}</span></div>
+        <div class="card-header-row"><strong>KN${r.roundNumber}</strong><span class="gold-label">${escapeHtml(tr.totalLabel)} ${(r.drawnNumbers || []).reduce((a, b) => a + b, 0)}</span></div>
         <div class="mini-nums-row">${(r.drawnNumbers || []).map((n) => `<span class="mini-num">${n}</span>`).join('')}</div>
       </div>
     `).join('');
@@ -1630,18 +2105,20 @@ function renderHistorySection() {
     const wins = state.tickets.filter((t) => t.payout > 0).sort((a, b) => b.payout - a.payout).slice(0, 3);
     el.innerHTML = wins.length
       ? wins.map((w) => `<div class="ledger-card"><strong class="emerald-text">${formatIqd(w.payout)}</strong> • KN${w.roundNumber}</div>`).join('')
-      : '<p class="panel-copy">No wins yet.</p>';
+      : `<p class="panel-copy">${escapeHtml(tr.emptyWins)}</p>`;
   }
 }
 
 function renderWalletReqCard(r) {
+  const tr = I18N[currentLang] || I18N.en;
   const st = (r.status || 'PENDING').toLowerCase();
   const sign = r.type === 'DEPOSIT' ? '+' : '−';
+  const typeText = r.type === 'DEPOSIT' ? tr.typeDeposit : tr.typeWithdraw;
   return `
     <div class="ledger-card">
       <div class="card-header-row">
-        <strong>${escapeHtml(r.type)} • ${escapeHtml(r.method)}</strong>
-        <span class="status-pill ${st}">${escapeHtml(r.status)}</span>
+        <strong>${escapeHtml(typeText)} • ${escapeHtml(r.method)}</strong>
+        <span class="status-pill ${st}">${escapeHtml(statusLabel(r.status, tr))}</span>
       </div>
       <div class="card-header-row" style="margin-top:6px;">
         <span class="muted-small">${escapeHtml(r.accountNumber)} ${r.note ? `• ${escapeHtml(r.note)}` : ''}</span>
@@ -1653,10 +2130,11 @@ function renderWalletReqCard(r) {
 
 function renderDashboard() {
   if (!state.profile) return;
+  const tr = I18N[currentLang] || I18N.en;
   const p = state.profile;
   document.getElementById('dash-name').textContent = p.displayName || 'Nova Player';
   document.getElementById('dash-email').textContent = p.email || '';
-  document.getElementById('dash-role-badge').textContent = state.isAdmin ? 'ADMIN PRO' : 'PRO PLAYER';
+  document.getElementById('dash-role-badge').textContent = state.isAdmin ? tr.roleAdminPro : tr.roleProPlayer;
   document.getElementById('dash-balance').textContent = formatIqd(p.balance);
   const depBalEl = document.getElementById('deposit-current-balance');
   if (depBalEl) depBalEl.textContent = formatIqd(p.balance);
@@ -1673,19 +2151,19 @@ function renderDashboard() {
   if (miniWalletEl) {
     miniWalletEl.innerHTML = state.walletRequests.length
       ? state.walletRequests.slice(0, 5).map(renderWalletReqCard).join('')
-      : '<p class="panel-copy" style="margin:0;">No deposit or withdraw requests yet.</p>';
+      : `<p class="panel-copy" style="margin:0;">${escapeHtml(tr.emptyWalletReq)}</p>`;
   }
 
   const depListEl = document.getElementById('deposit-history-list');
   if (depListEl) {
     const deps = state.walletRequests.filter((r) => r.type === 'DEPOSIT');
-    depListEl.innerHTML = deps.length ? deps.map(renderWalletReqCard).join('') : '<p class="panel-copy" style="margin:0;">No deposit history yet.</p>';
+    depListEl.innerHTML = deps.length ? deps.map(renderWalletReqCard).join('') : `<p class="panel-copy" style="margin:0;">${escapeHtml(tr.emptyDepositReq)}</p>`;
   }
 
   const wdListEl = document.getElementById('withdraw-history-list');
   if (wdListEl) {
     const wds = state.walletRequests.filter((r) => r.type === 'WITHDRAW');
-    wdListEl.innerHTML = wds.length ? wds.map(renderWalletReqCard).join('') : '<p class="panel-copy" style="margin:0;">No withdrawal history yet.</p>';
+    wdListEl.innerHTML = wds.length ? wds.map(renderWalletReqCard).join('') : `<p class="panel-copy" style="margin:0;">${escapeHtml(tr.emptyWithdrawReq)}</p>`;
   }
 
   const ledgerEl = document.getElementById('dash-ledger');
@@ -1694,37 +2172,39 @@ function renderDashboard() {
       ? state.tickets.slice(0, 20).map((t) => `
         <div class="ledger-card">
           <div class="card-header-row">
-            <strong>KN${t.roundNumber} • ${escapeHtml(t.betType)}</strong>
-            <span class="${t.payout > 0 ? 'emerald-text' : 'gold-label'}">${t.status === 'PENDING' ? 'PENDING' : t.payout > 0 ? `+${formatIqd(t.payout)}` : `-${formatIqd(t.stake)}`}</span>
+            <strong>KN${t.roundNumber} • ${escapeHtml(betTypeLabel(t.betType, tr))}</strong>
+            <span class="${t.payout > 0 ? 'emerald-text' : 'gold-label'}">${t.status === 'PENDING' ? escapeHtml(tr.statusPending) : t.payout > 0 ? `+${formatIqd(t.payout)}` : `-${formatIqd(t.stake)}`}</span>
           </div>
-          <div class="muted-small">${(t.selectedNumbers || []).join(', ')} • Hits: ${(t.matchedNumbers || []).length}/${(t.selectedNumbers || []).length}</div>
+          <div class="muted-small">${(t.selectedNumbers || []).join(', ')} • ${escapeHtml(tr.hitsWord)}: ${(t.matchedNumbers || []).length}/${(t.selectedNumbers || []).length}</div>
         </div>
       `).join('')
-      : '<p class="panel-copy">No Keno tickets yet.</p>';
+      : `<p class="panel-copy">${escapeHtml(tr.emptyTickets)}</p>`;
   }
 }
 
 function renderAdminWalletRequests() {
+  const tr = I18N[currentLang] || I18N.en;
   const el = document.getElementById('admin-wallet-requests-list');
   if (!el) return;
   if (state.adminWalletRequests.length === 0) {
-    el.innerHTML = '<p class="panel-copy" style="margin:0;">No deposit or withdraw requests.</p>';
+    el.innerHTML = `<p class="panel-copy" style="margin:0;">${escapeHtml(tr.adminNoWalletReq)}</p>`;
     return;
   }
   el.innerHTML = state.adminWalletRequests.map((r) => {
     const st = (r.status || 'PENDING').toLowerCase();
     const isPending = r.status === 'PENDING';
+    const typeText = r.type === 'DEPOSIT' ? tr.typeDeposit : tr.typeWithdraw;
     return `
       <div class="ledger-card">
         <div class="card-header-row">
-          <strong>${escapeHtml(r.type)} • ${formatIqd(r.amount)}</strong>
-          <span class="status-pill ${st}">${escapeHtml(r.status)}</span>
+          <strong>${escapeHtml(typeText)} • ${formatIqd(r.amount)}</strong>
+          <span class="status-pill ${st}">${escapeHtml(statusLabel(r.status, tr))}</span>
         </div>
         <div class="muted-small">${escapeHtml(r.userName)} (${escapeHtml(r.userEmail)}) • ${escapeHtml(r.method)}: ${escapeHtml(r.accountNumber)}</div>
         ${isPending ? `
           <div style="display:flex;gap:8px;margin-top:8px;">
-            <button class="pill-chip emerald" data-resolve-req="${escapeHtml(r.id)}" data-resolve-status="APPROVED">Approve</button>
-            <button class="pill-chip gold" style="border-color:#ff453a;color:#ff453a;" data-resolve-req="${escapeHtml(r.id)}" data-resolve-status="REJECTED">Reject</button>
+            <button class="pill-chip emerald" data-resolve-req="${escapeHtml(r.id)}" data-resolve-status="APPROVED">${escapeHtml(tr.adminApprove)}</button>
+            <button class="pill-chip gold" style="border-color:#ff453a;color:#ff453a;" data-resolve-req="${escapeHtml(r.id)}" data-resolve-status="REJECTED">${escapeHtml(tr.adminReject)}</button>
           </div>
         ` : ''}
       </div>
@@ -1734,6 +2214,32 @@ function renderAdminWalletRequests() {
   el.querySelectorAll('[data-resolve-req]').forEach((btn) => {
     btn.addEventListener('click', () => {
       resolveAdminWalletRequest(btn.dataset.resolveReq, btn.dataset.resolveStatus);
+    });
+  });
+}
+
+function renderAdminUsers() {
+  const tr = I18N[currentLang] || I18N.en;
+  const listEl = document.getElementById('admin-users-list');
+  if (!listEl) return;
+  listEl.innerHTML = state.adminUsers.map((u) => `
+    <div class="ledger-card">
+      <div class="card-header-row">
+        <strong>${escapeHtml(u.displayName || 'Player')}</strong>
+        <span class="gold-label">${formatIqd(u.balance)}</span>
+      </div>
+      <div class="muted-small">${escapeHtml(u.email || '')} • ${escapeHtml(tr.gamesWord)}: ${u.gamesPlayed || 0}</div>
+      <div style="margin-top:8px;">
+        <button class="pill-chip emerald" data-grant-uid="${escapeHtml(u.userId)}" data-grant-bal="${Number(u.balance || 0)}">${escapeHtml(tr.grant5kBtn)}</button>
+      </div>
+    </div>
+  `).join('');
+  listEl.querySelectorAll('[data-grant-uid]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const uid = btn.dataset.grantUid;
+      const bal = Number(btn.dataset.grantBal || 0);
+      await updateDoc(doc(db, 'users', uid), { balance: bal + 5000, updatedAt: serverTimestamp() });
+      setBanner((I18N[currentLang] || I18N.en).msgGranted5k);
     });
   });
 }
@@ -1843,7 +2349,8 @@ document.getElementById('btn-clear-board')?.addEventListener('click', () => {
 });
 
 document.getElementById('btn-confirm-set')?.addEventListener('click', () => {
-  if (state.selectedNumbers.size === 0) { setBanner('Select 1 to 10 numbers first'); return; }
+  const tr = I18N[currentLang] || I18N.en;
+  if (state.selectedNumbers.size === 0) { setBanner(tr.errSelectRange); return; }
   const picks = Array.from(state.selectedNumbers).sort((a, b) => a - b);
   const draft = {
     id: (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}_${Math.random()}`),
@@ -1913,15 +2420,16 @@ document.getElementById('btn-open-promo')?.addEventListener('click', () => docum
 document.getElementById('btn-dash-promo')?.addEventListener('click', () => document.getElementById('promo-modal')?.classList.remove('hidden'));
 document.getElementById('btn-close-promo')?.addEventListener('click', () => document.getElementById('promo-modal')?.classList.add('hidden'));
 document.getElementById('btn-redeem-promo')?.addEventListener('click', async () => {
+  const tr = I18N[currentLang] || I18N.en;
   const code = document.getElementById('promo-code-input').value.trim().toUpperCase();
   const fb = document.getElementById('promo-feedback');
   fb.classList.remove('hidden');
   try {
     const reward = await redeemPromoInternal(state.user.uid, code);
-    fb.textContent = `+${formatIqd(reward)} credited!`;
+    fb.textContent = `+${formatIqd(reward)} ${tr.creditedSuffix}`;
     fb.style.color = '#30d158';
   } catch (e) {
-    fb.textContent = e.message || 'Redeem failed';
+    fb.textContent = e.message || tr.redeemFailed;
     fb.style.color = '#ff453a';
   }
 });
@@ -1930,6 +2438,7 @@ document.getElementById('btn-redeem-promo')?.addEventListener('click', async () 
 const durRange = document.getElementById('admin-duration-range');
 durRange?.addEventListener('input', () => { document.getElementById('admin-dur-val').textContent = `${durRange.value}s`; });
 document.getElementById('btn-admin-save-config')?.addEventListener('click', async () => {
+  const tr = I18N[currentLang] || I18N.en;
   try {
     await setDoc(doc(db, 'game_config', 'live_settings'), {
       roundDurationSeconds: Number(durRange.value),
@@ -1940,12 +2449,13 @@ document.getElementById('btn-admin-save-config')?.addEventListener('click', asyn
       updatedByUid: state.user.uid,
       updatedAt: serverTimestamp()
     }, { merge: true });
-    setBanner('Admin Live Settings saved');
+    setBanner(tr.msgAdminSaved);
   } catch (err) {
     setBanner(err?.message || 'Failed to save config');
   }
 });
 document.getElementById('btn-admin-create-promo')?.addEventListener('click', async () => {
+  const tr = I18N[currentLang] || I18N.en;
   const code = document.getElementById('admin-promo-code').value.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
   const reward = Math.max(1000, Math.min(5000000, Math.round(Number(document.getElementById('admin-promo-reward').value) || 5000)));
   if (code.length < 3) return;
@@ -1954,7 +2464,7 @@ document.getElementById('btn-admin-create-promo')?.addEventListener('click', asy
       code, rewardCoins: reward, maxUses: 100, usedCount: 0, active: true,
       createdByUid: state.user.uid, createdAt: serverTimestamp(), updatedAt: serverTimestamp()
     });
-    setBanner(`Promo ${code} (${formatIqd(reward)}) published!`);
+    setBanner(tr.msgPromoPublished(code, formatIqd(reward)));
   } catch (err) {
     setBanner(err?.message || 'Failed to publish promo code');
   }

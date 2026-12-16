@@ -441,6 +441,7 @@ private fun TabContent(
 
         NovaTab.ADMIN -> AdminScreen(
             isAdmin = isAdmin,
+            language = language,
             gameConfig = gameConfig,
             usersState = adminUsersState,
             promoCodesState = adminPromoCodesState,

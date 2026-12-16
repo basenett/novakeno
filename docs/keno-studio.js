@@ -53,6 +53,7 @@ export class KenoStudioRenderer {
     this.revealedBalls = [];
     this.isDrawing = false;
     this.zoomMode = false;
+    this.totalLabel = 'TOTAL';
     this.travelStartMs = 0;
     this.travelDurationMs = 2250;
     this.lastBallCount = 0;
@@ -75,7 +76,7 @@ export class KenoStudioRenderer {
     requestAnimationFrame(this.loop);
   }
 
-  setState({ revealedBalls, isDrawing, zoomMode }) {
+  setState({ revealedBalls, isDrawing, zoomMode, totalLabel }) {
     if (revealedBalls.length !== this.lastBallCount) {
       this.lastBallCount = revealedBalls.length;
       if (revealedBalls.length > 0 && isDrawing) {
@@ -85,6 +86,7 @@ export class KenoStudioRenderer {
     this.revealedBalls = revealedBalls;
     this.isDrawing = isDrawing;
     this.zoomMode = zoomMode;
+    if (totalLabel) this.totalLabel = totalLabel;
   }
 
   destroy() {
@@ -351,7 +353,7 @@ export class KenoStudioRenderer {
         ctx.textBaseline = 'middle';
         ctx.shadowColor = 'rgba(0,0,0,0.85)';
         ctx.shadowBlur = 6;
-        ctx.fillText(`TOTAL: ${sum}`, pipL + pipW * 0.35, pipT + pipH * 0.52);
+        ctx.fillText(`${this.totalLabel || 'TOTAL'}: ${sum}`, pipL + pipW * 0.35, pipT + pipH * 0.52);
         ctx.shadowBlur = 0;
       }
 

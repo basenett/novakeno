@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.localization.AppLanguage
+import com.example.localization.NovaStrings
 import com.example.localization.stringsFor
 import com.example.model.BetType
 import com.example.model.GameConfig
@@ -166,7 +167,7 @@ fun KenoArenaScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "BALANCE:",
+                        text = strings.balanceLabel,
                         fontSize = 11.sp,
                         color = Color(0xFF8C94A4)
                     )
@@ -193,12 +194,12 @@ fun KenoArenaScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.ConfirmationNumber,
-                                contentDescription = "Promo",
+                                contentDescription = strings.promoChip,
                                 tint = KenoGoldButton,
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(Modifier.width(4.dp))
-                            Text("PROMO", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            Text(strings.promoChip, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
                         }
                     }
 
@@ -252,7 +253,8 @@ fun KenoArenaScreen(
                     lastCompletedRound = recentRounds.firstOrNull { it.roundNumber < arenaState.globalRoundNumber }
                         ?: recentRounds.firstOrNull(),
                     activeSelectedNumbers = arenaState.selectedNumbers,
-                    topThreeWinningsIqd = topThreeWins
+                    topThreeWinningsIqd = topThreeWins,
+                    language = language
                 )
             }
 
@@ -285,6 +287,7 @@ fun KenoArenaScreen(
             // 3. LIVE ACTIVE TICKETS ("MY SETS THIS ROUND" — Auto-Sorted by Best Luck!)
             if (activeRoundTicketsSorted.isNotEmpty()) {
                 LiveActiveTicketsPanel(
+                    strings = strings,
                     tickets = activeRoundTicketsSorted,
                     isDrawing = arenaState.isDrawing,
                     modifier = Modifier.padding(horizontal = 10.dp)
@@ -293,6 +296,7 @@ fun KenoArenaScreen(
 
             // 4. SELECT NUMBERS (10x8 COLORED GRID + QUICK MODES + ROW CIRCLES)
             SelectNumbersSection(
+                strings = strings,
                 arenaState = arenaState,
                 onBetTypeChange = onBetTypeChange,
                 onRandomCountChange = onRandomCountChange,
@@ -309,6 +313,7 @@ fun KenoArenaScreen(
 
             // 5. ADDITIONAL OUTCOMES (TABLE / ODDS / STATS — matching IMG_0291 & IMG_0297)
             AdditionalOutcomesSection(
+                strings = strings,
                 selectedTab = outcomeTab,
                 onSelectTab = { outcomeTab = it },
                 recentRounds = recentRounds,
@@ -317,6 +322,7 @@ fun KenoArenaScreen(
 
             // 6. BOTTOM TABS: BET HISTORY / LAST RESULTS / LAST WINS (matching IMG_0292-0296)
             BottomHistorySection(
+                strings = strings,
                 selectedTab = bottomTab,
                 onSelectTab = { bottomTab = it },
                 tickets = allTickets,
@@ -337,6 +343,7 @@ fun KenoArenaScreen(
                 contentAlignment = Alignment.BottomCenter
             ) {
                 BetSlipBottomSheetCard(
+                    strings = strings,
                     arenaState = arenaState,
                     balance = profile?.balance ?: 0L,
                     onAddSelection = onAddAnotherSet,
@@ -359,10 +366,17 @@ fun KenoArenaScreen(
 
     if (showPromoDialog) {
         PromoRedeemDialog(
+            strings = strings,
             onDismiss = { showPromoDialog = false },
             onRedeem = onRedeemPromo
         )
     }
+}
+
+private fun BetType.localizedLabel(strings: NovaStrings): String = when (this) {
+    BetType.SYSTEM -> strings.betTypeSystem
+    BetType.ALL_IN -> strings.betTypeAllIn
+    BetType.NONE_IN -> strings.betTypeNoneIn
 }
 
 @Composable
@@ -403,6 +417,7 @@ private fun JackpotPill(label: String, amount: String, modifier: Modifier = Modi
 
 @Composable
 private fun LiveActiveTicketsPanel(
+    strings: NovaStrings,
     tickets: List<LiveTicketLuck>,
     isDrawing: Boolean,
     modifier: Modifier = Modifier
@@ -423,7 +438,7 @@ private fun LiveActiveTicketsPanel(
                     Icon(Icons.Rounded.Star, contentDescription = null, tint = KenoGoldButton, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = "MY ACTIVE SETS (${tickets.size}) • AUTO-SORTED BY LUCK",
+                        text = "${strings.myActiveSets} (${tickets.size}) • ${strings.autoSortedByLuck}",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = KenoGoldButton
@@ -449,16 +464,16 @@ private fun LiveActiveTicketsPanel(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "#${index + 1} • ${BetType.fromRaw(t.betType).label} (${formatIqd(t.stake)})",
+                                text = "#${index + 1} • ${BetType.fromRaw(t.betType).localizedLabel(strings)} (${formatIqd(t.stake)})",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (isTopLucky) AppleEmerald else Color.White
                             )
                             Text(
                                 text = if (luck.currentPayout > 0L) {
-                                    "WIN ${formatIqd(luck.currentPayout)} (${luck.currentMultiplier}x)"
+                                    "${strings.winLabel} ${formatIqd(luck.currentPayout)} (${luck.currentMultiplier}x)"
                                 } else {
-                                    "Hits: ${luck.liveMatched.size}/${t.selectedNumbers.size}"
+                                    "${strings.hitsLabel}: ${luck.liveMatched.size}/${t.selectedNumbers.size}"
                                 },
                                 fontFamily = JetBrainsMonoFamily,
                                 fontSize = 11.sp,
@@ -504,6 +519,7 @@ private fun LiveActiveTicketsPanel(
 
 @Composable
 private fun SelectNumbersSection(
+    strings: NovaStrings,
     arenaState: ArenaUiState,
     onBetTypeChange: (BetType) -> Unit,
     onRandomCountChange: (Int) -> Unit,
@@ -533,7 +549,7 @@ private fun SelectNumbersSection(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "SELECT NUMBERS",
+                    text = strings.selectNumbersTitle,
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
                     color = Color.White
@@ -546,7 +562,7 @@ private fun SelectNumbersSection(
                         modifier = Modifier.testTag("open_staged_slip_chip")
                     ) {
                         Text(
-                            text = "SLIP (${arenaState.stagedDrafts.size})",
+                            text = "${strings.slipLabel} (${arenaState.stagedDrafts.size})",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = Color.Black,
@@ -574,7 +590,7 @@ private fun SelectNumbersSection(
                             Icon(Icons.Rounded.Apps, contentDescription = null, tint = KenoGoldButton, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = arenaState.betType.label,
+                                text = arenaState.betType.localizedLabel(strings),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp,
                                 color = Color.White
@@ -589,7 +605,7 @@ private fun SelectNumbersSection(
                 ) {
                     BetType.entries.forEach { bt ->
                         DropdownMenuItem(
-                            text = { Text(bt.label) },
+                            text = { Text(bt.localizedLabel(strings)) },
                             onClick = {
                                 onBetTypeChange(bt)
                                 showBetTypeMenu = false
@@ -605,14 +621,14 @@ private fun SelectNumbersSection(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 QuickActionTile(
-                    title = "RANDOM",
+                    title = strings.quickRandom,
                     badge = arenaState.randomCount.toString(),
                     onClick = onQuickRandom,
                     modifier = Modifier.weight(1f).testTag("quick_random_button")
                 )
                 Box(modifier = Modifier.weight(1f)) {
                     QuickActionTile(
-                        title = "COUNT",
+                        title = strings.quickCount,
                         badge = arenaState.randomCount.toString(),
                         onClick = { showRandomCountMenu = true },
                         modifier = Modifier.fillMaxWidth().testTag("quick_count_button")
@@ -623,7 +639,7 @@ private fun SelectNumbersSection(
                     ) {
                         (1..10).forEach { cnt ->
                             DropdownMenuItem(
-                                text = { Text("$cnt Numbers") },
+                                text = { Text("$cnt ${strings.numbersUnit}") },
                                 onClick = {
                                     onRandomCountChange(cnt)
                                     showRandomCountMenu = false
@@ -633,13 +649,13 @@ private fun SelectNumbersSection(
                     }
                 }
                 QuickActionTile(
-                    title = "PERIMETER",
+                    title = strings.quickPerimeter,
                     icon = Icons.Rounded.GridOn,
                     onClick = onQuickPerimeter,
                     modifier = Modifier.weight(1f).testTag("quick_perimeter_button")
                 )
                 QuickActionTile(
-                    title = "CENTER",
+                    title = strings.quickCenter,
                     icon = Icons.Rounded.AutoAwesome,
                     onClick = onQuickCenter,
                     modifier = Modifier.weight(1f).testTag("quick_center_button")
@@ -744,7 +760,7 @@ private fun SelectNumbersSection(
                         .testTag("clear_board_button")
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Text("CLEAR", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color.White)
+                        Text(strings.clearBtn, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color.White)
                     }
                 }
 
@@ -759,7 +775,7 @@ private fun SelectNumbersSection(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
-                            text = if (arenaState.oneClickBet) "BET (${formatIqd(arenaState.stake)})" else "CONFIRM (${arenaState.selectedNumbers.size})",
+                            text = if (arenaState.oneClickBet) "${strings.betBtn} (${formatIqd(arenaState.stake)})" else "${strings.confirmBtn} (${arenaState.selectedNumbers.size})",
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 13.sp,
                             color = Color.Black
@@ -816,6 +832,7 @@ private fun QuickActionTile(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AdditionalOutcomesSection(
+    strings: NovaStrings,
     selectedTab: Int,
     onSelectTab: (Int) -> Unit,
     recentRounds: List<KenoRound>,
@@ -829,7 +846,7 @@ private fun AdditionalOutcomesSection(
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(modifier = Modifier.fillMaxWidth()) {
-                listOf("TABLE", "ODDS", "STATS").forEachIndexed { idx, label ->
+                listOf(strings.tabTable, strings.tabOdds, strings.tabStats).forEachIndexed { idx, label ->
                     val active = selectedTab == idx
                     Column(
                         modifier = Modifier
@@ -858,7 +875,7 @@ private fun AdditionalOutcomesSection(
             when (selectedTab) {
                 0 -> {
                     Text(
-                        text = "ODDS TABLE FOR SYSTEM",
+                        text = strings.oddsTableTitle,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,
                         color = Color.White,
@@ -931,9 +948,9 @@ private fun AdditionalOutcomesSection(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("BALLS", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFF8C94A4), modifier = Modifier.weight(0.8f), textAlign = TextAlign.Center)
-                        Text("ALL DRAWN", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFF8C94A4), modifier = Modifier.weight(1.1f), textAlign = TextAlign.Center)
-                        Text("NONE DRAWN", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFF8C94A4), modifier = Modifier.weight(1.1f), textAlign = TextAlign.Center)
+                        Text(strings.ballsCol, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFF8C94A4), modifier = Modifier.weight(0.8f), textAlign = TextAlign.Center)
+                        Text(strings.allDrawnCol, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFF8C94A4), modifier = Modifier.weight(1.1f), textAlign = TextAlign.Center)
+                        Text(strings.noneDrawnCol, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFF8C94A4), modifier = Modifier.weight(1.1f), textAlign = TextAlign.Center)
                     }
                     HorizontalDivider(color = Color(0xFF262A34))
                     (1..10).forEach { count ->
@@ -973,9 +990,9 @@ private fun AdditionalOutcomesSection(
                         recentRounds.forEach { r -> r.drawnNumbers.forEach { n -> map[n] = (map[n] ?: 0) + 1 } }
                         map.entries.sortedByDescending { it.value }.take(10)
                     }
-                    Text("TOP HOT NUMBERS (LIVE ROUNDS)", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text(strings.topHotNumbers, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
                     if (freq.isEmpty()) {
-                        Text("Play or wait for 1+ live round to populate frequency stats.", fontSize = 12.sp, color = Color(0xFF8C94A4))
+                        Text(strings.statsEmptyHint, fontSize = 12.sp, color = Color(0xFF8C94A4))
                     } else {
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1007,6 +1024,7 @@ private fun AdditionalOutcomesSection(
 
 @Composable
 private fun BottomHistorySection(
+    strings: NovaStrings,
     selectedTab: Int,
     onSelectTab: (Int) -> Unit,
     tickets: List<KenoTicket>,
@@ -1016,7 +1034,7 @@ private fun BottomHistorySection(
     val dateFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(modifier = Modifier.fillMaxWidth()) {
-            listOf("BET HISTORY", "LAST RESULTS", "LAST WINS").forEachIndexed { idx, label ->
+            listOf(strings.tabBetHistory, strings.tabLastResults, strings.tabLastWins).forEachIndexed { idx, label ->
                 val active = selectedTab == idx
                 Column(
                     modifier = Modifier
@@ -1047,7 +1065,7 @@ private fun BottomHistorySection(
                 if (tickets.isEmpty()) {
                     Surface(shape = RoundedCornerShape(10.dp), color = KenoDarkCard, modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            text = "No bets placed yet. Select numbers and tap CONFIRM (min 1,000 IQD).",
+                            text = strings.noBetsYet,
                             fontSize = 12.sp,
                             color = Color(0xFF8C94A4),
                             modifier = Modifier.padding(14.dp)
@@ -1078,7 +1096,7 @@ private fun BottomHistorySection(
                                 ) {
                                     Text("KENO KN${ticket.roundNumber}", fontSize = 11.sp, color = Color(0xFF9EA6B8))
                                     Text(
-                                        text = "ANY OF ${ticket.selectedNumbers.size} SELECTED: ${ticket.selectedNumbers.joinToString(", ")}",
+                                        text = "${strings.anyOfPrefix} ${ticket.selectedNumbers.size} ${strings.selectedWord}: ${ticket.selectedNumbers.joinToString(", ")}",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = Color.White,
@@ -1102,7 +1120,7 @@ private fun BottomHistorySection(
                                         color = Color.White
                                     )
                                     Text(
-                                        text = if (isPending) "PENDING DRAW" else "PAYOUT ${formatIqd(ticket.payout)}",
+                                        text = if (isPending) strings.pendingDraw else "${strings.payoutLabel} ${formatIqd(ticket.payout)}",
                                         fontFamily = JetBrainsMonoFamily,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 12.sp,
@@ -1119,7 +1137,7 @@ private fun BottomHistorySection(
                 if (rounds.isEmpty()) {
                     Surface(shape = RoundedCornerShape(10.dp), color = KenoDarkCard, modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            text = "Waiting for completed live rounds.",
+                            text = strings.waitingRounds,
                             fontSize = 12.sp,
                             color = Color(0xFF8C94A4),
                             modifier = Modifier.padding(14.dp)
@@ -1127,7 +1145,7 @@ private fun BottomHistorySection(
                     }
                 } else {
                     rounds.take(6).forEach { round ->
-                        val timeStr = round.createdAt?.toDate()?.let { dateFmt.format(it) } ?: "LIVE"
+                        val timeStr = round.createdAt?.toDate()?.let { dateFmt.format(it) } ?: strings.liveWord
                         Surface(
                             shape = RoundedCornerShape(10.dp),
                             color = KenoDarkCard,
@@ -1141,7 +1159,7 @@ private fun BottomHistorySection(
                                 ) {
                                     Text("KN${round.roundNumber} • $timeStr", fontSize = 11.sp, color = Color(0xFF9EA6B8))
                                     Text(
-                                        text = "TOTAL ${round.drawnNumbers.sum()}",
+                                        text = "${strings.totalLabel} ${round.drawnNumbers.sum()}",
                                         fontFamily = JetBrainsMonoFamily,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 11.sp,
@@ -1173,7 +1191,7 @@ private fun BottomHistorySection(
                 val wins = tickets.filter { it.payout > 0L }.sortedByDescending { it.payout }.take(6)
                 if (wins.isEmpty()) {
                     Surface(shape = RoundedCornerShape(10.dp), color = KenoDarkCard, modifier = Modifier.fillMaxWidth()) {
-                        Text("No wins recorded yet. Place a set to win IQD!", fontSize = 12.sp, color = Color(0xFF8C94A4), modifier = Modifier.padding(14.dp))
+                        Text(strings.noWinsYet, fontSize = 12.sp, color = Color(0xFF8C94A4), modifier = Modifier.padding(14.dp))
                     }
                 } else {
                     Row(
@@ -1207,6 +1225,7 @@ private fun BottomHistorySection(
 
 @Composable
 private fun BetSlipBottomSheetCard(
+    strings: NovaStrings,
     arenaState: ArenaUiState,
     balance: Long,
     onAddSelection: () -> Unit,
@@ -1238,9 +1257,9 @@ private fun BetSlipBottomSheetCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("BET SLIP (${arenaState.stagedDrafts.size} SETS)", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = KenoGoldButton)
+                Text("${strings.betSlipTitle} (${arenaState.stagedDrafts.size} ${strings.setsWord})", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = KenoGoldButton)
                 IconButton(onClick = onClose, modifier = Modifier.minimumInteractiveComponentSize()) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close Bet Slip", tint = Color.White)
+                    Icon(Icons.Rounded.Close, contentDescription = strings.closeBtn, tint = Color.White)
                 }
             }
 
@@ -1252,7 +1271,7 @@ private fun BetSlipBottomSheetCard(
                 modifier = Modifier.fillMaxWidth().testTag("slip_add_selection_button")
             ) {
                 Box(modifier = Modifier.padding(12.dp), contentAlignment = Alignment.Center) {
-                    Text("+ ADD SELECTION (BUY ANOTHER SET)", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = KenoGoldButton)
+                    Text(strings.addSelectionBtn, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = KenoGoldButton)
                 }
             }
 
@@ -1270,22 +1289,22 @@ private fun BetSlipBottomSheetCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Accepted on Round KN${arenaState.globalRoundNumber}", fontSize = 11.sp, color = KenoGoldButton)
+                            Text("${strings.acceptedOnRound} KN${arenaState.globalRoundNumber}", fontSize = 11.sp, color = KenoGoldButton)
                             Text(
-                                text = "${draft.betType.label}: ${draft.selectedNumbers.joinToString(", ")}",
+                                text = "${draft.betType.localizedLabel(strings)}: ${draft.selectedNumbers.joinToString(", ")}",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
                             )
                             Text(
-                                text = "${formatIqd(draft.stake)} • Max x${draft.maxMultiplier.toInt()}",
+                                text = "${formatIqd(draft.stake)} • ${strings.maxShort} x${draft.maxMultiplier.toInt()}",
                                 fontFamily = JetBrainsMonoFamily,
                                 fontSize = 11.sp,
                                 color = AppleEmerald
                             )
                         }
                         IconButton(onClick = { onRemoveDraft(draft.localId) }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Remove set", tint = AppleCoral)
+                            Icon(Icons.Rounded.Close, contentDescription = strings.closeBtn, tint = AppleCoral)
                         }
                     }
                 }
@@ -1296,7 +1315,7 @@ private fun BetSlipBottomSheetCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("One-click Bet", fontSize = 13.sp, color = Color.White)
+                Text(strings.oneClickBet, fontSize = 13.sp, color = Color.White)
                 Switch(checked = arenaState.oneClickBet, onCheckedChange = onToggleOneClick)
             }
 
@@ -1319,7 +1338,7 @@ private fun BetSlipBottomSheetCard(
                             modifier = Modifier.size(40.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.Remove, contentDescription = "Decrease 1000 IQD", tint = Color.Black)
+                                Icon(Icons.Rounded.Remove, contentDescription = null, tint = Color.Black)
                             }
                         }
 
@@ -1331,7 +1350,7 @@ private fun BetSlipBottomSheetCard(
                                 fontSize = 17.sp,
                                 color = Color.White
                             )
-                            Text("(Min 1,000 - 1,850,000 IQD)", fontSize = 10.sp, color = Color(0xFF8C94A4))
+                            Text(strings.stakeRangeHint, fontSize = 10.sp, color = Color(0xFF8C94A4))
                         }
 
                         Surface(
@@ -1341,7 +1360,7 @@ private fun BetSlipBottomSheetCard(
                             modifier = Modifier.size(40.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.Add, contentDescription = "Increase 1000 IQD", tint = Color.Black)
+                                Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.Black)
                             }
                         }
                     }
@@ -1373,8 +1392,8 @@ private fun BetSlipBottomSheetCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column {
-                            Text("Total Stake: ${formatIqd(totalStake)}", fontSize = 11.sp, color = Color(0xFF9EA6B8))
-                            Text("Max Win: ${formatIqd(potentialWin)}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppleEmerald)
+                            Text("${strings.totalStakeLabel}: ${formatIqd(totalStake)}", fontSize = 11.sp, color = Color(0xFF9EA6B8))
+                            Text("${strings.maxWinLabel}: ${formatIqd(potentialWin)}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppleEmerald)
                         }
                         Button(
                             onClick = onPlaceBet,
@@ -1384,7 +1403,7 @@ private fun BetSlipBottomSheetCard(
                             modifier = Modifier.height(48.dp).testTag("place_bet_final_button")
                         ) {
                             Text(
-                                text = if (arenaState.isBusy) "PLACING..." else "PLACE A BET",
+                                text = if (arenaState.isBusy) strings.placingBet else strings.placeBetBtn,
                                 fontWeight = FontWeight.ExtraBold
                             )
                         }
@@ -1397,6 +1416,7 @@ private fun BetSlipBottomSheetCard(
 
 @Composable
 fun PromoRedeemDialog(
+    strings: NovaStrings = stringsFor(AppLanguage.EN),
     onDismiss: () -> Unit,
     onRedeem: (String, (Boolean, String) -> Unit) -> Unit
 ) {
@@ -1408,18 +1428,18 @@ fun PromoRedeemDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
-        title = { Text(stringResource(R.string.promo_redeem_title)) },
+        title = { Text(strings.promoRedeemTitle) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Enter a NovaKeno promo code to claim bonus virtual IQD.",
+                    text = strings.promoRedeemCopy,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 OutlinedTextField(
                     value = code,
                     onValueChange = { if (it.length <= 24) code = it.uppercase() },
-                    label = { Text("Promo Code") },
+                    label = { Text(strings.promoCodeLabel) },
                     placeholder = { Text("KENO5000") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("promo_code_dialog_input")
@@ -1446,11 +1466,11 @@ fun PromoRedeemDialog(
                 },
                 modifier = Modifier.testTag("promo_redeem_confirm_button")
             ) {
-                Text(if (submitting) "Checking..." else "Redeem")
+                Text(if (submitting) strings.checkingLabel else strings.redeemBtn)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Close") }
+            TextButton(onClick = onDismiss) { Text(strings.closeBtn) }
         }
     )
 }

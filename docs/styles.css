@@ -44,9 +44,14 @@ body {
 }
 
 .auth-screen {
+  position: relative;
+  overflow: hidden;
   min-height: 100vh;
   min-height: 100dvh;
-  background: #0b0b0f;
+  background:
+    radial-gradient(circle at 50% 44%, rgba(23, 39, 66, 0.56) 0%, transparent 62%),
+    radial-gradient(circle at 86% 84%, rgba(212, 168, 71, 0.08) 0%, transparent 48%),
+    #090b10;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   display: flex;
   justify-content: center;
@@ -55,7 +60,30 @@ body {
   transition: background-color 220ms ease, color 220ms ease;
 }
 
+.auth-bg-decor {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+}
+
+.auth-ring {
+  position: absolute;
+  top: 44%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.045);
+}
+
+.auth-ring.r1 { width: 290px; height: 290px; }
+.auth-ring.r2 { width: 420px; height: 420px; border-color: rgba(212, 168, 71, 0.06); }
+.auth-ring.r3 { width: 570px; height: 570px; }
+
 .auth-minimal-shell {
+  position: relative;
+  z-index: 1;
   width: 100%;
   max-width: 400px;
   min-height: calc(100dvh - 30px);
@@ -195,19 +223,15 @@ body {
   margin-bottom: 34px;
 }
 
-.ios-app-logo {
-  width: 40px;
-  height: 40px;
+.ios-app-logo,
+.ios-app-logo-img {
+  width: 46px;
+  height: 46px;
   border-radius: 14px;
-  background: #1c1c1e;
   border: 1px solid #2c2c2e;
-  color: #0a84ff;
-  font-weight: 700;
-  font-size: 18px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+  object-fit: cover;
+  display: block;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.32);
 }
 
 .ios-brand-name {
@@ -391,12 +415,12 @@ body {
   font-weight: 800;
 }
 
-.nav-logo-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--gold);
-  box-shadow: 0 0 10px var(--gold);
+.nav-logo-img {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  object-fit: cover;
+  border: 1px solid rgba(255, 255, 255, 0.16);
 }
 
 .nav-tabs {
@@ -905,7 +929,18 @@ body {
 
 /* CLEAN APPLE LIGHT MODE FOR HOME SCREEN & SHEETS */
 body.light-mode .auth-screen {
-  background: #f5f5f7;
+  background:
+    radial-gradient(circle at 50% 44%, rgba(214, 232, 255, 0.78) 0%, transparent 64%),
+    radial-gradient(circle at 86% 84%, rgba(212, 168, 71, 0.11) 0%, transparent 48%),
+    #f4f6fa;
+}
+
+body.light-mode .auth-ring {
+  border-color: rgba(10, 132, 255, 0.07);
+}
+
+body.light-mode .auth-ring.r2 {
+  border-color: rgba(184, 134, 11, 0.08);
 }
 
 body.light-mode .ios-top-pill {
@@ -933,10 +968,10 @@ body.light-mode .ios-lang-option.active {
   color: #0a84ff;
 }
 
-body.light-mode .ios-app-logo {
-  background: #ffffff;
-  border-color: #e5e5ea;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.07);
+body.light-mode .ios-app-logo,
+body.light-mode .ios-app-logo-img {
+  border-color: #dcdce1;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.10);
 }
 
 body.light-mode .ios-brand-name,

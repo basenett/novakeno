@@ -7,6 +7,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -58,9 +60,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -183,14 +190,83 @@ fun AuthScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(bgColor)
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = 24.dp, vertical = 12.dp),
+            .background(bgColor),
         contentAlignment = Alignment.Center
     ) {
+        // Subtle, minimalist Keno-inspired ambient background (no clutter, full contrast)
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val cx = w * 0.5f
+            val cy = h * 0.44f
+            val baseRadius = minOf(w, h)
+
+            // Soft centered studio ambient tint
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = if (isDarkMode) {
+                        listOf(Color(0xFF172742).copy(alpha = 0.52f), Color.Transparent)
+                    } else {
+                        listOf(Color(0xFFDCEBFF).copy(alpha = 0.72f), Color.Transparent)
+                    },
+                    center = Offset(cx, cy),
+                    radius = baseRadius * 0.85f
+                ),
+                radius = baseRadius * 0.85f,
+                center = Offset(cx, cy)
+            )
+
+            // Subtle warm gold corner whisper (echoing the Keno sphere brass/gold ring)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = if (isDarkMode) {
+                        listOf(Color(0xFFD4A847).copy(alpha = 0.08f), Color.Transparent)
+                    } else {
+                        listOf(Color(0xFFD4A847).copy(alpha = 0.10f), Color.Transparent)
+                    },
+                    center = Offset(w * 0.86f, h * 0.84f),
+                    radius = baseRadius * 0.55f
+                ),
+                radius = baseRadius * 0.55f,
+                center = Offset(w * 0.86f, h * 0.84f)
+            )
+
+            // Whisper-quiet concentric precision rings (frosted glass Keno sphere motif)
+            val ringColor = if (isDarkMode) {
+                Color.White.copy(alpha = 0.045f)
+            } else {
+                Color(0xFF0A84FF).copy(alpha = 0.06f)
+            }
+            val accentRing = if (isDarkMode) {
+                Color(0xFFD4A847).copy(alpha = 0.055f)
+            } else {
+                Color(0xFFB8860B).copy(alpha = 0.06f)
+            }
+            drawCircle(
+                color = ringColor,
+                radius = baseRadius * 0.38f,
+                center = Offset(cx, cy),
+                style = Stroke(width = 1.dp.toPx())
+            )
+            drawCircle(
+                color = accentRing,
+                radius = baseRadius * 0.54f,
+                center = Offset(cx, cy),
+                style = Stroke(width = 1.dp.toPx())
+            )
+            drawCircle(
+                color = ringColor,
+                radius = baseRadius * 0.72f,
+                center = Offset(cx, cy),
+                style = Stroke(width = 1.dp.toPx())
+            )
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(horizontal = 24.dp, vertical = 12.dp)
                 .widthIn(max = 420.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -323,7 +399,7 @@ fun AuthScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // 1. Small app logo + "NovaKeno"
+                    // 1. Real NovaKeno app icon + "NovaKeno"
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
@@ -332,18 +408,17 @@ fun AuthScreen(
                             shape = RoundedCornerShape(14.dp),
                             color = surfaceColor,
                             border = BorderStroke(1.dp, borderColor),
-                            shadowElevation = 4.dp,
-                            modifier = Modifier.size(40.dp)
+                            shadowElevation = 6.dp,
+                            modifier = Modifier.size(46.dp)
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = "N",
-                                    fontFamily = InterFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 18.sp,
-                                    color = IosAccentBlue
-                                )
-                            }
+                            Image(
+                                painter = painterResource(R.drawable.novakeno_app_icon_1797338246608),
+                                contentDescription = stringResource(R.string.app_name),
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(14.dp))
+                            )
                         }
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(

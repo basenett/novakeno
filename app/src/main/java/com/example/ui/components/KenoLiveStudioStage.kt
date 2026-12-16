@@ -72,6 +72,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.localization.AppLanguage
+import com.example.localization.stringsFor
 import com.example.model.KenoRound
 import com.example.model.formatIqd
 import com.example.ui.theme.AppleEmerald
@@ -181,9 +183,11 @@ fun KenoLiveStudioStage(
     lastCompletedRound: KenoRound?,
     activeSelectedNumbers: Set<Int>,
     topThreeWinningsIqd: List<Long>,
+    language: AppLanguage = AppLanguage.EN,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val strings = remember(language) { stringsFor(language) }
     val studioBitmap = remember(context) {
         BitmapFactory.decodeResource(context.resources, R.drawable.keno_studio_real_bg).asImageBitmap()
     }
@@ -495,7 +499,7 @@ fun KenoLiveStudioStage(
                                 setShadowLayer(4f, 0f, 2f, android.graphics.Color.BLACK)
                             }
                             drawContext.canvas.nativeCanvas.drawText(
-                                "TOTAL: ${tubeBalls.sum()}",
+                                "${strings.totalLabel}: ${tubeBalls.sum()}",
                                 pipLeft + pipWidth * 0.35f,
                                 pipTop + pipHeight * 0.54f,
                                 totalPaint
@@ -558,7 +562,7 @@ fun KenoLiveStudioStage(
                         border = BorderStroke(1.dp, if (isDrawing) AppleGold else StudioGreenTimer)
                     ) {
                         Text(
-                            text = if (isDrawing) "LIVE DRAW • ${revealedBalls.size}/20" else "$formattedTimer • PLACE BETS",
+                            text = if (isDrawing) "${strings.liveDrawShort} • ${revealedBalls.size}/20" else "$formattedTimer • ${strings.placeBetsShort}",
                             fontFamily = JetBrainsMonoFamily,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
@@ -615,7 +619,7 @@ fun KenoLiveStudioStage(
                         border = BorderStroke(1.dp, StudioGreenTimer.copy(alpha = 0.85f))
                     ) {
                         Text(
-                            text = "PLACE YOUR BETS",
+                            text = if (isDrawing) strings.drawingInProgress else strings.placeYourBets,
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
@@ -698,7 +702,7 @@ fun KenoLiveStudioStage(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = if (isDrawing) "CURRENT LIVE DRAW (${revealedBalls.size}/20)" else "LAST GAME RESULT",
+                                    text = if (isDrawing) "${strings.currentLiveDrawTitle} (${revealedBalls.size}/20)" else strings.lastGameResultTitle,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp,
                                     color = Color.White
@@ -712,7 +716,7 @@ fun KenoLiveStudioStage(
                                     )
                                     Spacer(Modifier.width(4.dp))
                                     Text(
-                                        text = "TOTAL $runningTotal",
+                                        text = "${strings.totalLabel} $runningTotal",
                                         fontFamily = JetBrainsMonoFamily,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 12.sp,
@@ -765,7 +769,7 @@ fun KenoLiveStudioStage(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "LAST GAME WINNINGS",
+                                    text = strings.lastGameWinningsTitle,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp,
                                     color = Color.White
@@ -779,7 +783,7 @@ fun KenoLiveStudioStage(
                                     )
                                     Spacer(Modifier.width(4.dp))
                                     Text(
-                                        text = "TOP 3",
+                                        text = strings.top3Label,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 12.sp,
                                         color = Color.White

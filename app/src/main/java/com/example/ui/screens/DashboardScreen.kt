@@ -65,6 +65,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.localization.AppLanguage
+import com.example.localization.NovaStrings
 import com.example.localization.stringsFor
 import com.example.model.BetType
 import com.example.model.KenoPayoutEngine
@@ -173,6 +174,7 @@ fun DashboardScreen(
                 val depositHistory = walletRequests.filter { it.type == WalletRequestType.DEPOSIT.id }
                 item {
                     WalletTransactionPage(
+                        strings = strings,
                         isDeposit = true,
                         title = strings.depositTitle,
                         copy = strings.depositCopy,
@@ -198,7 +200,7 @@ fun DashboardScreen(
                     item {
                         AppleGlassCard {
                             Text(
-                                text = "No deposit requests yet.",
+                                text = strings.noDepositHistory,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -206,7 +208,7 @@ fun DashboardScreen(
                     }
                 } else {
                     items(depositHistory, key = { it.id }) { req ->
-                        WalletRequestRowCard(req)
+                        WalletRequestRowCard(req, strings)
                     }
                 }
             }
@@ -215,6 +217,7 @@ fun DashboardScreen(
                 val withdrawHistory = walletRequests.filter { it.type == WalletRequestType.WITHDRAW.id }
                 item {
                     WalletTransactionPage(
+                        strings = strings,
                         isDeposit = false,
                         title = strings.withdrawTitle,
                         copy = strings.withdrawCopy,
@@ -240,7 +243,7 @@ fun DashboardScreen(
                     item {
                         AppleGlassCard {
                             Text(
-                                text = "No withdrawal requests yet.",
+                                text = strings.noWithdrawHistory,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -248,7 +251,7 @@ fun DashboardScreen(
                     }
                 } else {
                     items(withdrawHistory, key = { it.id }) { req ->
-                        WalletRequestRowCard(req)
+                        WalletRequestRowCard(req, strings)
                     }
                 }
             }
@@ -264,7 +267,7 @@ fun DashboardScreen(
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     CircularProgressIndicator(modifier = Modifier.size(22.dp))
-                                    Text("Loading player dashboard…")
+                                    Text(strings.loadingDashboard)
                                 }
                             }
 
@@ -336,7 +339,7 @@ fun DashboardScreen(
                                         border = BorderStroke(1.dp, if (isAdmin) AppleGold else AppleEmerald)
                                     ) {
                                         Text(
-                                            text = if (isAdmin) "ADMIN PRO" else "PRO PLAYER",
+                                            text = if (isAdmin) strings.adminProBadge else strings.proPlayerBadge,
                                             style = MaterialTheme.typography.labelSmall,
                                             color = if (isAdmin) AppleGold else AppleEmerald,
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
@@ -541,14 +544,14 @@ fun DashboardScreen(
                         if (walletRequests.isEmpty()) {
                             AppleGlassCard(contentPadding = 14.dp) {
                                 Text(
-                                    text = "No deposit or withdrawal requests yet.",
+                                    text = strings.noWalletHistory,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         } else {
                             walletRequests.take(3).forEach { req ->
-                                WalletRequestRowCard(req)
+                                WalletRequestRowCard(req, strings)
                                 Spacer(Modifier.height(6.dp))
                             }
                         }
@@ -565,12 +568,12 @@ fun DashboardScreen(
                         ) {
                             Column {
                                 Text(
-                                    text = "Session Performance",
+                                    text = strings.sessionPerformance,
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Recent ${profitCurve.size} rounds net trajectory",
+                                    text = "${strings.recentTrajectoryPrefix} ${profitCurve.size} ${strings.recentTrajectorySuffix}",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -584,14 +587,14 @@ fun DashboardScreen(
                                 )
                                 Spacer(Modifier.width(4.dp))
                                 Text(
-                                    text = "Live Sync",
+                                    text = strings.liveSyncLabel,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = AppleEmerald
                                 )
                             }
                         }
                         Spacer(Modifier.height(12.dp))
-                        AppleProfitChart(netValues = profitCurve)
+                        AppleProfitChart(netValues = profitCurve, emptyText = strings.profitChartEmpty)
                     }
                 }
 
@@ -606,7 +609,13 @@ fun DashboardScreen(
                         AppleSegmentedControl(
                             items = TicketFilter.entries,
                             selectedItem = filter,
-                            labelFor = { it.label },
+                            labelFor = { tf ->
+                                when (tf) {
+                                    TicketFilter.ALL -> strings.filterAll
+                                    TicketFilter.WINS -> strings.filterWins
+                                    TicketFilter.LOSSES -> strings.filterMisses
+                                }
+                            },
                             onSelect = { filter = it },
                             tagPrefix = "ticket_filter"
                         )
@@ -635,7 +644,7 @@ fun DashboardScreen(
                             item {
                                 AppleGlassCard {
                                     Text(
-                                        text = "No Keno tickets in this filter yet. Play a round in Live Keno!",
+                                        text = strings.noTicketsInFilter,
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -643,7 +652,7 @@ fun DashboardScreen(
                             }
                         } else {
                             items(filteredTickets, key = { it.id }) { ticket ->
-                                TicketLedgerCard(ticket)
+                                TicketLedgerCard(ticket, strings)
                             }
                         }
                     }
@@ -656,6 +665,7 @@ fun DashboardScreen(
 
     if (showPromoDialog) {
         PromoRedeemDialog(
+            strings = strings,
             onDismiss = { showPromoDialog = false },
             onRedeem = onRedeemPromo
         )
@@ -663,6 +673,7 @@ fun DashboardScreen(
 
     if (showEditNameDialog) {
         EditNameDialog(
+            strings = strings,
             initialName = profile?.displayName ?: "",
             onDismiss = { showEditNameDialog = false },
             onSave = onUpdateDisplayName
@@ -673,6 +684,7 @@ fun DashboardScreen(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WalletTransactionPage(
+    strings: NovaStrings,
     isDeposit: Boolean,
     title: String,
     copy: String,
@@ -863,15 +875,15 @@ private fun WalletTransactionPage(
             onClick = {
                 val amt = amountText.toLongOrNull() ?: 0L
                 if (amt !in KenoPayoutEngine.MIN_WALLET_IQD..KenoPayoutEngine.MAX_WALLET_IQD) {
-                    feedback = false to "Amount must be 5,000 – 5,000,000 IQD."
+                    feedback = false to strings.validationWalletRange
                     return@ApplePillButton
                 }
                 if (!isDeposit && amt > currentBalance) {
-                    feedback = false to "Insufficient balance (Available: ${formatIqd(currentBalance)})."
+                    feedback = false to "${strings.validationWithdrawInsufficient} ${formatIqd(currentBalance)})."
                     return@ApplePillButton
                 }
                 if (accountNumber.trim().length < 4) {
-                    feedback = false to "Enter a valid phone / wallet number (min 4 characters)."
+                    feedback = false to strings.validationWalletAccount
                     return@ApplePillButton
                 }
                 submitting = true
@@ -890,13 +902,19 @@ private fun WalletTransactionPage(
 }
 
 @Composable
-private fun WalletRequestRowCard(req: WalletRequest) {
+private fun WalletRequestRowCard(req: WalletRequest, strings: NovaStrings) {
     val dateFmt = remember { SimpleDateFormat("MMM d • HH:mm", Locale.getDefault()) }
-    val timeText = req.createdAt?.toDate()?.let { dateFmt.format(it) } ?: "Pending"
+    val timeText = req.createdAt?.toDate()?.let { dateFmt.format(it) } ?: strings.statusPending
     val statusColor = when (req.status) {
         "APPROVED" -> AppleEmerald
         "REJECTED" -> AppleCoral
         else -> AppleGold
+    }
+    val typeText = if (req.type == "DEPOSIT") strings.typeDeposit else strings.typeWithdraw
+    val statusText = when (req.status) {
+        "APPROVED" -> strings.statusApproved
+        "REJECTED" -> strings.statusRejected
+        else -> strings.statusPending
     }
     AppleGlassCard(accentGlow = statusColor, contentPadding = 14.dp) {
         Row(
@@ -906,7 +924,7 @@ private fun WalletRequestRowCard(req: WalletRequest) {
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "${req.type} • ${req.method}",
+                    text = "$typeText • ${req.method}",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -930,7 +948,7 @@ private fun WalletRequestRowCard(req: WalletRequest) {
                     border = BorderStroke(1.dp, statusColor)
                 ) {
                     Text(
-                        text = req.status,
+                        text = statusText,
                         style = MaterialTheme.typography.labelSmall,
                         color = statusColor,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
@@ -983,11 +1001,16 @@ private fun BentoStatTile(
 }
 
 @Composable
-private fun TicketLedgerCard(ticket: KenoTicket) {
+private fun TicketLedgerCard(ticket: KenoTicket, strings: NovaStrings) {
     val isPending = ticket.status == "PENDING"
     val isWin = ticket.payout > 0L
     val dateFormatter = remember { SimpleDateFormat("MMM d • HH:mm", Locale.getDefault()) }
-    val timeText = ticket.createdAt?.toDate()?.let { dateFormatter.format(it) } ?: "Live"
+    val timeText = ticket.createdAt?.toDate()?.let { dateFormatter.format(it) } ?: strings.liveWord
+    val betTypeText = when (BetType.fromRaw(ticket.betType)) {
+        BetType.SYSTEM -> strings.betTypeSystem
+        BetType.ALL_IN -> strings.betTypeAllIn
+        BetType.NONE_IN -> strings.betTypeNoneIn
+    }
 
     AppleGlassCard(
         accentGlow = when {
@@ -1004,12 +1027,12 @@ private fun TicketLedgerCard(ticket: KenoTicket) {
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "KN${ticket.roundNumber} • ${BetType.fromRaw(ticket.betType).label}",
+                    text = "KN${ticket.roundNumber} • $betTypeText",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "$timeText • ${ticket.matchedNumbers.size}/${ticket.selectedNumbers.size} hits",
+                    text = "$timeText • ${ticket.matchedNumbers.size}/${ticket.selectedNumbers.size} ${strings.hitsLabel}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1032,7 +1055,7 @@ private fun TicketLedgerCard(ticket: KenoTicket) {
                 )
                 if (isPending) {
                     Text(
-                        text = "PENDING",
+                        text = strings.statusPending,
                         style = MaterialTheme.typography.labelSmall,
                         color = AppleGold
                     )
@@ -1070,6 +1093,7 @@ private fun TicketLedgerCard(ticket: KenoTicket) {
 
 @Composable
 private fun EditNameDialog(
+    strings: NovaStrings,
     initialName: String,
     onDismiss: () -> Unit,
     onSave: (String, (Boolean, String) -> Unit) -> Unit
@@ -1080,12 +1104,12 @@ private fun EditNameDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
-        title = { Text("Edit Player Name") },
+        title = { Text(strings.editNameTitle) },
         text = {
             OutlinedTextField(
                 value = name,
                 onValueChange = { if (it.length <= 40) name = it },
-                label = { Text("Display Name") },
+                label = { Text(strings.displayNameLabel) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -1101,11 +1125,11 @@ private fun EditNameDialog(
                     }
                 }
             ) {
-                Text(if (saving) "Saving..." else "Save")
+                Text(if (saving) strings.savingLabel else strings.saveLabel)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(strings.cancel) }
         }
     )
 }

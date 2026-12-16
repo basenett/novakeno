@@ -13,6 +13,11 @@
   <div id="app-root">
     <!-- MINIMAL APPLE-STYLE AUTH / HOME VIEW -->
     <section id="auth-view" class="auth-screen">
+      <div class="auth-bg-decor" aria-hidden="true">
+        <div class="auth-ring r1"></div>
+        <div class="auth-ring r2"></div>
+        <div class="auth-ring r3"></div>
+      </div>
       <div class="auth-minimal-shell">
         <div class="ios-top-controls">
           <div class="ios-lang-wrap">
@@ -42,7 +47,7 @@
         <div class="auth-center-stack">
           <!-- 1. Small app logo + "NovaKeno" -->
           <div class="ios-brand-row">
-            <div class="ios-app-logo" aria-hidden="true">N</div>
+            <img src="./assets/novakeno-logo.jpg" alt="NovaKeno" class="ios-app-logo-img" />
             <span class="ios-brand-name">NovaKeno</span>
           </div>
 
@@ -78,7 +83,7 @@
     <section id="shell-view" class="app-shell hidden">
       <header class="top-nav-bar">
         <div class="nav-brand">
-          <span class="nav-logo-dot"></span>
+          <img src="./assets/novakeno-logo.jpg" alt="" class="nav-logo-img" />
           <span class="nav-brand-name">NovaKeno</span>
         </div>
         <nav class="nav-tabs" id="main-nav-tabs">
@@ -95,7 +100,7 @@
       <main id="tab-arena" class="tab-content">
         <div class="wallet-strip">
           <div class="wallet-left">
-            <span class="wallet-label">BALANCE:</span>
+            <span id="arena-bal-label" class="wallet-label">BALANCE:</span>
             <span id="arena-balance" class="wallet-value">25,000 IQD</span>
           </div>
           <div class="wallet-actions">
@@ -154,22 +159,22 @@
         <!-- SELECT NUMBERS -->
         <section class="keno-card">
           <div class="card-header-row">
-            <h2 class="section-title">SELECT NUMBERS</h2>
+            <h2 id="select-numbers-title" class="section-title">SELECT NUMBERS</h2>
             <button id="btn-open-slip-chip" class="slip-chip hidden">SLIP (0)</button>
           </div>
 
           <div class="controls-row">
             <select id="bet-type-select" class="keno-select">
-              <option value="SYSTEM">SYSTEM BET</option>
-              <option value="ALL_IN">ALL TO BE DRAWN</option>
-              <option value="NONE_IN">ALL NOT TO BE DRAWN</option>
+              <option id="opt-bet-system" value="SYSTEM">SYSTEM BET</option>
+              <option id="opt-bet-all" value="ALL_IN">ALL TO BE DRAWN</option>
+              <option id="opt-bet-none" value="NONE_IN">ALL NOT TO BE DRAWN</option>
             </select>
           </div>
 
           <div class="quick-actions-grid">
             <button id="btn-quick-random" class="quick-tile">
               <span id="badge-random-count" class="tile-badge">5</span>
-              <span class="tile-label">RANDOM</span>
+              <span id="lbl-quick-random" class="tile-label">RANDOM</span>
             </button>
             <div class="quick-tile count-tile">
               <select id="random-count-select" class="count-select" aria-label="Random pick count">
@@ -178,15 +183,15 @@
                 <option value="7">7</option><option value="8">8</option><option value="9">9</option>
                 <option value="10">10</option>
               </select>
-              <span class="tile-label">COUNT</span>
+              <span id="lbl-quick-count" class="tile-label">COUNT</span>
             </div>
             <button id="btn-quick-perimeter" class="quick-tile">
               <span class="tile-icon">⊞</span>
-              <span class="tile-label">PERIMETER</span>
+              <span id="lbl-quick-perimeter" class="tile-label">PERIMETER</span>
             </button>
             <button id="btn-quick-center" class="quick-tile">
               <span class="tile-icon">✦</span>
-              <span class="tile-label">CENTER</span>
+              <span id="lbl-quick-center" class="tile-label">CENTER</span>
             </button>
           </div>
 
@@ -201,9 +206,9 @@
         <!-- ADDITIONAL OUTCOMES: TABLE / ODDS / STATS -->
         <section class="keno-card">
           <div class="sub-tabs" id="outcome-tabs">
-            <button class="sub-tab active" data-outcome="table">TABLE</button>
-            <button class="sub-tab" data-outcome="odds">ODDS</button>
-            <button class="sub-tab" data-outcome="stats">STATS</button>
+            <button id="tab-outcome-table" class="sub-tab active" data-outcome="table">TABLE</button>
+            <button id="tab-outcome-odds" class="sub-tab" data-outcome="odds">ODDS</button>
+            <button id="tab-outcome-stats" class="sub-tab" data-outcome="stats">STATS</button>
           </div>
           <div id="outcome-content"></div>
         </section>
@@ -211,9 +216,9 @@
         <!-- BOTTOM HISTORY: BET HISTORY / LAST RESULTS / LAST WINS -->
         <section class="keno-card">
           <div class="sub-tabs" id="history-tabs">
-            <button class="sub-tab active" data-history="bets">BET HISTORY</button>
-            <button class="sub-tab" data-history="results">LAST RESULTS</button>
-            <button class="sub-tab" data-history="wins">LAST WINS</button>
+            <button id="tab-history-bets" class="sub-tab active" data-history="bets">BET HISTORY</button>
+            <button id="tab-history-results" class="sub-tab" data-history="results">LAST RESULTS</button>
+            <button id="tab-history-wins" class="sub-tab" data-history="wins">LAST WINS</button>
           </div>
           <div id="history-content"></div>
         </section>
@@ -391,14 +396,14 @@
       <!-- ADMIN PRO VIEW -->
       <main id="tab-admin" class="tab-content hidden">
         <div class="glass-card">
-          <h2 class="panel-heading">Admin Pro Command</h2>
-          <p class="panel-copy gold-label">Live Studio • Promo Codes • Player Economy</p>
+          <h2 id="admin-heading" class="panel-heading">Admin Pro Command</h2>
+          <p id="admin-subheading" class="panel-copy gold-label">Live Studio • Promo Codes • Player Economy</p>
 
           <div class="admin-form">
-            <label class="field-label">Round Cycle Duration (30s - 300s): <span id="admin-dur-val">180s</span>
+            <label class="field-label"><span id="admin-lbl-duration">Round Cycle Duration (30s - 300s):</span> <span id="admin-dur-val">180s</span>
               <input id="admin-duration-range" type="range" min="30" max="300" value="180" />
             </label>
-            <label class="field-label">Pro Boost Multiplier
+            <label class="field-label"><span id="admin-lbl-boost">Pro Boost Multiplier</span>
               <select id="admin-boost-select" class="keno-select">
                 <option value="1">1.0x</option><option value="1.5">1.5x</option>
                 <option value="2">2.0x</option><option value="3">3.0x</option>
@@ -409,12 +414,12 @@
         </div>
 
         <div class="glass-card">
-          <h3 class="section-title" style="margin-bottom:10px;">Deposit &amp; Withdraw Requests</h3>
+          <h3 id="admin-wallet-req-title" class="section-title" style="margin-bottom:10px;">Deposit &amp; Withdraw Requests</h3>
           <div id="admin-wallet-requests-list" class="ledger-list"></div>
         </div>
 
         <div class="glass-card">
-          <h3 class="section-title">Create IQD Promo Code</h3>
+          <h3 id="admin-promo-title" class="section-title">Create IQD Promo Code</h3>
           <div class="admin-form">
             <input id="admin-promo-code" type="text" placeholder="NOVAPRO" class="apple-input uppercase" />
             <input id="admin-promo-reward" type="number" min="1000" max="5000000" value="5000" class="apple-input" />
@@ -423,7 +428,7 @@
         </div>
 
         <div class="glass-card">
-          <h3 class="section-title">Players</h3>
+          <h3 id="admin-players-title" class="section-title">Players</h3>
           <div id="admin-users-list" class="ledger-list"></div>
         </div>
       </main>
@@ -440,7 +445,7 @@
         <div id="staged-drafts-list" class="staged-list"></div>
 
         <div class="one-click-row">
-          <span>One-click Bet</span>
+          <span id="slip-one-click-label">One-click Bet</span>
           <input id="toggle-one-click" type="checkbox" />
         </div>
 
@@ -449,7 +454,7 @@
             <button id="btn-stake-minus" class="step-btn">−</button>
             <div class="stake-center">
               <strong id="slip-stake-display" class="mono">1,000 IQD</strong>
-              <small>(Min 1,000 - 1,850,000 IQD)</small>
+              <small id="slip-stake-range">(Min 1,000 - 1,850,000 IQD)</small>
             </div>
             <button id="btn-stake-plus" class="step-btn">+</button>
           </div>
@@ -474,8 +479,8 @@
     <!-- PROMO MODAL -->
     <div id="promo-modal" class="modal-backdrop hidden">
       <div class="promo-dialog glass-card">
-        <h3>Redeem Promo Code</h3>
-        <p class="panel-copy">Enter a NovaKeno promo code to claim bonus virtual IQD.</p>
+        <h3 id="promo-modal-title">Redeem Promo Code</h3>
+        <p id="promo-modal-copy" class="panel-copy">Enter a NovaKeno promo code to claim bonus virtual IQD.</p>
         <input id="promo-code-input" type="text" maxlength="24" placeholder="KENO5000" class="apple-input uppercase" />
         <div id="promo-feedback" class="promo-feedback hidden"></div>
         <div class="dialog-actions">

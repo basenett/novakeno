@@ -45,6 +45,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.localization.AppLanguage
+import com.example.localization.NovaStrings
+import com.example.localization.stringsFor
 import com.example.model.GameConfig
 import com.example.model.PromoCode
 import com.example.model.UiState
@@ -75,6 +78,7 @@ enum class AdminSection(val label: String) {
 @Composable
 fun AdminScreen(
     isAdmin: Boolean,
+    language: AppLanguage,
     gameConfig: GameConfig,
     usersState: UiState<List<UserProfile>>,
     promoCodesState: UiState<List<PromoCode>>,
@@ -88,6 +92,7 @@ fun AdminScreen(
     onGrantCoins: (String, Long, Long) -> Unit,
     onToggleUserStatus: (String, String) -> Unit
 ) {
+    val strings = remember(language) { stringsFor(language) }
     var section by remember { mutableStateOf(AdminSection.STUDIO) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
 
@@ -108,13 +113,13 @@ fun AdminScreen(
                 )
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    text = "Admin Pro Access Restricted",
+                    text = strings.adminRestrictedTitle,
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "This studio control panel is secured by Firestore zero-trust rules and reserved for verified administrators.",
+                    text = strings.adminRestrictedCopy,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -138,12 +143,12 @@ fun AdminScreen(
                 ) {
                     Column {
                         Text(
-                            text = "Admin Pro Command",
+                            text = strings.adminTitle,
                             style = MaterialTheme.typography.headlineMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Live Keno Engine • Promo Codes • Player Economy",
+                            text = strings.adminSubtitle,
                             style = MaterialTheme.typography.bodyMedium,
                             color = AppleGold
                         )
@@ -160,7 +165,14 @@ fun AdminScreen(
                 AppleSegmentedControl(
                     items = AdminSection.entries,
                     selectedItem = section,
-                    labelFor = { it.label },
+                    labelFor = { sec ->
+                        when (sec) {
+                            AdminSection.STUDIO -> strings.adminTabStudio
+                            AdminSection.PROMOS -> strings.adminTabPromos
+                            AdminSection.WALLET -> strings.adminTabWallet
+                            AdminSection.PLAYERS -> strings.adminTabPlayers
+                        }
+                    },
                     onSelect = {
                         section = it
                         statusMessage = null
@@ -192,6 +204,7 @@ fun AdminScreen(
             AdminSection.STUDIO -> {
                 item {
                     StudioConfigCard(
+                        strings = strings,
                         gameConfig = gameConfig,
                         onSaveConfig = { dur, mult, auto, banner, maint ->
                             onSaveConfig(dur, mult, auto, banner, maint) { _, msg ->
@@ -210,6 +223,7 @@ fun AdminScreen(
             AdminSection.PROMOS -> {
                 item {
                     PromoCreatorCard(
+                        strings = strings,
                         onCreatePromo = { code, reward, maxUses ->
                             onCreatePromo(code, reward, maxUses) { _, msg ->
                                 statusMessage = msg
@@ -223,7 +237,7 @@ fun AdminScreen(
                     item {
                         AppleGlassCard {
                             Text(
-                                text = "No promo codes created yet. Publish one above (e.g. NOVAPRO).",
+                                text = strings.noPromosYet,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -232,6 +246,7 @@ fun AdminScreen(
                 } else {
                     items(promos, key = { it.id }) { promo ->
                         PromoItemCard(
+                            strings = strings,
                             promo = promo,
                             onToggle = { onTogglePromo(promo.id, !promo.active) },
                             onDelete = { onDeletePromo(promo.id) }
@@ -246,7 +261,7 @@ fun AdminScreen(
                     item {
                         AppleGlassCard {
                             Text(
-                                text = "No deposit or withdrawal requests yet.",
+                                text = strings.noWalletQueue,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -255,6 +270,7 @@ fun AdminScreen(
                 } else {
                     items(requests, key = { it.id }) { req ->
                         AdminWalletRequestCard(
+                            strings = strings,
                             request = req,
                             onApprove = {
                                 onResolveWalletRequest(req.id, "APPROVED") { _, msg ->
@@ -277,7 +293,7 @@ fun AdminScreen(
                     item {
                         AppleGlassCard {
                             Text(
-                                text = "No registered players loaded yet.",
+                                text = strings.noPlayersYet,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -286,6 +302,7 @@ fun AdminScreen(
                 } else {
                     items(users, key = { it.id }) { user ->
                         AdminUserRowCard(
+                            strings = strings,
                             user = user,
                             onGrant5000 = { onGrantCoins(user.userId, user.balance, 5000L) },
                             onToggleStatus = { onToggleUserStatus(user.userId, user.status) }
@@ -301,6 +318,7 @@ fun AdminScreen(
 
 @Composable
 private fun AdminWalletRequestCard(
+    strings: NovaStrings,
     request: WalletRequest,
     onApprove: () -> Unit,
     onReject: () -> Unit
@@ -310,6 +328,12 @@ private fun AdminWalletRequestCard(
         "REJECTED" -> AppleCoral
         else -> AppleGold
     }
+    val typeLabel = if (request.type == "DEPOSIT") strings.typeDeposit else strings.typeWithdraw
+    val statusText = when (request.status) {
+        "APPROVED" -> strings.statusApproved
+        "REJECTED" -> strings.statusRejected
+        else -> strings.statusPending
+    }
     AppleGlassCard(accentGlow = statusColor, contentPadding = 14.dp) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -318,7 +342,7 @@ private fun AdminWalletRequestCard(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "${request.type} • ${formatIqd(request.amount)}",
+                    text = "$typeLabel • ${formatIqd(request.amount)}",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -329,7 +353,7 @@ private fun AdminWalletRequestCard(
                 )
                 if (request.note.isNotBlank()) {
                     Text(
-                        text = "Note: ${request.note}",
+                        text = "${strings.notePrefix} ${request.note}",
                         style = MaterialTheme.typography.labelSmall,
                         color = AppleCyan
                     )
@@ -341,7 +365,7 @@ private fun AdminWalletRequestCard(
                 border = BorderStroke(1.dp, statusColor)
             ) {
                 Text(
-                    text = request.status,
+                    text = statusText,
                     style = MaterialTheme.typography.labelSmall,
                     color = statusColor,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -352,14 +376,14 @@ private fun AdminWalletRequestCard(
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AppleSecondaryPillButton(
-                    text = "Approve",
+                    text = strings.approveBtn,
                     tag = "admin_wallet_approve_${request.id}",
                     tint = AppleEmerald,
                     onClick = onApprove,
                     modifier = Modifier.weight(1f)
                 )
                 AppleSecondaryPillButton(
-                    text = "Reject",
+                    text = strings.rejectBtn,
                     tag = "admin_wallet_reject_${request.id}",
                     tint = AppleCoral,
                     onClick = onReject,
@@ -372,6 +396,7 @@ private fun AdminWalletRequestCard(
 
 @Composable
 private fun StudioConfigCard(
+    strings: NovaStrings,
     gameConfig: GameConfig,
     onSaveConfig: (Int, Double, Boolean, String, Boolean) -> Unit,
     onTriggerLiveDraw: () -> Unit
@@ -392,7 +417,7 @@ private fun StudioConfigCard(
 
     AppleGlassCard(accentGlow = AppleBlue) {
         ApplePillButton(
-            text = "Trigger Instant Live Draw (20 Balls)",
+            text = strings.triggerLiveDrawBtn,
             icon = Icons.Rounded.PlayCircle,
             tag = "admin_trigger_draw_button",
             gradientColors = listOf(AppleEmerald, Color(0xFF1F9E43)),
@@ -405,7 +430,7 @@ private fun StudioConfigCard(
 
         val durSec = duration.roundToInt().coerceIn(30, 300)
         Text(
-            text = "Round Cycle Duration: ${durSec}s (${durSec / 60}m ${durSec % 60}s)",
+            text = "${strings.roundCycleDuration}: ${durSec}s (${durSec / 60}m ${durSec % 60}s)",
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface
         )
@@ -417,7 +442,7 @@ private fun StudioConfigCard(
 
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "Pro Boost Multiplier",
+            text = strings.proBoostMult,
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface
         )
@@ -458,7 +483,7 @@ private fun StudioConfigCard(
         OutlinedTextField(
             value = bannerText,
             onValueChange = { if (it.length <= 120) bannerText = it },
-            label = { Text("Live Studio Banner Text") },
+            label = { Text(strings.liveBannerTextLabel) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
@@ -469,7 +494,7 @@ private fun StudioConfigCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Auto Countdown Cycle", style = MaterialTheme.typography.bodyLarge)
+            Text(strings.autoCountdownLabel, style = MaterialTheme.typography.bodyLarge)
             Switch(checked = autoDraw, onCheckedChange = { autoDraw = it })
         }
 
@@ -478,13 +503,13 @@ private fun StudioConfigCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Maintenance Mode", style = MaterialTheme.typography.bodyLarge)
+            Text(strings.maintenanceModeLabel, style = MaterialTheme.typography.bodyLarge)
             Switch(checked = maintenance, onCheckedChange = { maintenance = it })
         }
 
         Spacer(Modifier.height(14.dp))
         ApplePillButton(
-            text = "Save Live Settings",
+            text = strings.saveLiveSettingsBtn,
             icon = Icons.Rounded.Save,
             tag = "admin_save_config_button",
             modifier = Modifier.fillMaxWidth(),
@@ -497,6 +522,7 @@ private fun StudioConfigCard(
 
 @Composable
 private fun PromoCreatorCard(
+    strings: NovaStrings,
     onCreatePromo: (String, Long, Long) -> Unit
 ) {
     var code by remember { mutableStateOf("") }
@@ -505,7 +531,7 @@ private fun PromoCreatorCard(
 
     AppleGlassCard(accentGlow = AppleGold) {
         Text(
-            text = "Create Promo Code",
+            text = strings.createPromoTitle,
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface
         )
@@ -513,7 +539,7 @@ private fun PromoCreatorCard(
         OutlinedTextField(
             value = code,
             onValueChange = { if (it.length <= 24) code = it.uppercase() },
-            label = { Text("Code (e.g. NOVAPRO)") },
+            label = { Text(strings.promoCodeHint) },
             leadingIcon = { Icon(Icons.Rounded.ConfirmationNumber, contentDescription = null) },
             singleLine = true,
             modifier = Modifier
@@ -525,21 +551,21 @@ private fun PromoCreatorCard(
             OutlinedTextField(
                 value = reward,
                 onValueChange = { if (it.all { c -> c.isDigit() } && it.length <= 7) reward = it },
-                label = { Text("IQD Reward (min 1,000)") },
+                label = { Text(strings.iqdRewardLabel) },
                 singleLine = true,
                 modifier = Modifier.weight(1f)
             )
             OutlinedTextField(
                 value = maxUses,
                 onValueChange = { if (it.all { c -> c.isDigit() } && it.length <= 5) maxUses = it },
-                label = { Text("Max Uses") },
+                label = { Text(strings.maxUsesLabel) },
                 singleLine = true,
                 modifier = Modifier.weight(1f)
             )
         }
         Spacer(Modifier.height(12.dp))
         ApplePillButton(
-            text = "Publish Promo Code",
+            text = strings.publishPromoBtn,
             icon = Icons.Rounded.Add,
             tag = "admin_create_promo_button",
             gradientColors = listOf(AppleGold, Color(0xFFD99800)),
@@ -558,6 +584,7 @@ private fun PromoCreatorCard(
 
 @Composable
 private fun PromoItemCard(
+    strings: NovaStrings,
     promo: PromoCode,
     onToggle: () -> Unit,
     onDelete: () -> Unit
@@ -577,7 +604,7 @@ private fun PromoItemCard(
                     color = AppleGold
                 )
                 Text(
-                    text = "+${formatIqd(promo.rewardCoins)} • Used ${promo.usedCount}/${promo.maxUses}",
+                    text = "+${formatIqd(promo.rewardCoins)} • ${strings.usedLabel} ${promo.usedCount}/${promo.maxUses}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -601,11 +628,13 @@ private fun PromoItemCard(
 
 @Composable
 private fun AdminUserRowCard(
+    strings: NovaStrings,
     user: UserProfile,
     onGrant5000: () -> Unit,
     onToggleStatus: () -> Unit
 ) {
     val active = user.status == "active"
+    val statusText = if (active) strings.activeStatusLabel else strings.suspendedStatusLabel
     AppleGlassCard(
         accentGlow = if (active) AppleCyan else AppleCoral,
         contentPadding = 14.dp
@@ -628,7 +657,7 @@ private fun AdminUserRowCard(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Bal: ${formatIqd(user.balance)} • Games: ${user.gamesPlayed} • Status: ${user.status.uppercase()}",
+                    text = "${strings.balShortLabel}: ${formatIqd(user.balance)} • ${strings.gamesLabel}: ${user.gamesPlayed} • ${strings.statusLabel}: $statusText",
                     fontFamily = JetBrainsMonoFamily,
                     fontSize = 11.sp,
                     color = if (active) AppleCyan else AppleCoral
@@ -646,7 +675,7 @@ private fun AdminUserRowCard(
                 modifier = Modifier.weight(1f)
             )
             AppleSecondaryPillButton(
-                text = if (active) "Suspend" else "Activate",
+                text = if (active) strings.suspendBtn else strings.activateBtn,
                 tag = "toggle_status_${user.userId}",
                 tint = if (active) AppleCoral else AppleBlue,
                 onClick = onToggleStatus,

@@ -349,7 +349,8 @@ fun KenoBallSphere(
 @Composable
 fun AppleProfitChart(
     netValues: List<Long>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    emptyText: String = "Play 2+ rounds to unlock live profit curve"
 ) {
     val lineColor = AppleCyan
     val positiveColor = AppleEmerald
@@ -366,7 +367,7 @@ fun AppleProfitChart(
         if (netValues.size < 2) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    text = "Play 2+ rounds to unlock live profit curve",
+                    text = emptyText,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
