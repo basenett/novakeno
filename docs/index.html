@@ -6,185 +6,45 @@
   <title>NovaKeno • Pro Live Keno Studio</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <div id="app-root">
-    <!-- AUTH / FIRST LANDING VIEW -->
+    <!-- MINIMAL APPLE-STYLE AUTH / HOME VIEW -->
     <section id="auth-view" class="auth-screen">
-      <div class="auth-bg-backdrop" aria-hidden="true"></div>
-      <div class="auth-bg-scrim" aria-hidden="true"></div>
-
-      <div class="auth-container">
-        <!-- TOP HEADER BAR ABOVE FIRST SCREEN: Brand + 18+ + Sign In / Create Account / Google -->
-        <header class="auth-topbar">
-          <div class="topbar-brand">
-            <div class="topbar-logo-sphere">K</div>
-            <div>
-              <div class="topbar-title-row">
-                <span class="topbar-name">NovaKeno</span>
-                <span class="age-badge-mini">18+</span>
-              </div>
-              <div class="topbar-sub">LIVE 4K KENO STUDIO</div>
-            </div>
-          </div>
-          <div class="topbar-actions">
-            <button id="btn-top-signin" class="top-action-btn ghost" type="button">Sign In</button>
-            <button id="btn-top-signup" class="top-action-btn emerald-outline" type="button">Create Account</button>
-            <button id="btn-top-google" class="top-action-btn google-chip" type="button">
-              <span class="g-dot">G</span>
-              <span>Google</span>
-            </button>
-            <a href="./app-debug.apk" download="NovaKeno-app-debug.apk" class="apk-pill-link">
-              <span>⬇ APK</span>
-            </a>
-          </div>
-        </header>
-
-        <!-- MAIN HERO AD + AUTH CARD GRID -->
-        <div class="auth-main-grid">
-          <!-- PLAY & WIN AD KENO HERO -->
-          <div class="glass-card hero-ad-card">
-            <div class="hero-badge-row">
-              <span class="brand-chip">✦ PLAY &amp; WIN • LIVE KENO AD</span>
-            </div>
-            <h1 class="brand-title ad-headline">Play Live Keno. Bet &amp; Win Real Rewards.</h1>
-            <p class="brand-subtitle ad-subheadline">
-              Synchronized 4K glass studio draws every 3 minutes. Pick 1–10 numbers, wager from 1,000 IQD, and win up to 10,000x.
-            </p>
-
-            <!-- 8-COLOR GLOSSY KENO BALL AD STRIP -->
-            <div class="ad-ball-strip" aria-label="Multi-color Keno balls preview">
-              <div class="studio-ball c0"><span>7</span></div>
-              <div class="studio-ball c1"><span>15</span></div>
-              <div class="studio-ball c2"><span>24</span></div>
-              <div class="studio-ball c3"><span>38</span></div>
-              <div class="studio-ball c4"><span>46</span></div>
-              <div class="studio-ball c5"><span>59</span></div>
-              <div class="studio-ball c6"><span>68</span></div>
-              <div class="studio-ball c7"><span>77</span></div>
-            </div>
-
-            <!-- 4 PROMO METRIC TILES -->
-            <div class="ad-metrics-grid">
-              <div class="ad-metric-tile">
-                <strong class="mono gold-text">10,000x</strong>
-                <span>MAX PAYOUT</span>
-              </div>
-              <div class="ad-metric-tile">
-                <strong class="mono cyan-text">1,000 IQD</strong>
-                <span>MIN STAKE</span>
-              </div>
-              <div class="ad-metric-tile">
-                <strong class="mono emerald-text">25,000 IQD</strong>
-                <span>WELCOME BONUS</span>
-              </div>
-              <div class="ad-metric-tile">
-                <strong class="mono blue-text">EVERY 3 MIN</strong>
-                <span>LIVE 4K DRAW</span>
-              </div>
-            </div>
-
-            <div class="hero-cta-row">
-              <button id="btn-hero-play-google" class="apple-pill-btn gold" type="button">
-                Play &amp; Win Now
-              </button>
-              <button id="btn-hero-claim-bonus" class="apple-pill-btn emerald-soft" type="button">
-                Claim Bonus
-              </button>
-            </div>
+      <div class="auth-minimal-shell">
+        <div class="auth-center-stack">
+          <!-- 1. Small app logo + "NovaKeno" -->
+          <div class="ios-brand-row">
+            <div class="ios-app-logo" aria-hidden="true">N</div>
+            <span class="ios-brand-name">NovaKeno</span>
           </div>
 
-          <!-- ACCOUNT ACCESS CARD -->
-          <div id="auth-card-section" class="glass-card auth-card">
-            <div class="segmented-control" id="auth-tabs">
-              <button class="seg-btn active" data-auth-tab="signin" type="button">Sign In</button>
-              <button class="seg-btn" data-auth-tab="signup" type="button">Create Account</button>
-              <button class="seg-btn" data-auth-tab="recovery" type="button">Recovery</button>
-            </div>
+          <!-- 2. One short headline + one short subtitle line -->
+          <h1 class="ios-headline">Live Keno.<br />Every 3 minutes.</h1>
+          <p class="ios-subtitle">Pick your numbers and play live IQD draws.</p>
 
-            <div id="auth-panel-signin" class="auth-panel">
-              <h2 class="panel-heading">Sign In to NovaKeno</h2>
-              <p class="panel-copy">Log in with your Google Account to enter the live 4K Keno studio, place IQD bets, and sync payouts with Android.</p>
-              <button id="btn-google-signin" class="google-brand-btn" type="button">
-                <span class="g-dot lg">G</span>
-                <span>Continue with Google</span>
-              </button>
-              <button id="btn-switch-to-signup" class="apple-pill-btn emerald-soft spaced-top" type="button">
-                New player? Create Account with 25,000 IQD
-              </button>
-            </div>
+          <!-- 3. One large rounded "Continue with Google" button -->
+          <button id="btn-google-signin" class="ios-google-btn" type="button">
+            <span class="ios-g-badge" aria-hidden="true">G</span>
+            <span>Continue with Google</span>
+          </button>
 
-            <div id="auth-panel-signup" class="auth-panel hidden">
-              <h2 class="panel-heading">Create Account (18+)</h2>
-              <p class="panel-copy emerald-text">Includes 25,000 IQD welcome balance</p>
-              <label class="field-label">Player Nickname (Optional)
-                <input id="signup-nickname" type="text" maxlength="40" placeholder="e.g. ZerinPro" class="apple-input" />
-              </label>
-              <label class="field-label">Promo Code (Optional)
-                <input id="signup-promo" type="text" maxlength="24" placeholder="e.g. NOVAPRO" class="apple-input uppercase" />
-              </label>
-              <button id="btn-google-signup" class="apple-pill-btn emerald" type="button">
-                Create Account with Google
-              </button>
-            </div>
+          <!-- 4. Small text link: "New here? Get 25,000 IQD bonus" -->
+          <button id="btn-new-here-bonus" class="ios-bonus-link" type="button">
+            New here? Get 25,000 IQD bonus
+          </button>
 
-            <div id="auth-panel-recovery" class="auth-panel hidden">
-              <h2 class="panel-heading">Account Recovery</h2>
-              <p class="panel-copy">NovaKeno never stores raw passwords. Use Google's official recovery flow or switch Google accounts below.</p>
-              <a href="https://accounts.google.com/signin/recovery" target="_blank" rel="noopener noreferrer" class="apple-pill-btn gold">
-                Recover Google Account
-              </a>
-              <button id="btn-google-switch" class="apple-pill-btn cyan-soft spaced-top" type="button">
-                Switch Google Account
-              </button>
-            </div>
-
-            <div id="auth-error-box" class="error-banner hidden"></div>
-          </div>
+          <div id="auth-error-box" class="ios-error-pill hidden"></div>
         </div>
 
-        <!-- WHY PLAY AD HIGHLIGHTS STRIP -->
-        <div class="ad-highlights-row">
-          <div class="ad-highlight-card">
-            <span class="hl-icon gold">✦</span>
-            <div>
-              <strong>4K Live Glass Studio</strong>
-              <p>Realistic multi-color 80-ball globe &amp; 3-tier S-tube draw every 3 minutes.</p>
-            </div>
-          </div>
-          <div class="ad-highlight-card">
-            <span class="hl-icon emerald">★</span>
-            <div>
-              <strong>Bet Money &amp; Win IQD</strong>
-              <p>Stake from 1,000 IQD up to 1,850,000 IQD per set with up to 10,000x payouts.</p>
-            </div>
-          </div>
-          <div class="ad-highlight-card">
-            <span class="hl-icon cyan">⇄</span>
-            <div>
-              <strong>Synced App &amp; Website</strong>
-              <p>One Google Account connects your live wallet, multi-sets, and dashboard everywhere.</p>
-            </div>
-          </div>
-        </div>
-
-        <!-- FOOTER UNDER SCREEN: 18+ FORBIDDEN, REAL GAME NOTICE, TERMS & PRIVACY, ALL RIGHTS RESERVED -->
-        <footer class="legal-footer-card">
-          <div class="under-18-banner">
-            <span class="age-circle">18+</span>
-            <p>
-              <strong>18+ ONLY</strong> — Strictly forbidden for anyone under 18 years of age. Real Keno game to bet money (IQD) and win money rewards. Play responsibly.
-            </p>
-          </div>
-          <div class="legal-links-row">
-            <button id="btn-open-terms" class="legal-link-pill" type="button">Terms &amp; Conditions</button>
-            <button id="btn-open-privacy" class="legal-link-pill" type="button">Privacy Policy</button>
-          </div>
-          <div class="copyright-line">
-            © 2026 NovaKeno. All Rights Reserved. • NovaKeno Live Studio
-          </div>
+        <!-- 5. Tiny footer: "18+ · Play responsibly · Terms · Privacy" -->
+        <footer class="ios-tiny-footer">
+          <span>18+ · Play responsibly · </span>
+          <button id="btn-open-terms" class="ios-footer-link" type="button">Terms</button>
+          <span> · </span>
+          <button id="btn-open-privacy" class="ios-footer-link" type="button">Privacy</button>
         </footer>
       </div>
     </section>
@@ -454,17 +314,29 @@
       </div>
     </div>
 
+    <!-- WELCOME BONUS MODAL (NEW PLAYERS) -->
+    <div id="bonus-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="bonus-modal-title">
+      <div class="ios-sheet-dialog">
+        <div class="slip-header">
+          <h3 id="bonus-modal-title">Claim 25,000 IQD Bonus</h3>
+          <button id="btn-close-bonus" class="close-btn" type="button" aria-label="Close bonus dialog">✕</button>
+        </div>
+        <p class="ios-dialog-copy">New accounts receive 25,000 IQD automatically upon Google Sign-In.</p>
+        <input id="signup-nickname" type="text" maxlength="40" placeholder="Nickname (Optional)" class="ios-field" />
+        <input id="signup-promo" type="text" maxlength="24" placeholder="Promo Code (Optional)" class="ios-field uppercase" />
+        <button id="btn-google-signup" class="ios-accent-btn" type="button">Continue with Google</button>
+      </div>
+    </div>
+
     <!-- LEGAL MODAL (TERMS & CONDITIONS / PRIVACY POLICY) -->
     <div id="legal-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="legal-modal-title">
-      <div class="promo-dialog glass-card legal-dialog">
+      <div class="ios-sheet-dialog">
         <div class="slip-header">
           <h3 id="legal-modal-title">Terms &amp; Conditions</h3>
           <button id="btn-close-legal" class="close-btn" type="button" aria-label="Close legal notice">✕</button>
         </div>
         <div id="legal-modal-body" class="legal-modal-body"></div>
-        <div style="margin-top: 14px;">
-          <button id="btn-accept-legal" class="apple-pill-btn gold small" type="button">I Understand &amp; Close</button>
-        </div>
+        <button id="btn-accept-legal" class="ios-accent-btn" type="button" style="margin-top: 14px;">Done</button>
       </div>
     </div>
   </div>

@@ -29,12 +29,24 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
+      - name: Prepare Android SDK Directory
+        run: |
+          if [ -d /usr/local/lib/android/sdk ]; then
+            sudo chown -R "$(id -u):$(id -g)" /usr/local/lib/android/sdk || true
+            chmod -R u+rwX /usr/local/lib/android/sdk || true
+          fi
+
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: '14742923'
+          packages: ''
+          log-accepted-android-sdk-licenses: false
 
       - name: Accept SDK Licenses & Install Android 36.1
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
+          set +o pipefail
+          yes | sdkmanager --licenses > /dev/null
           sdkmanager "platform-tools" "platforms;android-36.1" "platforms;android-36" "build-tools;36.0.0"
 
       - name: Restore Debug Keystore
@@ -48,12 +60,11 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '9.3.1'
 
       - name: Build Android app-debug.apk
         run: |
-          gradle :app:assembleDebug --no-daemon --stacktrace --console=plain -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace --console=plain -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
 
       - name: Upload app-debug.apk Artifact
         uses: actions/upload-artifact@v4

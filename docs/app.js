@@ -134,36 +134,7 @@ function setBanner(msg) {
   }
 }
 
-// --- AUTH FLOW & FIRST SCREEN ACTIONS ---
-function switchAuthTab(target) {
-  document.querySelectorAll('[data-auth-tab]').forEach((b) => {
-    b.classList.toggle('active', b.dataset.authTab === target);
-  });
-  ['signin', 'signup', 'recovery'].forEach((p) => {
-    document.getElementById(`auth-panel-${p}`).classList.toggle('hidden', p !== target);
-  });
-  const errBox = document.getElementById('auth-error-box');
-  if (errBox) errBox.classList.add('hidden');
-}
-
-function focusAuthCard(tab) {
-  switchAuthTab(tab);
-  const card = document.getElementById('auth-card-section');
-  if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
-}
-
-document.querySelectorAll('[data-auth-tab]').forEach((btn) => {
-  btn.addEventListener('click', () => switchAuthTab(btn.dataset.authTab));
-});
-
-document.getElementById('btn-top-signin')?.addEventListener('click', () => focusAuthCard('signin'));
-document.getElementById('btn-top-signup')?.addEventListener('click', () => focusAuthCard('signup'));
-document.getElementById('btn-hero-claim-bonus')?.addEventListener('click', () => focusAuthCard('signup'));
-document.getElementById('btn-switch-to-signup')?.addEventListener('click', () => switchAuthTab('signup'));
-document.getElementById('btn-top-google')?.addEventListener('click', () => handleGoogleLogin(false));
-document.getElementById('btn-hero-play-google')?.addEventListener('click', () => handleGoogleLogin(false));
-document.getElementById('btn-google-switch')?.addEventListener('click', () => handleGoogleLogin(false));
-
+// --- MINIMAL AUTH FLOW & MODALS ---
 function formatAuthError(err) {
   const code = err?.code || '';
   if (code === 'auth/unauthorized-domain') {
@@ -178,10 +149,10 @@ function formatAuthError(err) {
 
 async function handleGoogleLogin(isSignup = false) {
   const errBox = document.getElementById('auth-error-box');
-  errBox.classList.add('hidden');
+  if (errBox) errBox.classList.add('hidden');
   if (isSignup) {
-    state.pendingSignupName = document.getElementById('signup-nickname').value.trim() || null;
-    state.pendingPromoCode = document.getElementById('signup-promo').value.trim().toUpperCase() || null;
+    state.pendingSignupName = document.getElementById('signup-nickname')?.value.trim() || null;
+    state.pendingPromoCode = document.getElementById('signup-promo')?.value.trim().toUpperCase() || null;
   } else {
     state.pendingSignupName = null;
     state.pendingPromoCode = null;
@@ -194,23 +165,32 @@ async function handleGoogleLogin(isSignup = false) {
 
   try {
     await signInWithPopup(auth, googleProvider);
+    document.getElementById('bonus-modal')?.classList.add('hidden');
   } catch (err) {
     if (err?.code === 'auth/popup-blocked' || err?.code === 'auth/operation-not-supported-in-this-environment') {
       try {
         await signInWithRedirect(auth, googleProvider);
       } catch (redirErr) {
-        errBox.textContent = formatAuthError(redirErr);
-        errBox.classList.remove('hidden');
+        if (errBox) {
+          errBox.textContent = formatAuthError(redirErr);
+          errBox.classList.remove('hidden');
+        }
       }
-    } else {
+    } else if (errBox) {
       errBox.textContent = formatAuthError(err);
       errBox.classList.remove('hidden');
     }
   }
 }
 
-document.getElementById('btn-google-signin').addEventListener('click', () => handleGoogleLogin(false));
-document.getElementById('btn-google-signup').addEventListener('click', () => handleGoogleLogin(true));
+document.getElementById('btn-google-signin')?.addEventListener('click', () => handleGoogleLogin(false));
+document.getElementById('btn-new-here-bonus')?.addEventListener('click', () => {
+  document.getElementById('bonus-modal')?.classList.remove('hidden');
+});
+document.getElementById('btn-close-bonus')?.addEventListener('click', () => {
+  document.getElementById('bonus-modal')?.classList.add('hidden');
+});
+document.getElementById('btn-google-signup')?.addEventListener('click', () => handleGoogleLogin(true));
 
 getRedirectResult(auth)
   .then(() => {
@@ -237,29 +217,22 @@ function openLegalModal(type) {
   if (!modal || !titleEl || !bodyEl) return;
 
   if (type === 'terms') {
-    titleEl.textContent = 'NovaKeno Terms & Conditions';
+    titleEl.textContent = 'Terms & Conditions';
     bodyEl.innerHTML = `
-      <h4 style="color:#ff8a80">1. STRICT 18+ AGE REQUIREMENT</h4>
-      <p>Access to NovaKeno website and mobile app is strictly forbidden to anyone under 18 years of age. By signing in or creating an account, you confirm you are at least 18 years old.</p>
-      <h4>2. REAL KENO WAGERING &amp; WINNING PAYOUTS</h4>
-      <p>NovaKeno is a live 80-ball Keno game where players place bets in IQD (minimum 1,000 IQD per set, up to 1,850,000 IQD) and win IQD payouts based on matched numbers and official round odds (up to 10,000x). All draws run synchronously across web and Android.</p>
-      <h4 style="color:#30d158">3. RESPONSIBLE GAMING &amp; FAIR PLAY</h4>
-      <p>Only wager amounts you can afford. Automated bots, multi-account abuse, or tampering with live round settlements results in permanent account suspension.</p>
-      <h4 style="color:#ffffff">4. INTELLECTUAL PROPERTY</h4>
-      <p>© 2026 NovaKeno. All Rights Reserved. All studio visuals, odds tables, and software are protected.</p>
+      <h4>18+ Age Requirement</h4>
+      <p>NovaKeno is strictly forbidden for anyone under 18 years of age. Play responsibly.</p>
+      <h4>Real Keno Gameplay</h4>
+      <p>Place IQD wagers (1,000 to 1,850,000 IQD) and win IQD payouts in synchronized 3-minute studio rounds.</p>
+      <p style="color:#8e8e93">© 2026 NovaKeno. All Rights Reserved.</p>
     `;
   } else {
-    titleEl.textContent = 'NovaKeno Privacy Policy';
+    titleEl.textContent = 'Privacy Policy';
     bodyEl.innerHTML = `
-      <h4 style="color:#64d2ff">1. INFORMATION WE COLLECT</h4>
-      <p>When you sign in or create an account with Google, NovaKeno receives your verified Google user ID, email address, display name, and avatar URL via Firebase Authentication.</p>
-      <h4 style="color:#30d158">2. HOW WE USE YOUR DATA</h4>
-      <p>Your profile, IQD balance, active Keno sets, ticket history, and promo redemptions are securely stored in Google Cloud Firestore and synchronized between the NovaKeno Android app and website.</p>
-      <h4>3. SECURITY &amp; NO PASSWORD STORAGE</h4>
-      <p>NovaKeno never collects or stores your Google password. All authentication tokens are encrypted and verified directly by Google Identity &amp; Firebase.</p>
-      <h4 style="color:#ff8a80">4. UNDER-18 PROTECTION</h4>
-      <p>Users under 18 are strictly prohibited. Accounts identified as belonging to minors are immediately restricted and removed.</p>
-      <p>© 2026 NovaKeno. All Rights Reserved.</p>
+      <h4>Google Identity</h4>
+      <p>NovaKeno authenticates solely via Google Sign-In and Firebase Authentication without storing passwords.</p>
+      <h4>Data Sync &amp; Protection</h4>
+      <p>Your profile, IQD balance, and ticket records are encrypted and synced in Cloud Firestore across Android and Web. Users under 18 are prohibited.</p>
+      <p style="color:#8e8e93">© 2026 NovaKeno. All Rights Reserved.</p>
     `;
   }
   modal.classList.remove('hidden');
