@@ -1,8 +1,16 @@
 package com.example.ui.screens
 
+import android.graphics.Paint
+import android.graphics.Typeface
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
@@ -10,9 +18,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,7 +38,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -50,6 +57,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -61,9 +69,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -81,14 +97,35 @@ import com.example.localization.AppLanguage
 import com.example.localization.stringsFor
 import com.example.ui.theme.InterFontFamily
 
-// Single Apple iOS accent color, zero gradients, zero glow
-private val IosAccentBlue = Color(0xFF0A84FF)
-private val IosErrorRed = Color(0xFFFF453A)
+private val ChipAccentBlueDark = Color(0xFF60A5FA)
+private val ChipAccentBlueLight = Color(0xFF2563EB)
+private val GoldAccentDark = Color(0xFFF5B731)
+private val GoldAccentLight = Color(0xFFB46900)
+private val AuthErrorRed = Color(0xFFFF453A)
 
 private enum class MinimalLegalDoc {
     TERMS,
     PRIVACY
 }
+
+private data class FloatingBallSpec(
+    val number: Int,
+    val xFrac: Float,
+    val yFrac: Float,
+    val radiusDp: Float,
+    val hiColor: Color,
+    val loColor: Color,
+    val driftPhase: Int
+)
+
+private val FLOATING_KENO_BALLS = listOf(
+    FloatingBallSpec(7, 0.06f, 0.14f, 27f, Color(0xFF6EE7B7), Color(0xFF10B981), 0),
+    FloatingBallSpec(24, 0.94f, 0.17f, 30f, Color(0xFF67E8F9), Color(0xFF0EA5E9), 1),
+    FloatingBallSpec(38, 0.04f, 0.49f, 23f, Color(0xFFA5B4FC), Color(0xFF4F46E5), 2),
+    FloatingBallSpec(46, 0.96f, 0.54f, 25f, Color(0xFFFDE047), Color(0xFFD97706), 0),
+    FloatingBallSpec(59, 0.09f, 0.85f, 28f, Color(0xFFFDBA74), Color(0xFFEA580C), 1),
+    FloatingBallSpec(68, 0.91f, 0.84f, 26f, Color(0xFFFB7185), Color(0xFFE11D48), 2)
+)
 
 @Composable
 fun AuthScreen(
@@ -114,36 +151,120 @@ fun AuthScreen(
     var signupPromoCode by remember { mutableStateOf("") }
     var activeLegalDoc by remember { mutableStateOf<MinimalLegalDoc?>(null) }
 
-    val bgColor by animateColorAsState(
-        targetValue = if (isDarkMode) Color(0xFF0B0B0F) else Color(0xFFF5F5F7),
-        animationSpec = tween(220),
-        label = "auth_bg"
+    // Gradient stops (never pure black, never pure white)
+    val gradTop by animateColorAsState(
+        targetValue = if (isDarkMode) Color(0xFF0B1026) else Color(0xFFEEF3FF),
+        animationSpec = tween(260),
+        label = "auth_grad_top"
     )
-    val surfaceColor by animateColorAsState(
-        targetValue = if (isDarkMode) Color(0xFF1C1C1E) else Color(0xFFFFFFFF),
-        animationSpec = tween(220),
-        label = "auth_surface"
+    val gradMid by animateColorAsState(
+        targetValue = if (isDarkMode) Color(0xFF1A1240) else Color(0xFFF7F1FF),
+        animationSpec = tween(260),
+        label = "auth_grad_mid"
     )
-    val borderColor by animateColorAsState(
-        targetValue = if (isDarkMode) Color(0xFF2C2C2E) else Color(0xFFE5E5EA),
+    val gradBottom by animateColorAsState(
+        targetValue = if (isDarkMode) Color(0xFF0E2A47) else Color(0xFFE9F7F5),
+        animationSpec = tween(260),
+        label = "auth_grad_bottom"
+    )
+
+    val chipSurfaceColor by animateColorAsState(
+        targetValue = if (isDarkMode) Color.White.copy(alpha = 0.11f) else Color.White.copy(alpha = 0.72f),
         animationSpec = tween(220),
-        label = "auth_border"
+        label = "auth_chip_bg"
+    )
+    val chipBorderColor by animateColorAsState(
+        targetValue = if (isDarkMode) Color.White.copy(alpha = 0.20f) else Color(0xFF0F1742).copy(alpha = 0.11f),
+        animationSpec = tween(220),
+        label = "auth_chip_border"
+    )
+    val sheetSurfaceColor by animateColorAsState(
+        targetValue = if (isDarkMode) Color(0xFF151B38) else Color(0xFFFFFFFF),
+        animationSpec = tween(220),
+        label = "auth_sheet_bg"
+    )
+    val sheetBorderColor by animateColorAsState(
+        targetValue = if (isDarkMode) Color.White.copy(alpha = 0.16f) else Color(0xFFD5DCEB),
+        animationSpec = tween(220),
+        label = "auth_sheet_border"
     )
     val labelPrimary by animateColorAsState(
-        targetValue = if (isDarkMode) Color(0xFFFFFFFF) else Color(0xFF0B0B0F),
+        targetValue = if (isDarkMode) Color(0xFFFFFFFF) else Color(0xFF0E1736),
         animationSpec = tween(220),
         label = "auth_primary_label"
     )
     val labelSecondary by animateColorAsState(
-        targetValue = if (isDarkMode) Color(0xFF8E8E93) else Color(0xFF6E6E73),
+        targetValue = if (isDarkMode) Color(0xFFE2E8F6).copy(alpha = 0.80f) else Color(0xFF465373),
         animationSpec = tween(220),
         label = "auth_secondary_label"
     )
-    val labelTertiary by animateColorAsState(
-        targetValue = if (isDarkMode) Color(0xFF636366) else Color(0xFF8E8E93),
+    val footerMuted by animateColorAsState(
+        targetValue = if (isDarkMode) Color(0xFFB4C0D9) else Color(0xFF4B5875),
         animationSpec = tween(220),
-        label = "auth_tertiary_label"
+        label = "auth_footer_muted"
     )
+    val footerLink by animateColorAsState(
+        targetValue = if (isDarkMode) Color(0xFFE2E8F6) else Color(0xFF1E294B),
+        animationSpec = tween(220),
+        label = "auth_footer_link"
+    )
+    val linkGoldColor = if (isDarkMode) GoldAccentDark else GoldAccentLight
+    val chipIconBlue = if (isDarkMode) ChipAccentBlueDark else ChipAccentBlueLight
+
+    // Slow gentle ambient animations (no flashing)
+    val ambientTransition = rememberInfiniteTransition(label = "auth_ambient")
+    val globeRotation by ambientTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 54_000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "globe_spin"
+    )
+    val floatA by ambientTransition.animateFloat(
+        initialValue = -1f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 6_200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "float_a"
+    )
+    val floatB by ambientTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = -1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 7_400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "float_b"
+    )
+    val floatC by ambientTransition.animateFloat(
+        initialValue = -0.8f,
+        targetValue = 0.8f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 6_800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "float_c"
+    )
+
+    val ballNumberPaint = remember {
+        Paint().apply {
+            isAntiAlias = true
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            color = android.graphics.Color.argb(230, 22, 32, 58)
+        }
+    }
+    val coinLabelPaint = remember {
+        Paint().apply {
+            isAntiAlias = true
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+    }
 
     LaunchedEffect(Unit) {
         visible = true
@@ -190,76 +311,158 @@ fun AuthScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(bgColor),
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(gradTop, gradMid, gradBottom),
+                    start = Offset.Zero,
+                    end = Offset(900f, 1800f)
+                )
+            ),
         contentAlignment = Alignment.Center
     ) {
-        // Subtle, minimalist Keno-inspired ambient background (no clutter, full contrast)
+        // Rich subtle pattern, cyan logo halo, rotating Keno globe, faint edge Keno balls, coins, clover & sparkles
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            val cx = w * 0.5f
-            val cy = h * 0.44f
-            val baseRadius = minOf(w, h)
+            val baseDim = minOf(w, h)
 
-            // Soft centered studio ambient tint
+            // 1. Subtle micro-dot background pattern (low opacity, faded in the middle so text stays crisp)
+            val stepPx = 32.dp.toPx()
+            val dotRadius = 1.dp.toPx()
+            val dotColor = if (isDarkMode) Color.White else Color(0xFF0F1742)
+            var x = stepPx * 0.5f
+            while (x < w) {
+                var y = stepPx * 0.5f
+                while (y < h) {
+                    val dx = (x - w * 0.5f) / (w * 0.5f)
+                    val dy = (y - h * 0.45f) / (h * 0.5f)
+                    val edgeFactor = ((dx * dx + dy * dy).coerceIn(0f, 1.3f))
+                    val alpha = (if (isDarkMode) 0.055f else 0.048f) * (0.30f + 0.70f * edgeFactor)
+                    drawCircle(
+                        color = dotColor.copy(alpha = alpha),
+                        radius = dotRadius,
+                        center = Offset(x, y)
+                    )
+                    y += stepPx
+                }
+                x += stepPx
+            }
+
+            // 2. Soft glowing radial light behind logo (cyan / blue)
+            val logoGlowCenter = Offset(w * 0.5f, h * 0.295f)
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = if (isDarkMode) {
-                        listOf(Color(0xFF172742).copy(alpha = 0.52f), Color.Transparent)
-                    } else {
-                        listOf(Color(0xFFDCEBFF).copy(alpha = 0.72f), Color.Transparent)
-                    },
-                    center = Offset(cx, cy),
-                    radius = baseRadius * 0.85f
+                    colors = listOf(
+                        Color(0xFF38BDF8).copy(alpha = if (isDarkMode) 0.25f else 0.28f),
+                        Color(0xFF3B82F6).copy(alpha = if (isDarkMode) 0.11f else 0.12f),
+                        Color.Transparent
+                    ),
+                    center = logoGlowCenter,
+                    radius = baseDim * 0.54f
                 ),
-                radius = baseRadius * 0.85f,
-                center = Offset(cx, cy)
+                radius = baseDim * 0.54f,
+                center = logoGlowCenter
             )
 
-            // Subtle warm gold corner whisper (echoing the Keno sphere brass/gold ring)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = if (isDarkMode) {
-                        listOf(Color(0xFFD4A847).copy(alpha = 0.08f), Color.Transparent)
-                    } else {
-                        listOf(Color(0xFFD4A847).copy(alpha = 0.10f), Color.Transparent)
-                    },
-                    center = Offset(w * 0.86f, h * 0.84f),
-                    radius = baseRadius * 0.55f
-                ),
-                radius = baseRadius * 0.55f,
-                center = Offset(w * 0.86f, h * 0.84f)
+            // 3. Slowly rotating Keno ball-globe outline behind logo
+            val globeRadius = baseDim * 0.28f
+            val globeStroke = if (isDarkMode) {
+                Color(0xFF93C5FD).copy(alpha = 0.14f)
+            } else {
+                Color(0xFF1E40AF).copy(alpha = 0.12f)
+            }
+            rotate(degrees = globeRotation, pivot = logoGlowCenter) {
+                drawCircle(
+                    color = globeStroke,
+                    radius = globeRadius,
+                    center = logoGlowCenter,
+                    style = Stroke(
+                        width = 1.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 7.dp.toPx()), 0f)
+                    )
+                )
+                drawOval(
+                    color = globeStroke,
+                    topLeft = Offset(logoGlowCenter.x - globeRadius, logoGlowCenter.y - globeRadius * 0.39f),
+                    size = Size(globeRadius * 2f, globeRadius * 0.78f),
+                    style = Stroke(width = 0.9.dp.toPx())
+                )
+                drawOval(
+                    color = globeStroke,
+                    topLeft = Offset(logoGlowCenter.x - globeRadius * 0.41f, logoGlowCenter.y - globeRadius),
+                    size = Size(globeRadius * 0.82f, globeRadius * 2f),
+                    style = Stroke(width = 0.9.dp.toPx())
+                )
+                drawCircle(
+                    color = globeStroke.copy(alpha = globeStroke.alpha * 0.65f),
+                    radius = globeRadius * 0.70f,
+                    center = logoGlowCenter,
+                    style = Stroke(width = 0.7.dp.toPx())
+                )
+            }
+
+            // 4. Faint floating glass Keno balls (7, 24, 38, 46, 59, 68) around outer edges
+            val shifts = floatArrayOf(floatA, floatB, floatC)
+            val ballAlpha = if (isDarkMode) 0.24f else 0.28f
+            FLOATING_KENO_BALLS.forEach { ball ->
+                val s = shifts[ball.driftPhase % shifts.size]
+                val bx = w * ball.xFrac + s * 5.dp.toPx()
+                val by = h * ball.yFrac - s * 9.dp.toPx()
+                val r = ball.radiusDp.dp.toPx()
+
+                drawGlassKenoBall(
+                    center = Offset(bx, by),
+                    radius = r,
+                    number = ball.number,
+                    hiColor = ball.hiColor,
+                    loColor = ball.loColor,
+                    alpha = ballAlpha,
+                    paint = ballNumberPaint
+                )
+            }
+
+            // 5. Faint gold coins
+            val coinAlpha = if (isDarkMode) 0.20f else 0.28f
+            drawFaintGoldCoin(
+                center = Offset(w * 0.14f - floatB * 4.dp.toPx(), h * 0.28f + floatB * 7.dp.toPx()),
+                radius = 17.dp.toPx(),
+                label = "IQD",
+                alpha = coinAlpha,
+                isDarkMode = isDarkMode,
+                paint = coinLabelPaint
+            )
+            drawFaintGoldCoin(
+                center = Offset(w * 0.87f + floatA * 4.dp.toPx(), h * 0.74f - floatA * 6.dp.toPx()),
+                radius = 15.dp.toPx(),
+                label = "★",
+                alpha = coinAlpha,
+                isDarkMode = isDarkMode,
+                paint = coinLabelPaint
             )
 
-            // Whisper-quiet concentric precision rings (frosted glass Keno sphere motif)
-            val ringColor = if (isDarkMode) {
-                Color.White.copy(alpha = 0.045f)
-            } else {
-                Color(0xFF0A84FF).copy(alpha = 0.06f)
-            }
-            val accentRing = if (isDarkMode) {
-                Color(0xFFD4A847).copy(alpha = 0.055f)
-            } else {
-                Color(0xFFB8860B).copy(alpha = 0.06f)
-            }
-            drawCircle(
-                color = ringColor,
-                radius = baseRadius * 0.38f,
-                center = Offset(cx, cy),
-                style = Stroke(width = 1.dp.toPx())
+            // 6. Faint lucky four-leaf clover
+            val cloverCenter = Offset(w * 0.12f + floatC * 3.dp.toPx(), h * 0.72f + floatC * 6.dp.toPx())
+            val cloverColor = Color(if (isDarkMode) 0xFF34D399 else 0xFF059669).copy(alpha = if (isDarkMode) 0.16f else 0.20f)
+            val leafR = 5.2.dp.toPx()
+            val leafOff = 4.5.dp.toPx()
+            drawCircle(cloverColor, leafR, Offset(cloverCenter.x - leafOff, cloverCenter.y - leafOff))
+            drawCircle(cloverColor, leafR, Offset(cloverCenter.x + leafOff, cloverCenter.y - leafOff))
+            drawCircle(cloverColor, leafR, Offset(cloverCenter.x - leafOff, cloverCenter.y + leafOff))
+            drawCircle(cloverColor, leafR, Offset(cloverCenter.x + leafOff, cloverCenter.y + leafOff))
+            drawLine(
+                color = cloverColor,
+                start = Offset(cloverCenter.x, cloverCenter.y + leafOff),
+                end = Offset(cloverCenter.x, cloverCenter.y + leafOff * 2.8f),
+                strokeWidth = 2.dp.toPx(),
+                cap = StrokeCap.Round
             )
-            drawCircle(
-                color = accentRing,
-                radius = baseRadius * 0.54f,
-                center = Offset(cx, cy),
-                style = Stroke(width = 1.dp.toPx())
-            )
-            drawCircle(
-                color = ringColor,
-                radius = baseRadius * 0.72f,
-                center = Offset(cx, cy),
-                style = Stroke(width = 1.dp.toPx())
-            )
+
+            // 7. Faint sparkles / stars
+            val goldSpark = Color(if (isDarkMode) 0xFFFDE68A else 0xFFD97706).copy(alpha = if (isDarkMode) 0.24f else 0.28f)
+            val cyanSpark = Color(if (isDarkMode) 0xFF7DD3FC else 0xFF0284C7).copy(alpha = if (isDarkMode) 0.24f else 0.24f)
+            drawFourPointSparkle(Offset(w * 0.82f + floatA * 3.dp.toPx(), h * 0.23f - floatA * 5.dp.toPx()), 7.5.dp.toPx(), goldSpark)
+            drawFourPointSparkle(Offset(w * 0.16f - floatB * 3.dp.toPx(), h * 0.62f + floatB * 5.dp.toPx()), 6.5.dp.toPx(), cyanSpark)
+            drawFourPointSparkle(Offset(w * 0.78f + floatC * 3.dp.toPx(), h * 0.70f + floatC * 5.dp.toPx()), 7.dp.toPx(), goldSpark)
         }
 
         Column(
@@ -270,7 +473,7 @@ fun AuthScreen(
                 .widthIn(max = 420.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Compact Top Controls: Small Language Switcher + Dark/Light Mode Toggle
+            // Top Controls: Glass-style rounded chips for Language & Theme
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
@@ -278,25 +481,25 @@ fun AuthScreen(
             ) {
                 Box {
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = surfaceColor,
-                        border = BorderStroke(1.dp, borderColor),
+                        shape = RoundedCornerShape(18.dp),
+                        color = chipSurfaceColor,
+                        border = BorderStroke(1.dp, chipBorderColor),
                         shadowElevation = if (isDarkMode) 0.dp else 2.dp,
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(RoundedCornerShape(18.dp))
                             .clickable { showLanguageMenu = true }
                             .testTag("language_selector_button")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Language,
                                 contentDescription = "Language",
-                                tint = IosAccentBlue,
+                                tint = chipIconBlue,
                                 modifier = Modifier.size(15.dp)
                             )
                             Text(
@@ -318,8 +521,8 @@ fun AuthScreen(
                     DropdownMenu(
                         expanded = showLanguageMenu,
                         onDismissRequest = { showLanguageMenu = false },
-                        containerColor = surfaceColor,
-                        shape = RoundedCornerShape(16.dp)
+                        containerColor = sheetSurfaceColor,
+                        shape = RoundedCornerShape(18.dp)
                     ) {
                         AppLanguage.entries.forEach { option ->
                             val selected = option == language
@@ -330,7 +533,7 @@ fun AuthScreen(
                                         fontFamily = InterFontFamily,
                                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                         fontSize = 14.sp,
-                                        color = if (selected) IosAccentBlue else labelPrimary
+                                        color = if (selected) chipIconBlue else labelPrimary
                                     )
                                 },
                                 trailingIcon = if (selected) {
@@ -338,7 +541,7 @@ fun AuthScreen(
                                         Icon(
                                             imageVector = Icons.Rounded.Check,
                                             contentDescription = null,
-                                            tint = IosAccentBlue,
+                                            tint = chipIconBlue,
                                             modifier = Modifier.size(16.dp)
                                         )
                                     }
@@ -356,25 +559,25 @@ fun AuthScreen(
                 Spacer(modifier = Modifier.width(8.dp))
 
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = surfaceColor,
-                    border = BorderStroke(1.dp, borderColor),
+                    shape = RoundedCornerShape(18.dp),
+                    color = chipSurfaceColor,
+                    border = BorderStroke(1.dp, chipBorderColor),
                     shadowElevation = if (isDarkMode) 0.dp else 2.dp,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(18.dp))
                         .clickable { onToggleDarkMode() }
                         .testTag("theme_toggle_button")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Icon(
                             imageVector = if (isDarkMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
                             contentDescription = if (isDarkMode) strings.lightLabel else strings.darkLabel,
-                            tint = IosAccentBlue,
+                            tint = if (isDarkMode) GoldAccentDark else Color(0xFF3B4970),
                             modifier = Modifier.size(15.dp)
                         )
                         Text(
@@ -392,48 +595,66 @@ fun AuthScreen(
 
             AnimatedVisibility(
                 visible = visible,
-                enter = fadeIn(tween(380, easing = FastOutSlowInEasing)) +
-                    slideInVertically(tween(380, easing = FastOutSlowInEasing)) { it / 8 }
+                enter = fadeIn(tween(420, easing = FastOutSlowInEasing)) +
+                    slideInVertically(tween(420, easing = FastOutSlowInEasing)) { it / 8 }
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // 1. Real NovaKeno app icon + "NovaKeno"
+                    // 1. App logo + "NovaKeno" with soft cyan/blue glow
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = surfaceColor,
-                            border = BorderStroke(1.dp, borderColor),
-                            shadowElevation = 6.dp,
-                            modifier = Modifier.size(46.dp)
-                        ) {
-                            Image(
-                                painter = painterResource(R.drawable.novakeno_app_icon_1797338246608),
-                                contentDescription = stringResource(R.string.app_name),
-                                contentScale = ContentScale.Crop,
+                        Box(contentAlignment = Alignment.Center) {
+                            Box(
                                 modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .size(72.dp)
+                                    .background(
+                                        brush = Brush.radialGradient(
+                                            colors = listOf(
+                                                Color(0xFF38BDF8).copy(alpha = if (isDarkMode) 0.36f else 0.32f),
+                                                Color(0xFF3B82F6).copy(alpha = 0.12f),
+                                                Color.Transparent
+                                            )
+                                        )
+                                    )
                             )
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = sheetSurfaceColor,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isDarkMode) Color.White.copy(alpha = 0.28f) else Color.White
+                                ),
+                                shadowElevation = 10.dp,
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Image(
+                                    painter = painterResource(R.drawable.novakeno_app_icon_1797338246608),
+                                    contentDescription = stringResource(R.string.app_name),
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(RoundedCornerShape(16.dp))
+                                )
+                            }
                         }
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
                             text = stringResource(R.string.app_name),
                             fontFamily = InterFontFamily,
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = 19.sp,
+                            fontSize = 20.sp,
                             letterSpacing = (-0.3).sp,
                             color = labelPrimary
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(32.dp))
+                    Spacer(modifier = Modifier.height(26.dp))
 
-                    // 2. Short headline + one short subtitle line
+                    // 2. Short headline + slightly lighter subtitle
                     Text(
                         text = strings.headline,
                         fontFamily = InterFontFamily,
@@ -457,68 +678,79 @@ fun AuthScreen(
                         textAlign = TextAlign.Center
                     )
 
-                    Spacer(modifier = Modifier.height(36.dp))
+                    Spacer(modifier = Modifier.height(34.dp))
 
-                    // 3. One large rounded "Continue with Google" button
+                    // 3. Large solid-white pill "Continue with Google" button (58dp, official 24dp G on left, #1F1F1F 16sp Medium)
+                    val googleInteractionSource = remember { MutableInteractionSource() }
+                    val isGooglePressed by googleInteractionSource.collectIsPressedAsState()
+                    val googleButtonScale by animateFloatAsState(
+                        targetValue = if (isGooglePressed) 0.975f else 1f,
+                        animationSpec = tween(120),
+                        label = "google_btn_scale"
+                    )
+
                     Surface(
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(50),
                         color = Color(0xFFFFFFFF),
-                        border = if (isDarkMode) null else BorderStroke(1.dp, Color(0xFFDCDCE1)),
-                        shadowElevation = if (isDarkMode) 6.dp else 4.dp,
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (isDarkMode) Color.White.copy(alpha = 0.65f) else Color(0xFFD5DCEB)
+                        ),
+                        shadowElevation = if (isDarkMode) 10.dp else 6.dp,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 56.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .clickable(enabled = !isLoading) { launchGoogleSignIn(false) }
+                            .height(58.dp)
+                            .graphicsLayer {
+                                scaleX = googleButtonScale
+                                scaleY = googleButtonScale
+                            }
+                            .clip(RoundedCornerShape(50))
+                            .clickable(
+                                interactionSource = googleInteractionSource,
+                                indication = ripple(color = Color(0xFF0F172A).copy(alpha = 0.14f)),
+                                enabled = !isLoading
+                            ) { launchGoogleSignIn(false) }
                             .testTag("google_sign_in_button")
                     ) {
-                        Row(
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 16.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
+                                .fillMaxSize()
+                                .padding(horizontal = 20.dp),
+                            contentAlignment = Alignment.Center
                         ) {
                             if (isLoading) {
                                 CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    strokeWidth = 2.2.dp,
-                                    color = Color(0xFF0B0B0F)
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                            } else {
-                                Box(
                                     modifier = Modifier
-                                        .size(22.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0xFFF2F2F7))
-                                        .border(1.dp, Color(0xFFD1D1D6), CircleShape),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "G",
-                                        fontFamily = InterFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp,
-                                        color = IosAccentBlue
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(10.dp))
+                                        .align(Alignment.CenterStart)
+                                        .size(22.dp),
+                                    strokeWidth = 2.2.dp,
+                                    color = Color(0xFF1F1F1F)
+                                )
+                            } else {
+                                Image(
+                                    painter = painterResource(R.drawable.ic_google_g),
+                                    contentDescription = null,
+                                    modifier = Modifier
+                                        .align(Alignment.CenterStart)
+                                        .size(24.dp)
+                                )
                             }
                             Text(
                                 text = if (isLoading) strings.signingIn else strings.continueWithGoogle,
                                 fontFamily = InterFontFamily,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Medium,
                                 fontSize = 16.sp,
-                                letterSpacing = (-0.2).sp,
-                                color = Color(0xFF0B0B0F)
+                                letterSpacing = (-0.15).sp,
+                                color = Color(0xFF1F1F1F),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 28.dp)
                             )
                         }
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    // 4. Small text link: "New here? Get 25,000 IQD bonus"
+                    // 4. Gold/amber accent text link: "New here? Get 25,000 IQD bonus"
                     TextButton(
                         onClick = {
                             errorMessage = null
@@ -534,7 +766,7 @@ fun AuthScreen(
                             fontFamily = InterFontFamily,
                             fontWeight = FontWeight.Medium,
                             fontSize = 14.sp,
-                            color = IosAccentBlue,
+                            color = linkGoldColor,
                             textAlign = TextAlign.Center
                         )
                     }
@@ -543,8 +775,8 @@ fun AuthScreen(
                         Spacer(modifier = Modifier.height(8.dp))
                         Surface(
                             shape = RoundedCornerShape(16.dp),
-                            color = IosErrorRed.copy(alpha = 0.14f),
-                            border = BorderStroke(1.dp, IosErrorRed.copy(alpha = 0.35f)),
+                            color = AuthErrorRed.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, AuthErrorRed.copy(alpha = 0.38f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
@@ -562,7 +794,7 @@ fun AuthScreen(
 
             Spacer(modifier = Modifier.weight(1.05f))
 
-            // 5. Tiny footer: "18+ · Play responsibly · Terms · Privacy"
+            // 5. Higher-contrast readable footer: "18+ · Play responsibly · Terms · Privacy"
             Row(
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
@@ -574,14 +806,14 @@ fun AuthScreen(
                     text = strings.footerAgePrefix,
                     fontFamily = InterFontFamily,
                     fontSize = 12.sp,
-                    color = labelTertiary
+                    color = footerMuted
                 )
                 Text(
                     text = strings.terms,
                     fontFamily = InterFontFamily,
                     fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = labelSecondary,
+                    fontWeight = FontWeight.SemiBold,
+                    color = footerLink,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .clickable(
@@ -595,14 +827,14 @@ fun AuthScreen(
                     text = " · ",
                     fontFamily = InterFontFamily,
                     fontSize = 12.sp,
-                    color = labelTertiary
+                    color = footerMuted
                 )
                 Text(
                     text = strings.privacy,
                     fontFamily = InterFontFamily,
                     fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = labelSecondary,
+                    fontWeight = FontWeight.SemiBold,
+                    color = footerLink,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .clickable(
@@ -620,8 +852,8 @@ fun AuthScreen(
     if (showBonusSheet) {
         AlertDialog(
             onDismissRequest = { if (!isLoading) showBonusSheet = false },
-            containerColor = surfaceColor,
-            shape = RoundedCornerShape(20.dp),
+            containerColor = sheetSurfaceColor,
+            shape = RoundedCornerShape(22.dp),
             titleContentColor = labelPrimary,
             textContentColor = labelSecondary,
             title = {
@@ -647,8 +879,8 @@ fun AuthScreen(
                         singleLine = true,
                         shape = RoundedCornerShape(16.dp),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = IosAccentBlue,
-                            unfocusedBorderColor = borderColor,
+                            focusedBorderColor = chipIconBlue,
+                            unfocusedBorderColor = sheetBorderColor,
                             focusedTextColor = labelPrimary,
                             unfocusedTextColor = labelPrimary
                         ),
@@ -663,8 +895,8 @@ fun AuthScreen(
                         singleLine = true,
                         shape = RoundedCornerShape(16.dp),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = IosAccentBlue,
-                            unfocusedBorderColor = borderColor,
+                            focusedBorderColor = chipIconBlue,
+                            unfocusedBorderColor = sheetBorderColor,
                             focusedTextColor = labelPrimary,
                             unfocusedTextColor = labelPrimary
                         ),
@@ -692,7 +924,7 @@ fun AuthScreen(
                         text = strings.continueWithGoogle,
                         fontFamily = InterFontFamily,
                         fontWeight = FontWeight.SemiBold,
-                        color = IosAccentBlue
+                        color = linkGoldColor
                     )
                 }
             }
@@ -704,8 +936,8 @@ fun AuthScreen(
         val isTerms = doc == MinimalLegalDoc.TERMS
         AlertDialog(
             onDismissRequest = { activeLegalDoc = null },
-            containerColor = surfaceColor,
-            shape = RoundedCornerShape(20.dp),
+            containerColor = sheetSurfaceColor,
+            shape = RoundedCornerShape(22.dp),
             titleContentColor = labelPrimary,
             textContentColor = labelSecondary,
             title = {
@@ -737,7 +969,7 @@ fun AuthScreen(
                         Text(
                             text = strings.allRightsReserved,
                             fontFamily = InterFontFamily,
-                            color = labelTertiary
+                            color = footerMuted
                         )
                     } else {
                         Text(
@@ -753,7 +985,7 @@ fun AuthScreen(
                         Text(
                             text = strings.allRightsReserved,
                             fontFamily = InterFontFamily,
-                            color = labelTertiary
+                            color = footerMuted
                         )
                     }
                 }
@@ -764,10 +996,132 @@ fun AuthScreen(
                         text = strings.done,
                         fontFamily = InterFontFamily,
                         fontWeight = FontWeight.SemiBold,
-                        color = IosAccentBlue
+                        color = linkGoldColor
                     )
                 }
             }
         )
     }
+}
+
+private fun DrawScope.drawGlassKenoBall(
+    center: Offset,
+    radius: Float,
+    number: Int,
+    hiColor: Color,
+    loColor: Color,
+    alpha: Float,
+    paint: Paint
+) {
+    // Soft outer blur halo
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(hiColor.copy(alpha = alpha * 0.45f), Color.Transparent),
+            center = center,
+            radius = radius * 1.45f
+        ),
+        radius = radius * 1.45f,
+        center = center
+    )
+
+    // 3D translucent sphere body
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                hiColor.copy(alpha = alpha * 1.05f),
+                loColor.copy(alpha = alpha * 0.80f),
+                loColor.copy(alpha = alpha * 0.45f)
+            ),
+            center = Offset(center.x - radius * 0.30f, center.y - radius * 0.32f),
+            radius = radius * 1.35f
+        ),
+        radius = radius,
+        center = center
+    )
+
+    // Glass rim highlight
+    drawCircle(
+        color = Color.White.copy(alpha = alpha * 1.15f),
+        radius = radius,
+        center = center,
+        style = Stroke(width = 1.dp.toPx())
+    )
+
+    // Soft top-left specular gleam
+    drawCircle(
+        color = Color.White.copy(alpha = alpha * 1.25f),
+        radius = radius * 0.24f,
+        center = Offset(center.x - radius * 0.36f, center.y - radius * 0.38f)
+    )
+
+    // Frosted inner number badge
+    val discR = radius * 0.52f
+    drawCircle(
+        color = Color.White.copy(alpha = (alpha * 2.9f).coerceAtMost(0.86f)),
+        radius = discR,
+        center = center
+    )
+
+    paint.textSize = discR * 1.05f
+    paint.alpha = ((alpha * 3.1f).coerceAtMost(0.85f) * 255).toInt()
+    val baselineY = center.y - (paint.descent() + paint.ascent()) * 0.5f
+    drawContext.canvas.nativeCanvas.drawText(number.toString(), center.x, baselineY, paint)
+}
+
+private fun DrawScope.drawFaintGoldCoin(
+    center: Offset,
+    radius: Float,
+    label: String,
+    alpha: Float,
+    isDarkMode: Boolean,
+    paint: Paint
+) {
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                Color(0xFFFDE047).copy(alpha = alpha * 1.25f),
+                Color(0xFFD99B16).copy(alpha = alpha * 0.65f)
+            ),
+            center = Offset(center.x - radius * 0.28f, center.y - radius * 0.28f),
+            radius = radius * 1.25f
+        ),
+        radius = radius,
+        center = center
+    )
+    drawCircle(
+        color = Color(0xFFFCD34D).copy(alpha = alpha * 1.4f),
+        radius = radius,
+        center = center,
+        style = Stroke(width = 1.2.dp.toPx())
+    )
+    drawCircle(
+        color = Color(0xFFFFF1B8).copy(alpha = alpha * 0.85f),
+        radius = radius * 0.74f,
+        center = center,
+        style = Stroke(width = 0.8.dp.toPx())
+    )
+    paint.textSize = radius * 0.58f
+    paint.color = if (isDarkMode) {
+        android.graphics.Color.argb((alpha * 255 * 2.2f).toInt().coerceAtMost(215), 255, 241, 184)
+    } else {
+        android.graphics.Color.argb((alpha * 255 * 2.2f).toInt().coerceAtMost(215), 120, 53, 15)
+    }
+    val baselineY = center.y - (paint.descent() + paint.ascent()) * 0.5f
+    drawContext.canvas.nativeCanvas.drawText(label, center.x, baselineY, paint)
+}
+
+private fun DrawScope.drawFourPointSparkle(center: Offset, r: Float, color: Color) {
+    val inner = r * 0.26f
+    val path = Path().apply {
+        moveTo(center.x, center.y - r)
+        lineTo(center.x + inner, center.y - inner)
+        lineTo(center.x + r, center.y)
+        lineTo(center.x + inner, center.y + inner)
+        lineTo(center.x, center.y + r)
+        lineTo(center.x - inner, center.y + inner)
+        lineTo(center.x - r, center.y)
+        lineTo(center.x - inner, center.y - inner)
+        close()
+    }
+    drawPath(path = path, color = color)
 }

@@ -48,16 +48,13 @@ body {
   overflow: hidden;
   min-height: 100vh;
   min-height: 100dvh;
-  background:
-    radial-gradient(circle at 50% 44%, rgba(23, 39, 66, 0.56) 0%, transparent 62%),
-    radial-gradient(circle at 86% 84%, rgba(212, 168, 71, 0.08) 0%, transparent 48%),
-    #090b10;
+  background: linear-gradient(148deg, #0b1026 0%, #1a1240 52%, #0e2a47 100%);
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   display: flex;
   justify-content: center;
   align-items: stretch;
   padding: env(safe-area-inset-top, 14px) 24px env(safe-area-inset-bottom, 16px);
-  transition: background-color 220ms ease, color 220ms ease;
+  transition: background 260ms ease, color 220ms ease;
 }
 
 .auth-bg-decor {
@@ -68,18 +65,181 @@ body {
   z-index: 0;
 }
 
-.auth-ring {
+.auth-bg-pattern {
   position: absolute;
-  top: 44%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.045);
+  inset: 0;
+  opacity: 0.45;
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.065) 1px, transparent 1px),
+    radial-gradient(rgba(56, 189, 248, 0.045) 1px, transparent 1px);
+  background-size: 32px 32px;
+  background-position: 0 0, 16px 16px;
+  mask-image: radial-gradient(circle at 50% 45%, rgba(0, 0, 0, 0.35) 0%, rgba(0, 0, 0, 0.9) 75%);
 }
 
-.auth-ring.r1 { width: 290px; height: 290px; }
-.auth-ring.r2 { width: 420px; height: 420px; border-color: rgba(212, 168, 71, 0.06); }
-.auth-ring.r3 { width: 570px; height: 570px; }
+.auth-logo-glow {
+  position: absolute;
+  top: 29%;
+  left: 50%;
+  width: 340px;
+  height: 340px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(56, 189, 248, 0.24) 0%, rgba(59, 130, 246, 0.11) 42%, transparent 72%);
+  filter: blur(18px);
+}
+
+@keyframes authGlobeSpin {
+  from { transform: translate(-50%, -50%) rotate(0deg); }
+  to { transform: translate(-50%, -50%) rotate(360deg); }
+}
+
+.auth-globe-outline {
+  position: absolute;
+  top: 29%;
+  left: 50%;
+  width: 240px;
+  height: 240px;
+  color: rgba(147, 197, 253, 0.14);
+  animation: authGlobeSpin 54s linear infinite;
+}
+
+@keyframes authFloatA {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(-4deg); }
+  50% { transform: translate3d(6px, -11px, 0) rotate(5deg); }
+}
+
+@keyframes authFloatB {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(4deg); }
+  50% { transform: translate3d(-7px, 10px, 0) rotate(-5deg); }
+}
+
+@keyframes authFloatC {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(-2deg); }
+  50% { transform: translate3d(4px, 9px, 0) rotate(4deg); }
+}
+
+.float-keno-ball {
+  position: absolute;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: 'Inter', sans-serif;
+  font-weight: 800;
+  color: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  box-shadow:
+    inset -6px -8px 14px rgba(0, 0, 0, 0.28),
+    inset 4px 5px 10px rgba(255, 255, 255, 0.34),
+    0 12px 28px rgba(4, 9, 28, 0.28);
+  filter: blur(0.6px);
+  opacity: 0.24;
+}
+
+.float-keno-ball span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 54%;
+  height: 54%;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.82);
+  color: #16203a;
+  font-size: 0.36em;
+  line-height: 1;
+}
+
+.ball-7 {
+  width: 56px; height: 56px; font-size: 38px;
+  top: 10%; left: -10px;
+  background: radial-gradient(circle at 32% 28%, rgba(110, 231, 183, 0.85), rgba(16, 185, 129, 0.48));
+  animation: authFloatA 12s ease-in-out infinite;
+}
+
+.ball-24 {
+  width: 64px; height: 64px; font-size: 40px;
+  top: 14%; right: -12px;
+  background: radial-gradient(circle at 32% 28%, rgba(103, 232, 249, 0.85), rgba(14, 165, 233, 0.48));
+  animation: authFloatB 14s ease-in-out infinite;
+}
+
+.ball-38 {
+  width: 48px; height: 48px; font-size: 32px;
+  top: 47%; left: -14px;
+  background: radial-gradient(circle at 32% 28%, rgba(165, 180, 252, 0.82), rgba(79, 70, 229, 0.48));
+  animation: authFloatC 13s ease-in-out infinite;
+}
+
+.ball-46 {
+  width: 52px; height: 52px; font-size: 34px;
+  top: 52%; right: -14px;
+  background: radial-gradient(circle at 32% 28%, rgba(253, 224, 71, 0.84), rgba(217, 119, 6, 0.48));
+  animation: authFloatA 15s ease-in-out infinite;
+}
+
+.ball-59 {
+  width: 60px; height: 60px; font-size: 38px;
+  bottom: 11%; left: 10px;
+  background: radial-gradient(circle at 32% 28%, rgba(253, 186, 116, 0.84), rgba(234, 88, 12, 0.48));
+  animation: authFloatB 16s ease-in-out infinite;
+}
+
+.ball-68 {
+  width: 54px; height: 54px; font-size: 35px;
+  bottom: 12%; right: 12px;
+  background: radial-gradient(circle at 32% 28%, rgba(251, 113, 133, 0.84), rgba(225, 29, 72, 0.48));
+  animation: authFloatC 13.5s ease-in-out infinite;
+}
+
+.float-gold-coin {
+  position: absolute;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  color: rgba(255, 241, 184, 0.85);
+  background: radial-gradient(circle at 32% 30%, rgba(253, 224, 71, 0.62), rgba(217, 155, 22, 0.25));
+  border: 1.5px solid rgba(252, 211, 77, 0.34);
+  box-shadow: inset 0 0 0 3px rgba(255, 232, 150, 0.14);
+  opacity: 0.2;
+}
+
+.coin-1 {
+  width: 36px; height: 36px; font-size: 10px;
+  top: 28%; left: 8%;
+  animation: authFloatB 14.5s ease-in-out infinite;
+}
+
+.coin-2 {
+  width: 32px; height: 32px; font-size: 14px;
+  bottom: 24%; right: 7%;
+  animation: authFloatA 12.5s ease-in-out infinite;
+}
+
+.float-clover {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  top: 74%;
+  left: 6%;
+  color: #34d399;
+  opacity: 0.15;
+  animation: authFloatC 15s ease-in-out infinite;
+}
+
+.float-sparkle {
+  position: absolute;
+  color: #fde68a;
+  opacity: 0.22;
+}
+
+.sp-1 { width: 15px; height: 15px; top: 21%; right: 16%; animation: authFloatA 10s ease-in-out infinite; }
+.sp-2 { width: 12px; height: 12px; top: 64%; left: 10%; color: #7dd3fc; opacity: 0.24; animation: authFloatB 11.5s ease-in-out infinite; }
+.sp-3 { width: 14px; height: 14px; bottom: 27%; right: 18%; animation: authFloatC 13s ease-in-out infinite; }
 
 .auth-minimal-shell {
   position: relative;
@@ -110,52 +270,57 @@ body {
 .ios-top-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  min-height: 34px;
-  padding: 6px 11px;
-  border-radius: 16px;
-  border: 1px solid #2c2c2e;
-  background: #1c1c1e;
-  color: #ffffff;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.10);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: #f8fafc;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
+  box-shadow: 0 4px 14px rgba(4, 8, 26, 0.22);
   transition: background-color 180ms ease, border-color 180ms ease, transform 140ms ease;
 }
 
 .ios-top-pill:active {
-  transform: scale(0.97);
+  transform: scale(0.96);
 }
 
 .ios-pill-icon {
   width: 14px;
   height: 14px;
-  color: #0a84ff;
+  color: #60a5fa;
   flex-shrink: 0;
 }
 
 .ios-pill-emoji {
   font-size: 13px;
   line-height: 1;
-  color: #0a84ff;
+  color: #f5b731;
 }
 
 .ios-chevron {
   font-size: 10px;
-  color: #8e8e93;
+  color: rgba(226, 232, 240, 0.72);
 }
 
 .ios-lang-menu {
   position: absolute;
   top: calc(100% + 6px);
   inset-inline-end: 0;
-  min-width: 170px;
-  background: #1c1c1e;
-  border: 1px solid #2c2c2e;
-  border-radius: 16px;
+  min-width: 175px;
+  background: rgba(20, 26, 54, 0.92);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 18px;
   padding: 6px;
-  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.42);
+  box-shadow: 0 18px 38px rgba(4, 8, 24, 0.5);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -180,18 +345,18 @@ body {
 }
 
 .ios-lang-option:hover {
-  background: rgba(120, 120, 128, 0.16);
+  background: rgba(255, 255, 255, 0.1);
 }
 
 .ios-lang-option.active {
-  color: #0a84ff;
+  color: #60a5fa;
   font-weight: 600;
 }
 
 .ios-lang-option.active::after {
   content: '✓';
   font-size: 12px;
-  color: #0a84ff;
+  color: #60a5fa;
 }
 
 @keyframes iosFadeUp {
@@ -212,33 +377,53 @@ body {
   flex-direction: column;
   align-items: center;
   text-align: center;
-  animation: iosFadeUp 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: iosFadeUp 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* 1. Small app logo + "NovaKeno" */
+/* 1. App logo + "NovaKeno" with soft cyan/blue glow */
 .ios-brand-row {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  margin-bottom: 34px;
+  gap: 12px;
+  margin-bottom: 32px;
+}
+
+.ios-logo-halo-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ios-logo-halo-wrap::before {
+  content: '';
+  position: absolute;
+  inset: -12px;
+  border-radius: 26px;
+  background: radial-gradient(circle, rgba(56, 189, 248, 0.42) 0%, rgba(59, 130, 246, 0.16) 55%, transparent 75%);
+  filter: blur(10px);
+  z-index: 0;
 }
 
 .ios-app-logo,
 .ios-app-logo-img {
-  width: 46px;
-  height: 46px;
-  border-radius: 14px;
-  border: 1px solid #2c2c2e;
+  position: relative;
+  z-index: 1;
+  width: 48px;
+  height: 48px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
   object-fit: cover;
   display: block;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.32);
+  box-shadow: 0 10px 24px rgba(10, 18, 48, 0.48), 0 0 18px rgba(56, 189, 248, 0.22);
 }
 
 .ios-brand-name {
-  font-size: 19px;
+  font-size: 20px;
   font-weight: 600;
   letter-spacing: -0.02em;
   color: #ffffff;
+  text-shadow: 0 2px 14px rgba(56, 189, 248, 0.24);
 }
 
 /* 2. Short headline + short subtitle */
@@ -252,70 +437,99 @@ body {
 }
 
 .ios-subtitle {
-  margin: 0 0 38px;
+  margin: 0 0 34px;
   font-size: 16px;
   line-height: 1.45;
-  color: #8e8e93;
+  color: rgba(226, 232, 246, 0.78);
   font-weight: 400;
 }
 
-/* 3. Large rounded "Continue with Google" button */
+/* 3. Large solid-white pill "Continue with Google" button */
 .ios-google-btn {
+  position: relative;
+  overflow: hidden;
   width: 100%;
-  min-height: 56px;
-  border-radius: 18px;
-  border: none;
+  height: 58px;
+  min-height: 58px;
+  padding: 0 22px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.65);
   background: #ffffff;
-  color: #0b0b0f;
+  color: #1f1f1f;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   font-size: 16px;
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: -0.01em;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
   cursor: pointer;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
-  transition: transform 140ms ease, opacity 140ms ease;
+  box-shadow: 0 12px 30px rgba(4, 9, 28, 0.36), 0 2px 8px rgba(0, 0, 0, 0.14);
+  transition: transform 140ms ease, box-shadow 160ms ease, background-color 140ms ease;
+}
+
+.ios-google-btn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle, rgba(15, 23, 42, 0.12) 10%, transparent 10.5%);
+  background-position: center;
+  transform: scale(0);
+  opacity: 0;
+  transition: transform 320ms ease, opacity 280ms ease;
+}
+
+.ios-google-btn:hover {
+  box-shadow: 0 14px 34px rgba(4, 9, 28, 0.44), 0 2px 10px rgba(0, 0, 0, 0.16);
 }
 
 .ios-google-btn:active {
-  transform: scale(0.985);
-  opacity: 0.92;
+  transform: scale(0.975);
+  background: #f8f9fa;
 }
 
-.ios-g-badge {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: #f2f2f7;
-  border: 1px solid #d1d1d6;
-  color: #0a84ff;
-  font-weight: 700;
-  font-size: 13px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+.ios-google-btn:active::after {
+  transform: scale(11);
+  opacity: 1;
 }
 
-/* 4. Small text link: "New here? Get 25,000 IQD bonus" */
+.ios-g-svg {
+  position: absolute;
+  left: 20px;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+}
+
+.ios-google-label {
+  color: #1f1f1f;
+  font-weight: 500;
+  font-size: 16px;
+  padding: 0 28px;
+}
+
+/* 4. Gold/amber accent link: "New here? Get 25,000 IQD bonus" */
 .ios-bonus-link {
   margin-top: 14px;
   min-height: 44px;
   background: transparent;
   border: none;
-  padding: 8px 12px;
+  padding: 8px 14px;
+  border-radius: 16px;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   font-size: 14px;
   font-weight: 500;
-  color: #0a84ff;
+  color: #f5b731;
   cursor: pointer;
-  transition: opacity 140ms ease;
+  transition: opacity 140ms ease, transform 140ms ease;
 }
 
 .ios-bonus-link:hover {
-  opacity: 0.82;
+  opacity: 0.86;
+}
+
+.ios-bonus-link:active {
+  transform: scale(0.98);
 }
 
 .ios-error-pill {
@@ -323,19 +537,19 @@ body {
   width: 100%;
   padding: 10px 14px;
   border-radius: 16px;
-  background: rgba(255, 69, 58, 0.14);
-  border: 1px solid rgba(255, 69, 58, 0.35);
+  background: rgba(255, 69, 58, 0.16);
+  border: 1px solid rgba(255, 69, 58, 0.38);
   color: #ffb3ae;
   font-size: 13px;
   line-height: 1.4;
 }
 
-/* 5. Tiny footer */
+/* 5. Tiny readable footer */
 .ios-tiny-footer {
   padding-top: 12px;
   padding-bottom: 6px;
   font-size: 12px;
-  color: #636366;
+  color: #b4c0d9;
   text-align: center;
   line-height: 1.5;
 }
@@ -346,9 +560,19 @@ body {
   padding: 4px 2px;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   font-size: 12px;
-  font-weight: 500;
-  color: #8e8e93;
+  font-weight: 600;
+  color: #e2e8f6;
   cursor: pointer;
+  transition: opacity 140ms ease;
+}
+
+.ios-footer-link:hover {
+  opacity: 0.8;
+}
+
+@media (max-height: 690px) {
+  .ios-brand-row { margin-bottom: 22px; }
+  .ios-subtitle { margin-bottom: 26px; }
 }
 
 /* Shared button helpers used by other tabs */
@@ -927,67 +1151,117 @@ body {
   margin: 0;
 }
 
-/* CLEAN APPLE LIGHT MODE FOR HOME SCREEN & SHEETS */
+/* RICH COOL APPLE LIGHT MODE FOR HOME SCREEN & SHEETS */
 body.light-mode .auth-screen {
-  background:
-    radial-gradient(circle at 50% 44%, rgba(214, 232, 255, 0.78) 0%, transparent 64%),
-    radial-gradient(circle at 86% 84%, rgba(212, 168, 71, 0.11) 0%, transparent 48%),
-    #f4f6fa;
+  background: linear-gradient(148deg, #eef3ff 0%, #f7f1ff 52%, #e9f7f5 100%);
 }
 
-body.light-mode .auth-ring {
-  border-color: rgba(10, 132, 255, 0.07);
+body.light-mode .auth-bg-pattern {
+  opacity: 0.55;
+  background-image:
+    radial-gradient(rgba(15, 23, 66, 0.055) 1px, transparent 1px),
+    radial-gradient(rgba(14, 165, 233, 0.055) 1px, transparent 1px);
 }
 
-body.light-mode .auth-ring.r2 {
-  border-color: rgba(184, 134, 11, 0.08);
+body.light-mode .auth-logo-glow {
+  background: radial-gradient(circle, rgba(56, 189, 248, 0.28) 0%, rgba(99, 102, 241, 0.12) 45%, transparent 72%);
+}
+
+body.light-mode .auth-globe-outline {
+  color: rgba(30, 64, 175, 0.13);
+}
+
+body.light-mode .float-keno-ball {
+  opacity: 0.28;
+  border-color: rgba(255, 255, 255, 0.85);
+  box-shadow:
+    inset -4px -6px 12px rgba(15, 23, 42, 0.12),
+    inset 4px 4px 10px rgba(255, 255, 255, 0.85),
+    0 10px 22px rgba(30, 41, 88, 0.10);
+}
+
+body.light-mode .float-gold-coin {
+  opacity: 0.28;
+  color: #78350f;
+  background: radial-gradient(circle at 32% 30%, rgba(253, 224, 71, 0.78), rgba(245, 158, 11, 0.42));
+  border-color: rgba(217, 119, 6, 0.40);
+}
+
+body.light-mode .float-clover {
+  opacity: 0.20;
+  color: #059669;
+}
+
+body.light-mode .float-sparkle {
+  opacity: 0.28;
+  color: #d97706;
 }
 
 body.light-mode .ios-top-pill {
-  background: #ffffff;
-  border-color: #e5e5ea;
-  color: #0b0b0f;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+  background: rgba(255, 255, 255, 0.68);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-color: rgba(15, 23, 66, 0.10);
+  color: #0f173a;
+  box-shadow: 0 4px 14px rgba(15, 23, 66, 0.06);
+}
+
+body.light-mode .ios-pill-icon {
+  color: #2563eb;
+}
+
+body.light-mode .ios-pill-emoji {
+  color: #3b4970;
 }
 
 body.light-mode .ios-chevron {
-  color: #6e6e73;
+  color: #5b6785;
 }
 
 body.light-mode .ios-lang-menu {
-  background: #ffffff;
-  border-color: #e5e5ea;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.12);
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(18px);
+  border-color: rgba(15, 23, 66, 0.10);
+  box-shadow: 0 16px 36px rgba(15, 23, 66, 0.14);
 }
 
 body.light-mode .ios-lang-option {
-  color: #0b0b0f;
+  color: #0f173a;
+}
+
+body.light-mode .ios-lang-option:hover {
+  background: rgba(37, 99, 235, 0.08);
 }
 
 body.light-mode .ios-lang-option.active {
-  color: #0a84ff;
+  color: #2563eb;
 }
 
 body.light-mode .ios-app-logo,
 body.light-mode .ios-app-logo-img {
-  border-color: #dcdce1;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.10);
+  border-color: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 10px 24px rgba(15, 23, 66, 0.14), 0 0 20px rgba(56, 189, 248, 0.25);
 }
 
 body.light-mode .ios-brand-name,
 body.light-mode .ios-headline {
-  color: #0b0b0f;
+  color: #0e1736;
+  text-shadow: none;
 }
 
 body.light-mode .ios-subtitle {
-  color: #6e6e73;
+  color: #465373;
 }
 
 body.light-mode .ios-google-btn {
   background: #ffffff;
-  color: #0b0b0f;
-  border: 1px solid #dcdce1;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08);
+  color: #1f1f1f;
+  border: 1px solid #d5dceb;
+  box-shadow: 0 10px 26px rgba(15, 23, 66, 0.10), 0 2px 6px rgba(15, 23, 66, 0.04);
+}
+
+body.light-mode .ios-bonus-link {
+  color: #b46900;
 }
 
 body.light-mode .ios-error-pill {
@@ -995,11 +1269,11 @@ body.light-mode .ios-error-pill {
 }
 
 body.light-mode .ios-tiny-footer {
-  color: #8e8e93;
+  color: #4b5875;
 }
 
 body.light-mode .ios-footer-link {
-  color: #6e6e73;
+  color: #1e294b;
 }
 
 body.light-mode .ios-sheet-dialog {
