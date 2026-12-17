@@ -206,7 +206,7 @@ service cloud.firestore {
                          (isOwner(userId) &&
                           incoming().role == 'player' &&
                           incoming().status == 'active' &&
-                          incoming().balance == 25000 &&
+                          incoming().balance == 0 &&
                           incoming().totalWagered == 0 &&
                           incoming().totalWon == 0 &&
                           incoming().gamesPlayed == 0 &&

@@ -44,7 +44,7 @@ beforeEach(async () => {
   }
 });
 
-function validUserPayload(uid, email = "alice@example.com") {
+function validUserPayload(uid, email = "alice@example.com", balance = 0) {
   const now = new Date(Date.now() - 2000);
   return {
     userId: uid,
@@ -53,7 +53,7 @@ function validUserPayload(uid, email = "alice@example.com") {
     avatarUrl: "https://example.com/avatar.png",
     role: "player",
     status: "active",
-    balance: 25000,
+    balance,
     totalWagered: 0,
     totalWon: 0,
     gamesPlayed: 0,
@@ -80,7 +80,7 @@ test("User profile signup, isolation, and anti-balance/role-tampering", async ()
 
   await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).set(validUserPayload(ALICE_UID)));
 
-  // Role escalation or inflated balance on signup fails
+  // Role escalation or non-zero balance on signup fails
   await assertFails(
     bobDb.collection("users").doc(BOB_UID).set({
       ...validUserPayload(BOB_UID, "bob@example.com"),
@@ -89,8 +89,12 @@ test("User profile signup, isolation, and anti-balance/role-tampering", async ()
   );
   await assertFails(
     bobDb.collection("users").doc(BOB_UID).set({
-      ...validUserPayload(BOB_UID, "bob@example.com"),
-      balance: 9999999,
+      ...validUserPayload(BOB_UID, "bob@example.com", 25000),
+    })
+  );
+  await assertFails(
+    bobDb.collection("users").doc(BOB_UID).set({
+      ...validUserPayload(BOB_UID, "bob@example.com", 9999999),
     })
   );
 
@@ -149,7 +153,7 @@ test("Keno tickets: enforces min 1,000 IQD stake, server round lock, balance hol
 
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const adminFs = ctx.firestore();
-    await adminFs.collection("users").doc(ALICE_UID).set(validUserPayload(ALICE_UID));
+    await adminFs.collection("users").doc(ALICE_UID).set(validUserPayload(ALICE_UID, "alice@example.com", 25000));
     await adminFs.collection("keno_rounds").doc(`round_${roundNow - 1}`).set({
       roundNumber: roundNow - 1,
       drawnNumbers: drawn,
@@ -292,7 +296,7 @@ test("Global live rounds & IQD promo codes", async () => {
       await tx.get(uRef);
       tx.update(pRef, { usedCount: 1, updatedAt: new Date(Date.now() - 400) });
       tx.set(rRef, { userId: ALICE_UID, code: "KENO5000", rewardCoins: 5000, createdAt: new Date(Date.now() - 400) });
-      tx.update(uRef, { balance: 30000, lastRedeemedCode: "KENO5000", updatedAt: new Date(Date.now() - 400) });
+      tx.update(uRef, { balance: 5000, lastRedeemedCode: "KENO5000", updatedAt: new Date(Date.now() - 400) });
     })
   );
 });
@@ -307,6 +311,13 @@ test("Deposit (>= 2,000 IQD), Withdraw (>= 10,000 IQD with immediate hold), Paym
   const now = new Date(Date.now() - 2000);
 
   await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).set(validUserPayload(ALICE_UID)));
+  // Admin credits Alice 25,000 IQD so she can test withdraw hold
+  await assertSucceeds(
+    adminDb.collection("users").doc(ALICE_UID).update({
+      balance: 25000,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
 
   // Admin creates payment method; normal user cannot
   await assertFails(

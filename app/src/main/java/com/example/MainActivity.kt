@@ -226,6 +226,7 @@ private fun AuthenticatedNovaShell(
     val arenaState by viewModel.arenaState.collectAsStateWithLifecycle()
     val activeRoundTicketsSorted by viewModel.activeRoundTicketsSorted.collectAsStateWithLifecycle()
     val walletRequestsState by viewModel.walletRequestsState.collectAsStateWithLifecycle()
+    val paymentMethods by viewModel.paymentMethodsState.collectAsStateWithLifecycle()
     val adminUsersState by viewModel.adminUsersState.collectAsStateWithLifecycle()
     val adminPromoCodesState by viewModel.adminPromoCodesState.collectAsStateWithLifecycle()
     val adminWalletRequestsState by viewModel.adminWalletRequestsState.collectAsStateWithLifecycle()
@@ -299,6 +300,7 @@ private fun AuthenticatedNovaShell(
                         ticketsState = ticketsState,
                         roundsState = roundsState,
                         walletRequestsState = walletRequestsState,
+                        paymentMethods = paymentMethods,
                         gameConfig = gameConfig,
                         arenaState = arenaState,
                         activeRoundTicketsSorted = activeRoundTicketsSorted,
@@ -355,6 +357,7 @@ private fun AuthenticatedNovaShell(
                         ticketsState = ticketsState,
                         roundsState = roundsState,
                         walletRequestsState = walletRequestsState,
+                        paymentMethods = paymentMethods,
                         gameConfig = gameConfig,
                         arenaState = arenaState,
                         activeRoundTicketsSorted = activeRoundTicketsSorted,
@@ -383,6 +386,7 @@ private fun TabContent(
     ticketsState: com.example.model.UiState<List<com.example.model.KenoTicket>>,
     roundsState: com.example.model.UiState<List<com.example.model.KenoRound>>,
     walletRequestsState: com.example.model.UiState<List<com.example.model.WalletRequest>>,
+    paymentMethods: List<com.example.model.PaymentMethod>,
     gameConfig: com.example.model.GameConfig,
     arenaState: com.example.viewmodel.ArenaUiState,
     activeRoundTicketsSorted: List<com.example.model.LiveTicketLuck>,
@@ -431,6 +435,7 @@ private fun TabContent(
             profileState = profileState,
             ticketsState = ticketsState,
             walletRequestsState = walletRequestsState,
+            paymentMethods = paymentMethods,
             isAdmin = isAdmin,
             onSubmitDeposit = viewModel::submitDepositRequest,
             onSubmitWithdraw = viewModel::submitWithdrawRequest,

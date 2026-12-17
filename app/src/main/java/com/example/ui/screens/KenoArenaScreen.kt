@@ -172,7 +172,7 @@ fun KenoArenaScreen(
                         color = Color(0xFF8C94A4)
                     )
                     Text(
-                        text = formatIqd(profile?.balance ?: 25000L),
+                        text = formatIqd(profile?.balance ?: 0L),
                         fontFamily = JetBrainsMonoFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,

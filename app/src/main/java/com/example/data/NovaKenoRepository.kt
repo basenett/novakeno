@@ -5,10 +5,10 @@ import com.example.model.GameConfig
 import com.example.model.KenoPayoutEngine
 import com.example.model.KenoRound
 import com.example.model.KenoTicket
+import com.example.model.PaymentMethod
 import com.example.model.PromoCode
 import com.example.model.StagedTicketDraft
 import com.example.model.UserProfile
-import com.example.model.WalletMethod
 import com.example.model.WalletRequest
 import com.example.model.WalletRequestType
 import com.google.firebase.Firebase
@@ -67,7 +67,7 @@ class NovaKenoRepository(
                     "email" to cleanEmail,
                     "role" to "player",
                     "status" to "active",
-                    "balance" to 25000L,
+                    "balance" to 0L,
                     "totalWagered" to 0L,
                     "totalWon" to 0L,
                     "gamesPlayed" to 0L,
@@ -712,10 +712,29 @@ class NovaKenoRepository(
         )
     }
 
+    fun observePaymentMethods(): Flow<List<PaymentMethod>> = flow {
+        val uid = requireUserId()
+        val path = "payment_methods"
+        emitAll(
+            db.collection(path)
+                .orderBy("createdAt", Query.Direction.ASCENDING)
+                .limit(40)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(PaymentMethod::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    logStreamErrorIfActive(error, OperationType.LIST, path, uid)
+                    emit(emptyList())
+                }
+        )
+    }
+
     suspend fun submitDepositRequest(
         uid: String,
         profile: UserProfile,
-        method: WalletMethod,
+        methodId: String?,
+        methodName: String,
         amount: Long,
         accountNumber: String,
         note: String
@@ -724,30 +743,35 @@ class NovaKenoRepository(
         return try {
             val activeUid = requireUserId()
             check(activeUid == uid) { "Authenticated user mismatch." }
-            require(amount in KenoPayoutEngine.MIN_WALLET_IQD..KenoPayoutEngine.MAX_WALLET_IQD) {
-                "Deposit amount must be 5,000 – 5,000,000 IQD."
+            require(amount in 2000L..KenoPayoutEngine.MAX_WALLET_IQD) {
+                "Deposit amount must be 2,000 – 5,000,000 IQD."
             }
-            val cleanAccount = accountNumber.trim().take(40)
+            val cleanMethod = methodName.trim().take(60)
+            require(cleanMethod.isNotEmpty()) { "Select a payment method." }
+            val cleanAccount = accountNumber.trim().take(80)
             require(cleanAccount.length >= 4) { "Enter a valid sender phone / wallet number (min 4 characters)." }
-            val cleanNote = note.trim().take(120)
+            val cleanNote = note.trim().take(240)
             val cleanName = profile.displayName.trim().ifBlank { "Nova Player" }.take(60)
             val cleanEmail = profile.email.trim().take(120)
 
-            db.collection(path).document().set(
-                mapOf(
-                    "userId" to uid,
-                    "userName" to cleanName,
-                    "userEmail" to cleanEmail,
-                    "type" to WalletRequestType.DEPOSIT.id,
-                    "method" to method.id,
-                    "amount" to amount,
-                    "accountNumber" to cleanAccount,
-                    "note" to cleanNote,
-                    "status" to "PENDING",
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            val docPayload = mutableMapOf<String, Any>(
+                "userId" to uid,
+                "userName" to cleanName,
+                "userEmail" to cleanEmail,
+                "type" to WalletRequestType.DEPOSIT.id,
+                "method" to cleanMethod,
+                "amount" to amount,
+                "accountNumber" to cleanAccount,
+                "note" to cleanNote,
+                "status" to "PENDING",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (!methodId.isNullOrBlank()) {
+                docPayload["methodId"] = methodId.take(128)
+            }
+
+            db.collection(path).document().set(docPayload).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -760,7 +784,8 @@ class NovaKenoRepository(
     suspend fun submitWithdrawRequest(
         uid: String,
         profile: UserProfile,
-        method: WalletMethod,
+        methodId: String?,
+        methodName: String,
         amount: Long,
         accountNumber: String,
         note: String
@@ -769,12 +794,14 @@ class NovaKenoRepository(
         return try {
             val activeUid = requireUserId()
             check(activeUid == uid) { "Authenticated user mismatch." }
-            require(amount in KenoPayoutEngine.MIN_WALLET_IQD..KenoPayoutEngine.MAX_WALLET_IQD) {
-                "Withdraw amount must be 5,000 – 5,000,000 IQD."
+            require(amount in 10000L..KenoPayoutEngine.MAX_WALLET_IQD) {
+                "Withdraw amount must be 10,000 – 5,000,000 IQD."
             }
-            val cleanAccount = accountNumber.trim().take(40)
+            val cleanMethod = methodName.trim().take(60)
+            require(cleanMethod.isNotEmpty()) { "Select a payout method." }
+            val cleanAccount = accountNumber.trim().take(80)
             require(cleanAccount.length >= 4) { "Enter a valid recipient phone / wallet number (min 4 characters)." }
-            val cleanNote = note.trim().take(120)
+            val cleanNote = note.trim().take(240)
             val cleanName = profile.displayName.trim().ifBlank { "Nova Player" }.take(60)
             val cleanEmail = profile.email.trim().take(120)
 
@@ -794,22 +821,23 @@ class NovaKenoRepository(
                 )
 
                 val reqRef = db.collection(path).document()
-                tx.set(
-                    reqRef,
-                    mapOf(
-                        "userId" to uid,
-                        "userName" to cleanName,
-                        "userEmail" to cleanEmail,
-                        "type" to WalletRequestType.WITHDRAW.id,
-                        "method" to method.id,
-                        "amount" to amount,
-                        "accountNumber" to cleanAccount,
-                        "note" to cleanNote,
-                        "status" to "PENDING",
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
+                val docPayload = mutableMapOf<String, Any>(
+                    "userId" to uid,
+                    "userName" to cleanName,
+                    "userEmail" to cleanEmail,
+                    "type" to WalletRequestType.WITHDRAW.id,
+                    "method" to cleanMethod,
+                    "amount" to amount,
+                    "accountNumber" to cleanAccount,
+                    "note" to cleanNote,
+                    "status" to "PENDING",
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
                 )
+                if (!methodId.isNullOrBlank()) {
+                    docPayload["methodId"] = methodId.take(128)
+                }
+                tx.set(reqRef, docPayload)
             }.await()
             Result.success(Unit)
         } catch (e: CancellationException) {

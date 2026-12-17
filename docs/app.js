@@ -209,12 +209,12 @@ const I18N = {
     headlineHtml: 'Live Keno.<br />Every 3 minutes.',
     subtitle: 'Pick your numbers and play live IQD draws.',
     continueGoogle: 'Continue with Google',
-    newHereBonus: 'New here? Get 25,000 IQD bonus',
+    newHereBonus: 'New here? Create account & apply promo',
     footerPrefix: '18+ · Play responsibly · ',
     terms: 'Terms',
     privacy: 'Privacy',
-    bonusTitle: 'Claim 25,000 IQD Bonus',
-    bonusCopy: 'New accounts receive 25,000 IQD automatically upon Google Sign-In.',
+    bonusTitle: 'Create Account',
+    bonusCopy: 'New accounts start with 0 IQD. Enter an optional nickname or promo code before continuing.',
     nicknamePlaceholder: 'Nickname (Optional)',
     promoPlaceholder: 'Promo Code (Optional)',
     termsTitle: 'Terms & Conditions',
@@ -395,12 +395,12 @@ const I18N = {
     headlineHtml: 'کینۆی ڕاستەوخۆ.<br />هەر ٣ خولەک جارێک.',
     subtitle: 'ژمارەکانت هەڵبژێرە و یاری ڕاکێشانی ڕاستەوخۆی دینار بکە.',
     continueGoogle: 'بەردەوامبە لەگەڵ گووگڵ',
-    newHereBonus: 'نوێیت لێرە؟ بۆنەسی ٢٥,٠٠٠ دینار وەربگرە',
+    newHereBonus: 'نوێیت؟ هەژمار دروست بکە یان پرۆمۆ کۆد بەکاربهێنە',
     footerPrefix: '١٨+ · بەرپرسانە یاری بکە · ',
     terms: 'مەرجەکان',
     privacy: 'نهێنی',
-    bonusTitle: 'بۆنەسی ٢٥,٠٠٠ دینار وەربگرە',
-    bonusCopy: 'هەژمارە نوێیەکان لەگەڵ چوونەژوورەوە بە گووگڵ ڕاستەوخۆ ٢٥,٠٠٠ دینار وەردەگرن.',
+    bonusTitle: 'دروستکردنی هەژمار',
+    bonusCopy: 'هەژمارە نوێیەکان بە 0 دینار دەستپێدەکەن. دەتوانیت نازناو یان پرۆمۆ کۆد بنووسیت.',
     nicknamePlaceholder: 'نازناو (ئارەزوومەندانە)',
     promoPlaceholder: 'کۆدی پرۆمۆ (ئارەزوومەندانە)',
     termsTitle: 'مەرج و ڕێساکان',
@@ -581,12 +581,12 @@ const I18N = {
     headlineHtml: 'کینۆیا لایڤ.<br />هەر ٣ خولەکان.',
     subtitle: 'ژمارێن خو هەلبژێرە و یاریا دیناری ب شێوەیێ لایڤ بکە.',
     continueGoogle: 'دگەل گۆگڵ بەردەوام بە',
-    newHereBonus: 'تۆ ل ڤێرێ نوی ی؟ دیاریا ٢٥,٠٠٠ دینار وەربگرە',
+    newHereBonus: 'نویی؟ هەژمارێ دروست بکە یان پرۆمۆ کۆد بکاربینە',
     footerPrefix: '١٨+ · بەرپرسانە یاری بکە · ',
     terms: 'مەرج',
     privacy: 'نهێنی',
-    bonusTitle: 'دیاریا ٢٥,٠٠٠ دینار وەربگرە',
-    bonusCopy: 'هەژمارێن نوی دگەل چوونا ژوور ب گۆگڵ ئێکسەر ٢٥,٠٠٠ دیناران وەردگرن.',
+    bonusTitle: 'دروستکرنا هەژمارێ',
+    bonusCopy: 'هەژمارێن نوی ب 0 دیناران دەستپێدکەن. دشێی ناسناڤ یان پرۆمۆ کۆد بنڤیسی.',
     nicknamePlaceholder: 'نازناڤ (ب دڵێ تە)',
     promoPlaceholder: 'کۆدێ پرۆمۆ (ب دڵێ تە)',
     termsTitle: 'مەرج و یاسا',
@@ -767,12 +767,12 @@ const I18N = {
     headlineHtml: 'كينو مباشر.<br />كل ٣ دقائق.',
     subtitle: 'اختر أرقامك والعب سحوبات الدينار المباشرة.',
     continueGoogle: 'المتابعة باستخدام جوجل',
-    newHereBonus: 'جديد هنا؟ احصل على مكافأة ٢٥,٠٠٠ دينار',
+    newHereBonus: 'جديد هنا؟ أنشئ حساباً أو أدخل رمزاً ترويجياً',
     footerPrefix: '١٨+ · العب بمسؤولية · ',
     terms: 'الشروط',
     privacy: 'الخصوصية',
-    bonusTitle: 'احصل على مكافأة ٢٥,٠٠٠ دينار',
-    bonusCopy: 'تحصل الحسابات الجديدة على ٢٥,٠٠٠ دينار تلقائياً عند تسجيل الدخول عبر جوجل.',
+    bonusTitle: 'إنشاء حساب',
+    bonusCopy: 'تبدأ الحسابات الجديدة برصيد 0 دينار. يمكنك إدخال اسم مستعار أو رمز ترويجي اختياري.',
     nicknamePlaceholder: 'الاسم المستعار (اختياري)',
     promoPlaceholder: 'رمز الترويج (اختياري)',
     termsTitle: 'الشروط والأحكام',
@@ -1068,6 +1068,8 @@ function applyLanguage(lang) {
   setText('btn-redeem-promo', t.redeemBtn);
 
   // Dashboard & Deposit/Withdraw localization
+  setText('dash-hero-bal-label', t.dashBalance);
+  setText('dash-live-keno-text', t.navArena);
   setText('dash-nav-overview', t.dashOverview);
   setText('dash-nav-deposit', t.dashDeposit);
   setText('dash-nav-withdraw', t.dashWithdraw);
@@ -1088,9 +1090,6 @@ function applyLanguage(lang) {
   setText('deposit-bal-label', t.depositBalLabel);
   setText('deposit-amt-label', t.depositAmtLabel);
   setText('deposit-acct-label', t.depositAcctLabel);
-  setText('deposit-note-label', t.depositNoteLabel);
-  const depNoteInp = document.getElementById('deposit-note-input');
-  if (depNoteInp) depNoteInp.placeholder = t.depositNotePlaceholder;
   setText('btn-submit-deposit', t.depositSubmitBtn);
   setText('deposit-history-title', t.depositHistoryTitle);
   setText('btn-deposit-back', t.backBtn);
@@ -1457,7 +1456,7 @@ async function ensureUserProfile(user) {
         email: cleanEmail,
         role: 'player', // Required by firestore.rules on initial create!
         status: 'active',
-        balance: 25000,
+        balance: 0,
         totalWagered: 0,
         totalWon: 0,
         gamesPlayed: 0,
@@ -1468,7 +1467,7 @@ async function ensureUserProfile(user) {
       };
       if (user.photoURL) payload.avatarUrl = String(user.photoURL).slice(0, 500);
       await setDoc(ref, payload);
-      state.profile = { ...payload, balance: 25000 };
+      state.profile = { ...payload, balance: 0 };
     } else {
       state.profile = snap.data();
       if (state.profile.status === 'banned' || state.profile.status === 'suspended') {
@@ -2051,11 +2050,11 @@ function renderMethodCardsHtml(methods, selectedId, attrName) {
     const letter = escapeHtml((m.name || 'P').charAt(0).toUpperCase());
     const logoHtml = m.logoDataUrl
       ? `<img src="${escapeHtml(m.logoDataUrl)}" alt="${escapeHtml(m.name)}" class="method-logo-img" />`
-      : `<span class="method-logo-fallback">${letter}</span>`;
+      : `<span class="method-logo-fallback notranslate" translate="no">${letter}</span>`;
     return `
-      <button type="button" class="method-card ${active}" ${attrName}="${escapeHtml(m.id)}">
+      <button type="button" class="method-card ${active} notranslate" translate="no" ${attrName}="${escapeHtml(m.id)}">
         ${logoHtml}
-        <span>${escapeHtml(m.name)}</span>
+        <span class="notranslate" translate="no">${escapeHtml(m.name)}</span>
       </button>
     `;
   }).join('');
@@ -2076,21 +2075,21 @@ function renderSelectedDepositMethodDetails() {
   const letter = escapeHtml((pm.name || 'P').charAt(0).toUpperCase());
   const logoHtml = pm.logoDataUrl
     ? `<img src="${escapeHtml(pm.logoDataUrl)}" alt="${escapeHtml(pm.name)}" class="method-logo-img" />`
-    : `<span class="method-logo-fallback">${letter}</span>`;
+    : `<span class="method-logo-fallback notranslate" translate="no">${letter}</span>`;
 
   box.innerHTML = `
     <div class="pm-detail-head">
       <div class="pm-detail-brand">
         ${logoHtml}
         <div>
-          <strong>${escapeHtml(pm.name)}</strong>
-          ${pm.accountHolderName ? `<div class="muted-small">${escapeHtml(pm.accountHolderName)}</div>` : ''}
+          <strong class="notranslate" translate="no">${escapeHtml(pm.name)}</strong>
+          ${pm.accountHolderName ? `<div class="muted-small notranslate" translate="no">${escapeHtml(pm.accountHolderName)}</div>` : ''}
         </div>
       </div>
       ${pm.qrDataUrl ? `<img src="${escapeHtml(pm.qrDataUrl)}" alt="Payment QR" class="upload-thumb" data-lightbox-src="${escapeHtml(pm.qrDataUrl)}" data-lightbox-cap="${escapeHtml(pm.name)} QR" />` : ''}
     </div>
     <div class="pm-account-box">
-      <strong class="mono">${escapeHtml(pm.accountNumber)}</strong>
+      <strong class="mono notranslate" translate="no">${escapeHtml(pm.accountNumber)}</strong>
       <button type="button" class="copy-mini-btn" id="btn-copy-pm-acct">${escapeHtml(tr.copyBtn || 'Copy')}</button>
     </div>
     ${pm.notes ? `<div class="muted-small">${escapeHtml(pm.notes)}</div>` : ''}
@@ -2154,10 +2153,8 @@ async function submitDepositRequest() {
   const btn = document.getElementById('btn-submit-deposit');
   const amt = Math.round(Number(document.getElementById('deposit-amount-input')?.value || 0));
   const amountSent = Math.round(Number(document.getElementById('deposit-sent-input')?.value || amt));
-  const transferRef = (document.getElementById('deposit-ref-input')?.value || '').trim().slice(0, 80);
   const senderName = (document.getElementById('deposit-sender-name-input')?.value || '').trim().slice(0, 80);
   const account = (document.getElementById('deposit-account-input')?.value || '').trim().slice(0, 80);
-  const note = (document.getElementById('deposit-note-input')?.value || '').trim().slice(0, 240);
   const pm = state.paymentMethods.find((m) => m.id === state.depositMethodId && m.depositEnabled !== false);
 
   const showFb = (msg, ok) => {
@@ -2177,10 +2174,6 @@ async function submitDepositRequest() {
   }
   if (amt < MIN_DEPOSIT_IQD || amt > MAX_WALLET_IQD) {
     showFb(tr.errDepositRange, false);
-    return;
-  }
-  if (transferRef.length < 2) {
-    showFb(tr.errTransferRefReq || 'Enter your transfer reference / receipt ID.', false);
     return;
   }
   if (account.length < 4) {
@@ -2204,21 +2197,21 @@ async function submitDepositRequest() {
       method: pm.name.slice(0, 60),
       amount: amt,
       amountSent: Math.max(0, Math.min(MAX_WALLET_IQD, amountSent || amt)),
-      transferReference: transferRef,
+      transferReference: null,
       senderAccountName: senderName || (state.profile.displayName || 'Nova Player').slice(0, 80),
       accountNumber: account,
       screenshotDataUrl: state.depositScreenshotDataUrl,
-      note,
+      note: '',
       adminNote: null,
       processedByUid: null,
       status: 'PENDING',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
     });
-    document.getElementById('deposit-ref-input').value = '';
-    document.getElementById('deposit-sender-name-input').value = '';
-    document.getElementById('deposit-account-input').value = '';
-    document.getElementById('deposit-note-input').value = '';
+    const senderNameEl = document.getElementById('deposit-sender-name-input');
+    if (senderNameEl) senderNameEl.value = '';
+    const acctEl = document.getElementById('deposit-account-input');
+    if (acctEl) acctEl.value = '';
     state.depositScreenshotDataUrl = '';
     const shotFile = document.getElementById('deposit-screenshot-file');
     if (shotFile) shotFile.value = '';
@@ -2644,6 +2637,44 @@ async function adjustAdminUserBalance(isAdd) {
   }
 }
 
+async function resetAllUsersBalanceToZero() {
+  if (!state.isAdmin || !state.user) return;
+  const targets = (state.adminUsers || []).filter((u) => u.role !== 'admin' && Number(u.balance || 0) > 0);
+  if (!targets.length) {
+    setBanner('All player balances are already 0 IQD.');
+    return;
+  }
+  if (!window.confirm(`Reset balance to 0 IQD for ${targets.length} player account(s)?`)) return;
+  let updated = 0;
+  try {
+    for (const u of targets) {
+      await runTransaction(db, async (tx) => {
+        const uRef = doc(db, 'users', u.userId);
+        const uSnap = await tx.get(uRef);
+        if (!uSnap.exists()) return;
+        const curBal = Number(uSnap.data().balance || 0);
+        if (curBal <= 0) return;
+        tx.update(uRef, { balance: 0, updatedAt: serverTimestamp() });
+        tx.set(doc(collection(db, 'balance_logs')), {
+          userId: u.userId,
+          userName: String(uSnap.data().displayName || 'Player').slice(0, 60),
+          delta: -curBal,
+          balanceBefore: curBal,
+          balanceAfter: 0,
+          note: 'Admin bulk reset to 0 IQD',
+          adminUid: state.user.uid,
+          adminEmail: String(state.profile?.email || state.user?.email || '').slice(0, 120),
+          createdAt: serverTimestamp()
+        });
+      });
+      updated++;
+    }
+    setBanner(`Reset ${updated} player balance(s) to 0 IQD.`);
+  } catch (err) {
+    setBanner(err?.message || 'Failed to reset balances');
+  }
+}
+
 async function toggleBanAdminUser(u) {
   if (!state.isAdmin || !u) return;
   if (u.userId === state.user.uid) {
@@ -3027,11 +3058,11 @@ function renderWalletReqCard(r) {
   return `
     <div class="ledger-card">
       <div class="card-header-row">
-        <strong>${escapeHtml(typeText)} • ${escapeHtml(r.method)}</strong>
+        <strong>${escapeHtml(typeText)} • <span class="notranslate" translate="no">${escapeHtml(r.method)}</span></strong>
         <span class="status-pill ${st}">${escapeHtml(statusLabel(r.status, tr))}</span>
       </div>
       <div class="card-header-row" style="margin-top:6px;">
-        <span class="muted-small">${escapeHtml(r.accountNumber)}${r.transferReference ? ` • Ref: ${escapeHtml(r.transferReference)}` : ''}${dt ? ` • ${escapeHtml(dt)}` : ''}</span>
+        <span class="muted-small"><span class="notranslate" translate="no">${escapeHtml(r.accountNumber)}</span>${r.transferReference ? ` • Ref: <span class="notranslate" translate="no">${escapeHtml(r.transferReference)}</span>` : ''}${dt ? ` • ${escapeHtml(dt)}` : ''}</span>
         <strong class="mono ${r.type === 'DEPOSIT' ? 'emerald-text' : 'gold-label'}">${sign}${formatIqd(r.amount)}</strong>
       </div>
       ${thumbSrc ? `
@@ -3077,6 +3108,8 @@ function renderDashboard() {
   if (!state.profile) return;
   const tr = I18N[currentLang] || I18N.en;
   const p = state.profile;
+  const topBalEl = document.getElementById('dash-top-balance');
+  if (topBalEl) topBalEl.textContent = formatIqd(p.balance);
   document.getElementById('dash-name').textContent = p.displayName || 'Nova Player';
   document.getElementById('dash-email').textContent = p.email || '';
   document.getElementById('dash-role-badge').textContent = state.isAdmin ? tr.roleAdminPro : tr.roleProPlayer;
@@ -3169,8 +3202,8 @@ function renderAdminWalletRequests() {
           <span class="status-pill ${st}">${escapeHtml(statusLabel(r.status, tr))}</span>
         </div>
         <div class="muted-small" style="margin-top:4px;">
-          ${escapeHtml(r.userName)} (${escapeHtml(r.userEmail)}) • ${escapeHtml(r.method)}: ${escapeHtml(r.accountNumber)}
-          ${r.accountHolderName ? ` • Holder: ${escapeHtml(r.accountHolderName)}` : ''}
+          ${escapeHtml(r.userName)} (${escapeHtml(r.userEmail)}) • <span class="notranslate" translate="no">${escapeHtml(r.method)}</span>: <span class="notranslate" translate="no">${escapeHtml(r.accountNumber)}</span>
+          ${r.accountHolderName ? ` • Holder: <span class="notranslate" translate="no">${escapeHtml(r.accountHolderName)}</span>` : ''}
           ${r.senderAccountName ? ` • Sender: ${escapeHtml(r.senderAccountName)}` : ''}
           ${r.transferReference ? ` • Ref: ${escapeHtml(r.transferReference)}` : ''}
           ${r.amountSent ? ` • Sent: ${formatIqd(r.amountSent)}` : ''}
@@ -3220,10 +3253,10 @@ function renderAdminPaymentMethods() {
       <div class="ledger-card">
         <div class="pm-detail-head">
           <div class="pm-detail-brand">
-            ${pm.logoDataUrl ? `<img src="${escapeHtml(pm.logoDataUrl)}" alt="${escapeHtml(pm.name)}" class="method-logo-img" />` : `<span class="method-logo-fallback">${letter}</span>`}
+            ${pm.logoDataUrl ? `<img src="${escapeHtml(pm.logoDataUrl)}" alt="${escapeHtml(pm.name)}" class="method-logo-img" />` : `<span class="method-logo-fallback notranslate" translate="no">${letter}</span>`}
             <div>
-              <strong>${escapeHtml(pm.name)}</strong>
-              <div class="muted-small">${escapeHtml(pm.accountHolderName || '')} • ${escapeHtml(pm.accountNumber)}</div>
+              <strong class="notranslate" translate="no">${escapeHtml(pm.name)}</strong>
+              <div class="muted-small notranslate" translate="no">${escapeHtml(pm.accountHolderName || '')} • ${escapeHtml(pm.accountNumber)}</div>
             </div>
           </div>
           ${pm.qrDataUrl ? `<img src="${escapeHtml(pm.qrDataUrl)}" alt="QR" class="upload-thumb" style="width:42px;height:42px;" data-lightbox-src="${escapeHtml(pm.qrDataUrl)}" data-lightbox-cap="${escapeHtml(pm.name)} QR" />` : ''}
@@ -3357,6 +3390,9 @@ document.querySelectorAll('[data-nav]').forEach((btn) => {
 document.querySelectorAll('[data-dash-page]').forEach((btn) => {
   btn.addEventListener('click', () => switchDashboardPage(btn.dataset.dashPage));
 });
+document.getElementById('btn-dash-go-live')?.addEventListener('click', () => {
+  document.querySelector('[data-nav="arena"]')?.click();
+});
 document.getElementById('btn-open-deposit-page')?.addEventListener('click', () => switchDashboardPage('deposit'));
 document.getElementById('btn-open-withdraw-page')?.addEventListener('click', () => switchDashboardPage('withdraw'));
 
@@ -3441,6 +3477,7 @@ document.getElementById('admin-users-search')?.addEventListener('input', (e) => 
 document.getElementById('btn-admin-save-pm')?.addEventListener('click', saveAdminPaymentMethod);
 document.getElementById('btn-admin-pm-reset')?.addEventListener('click', resetAdminPaymentMethodForm);
 document.getElementById('btn-admin-create-user')?.addEventListener('click', createAdminUserDirectly);
+document.getElementById('btn-admin-reset-all-balances')?.addEventListener('click', resetAllUsersBalanceToZero);
 
 document.getElementById('btn-close-admin-bal')?.addEventListener('click', () => {
   document.getElementById('admin-balance-modal')?.classList.add('hidden');

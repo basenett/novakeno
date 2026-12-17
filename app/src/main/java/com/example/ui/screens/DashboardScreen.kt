@@ -70,6 +70,7 @@ import com.example.localization.stringsFor
 import com.example.model.BetType
 import com.example.model.KenoPayoutEngine
 import com.example.model.KenoTicket
+import com.example.model.PaymentMethod
 import com.example.model.UiState
 import com.example.model.UserProfile
 import com.example.model.WalletMethod
@@ -113,9 +114,10 @@ fun DashboardScreen(
     profileState: UiState<UserProfile?>,
     ticketsState: UiState<List<KenoTicket>>,
     walletRequestsState: UiState<List<WalletRequest>>,
+    paymentMethods: List<PaymentMethod>,
     isAdmin: Boolean,
-    onSubmitDeposit: (WalletMethod, Long, String, String, (Boolean, String) -> Unit) -> Unit,
-    onSubmitWithdraw: (WalletMethod, Long, String, String, (Boolean, String) -> Unit) -> Unit,
+    onSubmitDeposit: (String?, String, Long, String, String, (Boolean, String) -> Unit) -> Unit,
+    onSubmitWithdraw: (String?, String, Long, String, String, (Boolean, String) -> Unit) -> Unit,
     onRedeemPromo: (String, (Boolean, String) -> Unit) -> Unit,
     onUpdateDisplayName: (String, (Boolean, String) -> Unit) -> Unit,
     onSignOut: () -> Unit
@@ -144,6 +146,18 @@ fun DashboardScreen(
 
     val profitCurve = remember(tickets) {
         tickets.take(16).reversed().map { it.payout - it.stake }
+    }
+    val depositMethods = remember(paymentMethods) {
+        val configured = paymentMethods.filter { it.depositEnabled }
+        configured.ifEmpty {
+            WalletMethod.entries.map { PaymentMethod(id = it.id, name = it.displayName) }
+        }
+    }
+    val withdrawMethods = remember(paymentMethods) {
+        val configured = paymentMethods.filter { it.withdrawEnabled }
+        configured.ifEmpty {
+            WalletMethod.entries.map { PaymentMethod(id = it.id, name = it.displayName) }
+        }
     }
 
     LazyColumn(
@@ -185,6 +199,7 @@ fun DashboardScreen(
                         submitLabel = strings.depositSubmitBtn,
                         backLabel = strings.backLabel,
                         currentBalance = profile?.balance ?: 0L,
+                        methods = depositMethods,
                         onBack = { currentPage = DashboardPage.OVERVIEW },
                         onSubmit = onSubmitDeposit
                     )
@@ -228,6 +243,7 @@ fun DashboardScreen(
                         submitLabel = strings.withdrawSubmitBtn,
                         backLabel = strings.backLabel,
                         currentBalance = profile?.balance ?: 0L,
+                        methods = withdrawMethods,
                         onBack = { currentPage = DashboardPage.OVERVIEW },
                         onSubmit = onSubmitWithdraw
                     )
@@ -496,7 +512,7 @@ fun DashboardScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            BentoStatTile(strings.dashBalance, formatIqd(profile?.balance ?: 25000L), Icons.Rounded.Toll, AppleGold, Modifier.weight(1f))
+                            BentoStatTile(strings.dashBalance, formatIqd(profile?.balance ?: 0L), Icons.Rounded.Toll, AppleGold, Modifier.weight(1f))
                             BentoStatTile(strings.dashWinRate, winRate, Icons.Rounded.CheckCircle, AppleEmerald, Modifier.weight(1f))
                             BentoStatTile(strings.dashBestMult, "${profile?.bestMultiplier ?: 0.0}x", Icons.Rounded.EmojiEvents, AppleCyan, Modifier.weight(1f))
                             BentoStatTile(
@@ -513,7 +529,7 @@ fun DashboardScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                BentoStatTile(strings.dashBalance, formatIqd(profile?.balance ?: 25000L), Icons.Rounded.Toll, AppleGold, Modifier.weight(1f))
+                                BentoStatTile(strings.dashBalance, formatIqd(profile?.balance ?: 0L), Icons.Rounded.Toll, AppleGold, Modifier.weight(1f))
                                 BentoStatTile(strings.dashWinRate, winRate, Icons.Rounded.CheckCircle, AppleEmerald, Modifier.weight(1f))
                             }
                             Row(
@@ -695,11 +711,15 @@ private fun WalletTransactionPage(
     submitLabel: String,
     backLabel: String,
     currentBalance: Long,
+    methods: List<PaymentMethod>,
     onBack: () -> Unit,
-    onSubmit: (WalletMethod, Long, String, String, (Boolean, String) -> Unit) -> Unit
+    onSubmit: (String?, String, Long, String, String, (Boolean, String) -> Unit) -> Unit
 ) {
-    var selectedMethod by remember { mutableStateOf(WalletMethod.ZAINCASH) }
-    var amountText by remember { mutableStateOf("25000") }
+    var selectedMethodId by remember(methods) {
+        mutableStateOf(methods.firstOrNull()?.id.orEmpty())
+    }
+    val selectedMethod = methods.firstOrNull { it.id == selectedMethodId } ?: methods.firstOrNull()
+    var amountText by remember { mutableStateOf("10000") }
     var accountNumber by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     var submitting by remember { mutableStateOf(false) }
@@ -776,22 +796,62 @@ private fun WalletTransactionPage(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            WalletMethod.entries.forEach { method ->
-                val active = method == selectedMethod
+            methods.forEach { method ->
+                val active = method.id == selectedMethod?.id
                 Surface(
-                    onClick = { selectedMethod = method },
+                    onClick = { selectedMethodId = method.id },
                     shape = RoundedCornerShape(12.dp),
                     color = if (active) accent.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant,
                     border = BorderStroke(1.dp, if (active) accent else MaterialTheme.colorScheme.outline),
                     modifier = Modifier.minimumInteractiveComponentSize()
                 ) {
                     Text(
-                        text = method.displayName,
+                        text = method.name,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                         color = if (active) accent else MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                     )
+                }
+            }
+        }
+
+        if (isDeposit && selectedMethod != null && selectedMethod.accountNumber.isNotBlank()) {
+            Spacer(Modifier.height(10.dp))
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = selectedMethod.name,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (selectedMethod.accountHolderName.isNotBlank()) {
+                        Text(
+                            text = selectedMethod.accountHolderName,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text(
+                        text = selectedMethod.accountNumber,
+                        fontFamily = JetBrainsMonoFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        color = AppleGold
+                    )
+                    if (!selectedMethod.notes.isNullOrBlank()) {
+                        Text(
+                            text = selectedMethod.notes,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }
@@ -874,8 +934,9 @@ private fun WalletTransactionPage(
             modifier = Modifier.fillMaxWidth(),
             onClick = {
                 val amt = amountText.toLongOrNull() ?: 0L
-                if (amt !in KenoPayoutEngine.MIN_WALLET_IQD..KenoPayoutEngine.MAX_WALLET_IQD) {
-                    feedback = false to strings.validationWalletRange
+                val minAmt = if (isDeposit) 2000L else 10000L
+                if (amt !in minAmt..KenoPayoutEngine.MAX_WALLET_IQD) {
+                    feedback = false to (if (isDeposit) "Amount must be 2,000 – 5,000,000 IQD." else "Amount must be 10,000 – 5,000,000 IQD.")
                     return@ApplePillButton
                 }
                 if (!isDeposit && amt > currentBalance) {
@@ -886,9 +947,10 @@ private fun WalletTransactionPage(
                     feedback = false to strings.validationWalletAccount
                     return@ApplePillButton
                 }
+                val chosen = selectedMethod ?: return@ApplePillButton
                 submitting = true
                 feedback = null
-                onSubmit(selectedMethod, amt, accountNumber.trim(), note.trim()) { ok, msg ->
+                onSubmit(chosen.id, chosen.name, amt, accountNumber.trim(), note.trim()) { ok, msg ->
                     submitting = false
                     feedback = ok to msg
                     if (ok) {

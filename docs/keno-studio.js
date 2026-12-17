@@ -23,27 +23,28 @@ function paletteForNumber(num) {
   return BALL_PALETTES[idx];
 }
 
-// Calibrated S-tube centerline in normalized [0..1] studio coordinates (matches studio_bg.jpg 1206x636)
+// Pixel-calibrated S-tube centerline in normalized [0..1] studio coordinates (verified on studio_bg.jpg 1206x636)
 const RAW_TUBE_ANCHORS = [
-  [0.270, 0.380], // Inside top throat of crystal globe
-  [0.270, 0.145], // Vertical riser top T-cap
-  [0.292, 0.142], // Upper arm start
-  [0.535, 0.226], // Upper arm right end
-  [0.560, 0.244], // Right U-bend #1 top
-  [0.560, 0.272], // Right U-bend #1 bottom
-  [0.534, 0.289], // Middle arm right start
-  [0.415, 0.345], // Middle arm left end
-  [0.394, 0.363], // Left U-bend top
-  [0.394, 0.392], // Left U-bend bottom
-  [0.415, 0.409], // Lower-middle arm left start
-  [0.536, 0.467], // Lower-middle arm right end
-  [0.558, 0.484], // Right U-bend #2 top
-  [0.558, 0.509], // Right U-bend #2 bottom
-  [0.534, 0.523], // Bottom collection rail right start
-  [0.390, 0.571]  // Bottom collection rail left stop (at globe housing)
+  [0.2725, 0.372], // Inside top suction cone of crystal globe
+  [0.2725, 0.345], // Globe throat exit into vertical glass riser
+  [0.2725, 0.131], // Vertical riser top T-cap
+  [0.296,  0.129], // Upper arm start
+  [0.543,  0.245], // Upper arm right end
+  [0.560,  0.260], // Right U-bend #1 top
+  [0.560,  0.298], // Right U-bend #1 bottom
+  [0.541,  0.310], // Middle arm right start
+  [0.417,  0.360], // Middle arm left end
+  [0.400,  0.376], // Left U-bend top
+  [0.400,  0.412], // Left U-bend bottom
+  [0.417,  0.425], // Lower-middle arm left start
+  [0.542,  0.487], // Lower-middle arm right end
+  [0.560,  0.502], // Right U-bend #2 top
+  [0.560,  0.538], // Right U-bend #2 bottom
+  [0.540,  0.551], // Bottom collection rail right start
+  [0.390,  0.607]  // Bottom collection rail left stop (at globe housing)
 ];
 
-function buildSmoothCurvePoints(anchors, w, h, cornerRadiusFrac = 0.36) {
+function buildSmoothCurvePoints(anchors, w, h, cornerRadiusFrac = 0.44) {
   const raw = anchors.map(([nx, ny]) => ({ x: nx * w, y: ny * h }));
   const pts = [raw[0]];
   for (let i = 1; i < raw.length - 1; i++) {
@@ -61,7 +62,7 @@ function buildSmoothCurvePoints(anchors, w, h, cornerRadiusFrac = 0.36) {
       x: curr.x + ((next.x - curr.x) / (d2 || 1)) * cut,
       y: curr.y + ((next.y - curr.y) / (d2 || 1)) * cut
     };
-    const segs = 6;
+    const segs = 10;
     for (let s = 0; s <= segs; s++) {
       const t = s / segs;
       const omt = 1 - t;
@@ -441,10 +442,10 @@ export class KenoStudioRenderer {
     ctx.fillRect(0, 0, w, h * 0.11);
 
     // 1. Tumbling balls inside the frosted crystal globe
-    const globeCx = 0.2685 * w;
-    const globeCy = 0.556 * h;
-    const globeR = 0.094 * w;
-    const globeBallR = 0.0064 * w;
+    const globeCx = 0.271 * w;
+    const globeCy = 0.534 * h;
+    const globeR = 0.095 * w;
+    const globeBallR = 0.0062 * w;
 
     ctx.save();
     ctx.beginPath();
@@ -476,8 +477,9 @@ export class KenoStudioRenderer {
 
     // 2. Tube Ball Queue + Flying Ball strictly masked INSIDE the S-tube glass walls
     const poly = this.getPoly(w, h);
-    const tubeBallR = 0.0072 * w;
-    const spacing = tubeBallR * 2.05;
+    const tubeBallR = 0.0063 * w;
+    const spacing = tubeBallR * 2.04;
+    const tubeMaskWidth = 0.0150 * w;
     const latestBall = this.queueBalls[this.queueBalls.length - 1];
     const isLastThree = this.queueBalls.length >= 18;
     const settledCount = this.isDrawing && travelProgress < 0.94
@@ -518,14 +520,14 @@ export class KenoStudioRenderer {
     });
     if (flyingPos && latestBall != null) {
       const glow = isLastThree ? 'rgba(56, 189, 248, 0.55)' : null;
-      this.drawMultiFaceBall(tCtx, flyingPos.x, flyingPos.y, tubeBallR * (isLastThree ? 1.07 : 1.02), latestBall, travelProgress * 16, false, 0.98, glow);
+      this.drawMultiFaceBall(tCtx, flyingPos.x, flyingPos.y, tubeBallR * (isLastThree ? 1.04 : 1.0), latestBall, travelProgress * 16, false, 0.98, glow);
     }
 
-    // Mask strictly to S-tube interior width (keeps balls INSIDE the tube!)
+    // Mask strictly to S-tube interior width (keeps balls INSIDE the tube from globe throat to rail end!)
     tCtx.globalCompositeOperation = 'destination-in';
     tCtx.lineCap = 'round';
     tCtx.lineJoin = 'round';
-    tCtx.lineWidth = 0.0192 * w;
+    tCtx.lineWidth = tubeMaskWidth;
     tCtx.strokeStyle = '#ffffff';
     this.traceTubePath(tCtx, poly.pts);
     tCtx.stroke();
@@ -533,9 +535,21 @@ export class KenoStudioRenderer {
 
     ctx.drawImage(this.tubeCanvas, 0, 0);
 
-    // 3. Zoomed 2.1x PiP S-tube Inset (also strictly tube-masked!)
+    // Subtle glass-wall specular overlay so balls look physically enclosed inside the tube
+    if (widePositions.length > 0 || flyingPos) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = tubeMaskWidth * 0.92;
+      ctx.strokeStyle = 'rgba(235, 244, 255, 0.11)';
+      this.traceTubePath(ctx, poly.pts);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 3. Zoomed PiP S-tube Inset (also strictly tube-masked!)
     if (this.isDrawing || this.zoomMode) {
-      const cropL = 0.382, cropT = 0.365, cropR = 0.580, cropB = 0.618;
+      const cropL = 0.372, cropT = 0.340, cropR = 0.590, cropB = 0.625;
       const pipL = 0.544 * w, pipT = 0.112 * h, pipW = 0.402 * w, pipH = 0.526 * h;
 
       ctx.save();
@@ -555,7 +569,8 @@ export class KenoStudioRenderer {
 
       const scaleX = pipW / ((cropR - cropL) * w);
       const scaleY = pipH / ((cropB - cropT) * h);
-      const zoomBallR = tubeBallR * ((scaleX + scaleY) * 0.5) * 0.95;
+      const avgScale = (scaleX + scaleY) * 0.5;
+      const zoomBallR = tubeBallR * avgScale * 0.96;
 
       const mapPip = (pos) => ({
         x: pipL + ((pos.x / w - cropL) / (cropR - cropL)) * pipW,
@@ -584,7 +599,7 @@ export class KenoStudioRenderer {
         const lx = mf.x - pipL;
         const ly = mf.y - pipT;
         if (lx > -zoomBallR && lx < pipW + zoomBallR && ly > -zoomBallR && ly < pipH + zoomBallR) {
-          this.drawMultiFaceBall(pCtx, lx, ly, zoomBallR * (isLastThree ? 1.07 : 1.02), latestBall, travelProgress * 16, false, 0.98, isLastThree ? 'rgba(56, 189, 248, 0.55)' : null);
+          this.drawMultiFaceBall(pCtx, lx, ly, zoomBallR * (isLastThree ? 1.04 : 1.0), latestBall, travelProgress * 16, false, 0.98, isLastThree ? 'rgba(56, 189, 248, 0.55)' : null);
         }
       }
 
@@ -592,7 +607,7 @@ export class KenoStudioRenderer {
       pCtx.globalCompositeOperation = 'destination-in';
       pCtx.lineCap = 'round';
       pCtx.lineJoin = 'round';
-      pCtx.lineWidth = 0.0192 * w * ((scaleX + scaleY) * 0.5);
+      pCtx.lineWidth = tubeMaskWidth * avgScale;
       pCtx.strokeStyle = '#ffffff';
       pCtx.beginPath();
       poly.pts.forEach((pt, idx) => {
@@ -606,6 +621,22 @@ export class KenoStudioRenderer {
       pCtx.restore();
 
       ctx.drawImage(this.pipTubeCanvas, pipL, pipT);
+
+      if (widePositions.length > 0 || flyingPos) {
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = tubeMaskWidth * avgScale * 0.92;
+        ctx.strokeStyle = 'rgba(235, 244, 255, 0.11)';
+        ctx.beginPath();
+        poly.pts.forEach((pt, idx) => {
+          const mp = mapPip(pt);
+          if (idx === 0) ctx.moveTo(mp.x, mp.y);
+          else ctx.lineTo(mp.x, mp.y);
+        });
+        ctx.stroke();
+        ctx.restore();
+      }
 
       // Spotlight badge only for ALREADY revealed balls (matching LIVE DRAW row!)
       const revealedList = this.queueBalls.slice(0, this.revealedCount);

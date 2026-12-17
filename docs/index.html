@@ -108,9 +108,9 @@
             <span id="google-btn-text" class="ios-google-label">Continue with Google</span>
           </button>
 
-          <!-- 4. Gold/amber accent link: "New here? Get 25,000 IQD bonus" -->
+          <!-- 4. Gold/amber accent link -->
           <button id="btn-new-here-bonus" class="ios-bonus-link" type="button">
-            New here? Get 25,000 IQD bonus
+            New here? Create account &amp; apply promo
           </button>
 
           <!-- Subtle link for admin-created username/password accounts -->
@@ -153,7 +153,7 @@
         <div class="wallet-strip">
           <div class="wallet-left">
             <span id="arena-bal-label" class="wallet-label">BALANCE:</span>
-            <span id="arena-balance" class="wallet-value">25,000 IQD</span>
+            <span id="arena-balance" class="wallet-value">0 IQD</span>
           </div>
           <div class="wallet-actions">
             <button id="btn-open-promo" class="pill-chip gold">PROMO</button>
@@ -279,6 +279,20 @@
 
       <!-- DASHBOARD VIEW -->
       <main id="tab-dashboard" class="tab-content hidden">
+        <!-- Modern Top Balance Box -->
+        <div id="dash-hero-balance-box" class="dash-hero-balance-card">
+          <div class="dash-hero-left">
+            <span id="dash-hero-bal-label" class="dash-hero-label">AVAILABLE BALANCE</span>
+            <strong id="dash-top-balance" class="dash-hero-value mono">0 IQD</strong>
+          </div>
+          <div class="dash-hero-right">
+            <button id="btn-dash-go-live" class="dash-live-chip" type="button">
+              <span class="pulse-dot"></span>
+              <span id="dash-live-keno-text">Live Keno</span>
+            </button>
+          </div>
+        </div>
+
         <!-- Dashboard Page Switcher (Overview | Deposit | Withdraw) -->
         <div class="dash-subnav" role="tablist" aria-label="Dashboard pages">
           <button class="dash-subnav-btn active" type="button" data-dash-page="overview" id="dash-nav-overview">Overview</button>
@@ -324,7 +338,7 @@
           </div>
 
           <div class="bento-grid">
-            <div class="glass-card bento-tile"><span id="dash-lbl-balance" class="tile-k">IQD Balance</span><strong id="dash-balance" class="mono">25,000 IQD</strong></div>
+            <div class="glass-card bento-tile"><span id="dash-lbl-balance" class="tile-k">IQD Balance</span><strong id="dash-balance" class="mono">0 IQD</strong></div>
             <div class="glass-card bento-tile"><span id="dash-lbl-winrate" class="tile-k">Win Rate</span><strong id="dash-winrate" class="mono">0%</strong></div>
             <div class="glass-card bento-tile"><span id="dash-lbl-bestmult" class="tile-k">Best Mult</span><strong id="dash-bestmult" class="mono">0.0x</strong></div>
             <div class="glass-card bento-tile"><span id="dash-lbl-net" class="tile-k">Net P/L</span><strong id="dash-net" class="mono">0 IQD</strong></div>
@@ -352,7 +366,7 @@
 
             <div class="wallet-balance-pill">
               <span id="deposit-bal-label" class="tile-k">Current Balance</span>
-              <strong id="deposit-current-balance" class="mono gold-label">25,000 IQD</strong>
+              <strong id="deposit-current-balance" class="mono gold-label">0 IQD</strong>
             </div>
 
             <div class="wallet-quick-amounts six-cols" style="margin-bottom:10px;">
@@ -370,16 +384,12 @@
             </label>
 
             <div class="section-subtitle" id="deposit-choose-method-label">Choose Payment Method</div>
-            <div class="wallet-method-grid" id="deposit-method-grid"></div>
+            <div class="wallet-method-grid notranslate" id="deposit-method-grid" translate="no"></div>
 
             <!-- Selected payment method receiver details (Logo, Account Name, Account Number, Copy, QR, Notes) -->
-            <div id="deposit-method-details" class="payment-details-card hidden"></div>
+            <div id="deposit-method-details" class="payment-details-card hidden notranslate" translate="no"></div>
 
             <div class="admin-form" style="margin-top:12px;">
-              <label class="field-label">
-                <span id="deposit-ref-label">Transfer Reference / Receipt ID</span>
-                <input id="deposit-ref-input" type="text" maxlength="80" placeholder="e.g. TXN-984321" class="apple-input" />
-              </label>
               <label class="field-label">
                 <span id="deposit-sent-label">Amount Sent (IQD)</span>
                 <input id="deposit-sent-input" type="number" min="2000" max="5000000" step="500" value="10000" class="apple-input mono" />
@@ -400,10 +410,6 @@
                 </label>
                 <div id="deposit-screenshot-preview" class="upload-preview-wrap hidden"></div>
               </div>
-              <label class="field-label">
-                <span id="deposit-note-label">Note (Optional)</span>
-                <input id="deposit-note-input" type="text" maxlength="120" placeholder="Extra transfer note" class="apple-input" />
-              </label>
               <div id="deposit-feedback" class="promo-feedback hidden"></div>
               <button id="btn-submit-deposit" class="apple-pill-btn emerald" type="button">Submit Deposit Request</button>
             </div>
@@ -426,7 +432,7 @@
 
             <div class="wallet-balance-pill">
               <span id="withdraw-bal-label" class="tile-k">Available to Withdraw</span>
-              <strong id="withdraw-current-balance" class="mono emerald-text">25,000 IQD</strong>
+              <strong id="withdraw-current-balance" class="mono emerald-text">0 IQD</strong>
             </div>
 
             <div class="wallet-quick-amounts" style="margin-bottom:10px;">
@@ -442,7 +448,7 @@
             </label>
 
             <div class="section-subtitle" id="withdraw-choose-method-label">Choose Payout Method</div>
-            <div class="wallet-method-grid" id="withdraw-method-grid"></div>
+            <div class="wallet-method-grid notranslate" id="withdraw-method-grid" translate="no"></div>
 
             <div class="admin-form" style="margin-top:10px;">
               <label class="field-label">
@@ -526,14 +532,14 @@
             <input id="admin-pm-id" type="hidden" value="" />
             <div class="two-col-grid">
               <label class="field-label"><span>Method Name</span>
-                <input id="admin-pm-name" type="text" maxlength="60" placeholder="FIB, ZainCash, AsiaHawala..." class="apple-input" />
+                <input id="admin-pm-name" type="text" maxlength="60" placeholder="FIB, ZainCash, AsiaHawala..." class="apple-input notranslate" translate="no" />
               </label>
               <label class="field-label"><span>Account Holder Name</span>
-                <input id="admin-pm-holder" type="text" maxlength="80" placeholder="Account owner name" class="apple-input" />
+                <input id="admin-pm-holder" type="text" maxlength="80" placeholder="Account owner name" class="apple-input notranslate" translate="no" />
               </label>
             </div>
             <label class="field-label"><span>Account / Wallet Number</span>
-              <input id="admin-pm-account" type="text" maxlength="80" placeholder="0750 123 4567 / IBAN" class="apple-input" />
+              <input id="admin-pm-account" type="text" maxlength="80" placeholder="0750 123 4567 / IBAN" class="apple-input notranslate" translate="no" />
             </label>
             <div class="two-col-grid">
               <div class="field-label">
@@ -563,7 +569,7 @@
             <div id="admin-pm-feedback" class="promo-feedback hidden"></div>
             <button id="btn-admin-save-pm" class="apple-pill-btn emerald" type="button">Save Payment Method</button>
           </div>
-          <div id="admin-pm-list" class="ledger-list" style="margin-top:12px;"></div>
+          <div id="admin-pm-list" class="ledger-list notranslate" style="margin-top:12px;" translate="no"></div>
         </div>
 
         <!-- ADMIN USER MANAGEMENT -->
@@ -589,14 +595,17 @@
                 </select>
               </label>
               <label class="field-label"><span>Starting Balance (IQD)</span>
-                <input id="admin-cu-balance" type="number" min="0" max="1000000000" value="25000" class="apple-input mono" />
+                <input id="admin-cu-balance" type="number" min="0" max="1000000000" value="0" class="apple-input mono" />
               </label>
             </div>
             <div id="admin-cu-feedback" class="promo-feedback hidden"></div>
             <button id="btn-admin-create-user" class="apple-pill-btn primary small" type="button">Create User Account</button>
           </div>
 
-          <input id="admin-users-search" type="search" placeholder="Search users by name, username, or email..." class="apple-input" style="margin:12px 0 10px;" />
+          <div class="card-header-row" style="margin:12px 0 10px;gap:8px;">
+            <input id="admin-users-search" type="search" placeholder="Search users by name, username, or email..." class="apple-input" style="flex:1;" />
+            <button id="btn-admin-reset-all-balances" class="mini-action-btn coral" type="button">Reset All → 0 IQD</button>
+          </div>
           <div id="admin-users-list" class="ledger-list"></div>
 
           <div style="margin-top:14px;">
@@ -715,14 +724,14 @@
       </div>
     </div>
 
-    <!-- WELCOME BONUS MODAL (NEW PLAYERS) -->
+    <!-- CREATE ACCOUNT / PROMO MODAL (NEW PLAYERS) -->
     <div id="bonus-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="bonus-modal-title">
       <div class="ios-sheet-dialog">
         <div class="slip-header">
-          <h3 id="bonus-modal-title">Claim 25,000 IQD Bonus</h3>
+          <h3 id="bonus-modal-title">Create Account</h3>
           <button id="btn-close-bonus" class="close-btn" type="button" aria-label="Close bonus dialog">✕</button>
         </div>
-        <p id="bonus-modal-copy" class="ios-dialog-copy">New accounts receive 25,000 IQD automatically upon Google Sign-In.</p>
+        <p id="bonus-modal-copy" class="ios-dialog-copy">New accounts start with 0 IQD. Enter an optional nickname or promo code before continuing.</p>
         <input id="signup-nickname" type="text" maxlength="40" placeholder="Nickname (Optional)" class="ios-field" />
         <input id="signup-promo" type="text" maxlength="24" placeholder="Promo Code (Optional)" class="ios-field uppercase" />
         <button id="btn-google-signup" class="ios-accent-btn" type="button">Continue with Google</button>

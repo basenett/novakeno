@@ -37,7 +37,7 @@ data class UserProfile(
     val avatarUrl: String? = null,
     val role: String = "player",
     val status: String = "active",
-    val balance: Long = 25000L,
+    val balance: Long = 0L,
     val totalWagered: Long = 0L,
     val totalWon: Long = 0L,
     val gamesPlayed: Long = 0L,
@@ -120,6 +120,20 @@ data class WalletRequest(
     val accountNumber: String = "",
     val note: String = "",
     val status: String = "PENDING",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class PaymentMethod(
+    @DocumentId val id: String = "",
+    val name: String = "",
+    val accountHolderName: String = "",
+    val accountNumber: String = "",
+    val notes: String? = null,
+    val depositEnabled: Boolean = true,
+    val withdrawEnabled: Boolean = true,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )

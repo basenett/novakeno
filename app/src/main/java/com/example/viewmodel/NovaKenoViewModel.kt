@@ -10,11 +10,11 @@ import com.example.model.KenoPayoutEngine
 import com.example.model.KenoRound
 import com.example.model.KenoTicket
 import com.example.model.LiveTicketLuck
+import com.example.model.PaymentMethod
 import com.example.model.PromoCode
 import com.example.model.StagedTicketDraft
 import com.example.model.UiState
 import com.example.model.UserProfile
-import com.example.model.WalletMethod
 import com.example.model.WalletRequest
 import com.example.model.formatIqd
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -126,6 +126,18 @@ class NovaKenoViewModel(
     val walletRequestsState: StateFlow<UiState<List<WalletRequest>>> =
         repository.observeUserWalletRequests(currentUserId)
             .toUiStateFlow("Failed to load wallet requests")
+
+    val paymentMethodsState: StateFlow<List<PaymentMethod>> =
+        repository.observePaymentMethods()
+            .catch { error ->
+                if (error is CancellationException) throw error
+                emit(emptyList())
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = emptyList()
+            )
 
     val adminWalletRequestsState: StateFlow<UiState<List<WalletRequest>>> =
         isAdmin.flatMapLatest { admin ->
@@ -575,7 +587,8 @@ class NovaKenoViewModel(
     }
 
     fun submitDepositRequest(
-        method: WalletMethod,
+        methodId: String?,
+        methodName: String,
         amount: Long,
         accountNumber: String,
         note: String,
@@ -589,7 +602,8 @@ class NovaKenoViewModel(
             repository.submitDepositRequest(
                 uid = currentUserId,
                 profile = profile,
-                method = method,
+                methodId = methodId,
+                methodName = methodName,
                 amount = amount,
                 accountNumber = accountNumber,
                 note = note
@@ -602,7 +616,8 @@ class NovaKenoViewModel(
     }
 
     fun submitWithdrawRequest(
-        method: WalletMethod,
+        methodId: String?,
+        methodName: String,
         amount: Long,
         accountNumber: String,
         note: String,
@@ -616,7 +631,8 @@ class NovaKenoViewModel(
             repository.submitWithdrawRequest(
                 uid = currentUserId,
                 profile = profile,
-                method = method,
+                methodId = methodId,
+                methodName = methodName,
                 amount = amount,
                 accountNumber = accountNumber,
                 note = note
