@@ -792,6 +792,12 @@ private fun WalletTransactionPage(
         }
 
         Spacer(Modifier.height(14.dp))
+        Text(
+            text = if (isDeposit) strings.depositChooseMethod else strings.withdrawChooseMethod,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(8.dp))
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -936,7 +942,7 @@ private fun WalletTransactionPage(
                 val amt = amountText.toLongOrNull() ?: 0L
                 val minAmt = if (isDeposit) 2000L else 10000L
                 if (amt !in minAmt..KenoPayoutEngine.MAX_WALLET_IQD) {
-                    feedback = false to (if (isDeposit) "Amount must be 2,000 – 5,000,000 IQD." else "Amount must be 10,000 – 5,000,000 IQD.")
+                    feedback = false to (if (isDeposit) strings.validationDepositRange else strings.validationWithdrawRange)
                     return@ApplePillButton
                 }
                 if (!isDeposit && amt > currentBalance) {

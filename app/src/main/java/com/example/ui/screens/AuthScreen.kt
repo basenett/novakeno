@@ -632,7 +632,7 @@ fun AuthScreen(
                                 modifier = Modifier.size(48.dp)
                             ) {
                                 Image(
-                                    painter = painterResource(R.drawable.novakeno_app_icon_1797338246608),
+                                    painter = painterResource(R.drawable.novakeno_app_icon_v2_1797522756589),
                                     contentDescription = stringResource(R.string.app_name),
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier

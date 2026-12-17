@@ -4,6 +4,15 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>NovaKeno • Pro Live Keno Studio</title>
+  <meta name="theme-color" content="#0B1026" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="NovaKeno" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./assets/app_icon_180.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./assets/app_icon_192.png" />
+  <link rel="shortcut icon" href="./assets/app_icon_192.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
@@ -143,9 +152,9 @@
           <button class="nav-tab" data-nav="dashboard">Dashboard</button>
           <button class="nav-tab hidden" id="nav-tab-admin" data-nav="admin">Admin Pro</button>
         </nav>
-        <a href="./app-debug.apk" download="NovaKeno-app-debug.apk" class="apk-mini-btn" title="Download app-debug.apk">
-          APK
-        </a>
+        <button id="btn-install-app" type="button" class="apk-mini-btn install-mini-btn" title="Install App / Add to Home Screen">
+          <span aria-hidden="true">⊕</span> <span id="nav-install-label">Install</span>
+        </button>
       </header>
 
       <!-- ARENA VIEW -->
@@ -747,6 +756,45 @@
         </div>
         <div id="legal-modal-body" class="legal-modal-body"></div>
         <button id="btn-accept-legal" class="ios-accent-btn" type="button" style="margin-top: 14px;">Done</button>
+      </div>
+    </div>
+
+    <!-- INSTALL WEB APP / HOME SCREEN SHORTCUT MODAL (SAMSUNG & IPHONE) -->
+    <div id="install-app-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="install-modal-title">
+      <div class="ios-sheet-dialog">
+        <div class="slip-header">
+          <div style="display:flex;align-items:center;gap:10px;">
+            <img src="./assets/app_icon_192.png" alt="NovaKeno" class="install-modal-logo" />
+            <h3 id="install-modal-title" style="margin:0;">Install NovaKeno App</h3>
+          </div>
+          <button id="btn-close-install-modal" class="close-btn" type="button" aria-label="Close install guide">✕</button>
+        </div>
+        <p id="install-modal-copy" class="ios-dialog-copy">Add NovaKeno directly to your Home Screen with its custom icon on iPhone or Samsung / Android.</p>
+
+        <button id="btn-trigger-pwa-install" class="apple-pill-btn emerald hidden" type="button" style="width:100%;margin-bottom:12px;">
+          ⊕ Add to Home Screen Now
+        </button>
+
+        <div class="install-guide-grid">
+          <div class="install-device-card">
+            <strong id="install-iphone-title">iPhone / iPad (Safari)</strong>
+            <ol id="install-iphone-steps" class="install-steps-list">
+              <li>Tap the <b>Share</b> button (□↑) at the bottom/top of Safari.</li>
+              <li>Scroll down and tap <b>Add to Home Screen</b>.</li>
+              <li>Tap <b>Add</b> in the top corner.</li>
+            </ol>
+          </div>
+          <div class="install-device-card">
+            <strong id="install-samsung-title">Samsung / Android (Chrome / Samsung Internet)</strong>
+            <ol id="install-samsung-steps" class="install-steps-list">
+              <li>Tap the browser menu (<b>⋮</b> or <b>≡</b>).</li>
+              <li>Tap <b>Install app</b> or <b>Add page to → Home screen</b>.</li>
+              <li>Tap <b>Install / Add</b> to create the shortcut.</li>
+            </ol>
+          </div>
+        </div>
+
+        <button id="btn-done-install-modal" class="ios-accent-btn" type="button" style="margin-top:14px;">Done</button>
       </div>
     </div>
   </div>

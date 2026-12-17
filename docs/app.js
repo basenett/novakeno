@@ -318,7 +318,13 @@ const I18N = {
     depositCopy: 'Min deposit 2,000 IQD. Choose amount, select a payment method, send funds, and upload your transfer screenshot.',
     depositBalLabel: 'Current Balance',
     depositAmtLabel: 'Amount (IQD • Min 2,000)',
+    depositChooseMethod: 'Choose Payment Method',
+    depositSentLabel: 'Amount Sent (IQD)',
+    depositSenderNameLabel: 'Sender Account Name',
+    depositSenderNamePlaceholder: 'Your wallet / bank account name',
     depositAcctLabel: 'Sender Phone / Wallet Number',
+    depositShotLabel: 'Transaction Screenshot (Required)',
+    depositShotBtnText: '+ Upload Screenshot',
     depositNoteLabel: 'Note (Optional)',
     depositNotePlaceholder: 'Extra transfer note',
     depositSubmitBtn: 'Submit Deposit Request',
@@ -327,12 +333,25 @@ const I18N = {
     withdrawCopy: 'Min withdraw 10,000 IQD. Funds are held immediately while your payout request is reviewed.',
     withdrawBalLabel: 'Available to Withdraw',
     withdrawAmtLabel: 'Withdraw Amount (IQD • Min 10,000)',
+    withdrawChooseMethod: 'Choose Payout Method',
+    withdrawHolderLabel: 'Recipient Account Holder Name',
+    withdrawHolderPlaceholder: 'Full name on wallet / bank',
     withdrawAcctLabel: 'Recipient Wallet / Phone Number',
+    withdrawQrLabel: 'Your QR Code Image (Optional)',
+    withdrawQrBtnText: '+ Upload Your QR Code',
     withdrawNoteLabel: 'Note (Optional)',
-    withdrawNotePlaceholder: 'Account holder name',
+    withdrawNotePlaceholder: 'Optional payout note',
     withdrawSubmitBtn: 'Request Withdrawal',
     withdrawHistoryTitle: 'Withdrawal History',
     backBtn: '← Back',
+    installNavLabel: 'Install App',
+    installModalTitle: 'Install NovaKeno App',
+    installModalCopy: 'Add NovaKeno directly to your Home Screen with its custom icon on iPhone or Samsung / Android.',
+    installTriggerBtn: '⊕ Add to Home Screen Now',
+    installIosTitle: 'iPhone / iPad (Safari)',
+    installIosStepsHtml: '<li>Tap the <b>Share</b> button (□↑) at the bottom/top of Safari.</li><li>Scroll down and tap <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b> in the top corner.</li>',
+    installSamsungTitle: 'Samsung / Android (Chrome / Samsung Internet)',
+    installSamsungStepsHtml: '<li>Tap the browser menu (<b>⋮</b> or <b>≡</b>).</li><li>Tap <b>Install app</b> or <b>Add page to → Home screen</b>.</li><li>Tap <b>Install / Add</b> to create the shortcut.</li>',
     adminHeading: 'Admin Pro Command',
     adminSubheading: 'Live Studio • Promo Codes • Player Economy',
     adminDurLabel: 'Round Cycle Duration (30s - 300s):',
@@ -481,8 +500,8 @@ const I18N = {
     creditedSuffix: 'خرایە سەر باڵانس!',
     redeemFailed: 'چالاککردن سەرکەوتوو نەبوو',
     dashOverview: 'گشتی',
-    dashDeposit: 'پارەدانان (Deposit)',
-    dashWithdraw: 'ڕاکێشان (Withdraw)',
+    dashDeposit: 'پارەدانان',
+    dashWithdraw: 'ڕاکێشان',
     dashPrefsTitle: 'زمان و ڕووکار',
     dashRedeemPromo: 'کۆدی پرۆمۆ',
     dashSignOut: 'دەرچوون',
@@ -500,25 +519,44 @@ const I18N = {
     emptyTickets: 'هێشتا هیچ بلیتێکی کینۆ نییە.',
     typeDeposit: 'پارەدانان',
     typeWithdraw: 'ڕاکێشان',
-    depositTitle: 'پارەدانان (Deposit IQD)',
+    depositTitle: 'پارەدانان (دینار)',
     depositCopy: 'کەمترین پارەدانان ٢,٠٠٠ دینارە. بڕ و ڕێگای پارەدان هەڵبژێرە، پارە بنێرە و وێنەی پسوڵە باربکە.',
     depositBalLabel: 'باڵانسی ئێستا',
     depositAmtLabel: 'بڕ (دینار • کەمترین ٢,٠٠٠)',
+    depositChooseMethod: 'ڕێگای پارەدان هەڵبژێرە',
+    depositSentLabel: 'بڕی نێردراو (دینار)',
+    depositSenderNameLabel: 'ناوی هەژماری نێرەر',
+    depositSenderNamePlaceholder: 'ناوی جزدان یان هەژماری بانکیت',
     depositAcctLabel: 'ژمارەی مۆبایل / جزدانەکەت',
+    depositShotLabel: 'وێنەی پسوڵەی ناردن (پێویستە)',
+    depositShotBtnText: '+ بارکردنی وێنەی پسوڵە',
     depositNoteLabel: 'تێبینی (ئارەزوومەندانە)',
     depositNotePlaceholder: 'تێبینی زیاتر',
     depositSubmitBtn: 'ناردنی داواکاری پارەدانان',
     depositHistoryTitle: 'مێژووی پارەدانان',
-    withdrawTitle: 'ڕاکێشانی پارە (Withdraw IQD)',
+    withdrawTitle: 'ڕاکێشانی پارە (دینار)',
     withdrawCopy: 'کەمترین ڕاکێشان ١٠,٠٠٠ دینارە. بڕەکە ڕاستەوخۆ ڕادەگیرێت تا پەسەند دەکرێت.',
     withdrawBalLabel: 'بەردەست بۆ ڕاکێشان',
     withdrawAmtLabel: 'بڕی ڕاکێشان (دینار • کەمترین ١٠,٠٠٠)',
+    withdrawChooseMethod: 'ڕێگای وەرگرتن هەڵبژێرە',
+    withdrawHolderLabel: 'ناوی خاوەن هەژماری وەرگر',
+    withdrawHolderPlaceholder: 'ناوی تەواو لەسەر جزدان / بانک',
     withdrawAcctLabel: 'ژمارەی مۆبایل / جزدانی وەرگر',
+    withdrawQrLabel: 'وێنەی QR کۆدەکەت (ئارەزوومەندانە)',
+    withdrawQrBtnText: '+ بارکردنی QR کۆدەکەت',
     withdrawNoteLabel: 'تێبینی (ئارەزوومەندانە)',
-    withdrawNotePlaceholder: 'ناوی خاوەن هەژمار',
+    withdrawNotePlaceholder: 'تێبینی (ئارەزوومەندانە)',
     withdrawSubmitBtn: 'ناردنی داواکاری ڕاکێشان',
     withdrawHistoryTitle: 'مێژووی ڕاکێشان',
     backBtn: '→ گەڕانەوە',
+    installNavLabel: 'دامەزراندن',
+    installModalTitle: 'دامەزراندنی ئەپی NovaKeno',
+    installModalCopy: 'ئەپی وێبی NovaKeno بە ئایکۆنی تایبەتی خۆی بخەرە سەر شاشەی سەرەکی ئایفۆن یان سامسۆنگ و ئەندرۆید.',
+    installTriggerBtn: '⊕ زیادکردن بۆ شاشەی سەرەکی',
+    installIosTitle: 'ئایفۆن / ئایپاد (Safari)',
+    installIosStepsHtml: '<li>لە خوارەوە یان سەرەوەی Safari دوگمەی <b>Share</b> (□↑) دابگرە.</li><li>بڕۆ خوارەوە و <b>Add to Home Screen</b> هەڵبژێرە.</li><li>لە سەرەوە <b>Add</b> دابگرە.</li>',
+    installSamsungTitle: 'سامسۆنگ / ئەندرۆید (Chrome / Samsung Internet)',
+    installSamsungStepsHtml: '<li>لیستی وێبگەڕەکە (<b>⋮</b> یان <b>≡</b>) بکەرەوە.</li><li><b>Install app</b> یان <b>Add page to → Home screen</b> هەڵبژێرە.</li><li><b>Install / Add</b> دابگرە بۆ دروستکردنی شۆرتکەت.</li>',
     adminHeading: 'پانێڵی ئەدمین پرۆ',
     adminSubheading: 'ستۆدیۆی ڕاستەوخۆ • پرۆمۆ کۆد • ئابووری یاری',
     adminDurLabel: 'ماوەی گەڕ (٣٠ – ٣٠٠ چرکە):',
@@ -667,8 +705,8 @@ const I18N = {
     creditedSuffix: 'هاتە زێدەکرن!',
     redeemFailed: 'چالاککرن سەرنەکەفت',
     dashOverview: 'گشتی',
-    dashDeposit: 'پارەدانان (Deposit)',
-    dashWithdraw: 'ڕاکێشان (Withdraw)',
+    dashDeposit: 'پارەدانان',
+    dashWithdraw: 'ڕاکێشان',
     dashPrefsTitle: 'زمان و شێوە',
     dashRedeemPromo: 'کۆدێ پرۆمۆ',
     dashSignOut: 'دەرکەتن',
@@ -686,25 +724,44 @@ const I18N = {
     emptyTickets: 'هێشتا چ بلیتێن کینۆ نینن.',
     typeDeposit: 'پارەدانان',
     typeWithdraw: 'ڕاکێشان',
-    depositTitle: 'پارەدانان (Deposit IQD)',
+    depositTitle: 'پارەدانان (دینار)',
     depositCopy: 'کێمترین پارەدانان ٢,٠٠٠ دینارە. بڕ و ڕێکا پارەدانێ هەلبژێرە و وێنێ پسۆلێ باربکە.',
     depositBalLabel: 'باڵانسێ نوکە',
     depositAmtLabel: 'بڕ (دینار • کێمترین ٢,٠٠٠)',
+    depositChooseMethod: 'ڕێکا پارەدانێ هەلبژێرە',
+    depositSentLabel: 'بڕێ هنارتی (دینار)',
+    depositSenderNameLabel: 'ناڤێ هەژمارا هنێری',
+    depositSenderNamePlaceholder: 'ناڤێ جزدانێ یان هەژمارا تە یا بانکی',
     depositAcctLabel: 'ژمارا مۆبایل / جزدانێ تە',
+    depositShotLabel: 'وێنێ پسۆلا هنارتنێ (پێدڤییە)',
+    depositShotBtnText: '+ بارکرنا وێنێ پسۆلێ',
     depositNoteLabel: 'تێبینی (ب دڵێ تە)',
     depositNotePlaceholder: 'تێبینییا زێدە',
     depositSubmitBtn: 'ناردنا داخوازا پارەدانانێ',
     depositHistoryTitle: 'تۆمارا پارەدانانێ',
-    withdrawTitle: 'ڕاکێشانا پارەی (Withdraw IQD)',
+    withdrawTitle: 'ڕاکێشانا پارەی (دینار)',
     withdrawCopy: 'کێمترین ڕاکێشان ١٠,٠٠٠ دینارە. پارە دێ هێتە گرتن هەتا پەسەندبیت.',
     withdrawBalLabel: 'بەردەست بۆ ڕاکێشانێ',
     withdrawAmtLabel: 'بڕێ ڕاکێشانێ (دینار • کێمترین ١٠,٠٠٠)',
+    withdrawChooseMethod: 'ڕێکا وەرگرتنێ هەلبژێرە',
+    withdrawHolderLabel: 'ناڤێ خودانێ هەژمارا وەرگری',
+    withdrawHolderPlaceholder: 'ناڤێ تەمام ل سەر جزدانێ / بانکی',
     withdrawAcctLabel: 'ژمارا مۆبایل / جزدانێ وەرگری',
+    withdrawQrLabel: 'وێنێ QR کۆدێ تە (ب دڵێ تە)',
+    withdrawQrBtnText: '+ بارکرنا QR کۆدێ تە',
     withdrawNoteLabel: 'تێبینی (ب دڵێ تە)',
-    withdrawNotePlaceholder: 'ناڤێ خودانێ هەژمارێ',
+    withdrawNotePlaceholder: 'تێبینی (ب دڵێ تە)',
     withdrawSubmitBtn: 'ناردنا داخوازا ڕاکێشانێ',
     withdrawHistoryTitle: 'تۆمارا ڕاکێشانێ',
     backBtn: '→ زڤڕین',
+    installNavLabel: 'ئینستالکرن',
+    installModalTitle: 'ئینستالکرنا ئەپێ NovaKeno',
+    installModalCopy: 'ئەپێ وێبی یێ NovaKeno ب لوگۆیێ خو یێ جوان بخە سەر شاشا سەرەکی ل سەر ئایفۆن یان سامسونگ و ئەندرۆید.',
+    installTriggerBtn: '⊕ زێدەکرن بۆ شاشا سەرەکی',
+    installIosTitle: 'ئایفۆن / ئایپاد (Safari)',
+    installIosStepsHtml: '<li>ل Safari بوتونێ <b>Share</b> (□↑) لێبدە.</li><li>وەرە خوارێ و <b>Add to Home Screen</b> هەلبژێرە.</li><li>ل سەری <b>Add</b> لێبدە دا ل سەر شاشێ دروست ببیت.</li>',
+    installSamsungTitle: 'سامسونگ / ئەندرۆید (Chrome / Samsung Internet)',
+    installSamsungStepsHtml: '<li>لیستا بڕاوزەری (<b>⋮</b> یان <b>≡</b>) ڤەکە.</li><li><b>Install app</b> یان <b>Add page to → Home screen</b> هەلبژێرە.</li><li><b>Install / Add</b> لێبدە بۆ دروستکرنا شۆرتکەتی.</li>',
     adminHeading: 'پانێڵا ئەدمین پرۆ',
     adminSubheading: 'ستۆدیۆیا لایڤ • کۆدێن پرۆمۆ • ئابووریا یاریێ',
     adminDurLabel: 'دەمێ گەڕێ (٣٠ – ٣٠٠ چرکە):',
@@ -876,7 +933,13 @@ const I18N = {
     depositCopy: 'الحد الأدنى للإيداع ٢,٠٠٠ د.ع. اختر المبلغ وطريقة الدفع وأرفق صورة الإيصال.',
     depositBalLabel: 'الرصيد الحالي',
     depositAmtLabel: 'المبلغ (د.ع • الحد الأدنى ٢,٠٠٠)',
+    depositChooseMethod: 'اختر طريقة الدفع',
+    depositSentLabel: 'المبلغ المرسل (د.ع)',
+    depositSenderNameLabel: 'اسم حساب المرسل',
+    depositSenderNamePlaceholder: 'اسم محفظتك أو حسابك البنكي',
     depositAcctLabel: 'رقم الهاتف / المحفظة المرسلة',
+    depositShotLabel: 'صورة إيصال التحويل (مطلوبة)',
+    depositShotBtnText: '+ رفع صورة الإيصال',
     depositNoteLabel: 'ملاحظة (اختياري)',
     depositNotePlaceholder: 'ملاحظة إضافية',
     depositSubmitBtn: 'إرسال طلب الإيداع',
@@ -885,12 +948,25 @@ const I18N = {
     withdrawCopy: 'الحد الأدنى للسحب ١٠,٠٠٠ د.ع. يتم حجز المبلغ فورياً لحين مراجعة الطلب.',
     withdrawBalLabel: 'المتاح للسحب',
     withdrawAmtLabel: 'مبلغ السحب (د.ع • الحد الأدنى ١٠,٠٠٠)',
+    withdrawChooseMethod: 'اختر طريقة السحب',
+    withdrawHolderLabel: 'اسم صاحب الحساب المستلم',
+    withdrawHolderPlaceholder: 'الاسم الكامل في المحفظة أو البنك',
     withdrawAcctLabel: 'رقم الهاتف / المحفظة المستلمة',
+    withdrawQrLabel: 'صورة رمز QR الخاصة بك (اختياري)',
+    withdrawQrBtnText: '+ رفع رمز QR الخاص بك',
     withdrawNoteLabel: 'ملاحظة (اختياري)',
-    withdrawNotePlaceholder: 'اسم صاحب الحساب',
+    withdrawNotePlaceholder: 'ملاحظة السحب (اختياري)',
     withdrawSubmitBtn: 'إرسال طلب السحب',
     withdrawHistoryTitle: 'سجل السحوبات',
     backBtn: '→ رجوع',
+    installNavLabel: 'تثبيت',
+    installModalTitle: 'تثبيت تطبيق NovaKeno',
+    installModalCopy: 'أضف NovaKeno إلى الشاشة الرئيسية بأيقونته على الآيفون أو سامسونج وأندرويد.',
+    installTriggerBtn: '⊕ إضافة للشاشة الرئيسية الآن',
+    installIosTitle: 'آيفون / آيباد (Safari)',
+    installIosStepsHtml: '<li>اضغط على زر <b>المشاركة</b> (□↑) في سفاري.</li><li>مرر للأسفل واختر <b>إضافة إلى الصفحة الرئيسية</b>.</li><li>اضغط <b>إضافة</b> في الأعلى.</li>',
+    installSamsungTitle: 'سامسونج / أندرويد (Chrome / Samsung Internet)',
+    installSamsungStepsHtml: '<li>افتح قائمة المتصفح (<b>⋮</b> أو <b>≡</b>).</li><li>اختر <b>تثبيت التطبيق</b> أو <b>إضافة الصفحة إلى ← الشاشة الرئيسية</b>.</li><li>اضغط <b>تثبيت / إضافة</b>.</li>',
     adminHeading: 'لوحة الإدارة برو',
     adminSubheading: 'الاستوديو المباشر • رموز الترويج • اقتصاد اللاعبين',
     adminDurLabel: 'مدة الجولة (٣٠ – ٣٠٠ ثانية):',
@@ -1085,11 +1161,30 @@ function applyLanguage(lang) {
   setText('dash-wallet-history-title', t.dashWalletHistoryTitle);
   setText('dash-ledger-title', t.dashLedgerTitle);
 
+  setText('nav-install-label', t.installNavLabel || 'Install App');
+  setText('install-modal-title', t.installModalTitle || 'Install NovaKeno App');
+  setText('install-modal-copy', t.installModalCopy || '');
+  setText('btn-trigger-pwa-install', t.installTriggerBtn || '⊕ Add to Home Screen Now');
+  setText('install-iphone-title', t.installIosTitle || 'iPhone / iPad (Safari)');
+  const iosStepsEl = document.getElementById('install-iphone-steps');
+  if (iosStepsEl && t.installIosStepsHtml) iosStepsEl.innerHTML = t.installIosStepsHtml;
+  setText('install-samsung-title', t.installSamsungTitle || 'Samsung / Android (Chrome / Samsung Internet)');
+  const samStepsEl = document.getElementById('install-samsung-steps');
+  if (samStepsEl && t.installSamsungStepsHtml) samStepsEl.innerHTML = t.installSamsungStepsHtml;
+  setText('btn-done-install-modal', t.done || 'Done');
+
   setText('deposit-page-title', t.depositTitle);
   setText('deposit-page-copy', t.depositCopy);
   setText('deposit-bal-label', t.depositBalLabel);
   setText('deposit-amt-label', t.depositAmtLabel);
+  setText('deposit-choose-method-label', t.depositChooseMethod);
+  setText('deposit-sent-label', t.depositSentLabel);
+  setText('deposit-sender-name-label', t.depositSenderNameLabel);
+  const depSenderInp = document.getElementById('deposit-sender-name-input');
+  if (depSenderInp && t.depositSenderNamePlaceholder) depSenderInp.placeholder = t.depositSenderNamePlaceholder;
   setText('deposit-acct-label', t.depositAcctLabel);
+  setText('deposit-shot-label', t.depositShotLabel);
+  setText('deposit-shot-btn-text', t.depositShotBtnText);
   setText('btn-submit-deposit', t.depositSubmitBtn);
   setText('deposit-history-title', t.depositHistoryTitle);
   setText('btn-deposit-back', t.backBtn);
@@ -1098,7 +1193,13 @@ function applyLanguage(lang) {
   setText('withdraw-page-copy', t.withdrawCopy);
   setText('withdraw-bal-label', t.withdrawBalLabel);
   setText('withdraw-amt-label', t.withdrawAmtLabel);
+  setText('withdraw-choose-method-label', t.withdrawChooseMethod);
+  setText('withdraw-holder-label', t.withdrawHolderLabel);
+  const wdHolderInp = document.getElementById('withdraw-holder-input');
+  if (wdHolderInp && t.withdrawHolderPlaceholder) wdHolderInp.placeholder = t.withdrawHolderPlaceholder;
   setText('withdraw-acct-label', t.withdrawAcctLabel);
+  setText('withdraw-qr-label', t.withdrawQrLabel);
+  setText('withdraw-qr-btn-text', t.withdrawQrBtnText);
   setText('withdraw-note-label', t.withdrawNoteLabel);
   const wdNoteInp = document.getElementById('withdraw-note-input');
   if (wdNoteInp) wdNoteInp.placeholder = t.withdrawNotePlaceholder;
@@ -3666,3 +3767,66 @@ document.getElementById('btn-admin-create-promo')?.addEventListener('click', asy
     setBanner(err?.message || 'Failed to publish promo code');
   }
 });
+
+// --- PWA INSTALL / HOME SCREEN SHORTCUT (SAMSUNG & IPHONE) ---
+let deferredInstallPrompt = null;
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}
+
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  document.getElementById('btn-trigger-pwa-install')?.classList.remove('hidden');
+});
+
+window.addEventListener('appinstalled', () => {
+  deferredInstallPrompt = null;
+  document.getElementById('btn-trigger-pwa-install')?.classList.add('hidden');
+  document.getElementById('install-app-modal')?.classList.add('hidden');
+});
+
+function openInstallAppModal() {
+  const modal = document.getElementById('install-app-modal');
+  const triggerBtn = document.getElementById('btn-trigger-pwa-install');
+  if (triggerBtn) triggerBtn.classList.toggle('hidden', !deferredInstallPrompt);
+  modal?.classList.remove('hidden');
+}
+
+document.getElementById('btn-install-app')?.addEventListener('click', async () => {
+  if (deferredInstallPrompt) {
+    try {
+      deferredInstallPrompt.prompt();
+      const choice = await deferredInstallPrompt.userChoice;
+      if (choice?.outcome === 'accepted') {
+        deferredInstallPrompt = null;
+        return;
+      }
+    } catch (_) {}
+  }
+  openInstallAppModal();
+});
+
+document.getElementById('btn-trigger-pwa-install')?.addEventListener('click', async () => {
+  if (!deferredInstallPrompt) return;
+  try {
+    deferredInstallPrompt.prompt();
+    await deferredInstallPrompt.userChoice;
+  } catch (_) {}
+  deferredInstallPrompt = null;
+  document.getElementById('install-app-modal')?.classList.add('hidden');
+});
+
+document.getElementById('btn-close-install-modal')?.addEventListener('click', () => {
+  document.getElementById('install-app-modal')?.classList.add('hidden');
+});
+document.getElementById('btn-done-install-modal')?.addEventListener('click', () => {
+  document.getElementById('install-app-modal')?.classList.add('hidden');
+});
+document.getElementById('install-app-modal')?.addEventListener('click', (e) => {
+  if (e.target.id === 'install-app-modal') e.target.classList.add('hidden');
+});
+

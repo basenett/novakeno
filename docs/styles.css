@@ -676,6 +676,45 @@ body {
   background: rgba(48, 209, 88, 0.18);
   color: var(--emerald);
   border: 1px solid var(--emerald);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.install-modal-logo {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  object-fit: cover;
+  border: 1px solid var(--border);
+}
+
+.install-guide-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.install-device-card {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px;
+  font-size: 13px;
+}
+
+body.light-mode .install-device-card {
+  background: rgba(15, 23, 42, 0.04);
+}
+
+.install-steps-list {
+  margin: 8px 0 0 0;
+  padding-inline-start: 18px;
+  line-height: 1.55;
+  color: var(--muted);
+  font-size: 12.5px;
 }
 
 .tab-content {

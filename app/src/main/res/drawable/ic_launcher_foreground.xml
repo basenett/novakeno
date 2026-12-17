@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/novakeno_app_icon_1797338246608"
+        android:drawable="@drawable/novakeno_app_icon_v2_1797522756589"
         android:gravity="center" />
 </layer-list>

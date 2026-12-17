@@ -47,7 +47,8 @@ jobs:
         run: |
           set +o pipefail
           yes | sdkmanager --licenses > /dev/null
-          sdkmanager "platform-tools" "platforms;android-36.1" "platforms;android-36" "build-tools;36.0.0"
+          sdkmanager --install "platform-tools" "platforms;android-36.1" "platforms;android-36" "build-tools;36.0.0"
+          ls -la "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/platforms"
 
       - name: Restore Debug Keystore
         run: |
@@ -60,17 +61,29 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-home-cache-cleanup: true
 
       - name: Build Android app-debug.apk
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleDebug --no-daemon --stacktrace --console=plain -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+          ./gradlew :app:assembleDebug \
+            --no-configuration-cache \
+            --no-build-cache \
+            --max-workers=2 \
+            --stacktrace \
+            --console=plain \
+            -Dkotlin.compiler.execution.strategy=daemon \
+            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+          ./gradlew --stop || true
+          ls -lh app/build/outputs/apk/debug/app-debug.apk
 
       - name: Upload app-debug.apk Artifact
         uses: actions/upload-artifact@v4
         with:
           name: NovaKeno-app-debug
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
 
   deploy-pages:
     needs: build-apk
