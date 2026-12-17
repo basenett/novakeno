@@ -215,7 +215,7 @@ class NovaKenoRepository(
             drafts.forEach { d ->
                 require(d.selectedNumbers.size in 1..10) { "Each set must have 1 to 10 numbers." }
                 require(d.stake in KenoPayoutEngine.MIN_STAKE_IQD..KenoPayoutEngine.MAX_STAKE_IQD) {
-                    "Minimum stake is 1,000 IQD per set."
+                    "Stake must be 1,000 – 250,000 IQD per set."
                 }
             }
 
@@ -295,7 +295,7 @@ class NovaKenoRepository(
                 "roundNumber" to roundNumber,
                 "drawnNumbers" to drawn,
                 "status" to "COMPLETED",
-                "boostMultiplier" to boostMultiplier.coerceIn(1.0, 10.0),
+                "boostMultiplier" to boostMultiplier.coerceIn(1.0, KenoPayoutEngine.MAX_BOOST_MULTIPLIER),
                 "totalPool" to 0L,
                 "createdByUid" to uid,
                 "createdAt" to FieldValue.serverTimestamp(),
@@ -362,7 +362,7 @@ class NovaKenoRepository(
                     picksCount = ticket.selectedNumbers.size,
                     hits = matched.size,
                     betType = BetType.fromRaw(ticket.betType),
-                    boostMultiplier = boostMultiplier,
+                    boostMultiplier = boostMultiplier.coerceIn(1.0, KenoPayoutEngine.MAX_BOOST_MULTIPLIER),
                     isDrawFinished = true
                 )
                 val payout = KenoPayoutEngine.calculatePayout(ticket.stake, mult)
@@ -538,13 +538,13 @@ class NovaKenoRepository(
         return try {
             val uid = requireUserId()
             require(roundDurationSeconds in 30..300) { "Round duration must be 30–300 seconds." }
-            require(happyHourMultiplier in 1.0..5.0) { "Happy hour multiplier must be 1.0–5.0." }
+            val safeBoost = happyHourMultiplier.coerceIn(1.0, KenoPayoutEngine.MAX_BOOST_MULTIPLIER)
             val banner = proModeBannerText.trim().take(120)
 
             db.collection("game_config").document(CONFIG_DOC_ID).set(
                 mapOf(
                     "roundDurationSeconds" to roundDurationSeconds,
-                    "happyHourMultiplier" to happyHourMultiplier,
+                    "happyHourMultiplier" to safeBoost,
                     "autoDrawEnabled" to autoDrawEnabled,
                     "proModeBannerText" to banner,
                     "maintenanceMode" to maintenanceMode,

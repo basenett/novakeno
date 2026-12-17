@@ -448,8 +448,8 @@ private fun StudioConfigCard(
         )
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(1.0, 1.5, 2.0, 3.0).forEach { mult ->
-                val selected = boost == mult
+            listOf(1.0, 1.05, 1.10, 1.15).forEach { mult ->
+                val selected = kotlin.math.abs(boost - mult) < 0.01
                 Surface(
                     onClick = { boost = mult },
                     shape = RoundedCornerShape(50),

@@ -30,6 +30,7 @@ import {
   serverTimestamp
 } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js';
 import { KenoStudioRenderer } from './keno-studio.js';
+import { KenoAudioEngine } from './audio.js';
 
 // Shared Firebase Project & Named Firestore Database (synced 1:1 with NovaKeno Android!)
 const FIREBASE_CONFIG = {
@@ -44,26 +45,29 @@ const FIRESTORE_DB_ID = 'ai-studio-android-novakeno-7555865c-4673-42f0-989a-4a93
 const BOOTSTRAP_ADMIN_EMAIL = 'rayanitawfiq@gmail.com';
 const USERNAME_SYNTHETIC_DOMAIN = 'novakeno.app';
 const MIN_STAKE_IQD = 1000;
-const MAX_STAKE_IQD = 1850000;
+const MAX_STAKE_IQD = 250000;
+const MAX_PAYOUT_PER_TICKET_IQD = 25000000;
+const MAX_BOOST_MULTIPLIER = 1.15;
 const MIN_DEPOSIT_IQD = 2000;
 const MIN_WITHDRAW_IQD = 10000;
 const MAX_WALLET_IQD = 5000000;
 const DRAW_BALL_INTERVAL_MS = 2700;
 
+// Calibrated Casino Keno Odds (~78%-84% RTP => 16%-22% House Edge across Spots 1..10)
 const SYSTEM_ODDS = {
-  1: { 1: 3.8 },
-  2: { 1: 1, 2: 10 },
-  3: { 2: 2, 3: 45 },
-  4: { 2: 1, 3: 10, 4: 80 },
-  5: { 2: 1, 3: 3, 4: 30, 5: 120 },
-  6: { 3: 2, 4: 15, 5: 60, 6: 500 },
-  7: { 0: 1, 3: 2, 4: 4, 5: 20, 6: 80, 7: 1000 },
-  8: { 0: 1, 4: 5, 5: 15, 6: 50, 7: 200, 8: 2000 },
-  9: { 0: 2, 4: 2, 5: 10, 6: 25, 7: 125, 8: 1000, 9: 5000 },
-  10: { 0: 2, 5: 5, 6: 30, 7: 100, 8: 300, 9: 2000, 10: 10000 }
+  1: { 1: 3.3 },
+  2: { 1: 1, 2: 7.5 },
+  3: { 2: 2.2, 3: 37 },
+  4: { 2: 1.2, 3: 6.5, 4: 90 },
+  5: { 3: 3, 4: 26, 5: 420 },
+  6: { 3: 1.6, 4: 8.5, 5: 85, 6: 950 },
+  7: { 0: 0.5, 4: 4.5, 5: 30, 6: 250, 7: 2800 },
+  8: { 0: 0.8, 4: 1.8, 5: 10.5, 6: 85, 7: 850, 8: 8000 },
+  9: { 0: 1.2, 5: 5.5, 6: 40, 7: 340, 8: 3000, 9: 22000 },
+  10: { 0: 1.8, 5: 3, 6: 18, 7: 135, 8: 950, 9: 6500, 10: 50000 }
 };
-const ALL_IN_ODDS = { 1: 3.8, 2: 15, 3: 68, 4: 310, 5: 1473, 6: 7365, 7: 38930, 8: 218600, 9: 500000, 10: 1000000 };
-const NONE_IN_ODDS = { 1: 1.27, 2: 1.7, 3: 2.28, 4: 3.08, 5: 4.18, 6: 5.7, 7: 7.81, 8: 10, 9: 14, 10: 20 };
+const ALL_IN_ODDS = { 1: 3.3, 2: 13.5, 3: 58, 4: 265, 5: 1250, 6: 6200, 7: 33500, 8: 188000, 9: 1120000, 10: 7200000 };
+const NONE_IN_ODDS = { 1: 1.1, 2: 1.48, 3: 1.98, 4: 2.68, 5: 3.65, 6: 5.0, 7: 6.8, 8: 9.2, 9: 12.5, 10: 17.5 };
 
 const app = initializeApp(FIREBASE_CONFIG);
 const auth = getAuth(app);
@@ -129,6 +133,8 @@ const state = {
   balanceModalTargetUid: null,
   showTop3: false,
   zoomCam: false,
+  activeSetsExpanded: false,
+  activeNavTab: 'arena',
   pendingSignupName: null,
   pendingPromoCode: null,
   unsubs: [],
@@ -136,6 +142,21 @@ const state = {
 };
 
 let studioRenderer = null;
+const kenoAudio = new KenoAudioEngine();
+
+function updateAudioToggleUi() {
+  const btn = document.getElementById('btn-toggle-audio');
+  if (!btn) return;
+  const muted = kenoAudio.isMuted;
+  btn.textContent = muted ? '🔇' : '🔊';
+  btn.classList.toggle('muted', muted);
+  btn.setAttribute('aria-pressed', String(muted));
+  btn.title = muted ? 'Unmute Sound' : 'Mute Sound';
+}
+
+function syncAudioState() {
+  kenoAudio.setArenaActive(Boolean(state.user) && state.activeNavTab === 'arena');
+}
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -159,20 +180,32 @@ function drawTwentyInOrder() {
   return out;
 }
 
+function clampBoost(boost = 1) {
+  const num = Number(boost || 1);
+  return Math.max(1.0, Math.min(MAX_BOOST_MULTIPLIER, Number.isFinite(num) ? num : 1.0));
+}
+
+function calcTicketPayout(stake, mult) {
+  if (!mult || mult <= 0 || !stake || stake <= 0) return 0;
+  return Math.min(MAX_PAYOUT_PER_TICKET_IQD, Math.round(Number(stake) * Number(mult)));
+}
+
 function maxMultiplierFor(picksCount, betType, boost = 1) {
+  const safeBoost = clampBoost(boost);
   let base = 0;
   if (betType === 'SYSTEM') base = Math.max(0, ...Object.values(SYSTEM_ODDS[picksCount] || { 0: 0 }));
   else if (betType === 'ALL_IN') base = ALL_IN_ODDS[picksCount] || 0;
   else base = NONE_IN_ODDS[picksCount] || 0;
-  return Math.round(Math.min(1000000, base * boost) * 100) / 100;
+  return Math.round(Math.min(7200000, base * safeBoost) * 100) / 100;
 }
 
 function calcMultiplier(picksCount, hits, betType, boost = 1, finished = true) {
+  const safeBoost = clampBoost(boost);
   let base = 0;
   if (betType === 'SYSTEM') base = (SYSTEM_ODDS[picksCount] && SYSTEM_ODDS[picksCount][hits]) || 0;
   else if (betType === 'ALL_IN') base = hits === picksCount ? (ALL_IN_ODDS[picksCount] || 0) : 0;
   else base = finished && hits === 0 ? (NONE_IN_ODDS[picksCount] || 0) : 0;
-  return Math.round(Math.min(1000000, base * boost) * 100) / 100;
+  return Math.round(Math.min(7200000, base * safeBoost) * 100) / 100;
 }
 
 function setBanner(msg) {
@@ -223,7 +256,7 @@ const I18N = {
       <h4>18+ Age Requirement</h4>
       <p>NovaKeno is strictly forbidden for anyone under 18 years of age. Play responsibly.</p>
       <h4>Real Keno Gameplay</h4>
-      <p>Place IQD wagers (1,000 to 1,850,000 IQD) and win IQD payouts in synchronized 3-minute studio rounds.</p>
+      <p>Place IQD wagers (1,000 to 250,000 IQD) and win IQD payouts in synchronized 3-minute studio rounds.</p>
       <p style="color:#8e8e93">© 2026 NovaKeno. All Rights Reserved.</p>
     `,
     privacyBodyHtml: `
@@ -249,6 +282,9 @@ const I18N = {
     totalLabel: 'TOTAL',
     noWinsYet: 'No wins recorded yet.',
     activeSetsTitle: (count) => `★ MY ACTIVE SETS (${count}) • AUTO-SORTED BY LUCK`,
+    activeSetsCompactTitle: (count) => `★ MY ACTIVE SETS (${count})`,
+    showAllSets: (count) => `Show All (${count}) ▾`,
+    hideSets: 'Hide ▴',
     winWord: 'WIN',
     hitsWord: 'Hits',
     selectNumbers: 'SELECT NUMBERS',
@@ -281,7 +317,7 @@ const I18N = {
     slipTitle: (n) => `BET SLIP (${n} SETS)`,
     addAnotherSet: '+ ADD SELECTION (BUY ANOTHER SET)',
     oneClickBet: 'One-click Bet',
-    stakeRangeHint: '(Min 1,000 - 1,850,000 IQD)',
+    stakeRangeHint: '(Min 1,000 - 250,000 IQD)',
     totalStakeLabel: (amt) => `Total Stake: ${amt}`,
     maxWinLabel: (amt) => `Max Win: ${amt}`,
     placeBetBtn: 'PLACE A BET',
@@ -344,7 +380,9 @@ const I18N = {
     withdrawSubmitBtn: 'Request Withdrawal',
     withdrawHistoryTitle: 'Withdrawal History',
     backBtn: '← Back',
-    installNavLabel: 'Install App',
+    installAdTitle: 'Add NovaKeno to Home Screen',
+    installAdSub: 'Fast shortcut for iPhone & Android',
+    installAdBtn: 'Install',
     installModalTitle: 'Install NovaKeno App',
     installModalCopy: 'Add NovaKeno directly to your Home Screen with its custom icon on iPhone or Samsung / Android.',
     installTriggerBtn: '⊕ Add to Home Screen Now',
@@ -373,7 +411,7 @@ const I18N = {
     errMaintenance: 'Studio is currently in Maintenance Mode.',
     errAddSetFirst: 'Add at least 1 number set before placing a bet.',
     errSetCountRange: 'Each set must contain 1 to 10 numbers.',
-    errStakeRange: 'Stake must be between 1,000 and 1,850,000 IQD per set.',
+    errStakeRange: 'Stake must be between 1,000 and 250,000 IQD per set.',
     errInsufficientNeed: (amt) => `Insufficient balance (Need ${amt}).`,
     errBetFailed: 'Bet failed',
     msgSetsLocked: (count, r) => `${count} set(s) locked for Round KN${r}!`,
@@ -428,7 +466,7 @@ const I18N = {
       <h4>مەرجی تەمەنی ١٨+</h4>
       <p>بەکارهێنانی NovaKeno بە تەواوی قەدەغەیە بۆ کەسانی خوار تەمەنی ١٨ ساڵ. بەرپرسانە یاری بکە.</p>
       <h4>یاری ڕاستەقینەی کینۆ</h4>
-      <p>بە دیناری عێراقی (١,٠٠٠ تا ١,٨٥٠,٠٠٠ دینار) گرەو بکە و لە گەڕە ٣ خولەکییە هاوکاتەکاندا ببەرەوە.</p>
+      <p>بە دیناری عێراقی (١,٠٠٠ تا ٢٥٠,٠٠٠ دینار) گرەو بکە و لە گەڕە ٣ خولەکییە هاوکاتەکاندا ببەرەوە.</p>
       <p style="color:#8e8e93">© ٢٠٢٦ NovaKeno. هەموو مافەکان پارێزراون.</p>
     `,
     privacyBodyHtml: `
@@ -454,6 +492,9 @@ const I18N = {
     totalLabel: 'کۆی گشتی',
     noWinsYet: 'هێشتا هیچ بردنەوەیەک نییە.',
     activeSetsTitle: (count) => `★ سێتە چالاکەکانم (${count}) • ڕیزبەندی بەخت`,
+    activeSetsCompactTitle: (count) => `★ سێتە چالاکەکانم (${count})`,
+    showAllSets: (count) => `پیشاندانی هەمووی (${count}) ▾`,
+    hideSets: 'شاردنەوە ▴',
     winWord: 'بردنەوە',
     hitsWord: 'لێدان',
     selectNumbers: 'ژمارەکان هەڵبژێرە',
@@ -486,7 +527,7 @@ const I18N = {
     slipTitle: (n) => `بلیتی گرەو (${n} سێت)`,
     addAnotherSet: '+ سێتێکی تر زیاد بکە',
     oneClickBet: 'گرەوی یەک کلیک',
-    stakeRangeHint: '(١,٠٠٠ – ١,٨٥٠,٠٠٠ دینار)',
+    stakeRangeHint: '(١,٠٠٠ – ٢٥٠,٠٠٠ دینار)',
     totalStakeLabel: (amt) => `کۆی گرەو: ${amt}`,
     maxWinLabel: (amt) => `زۆرترین بردنەوە: ${amt}`,
     placeBetBtn: 'گرەو بکە',
@@ -549,7 +590,9 @@ const I18N = {
     withdrawSubmitBtn: 'ناردنی داواکاری ڕاکێشان',
     withdrawHistoryTitle: 'مێژووی ڕاکێشان',
     backBtn: '→ گەڕانەوە',
-    installNavLabel: 'دامەزراندن',
+    installAdTitle: 'NovaKeno بخەرە سەر شاشە',
+    installAdSub: 'شۆرتکەتی خێرا بۆ ئایفۆن و ئەندرۆید',
+    installAdBtn: 'دامەزراندن',
     installModalTitle: 'دامەزراندنی ئەپی NovaKeno',
     installModalCopy: 'ئەپی وێبی NovaKeno بە ئایکۆنی تایبەتی خۆی بخەرە سەر شاشەی سەرەکی ئایفۆن یان سامسۆنگ و ئەندرۆید.',
     installTriggerBtn: '⊕ زیادکردن بۆ شاشەی سەرەکی',
@@ -578,7 +621,7 @@ const I18N = {
     errMaintenance: 'ستۆدیۆ لە دۆخی چاکسازیدایە.',
     errAddSetFirst: 'لانیکەم ١ سێتی ژمارە زیاد بکە پێش گرەوکردن.',
     errSetCountRange: 'هەر سێتێک دەبێت ١ تا ١٠ ژمارە لەخۆ بگرێت.',
-    errStakeRange: 'گرەو دەبێت لە نێوان ١,٠٠٠ تا ١,٨٥٠,٠٠٠ دینار بێت.',
+    errStakeRange: 'گرەو دەبێت لە نێوان ١,٠٠٠ تا ٢٥٠,٠٠٠ دینار بێت.',
     errInsufficientNeed: (amt) => `باڵانس بەش ناکات (پێویستت بە ${amt} هەیە).`,
     errBetFailed: 'گرەو سەرکەوتوو نەبوو',
     msgSetsLocked: (count, r) => `${count} سێت بۆ گەڕی KN${r} تۆمارکرا!`,
@@ -633,7 +676,7 @@ const I18N = {
       <h4>مەرجێ ژییێ ١٨+</h4>
       <p>بکارئینانا NovaKeno بۆ کەسێن ژ ١٨ سالیێ کێمتر ب تەمامی قەدەغەیە. بەرپرسانە یاری بکە.</p>
       <h4>یاریا کینۆیا دروست</h4>
-      <p>ب دینارێ عێراقی (١,٠٠٠ هەتا ١,٨٥٠,٠٠٠ دینار) یاریێ بکە د گەڕێن ٣ خولەکی یێن لایڤ دا.</p>
+      <p>ب دینارێ عێراقی (١,٠٠٠ هەتا ٢٥٠,٠٠٠ دینار) یاریێ بکە د گەڕێن ٣ خولەکی یێن لایڤ دا.</p>
       <p style="color:#8e8e93">© ٢٠٢٦ NovaKeno. هەمی ماف پاراستینە.</p>
     `,
     privacyBodyHtml: `
@@ -659,6 +702,9 @@ const I18N = {
     totalLabel: 'سەرجەم',
     noWinsYet: 'هێشتا چ بردن نینن.',
     activeSetsTitle: (count) => `★ سێتێن من یێن کارا (${count}) • ڕێزبەندا بەختی`,
+    activeSetsCompactTitle: (count) => `★ سێتێن من یێن کارا (${count})`,
+    showAllSets: (count) => `هەمیان نیشان بدە (${count}) ▾`,
+    hideSets: 'ڤەشارتن ▴',
     winWord: 'بردن',
     hitsWord: 'لێدان',
     selectNumbers: 'ژماران هەلبژێرە',
@@ -691,7 +737,7 @@ const I18N = {
     slipTitle: (n) => `سلیپا گرەوی (${n} سێت)`,
     addAnotherSet: '+ سێتەکێ دی زێدە بکە',
     oneClickBet: 'گرەو ب ئێک کلیک',
-    stakeRangeHint: '(١,٠٠٠ – ١,٨٥٠,٠٠٠ دینار)',
+    stakeRangeHint: '(١,٠٠٠ – ٢٥٠,٠٠٠ دینار)',
     totalStakeLabel: (amt) => `کۆمێ گرەوی: ${amt}`,
     maxWinLabel: (amt) => `زۆرترین بردن: ${amt}`,
     placeBetBtn: 'گرەوی بکە',
@@ -754,7 +800,9 @@ const I18N = {
     withdrawSubmitBtn: 'ناردنا داخوازا ڕاکێشانێ',
     withdrawHistoryTitle: 'تۆمارا ڕاکێشانێ',
     backBtn: '→ زڤڕین',
-    installNavLabel: 'ئینستالکرن',
+    installAdTitle: 'NovaKeno بخە سەر شاشەیێ',
+    installAdSub: 'شۆرتکەتێ بلەز بۆ ئایفۆن و سامسونگ',
+    installAdBtn: 'ئینستالکرن',
     installModalTitle: 'ئینستالکرنا ئەپێ NovaKeno',
     installModalCopy: 'ئەپێ وێبی یێ NovaKeno ب لوگۆیێ خو یێ جوان بخە سەر شاشا سەرەکی ل سەر ئایفۆن یان سامسونگ و ئەندرۆید.',
     installTriggerBtn: '⊕ زێدەکرن بۆ شاشا سەرەکی',
@@ -783,7 +831,7 @@ const I18N = {
     errMaintenance: 'ستۆدیۆ نوکە د دۆخێ چاککرنێ دایە.',
     errAddSetFirst: 'بەری گرەوکرنێ ل کێمترین ١ سێت زێدە بکە.',
     errSetCountRange: 'هەر سێتەک دڤێت ١ هەتا ١٠ ژماران تێدا بن.',
-    errStakeRange: 'گرەو دڤێت د ناڤبەرا ١,٠٠٠ و ١,٨٥٠,٠٠٠ دیناران دا بیت.',
+    errStakeRange: 'گرەو دڤێت د ناڤبەرا ١,٠٠٠ و ٢٥٠,٠٠٠ دیناران دا بیت.',
     errInsufficientNeed: (amt) => `باڵانس بەس نینە (${amt} پێدڤییە).`,
     errBetFailed: 'گرەو سەرنەکەفت',
     msgSetsLocked: (count, r) => `${count} سێت بۆ گەڕا KN${r} هاتنە تۆمارکرن!`,
@@ -838,7 +886,7 @@ const I18N = {
       <h4>شرط العمر ١٨+</h4>
       <p>يُمنع منعاً باتاً استخدام NovaKeno لمن هم دون سن ١٨ عاماً. العب بمسؤولية.</p>
       <h4>لعبة كينو حقيقية</h4>
-      <p>راهن بالدينار العراقي (من ١,٠٠٠ إلى ١,٨٥٠,٠٠٠ دينار) واربح في جولات متزامنة كل ٣ دقائق.</p>
+      <p>راهن بالدينار العراقي (من ١,٠٠٠ إلى ٢٥٠,٠٠٠ دينار) واربح في جولات متزامنة كل ٣ دقائق.</p>
       <p style="color:#8e8e93">© ٢٠٢٦ NovaKeno. جميع الحقوق محفوظة.</p>
     `,
     privacyBodyHtml: `
@@ -864,6 +912,9 @@ const I18N = {
     totalLabel: 'المجموع',
     noWinsYet: 'لا توجد أرباح مسجلة بعد.',
     activeSetsTitle: (count) => `★ تذاكري النشطة (${count}) • مرتبة حسب الحظ`,
+    activeSetsCompactTitle: (count) => `★ تذاكري النشطة (${count})`,
+    showAllSets: (count) => `عرض الكل (${count}) ▾`,
+    hideSets: 'إخفاء ▴',
     winWord: 'ربح',
     hitsWord: 'إصابات',
     selectNumbers: 'اختر الأرقام',
@@ -896,7 +947,7 @@ const I18N = {
     slipTitle: (n) => `قسيمة الرهان (${n} مجموعات)`,
     addAnotherSet: '+ إضافة اختيار آخر',
     oneClickBet: 'رهان بنقرة واحدة',
-    stakeRangeHint: '(١,٠٠٠ – ١,٨٥٠,٠٠٠ د.ع)',
+    stakeRangeHint: '(١,٠٠٠ – ٢٥٠,٠٠٠ د.ع)',
     totalStakeLabel: (amt) => `إجمالي الرهان: ${amt}`,
     maxWinLabel: (amt) => `أقصى ربح: ${amt}`,
     placeBetBtn: 'تأكيد الرهان',
@@ -959,7 +1010,9 @@ const I18N = {
     withdrawSubmitBtn: 'إرسال طلب السحب',
     withdrawHistoryTitle: 'سجل السحوبات',
     backBtn: '→ رجوع',
-    installNavLabel: 'تثبيت',
+    installAdTitle: 'أضف NovaKeno للشاشة الرئيسية',
+    installAdSub: 'اختصار سريع للآيفون وأندرويد',
+    installAdBtn: 'تثبيت',
     installModalTitle: 'تثبيت تطبيق NovaKeno',
     installModalCopy: 'أضف NovaKeno إلى الشاشة الرئيسية بأيقونته على الآيفون أو سامسونج وأندرويد.',
     installTriggerBtn: '⊕ إضافة للشاشة الرئيسية الآن',
@@ -988,7 +1041,7 @@ const I18N = {
     errMaintenance: 'الاستوديو في وضع الصيانة حالياً.',
     errAddSetFirst: 'أضف مجموعة أرقام واحدة على الأقل قبل الرهان.',
     errSetCountRange: 'يجب أن تحتوي كل مجموعة على ١ إلى ١٠ أرقام.',
-    errStakeRange: 'الرهان يجب أن يكون بين ١,٠٠٠ و ١,٨٥٠,٠٠٠ د.ع.',
+    errStakeRange: 'الرهان يجب أن يكون بين ١,٠٠٠ و ٢٥٠,٠٠٠ د.ع.',
     errInsufficientNeed: (amt) => `الرصيد غير كافٍ (المطلوب ${amt}).`,
     errBetFailed: 'فشل إرسال الرهان',
     msgSetsLocked: (count, r) => `تم تثبيت ${count} تذكرة للجولة KN${r}!`,
@@ -1161,7 +1214,9 @@ function applyLanguage(lang) {
   setText('dash-wallet-history-title', t.dashWalletHistoryTitle);
   setText('dash-ledger-title', t.dashLedgerTitle);
 
-  setText('nav-install-label', t.installNavLabel || 'Install App');
+  setText('install-ad-title', t.installAdTitle || 'Add NovaKeno to Home Screen');
+  setText('install-ad-sub', t.installAdSub || 'Fast shortcut for iPhone & Android');
+  setText('btn-install-toast-open', t.installAdBtn || 'Install');
   setText('install-modal-title', t.installModalTitle || 'Install NovaKeno App');
   setText('install-modal-copy', t.installModalCopy || '');
   setText('btn-trigger-pwa-install', t.installTriggerBtn || '⊕ Add to Home Screen Now');
@@ -1223,6 +1278,7 @@ function applyLanguage(lang) {
   });
 
   applyTheme(currentTheme);
+  updateAudioToggleUi();
 
   if (state.profile) {
     renderAll();
@@ -1486,6 +1542,9 @@ function forceKickBlockedUser(reasonText) {
   signOut(auth).catch(() => {});
 }
 
+let authInitializedForAd = false;
+let prevAuthUidForAd = null;
+
 onAuthStateChanged(auth, async (user) => {
   state.unsubs.forEach((u) => u());
   state.unsubs = [];
@@ -1501,10 +1560,15 @@ onAuthStateChanged(auth, async (user) => {
   state.revealedBalls = [];
   state.lastPopBall = null;
 
+  const isFreshSignIn = authInitializedForAd && Boolean(user) && user.uid !== prevAuthUidForAd;
+  authInitializedForAd = true;
+  prevAuthUidForAd = user ? user.uid : null;
+
   const authView = document.getElementById('auth-view');
   const shellView = document.getElementById('shell-view');
 
   if (!user) {
+    syncAudioState();
     authView.classList.remove('hidden');
     shellView.classList.add('hidden');
     return;
@@ -1512,13 +1576,22 @@ onAuthStateChanged(auth, async (user) => {
 
   authView.classList.add('hidden');
   shellView.classList.remove('hidden');
+  syncAudioState();
+  updateAudioToggleUi();
+  if (isFreshSignIn) {
+    showInstallAdBanner();
+  }
 
   if (!studioRenderer) {
     studioRenderer = new KenoStudioRenderer(document.getElementById('keno-studio-canvas'), {
       onRevealChange: (revealedCount, ballNum) => {
         if (!state.isDrawing || !state.queueBalls.length) return;
+        const prevCount = state.revealedBalls.length;
         state.revealedBalls = state.queueBalls.slice(0, revealedCount);
         state.lastPopBall = ballNum;
+        if (revealedCount > prevCount) {
+          kenoAudio.playBallReveal(revealedCount);
+        }
         renderStudioAndActiveSets();
         renderKenoGrid();
       },
@@ -1781,7 +1854,7 @@ async function ensureGlobalRoundNumbers(roundNum) {
         roundNumber: num,
         drawnNumbers: drawn,
         status: 'COMPLETED',
-        boostMultiplier: Math.max(1.0, Math.min(10.0, Number(state.config.happyHourMultiplier || 1.0))),
+        boostMultiplier: clampBoost(state.config.happyHourMultiplier),
         totalPool: 0,
         createdByUid: state.user.uid,
         createdAt: serverTimestamp(),
@@ -1941,7 +2014,7 @@ async function settlePendingTickets(roundNum, balls, boost) {
         const picks = Array.isArray(tData.selectedNumbers) ? tData.selectedNumbers : [];
         const matched = picks.filter((n) => ballSet.has(n));
         const mult = calcMultiplier(picks.length, matched.length, tData.betType || 'SYSTEM', boost, true);
-        const payout = mult > 0 ? Math.round(Number(tData.stake) * mult) : 0;
+        const payout = calcTicketPayout(tData.stake, mult);
         const finalStatus = payout > 0 ? 'WIN' : 'LOST';
 
         totalPayout += payout;
@@ -1984,6 +2057,7 @@ async function settlePendingTickets(roundNum, balls, boost) {
     if (totalPayout > 0) {
       const tr = I18N[currentLang] || I18N.en;
       setBanner(tr.msgRoundWon(rNum, formatIqd(totalPayout)));
+      kenoAudio.playWinFanfare(totalPayout);
     }
   } catch (err) {
     settledRoundsDone.delete(rNum);
@@ -2944,16 +3018,43 @@ function renderStudioAndActiveSets() {
       : `<p class="panel-copy">${escapeHtml(tr.noWinsYet)}</p>`;
   }
 
-  // My Active Sets: show ALL PENDING sets (locked for active draw OR upcoming round), keeping status PENDING until all 20 draw!
+  // My Active Sets: compact collapsible summary BEFORE draw, auto-expanded & sorted by luck DURING live draw!
   const active = state.tickets.filter((t) => t.status === 'PENDING');
   const panel = document.getElementById('active-sets-panel');
   if (!panel) return;
   if (active.length === 0) {
     panel.classList.add('hidden');
+    state.activeSetsExpanded = false;
     return;
   }
   panel.classList.remove('hidden');
-  document.getElementById('active-sets-title').textContent = tr.activeSetsTitle(active.length);
+  const totalActiveStake = active.reduce((s, t) => s + Number(t.stake || 0), 0);
+  const isExpanded = Boolean(state.isDrawing || state.activeSetsExpanded);
+  const titleEl = document.getElementById('active-sets-title');
+  const metaEl = document.getElementById('active-sets-meta');
+  const toggleBtn = document.getElementById('btn-toggle-active-sets');
+  const listEl = document.getElementById('active-sets-list');
+
+  if (titleEl) {
+    titleEl.textContent = state.isDrawing
+      ? tr.activeSetsTitle(active.length)
+      : (tr.activeSetsCompactTitle ? tr.activeSetsCompactTitle(active.length) : tr.activeSetsTitle(active.length));
+  }
+  if (metaEl) {
+    metaEl.textContent = formatIqd(totalActiveStake);
+  }
+  if (toggleBtn) {
+    toggleBtn.classList.toggle('hidden', Boolean(state.isDrawing));
+    toggleBtn.textContent = state.activeSetsExpanded
+      ? (tr.hideSets || 'Hide ▴')
+      : (tr.showAllSets ? tr.showAllSets(active.length) : `Show All (${active.length}) ▾`);
+  }
+  if (!listEl) return;
+  listEl.classList.toggle('hidden', !isExpanded);
+  if (!isExpanded) {
+    listEl.innerHTML = '';
+    return;
+  }
 
   const liveRevealedSet = new Set(state.isDrawing ? state.revealedBalls : []);
   const evaluated = active.map((t) => {
@@ -2963,7 +3064,7 @@ function renderStudioAndActiveSets() {
     return { t, hits, isThisDrawRound, score };
   }).sort((a, b) => b.score - a.score);
 
-  document.getElementById('active-sets-list').innerHTML = evaluated.map((e, idx) => `
+  listEl.innerHTML = evaluated.map((e, idx) => `
     <div class="active-set-card ${idx === 0 && e.hits.length > 0 ? 'top-lucky' : ''}">
       <div class="card-header-row">
         <strong>#${idx + 1} • KN${e.t.roundNumber} • ${escapeHtml(betTypeLabel(e.t.betType, tr))} (${formatIqd(e.t.stake)})</strong>
@@ -3042,7 +3143,7 @@ function renderBetSlipControls() {
   const total = state.stagedDrafts.reduce((s, d) => s + Number(d.stake || 0), 0);
   const maxWin = state.stagedDrafts.reduce((s, d) => {
     const m = maxMultiplierFor(d.selectedNumbers.length, d.betType, state.config.happyHourMultiplier);
-    return s + Math.round(Number(d.stake || 0) * m);
+    return s + calcTicketPayout(d.stake || 0, m);
   }, 0);
   document.getElementById('slip-total-stake').textContent = tr.totalStakeLabel(formatIqd(total));
   document.getElementById('slip-max-win').textContent = tr.maxWinLabel(formatIqd(maxWin));
@@ -3484,8 +3585,16 @@ document.querySelectorAll('[data-nav]').forEach((btn) => {
     document.querySelectorAll('[data-nav]').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
     const tab = btn.dataset.nav;
+    state.activeNavTab = tab;
     ['arena', 'dashboard', 'admin'].forEach((t) => document.getElementById(`tab-${t}`)?.classList.toggle('hidden', t !== tab));
+    syncAudioState();
   });
+});
+
+document.getElementById('btn-toggle-audio')?.addEventListener('click', () => {
+  kenoAudio.toggleMute();
+  updateAudioToggleUi();
+  syncAudioState();
 });
 
 document.querySelectorAll('[data-dash-page]').forEach((btn) => {
@@ -3591,6 +3700,11 @@ document.getElementById('btn-close-lightbox')?.addEventListener('click', () => {
 });
 document.getElementById('image-lightbox-modal')?.addEventListener('click', (e) => {
   if (e.target.id === 'image-lightbox-modal') e.target.classList.add('hidden');
+});
+
+document.getElementById('btn-toggle-active-sets')?.addEventListener('click', () => {
+  state.activeSetsExpanded = !state.activeSetsExpanded;
+  renderStudioAndActiveSets();
 });
 
 document.getElementById('btn-toggle-zoom')?.addEventListener('click', () => {
@@ -3740,7 +3854,7 @@ document.getElementById('btn-admin-save-config')?.addEventListener('click', asyn
   try {
     await setDoc(doc(db, 'game_config', 'live_settings'), {
       roundDurationSeconds: Number(durRange.value),
-      happyHourMultiplier: Number(document.getElementById('admin-boost-select').value),
+      happyHourMultiplier: clampBoost(document.getElementById('admin-boost-select').value),
       autoDrawEnabled: true,
       proModeBannerText: state.config.proModeBannerText || 'LIVE 3-MINUTE KENO STUDIO',
       maintenanceMode: false,
@@ -3768,13 +3882,39 @@ document.getElementById('btn-admin-create-promo')?.addEventListener('click', asy
   }
 });
 
-// --- PWA INSTALL / HOME SCREEN SHORTCUT (SAMSUNG & IPHONE) ---
+// --- PWA INSTALL 5-SECOND TEMPORARY AD BANNER (SHOWS ONLY ON OPEN / SIGN-IN) ---
 let deferredInstallPrompt = null;
+let installAdTimerId = null;
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   });
+}
+
+function hideInstallAdBanner() {
+  if (installAdTimerId) {
+    clearTimeout(installAdTimerId);
+    installAdTimerId = null;
+  }
+  document.getElementById('install-toast-ad')?.classList.add('hidden');
+  document.getElementById('install-toast-bar')?.classList.remove('running');
+}
+
+function showInstallAdBanner() {
+  const isStandalone = window.matchMedia?.('(display-mode: standalone)')?.matches || window.navigator.standalone === true;
+  if (isStandalone) return;
+  const toast = document.getElementById('install-toast-ad');
+  const bar = document.getElementById('install-toast-bar');
+  if (!toast) return;
+  if (installAdTimerId) clearTimeout(installAdTimerId);
+  if (bar) {
+    bar.classList.remove('running');
+    void bar.offsetWidth;
+    bar.classList.add('running');
+  }
+  toast.classList.remove('hidden');
+  installAdTimerId = setTimeout(() => hideInstallAdBanner(), 5000);
 }
 
 window.addEventListener('beforeinstallprompt', (e) => {
@@ -3785,6 +3925,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
 
 window.addEventListener('appinstalled', () => {
   deferredInstallPrompt = null;
+  hideInstallAdBanner();
   document.getElementById('btn-trigger-pwa-install')?.classList.add('hidden');
   document.getElementById('install-app-modal')?.classList.add('hidden');
 });
@@ -3796,7 +3937,8 @@ function openInstallAppModal() {
   modal?.classList.remove('hidden');
 }
 
-document.getElementById('btn-install-app')?.addEventListener('click', async () => {
+document.getElementById('btn-install-toast-open')?.addEventListener('click', async () => {
+  hideInstallAdBanner();
   if (deferredInstallPrompt) {
     try {
       deferredInstallPrompt.prompt();
@@ -3809,6 +3951,8 @@ document.getElementById('btn-install-app')?.addEventListener('click', async () =
   }
   openInstallAppModal();
 });
+
+document.getElementById('btn-dismiss-install-toast')?.addEventListener('click', hideInstallAdBanner);
 
 document.getElementById('btn-trigger-pwa-install')?.addEventListener('click', async () => {
   if (!deferredInstallPrompt) return;
@@ -3829,4 +3973,7 @@ document.getElementById('btn-done-install-modal')?.addEventListener('click', () 
 document.getElementById('install-app-modal')?.addEventListener('click', (e) => {
   if (e.target.id === 'install-app-modal') e.target.classList.add('hidden');
 });
+
+// Show 5s install prompt once on initial website open
+showInstallAdBanner();
 

@@ -422,6 +422,74 @@ export class KenoStudioRenderer {
     });
   }
 
+  drawChristmasLights(ctx, w, h, cropBox = null) {
+    // Static normalized [x, y, colorIdx, phase] along existing studio trees & garlands ONLY
+    const lights = [
+      // Left Christmas tree
+      [0.114, 0.148, 1, 0.2], [0.098, 0.205, 0, 1.1], [0.128, 0.220, 2, 2.4],
+      [0.084, 0.275, 3, 3.3], [0.112, 0.288, 1, 4.1], [0.138, 0.305, 4, 0.9],
+      [0.070, 0.355, 5, 1.8], [0.102, 0.365, 0, 2.9], [0.132, 0.378, 2, 4.7],
+      [0.156, 0.402, 1, 5.4], [0.064, 0.440, 2, 0.6], [0.094, 0.452, 4, 2.1],
+      [0.124, 0.465, 3, 3.8], [0.152, 0.488, 0, 1.4], [0.058, 0.530, 1, 4.4],
+      [0.088, 0.542, 5, 5.1], [0.120, 0.555, 2, 0.3], [0.148, 0.575, 4, 2.7],
+      [0.062, 0.615, 0, 3.5], [0.098, 0.625, 1, 1.9], [0.134, 0.635, 3, 4.9],
+      // Left vertical pillar garland
+      [0.204, 0.095, 1, 0.7], [0.224, 0.145, 0, 2.3], [0.198, 0.195, 2, 3.9],
+      [0.222, 0.250, 3, 5.2], [0.200, 0.310, 4, 1.5], [0.220, 0.368, 1, 2.8],
+      [0.196, 0.422, 5, 4.2],
+      // Top shelves & wreath garlands
+      [0.375, 0.075, 1, 1.2], [0.420, 0.085, 0, 2.6], [0.478, 0.055, 2, 4.0],
+      [0.525, 0.068, 1, 5.5], [0.585, 0.072, 3, 0.8], [0.635, 0.088, 4, 2.2],
+      [0.682, 0.105, 0, 3.7],
+      // Right vertical pillar garland
+      [0.752, 0.085, 1, 0.4], [0.772, 0.140, 2, 1.9], [0.748, 0.200, 0, 3.2],
+      [0.770, 0.260, 4, 4.6], [0.750, 0.325, 3, 5.8], [0.772, 0.388, 1, 1.3],
+      [0.748, 0.452, 5, 2.7], [0.770, 0.515, 2, 4.1], [0.754, 0.578, 0, 5.3],
+      // Right window wreath & side garland
+      [0.905, 0.250, 1, 2.0], [0.928, 0.275, 2, 3.6], [0.910, 0.315, 0, 5.0],
+      [0.915, 0.465, 4, 1.1], [0.942, 0.485, 1, 3.1]
+    ];
+    const palette = [
+      [255, 59, 48],   // warm red
+      [255, 214, 10],  // gold
+      [48, 209, 88],   // emerald green
+      [56, 189, 248],  // sky blue
+      [255, 159, 10],  // amber orange
+      [191, 90, 242]   // festive violet
+    ];
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    const baseR = cropBox ? 0.011 * w : 0.0085 * w;
+    for (let i = 0; i < lights.length; i++) {
+      const [nx, ny, cIdx, phase] = lights[i];
+      let px, py;
+      if (cropBox) {
+        if (nx < cropBox.l || nx > cropBox.r || ny < cropBox.t || ny > cropBox.b) continue;
+        px = cropBox.dx + ((nx - cropBox.l) / (cropBox.r - cropBox.l)) * cropBox.dw;
+        py = cropBox.dy + ((ny - cropBox.t) / (cropBox.b - cropBox.t)) * cropBox.dh;
+      } else {
+        px = nx * w;
+        py = ny * h;
+      }
+      const speed = this.isDrawing ? 3.8 : 2.3;
+      const pulse = 0.34 + 0.66 * (0.5 + 0.5 * Math.sin(this.timeSec * speed + phase));
+      const [r, g, b] = palette[(cIdx + Math.floor(this.timeSec * 0.15)) % palette.length];
+      const haloR = baseR * (1.25 + 0.45 * pulse);
+
+      const grad = ctx.createRadialGradient(px, py, 0, px, py, haloR);
+      grad.addColorStop(0, `rgba(255, 255, 255, ${(0.88 * pulse).toFixed(3)})`);
+      grad.addColorStop(0.28, `rgba(${r}, ${g}, ${b}, ${(0.82 * pulse).toFixed(3)})`);
+      grad.addColorStop(0.65, `rgba(${r}, ${g}, ${b}, ${(0.28 * pulse).toFixed(3)})`);
+      grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(px, py, haloR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   draw(travelProgress) {
     const ctx = this.ctx;
     const w = this.canvas.width;
@@ -434,6 +502,9 @@ export class KenoStudioRenderer {
       ctx.fillStyle = '#24140c';
       ctx.fillRect(0, 0, w, h);
     }
+
+    // Gentle live multicolor twinkling bulbs on Christmas trees & garlands
+    this.drawChristmasLights(ctx, w, h);
 
     const topMask = ctx.createLinearGradient(0, 0, 0, h * 0.11);
     topMask.addColorStop(0, 'rgba(11,14,20,0.92)');

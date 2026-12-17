@@ -94,6 +94,8 @@ data class NovaStrings(
     val noWinsYet: String,
     val myActiveSets: String,
     val autoSortedByLuck: String,
+    val showAllSets: String,
+    val hideSets: String,
     val winLabel: String,
     val hitsLabel: String,
     val selectNumbersTitle: String,
@@ -235,7 +237,7 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         termsTitle = "Terms & Conditions",
         privacyTitle = "Privacy Policy",
         termsAgeRule = "18+ Only: NovaKeno is strictly forbidden for anyone under 18 years of age.",
-        termsPlayRule = "Real Keno Game: Players place IQD wagers (1,000 to 1,850,000 IQD) and win IQD payouts in synchronized 3-minute studio rounds. Play responsibly.",
+        termsPlayRule = "Real Keno Game: Players place IQD wagers (1,000 to 250,000 IQD) and win IQD payouts in synchronized 3-minute studio rounds. Play responsibly.",
         privacyIdentityRule = "Google Sign-In: NovaKeno authenticates solely via Google Identity and Firebase Authentication without storing passwords.",
         privacySyncRule = "Your profile, IQD balance, and ticket records are encrypted and synced in Cloud Firestore across Android and Web. Users under 18 are prohibited.",
         allRightsReserved = "© 2026 NovaKeno. All Rights Reserved.",
@@ -290,6 +292,8 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         noWinsYet = "No wins recorded yet. Place a set to win IQD!",
         myActiveSets = "MY ACTIVE SETS",
         autoSortedByLuck = "AUTO-SORTED BY LUCK",
+        showAllSets = "Show All",
+        hideSets = "Hide",
         winLabel = "WIN",
         hitsLabel = "Hits",
         selectNumbersTitle = "SELECT NUMBERS",
@@ -330,7 +334,7 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         acceptedOnRound = "Accepted on Round",
         maxShort = "Max",
         oneClickBet = "One-click Bet",
-        stakeRangeHint = "(Min 1,000 - 1,850,000 IQD)",
+        stakeRangeHint = "(Min 1,000 - 250,000 IQD)",
         totalStakeLabel = "Total Stake",
         maxWinLabel = "Max Win",
         placingBet = "PLACING...",
@@ -427,7 +431,7 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         termsTitle = "مەرج و ڕێساکان",
         privacyTitle = "سیاسەتی نهێنی",
         termsAgeRule = "تەنها ١٨+: بەکارهێنانی NovaKeno بە تەواوی قەدەغەیە بۆ کەسانی خوار تەمەنی ١٨ ساڵ.",
-        termsPlayRule = "یاری ڕاستەقینەی کینۆ: یاریزانان بە دیناری عێراقی (١,٠٠٠ تا ١,٨٥٠,٠٠٠ دینار) گرەو دەکەن لە گەڕە ٣ خولەکییە هاوکاتەکاندا. بەرپرسانە یاری بکە.",
+        termsPlayRule = "یاری ڕاستەقینەی کینۆ: یاریزانان بە دیناری عێراقی (١,٠٠٠ تا ٢٥٠,٠٠٠ دینار) گرەو دەکەن لە گەڕە ٣ خولەکییە هاوکاتەکاندا. بەرپرسانە یاری بکە.",
         privacyIdentityRule = "چوونەژوورەوەی گووگڵ: NovaKeno تەنها لە ڕێگەی ناسنامەی گووگڵ و Firebase Authentication کاردەکات و هیچ وشەی نهێنییەک هەڵناگرێت.",
         privacySyncRule = "پرۆفایل، باڵانسی دینار و تۆماری بلیتەکانت لە Cloud Firestore پارێزراون و لە نێوان ئەندرۆید و وێبدا هاوکات دەکرێن. خوار ١٨ ساڵ قەدەغەیە.",
         allRightsReserved = "© ٢٠٢٦ NovaKeno. هەموو مافەکان پارێزراون.",
@@ -482,6 +486,8 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         noWinsYet = "هێشتا هیچ بردنەوەیەک تۆمار نەکراوە. سێتێک دابنێ بۆ بردنەوەی دینار!",
         myActiveSets = "سێتە چالاکەکانم",
         autoSortedByLuck = "ڕیزکراو بەپێی چانس",
+        showAllSets = "پیشاندانی هەمووی",
+        hideSets = "شاردنەوە",
         winLabel = "بردنەوە",
         hitsLabel = "لێکچوو",
         selectNumbersTitle = "ژمارەکان هەڵبژێرە",
@@ -522,7 +528,7 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         acceptedOnRound = "وەرگیراوە لە گەڕی",
         maxShort = "زۆرترین",
         oneClickBet = "گرەوی یەک کرتە",
-        stakeRangeHint = "(١,٠٠٠ – ١,٨٥٠,٠٠٠ دینار)",
+        stakeRangeHint = "(١,٠٠٠ – ٢٥٠,٠٠٠ دینار)",
         totalStakeLabel = "کۆی گرەو",
         maxWinLabel = "زۆرترین بردنەوە",
         placingBet = "دەنێردرێت...",
@@ -619,7 +625,7 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         termsTitle = "مەرج و یاسا",
         privacyTitle = "پاراستنا نهێنیان",
         termsAgeRule = "بتنێ ١٨+: بکارئینانا NovaKeno بۆ کەسێن ژ ١٨ سالیێ کێمتر ب تەمامی قەدەغەیە.",
-        termsPlayRule = "یاریا کینۆیا دروست: یاریزان ب دینارێ عێراقی (١,٠٠٠ هەتا ١,٨٥٠,٠٠٠ دینار) یاریێ دکەن د گەڕێن ٣ خولەکی یێن لایڤ دا. بەرپرسانە یاری بکە.",
+        termsPlayRule = "یاریا کینۆیا دروست: یاریزان ب دینارێ عێراقی (١,٠٠٠ هەتا ٢٥٠,٠٠٠ دینار) یاریێ دکەن د گەڕێن ٣ خولەکی یێن لایڤ دا. بەرپرسانە یاری بکە.",
         privacyIdentityRule = "چوونا ژوور یا گۆگڵ: NovaKeno ب تنێ ب ڕێکا گۆگڵ و Firebase Authentication تە داخل دکەت بێی هەلگرتنا پەیڤا نهێنی.",
         privacySyncRule = "پرۆفایل، پارێ دیناری و تۆمارا سێتێن تە د Cloud Firestore دا ب ئارامی دهێنە پاراستن ل سەر ئەندرۆید و وێبسایتی. ژ ١٨ سالیێ کێمتر قەدەغەیە.",
         allRightsReserved = "© ٢٠٢٦ NovaKeno. هەمی ماف پاراستینە.",
@@ -674,6 +680,8 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         noWinsYet = "هێشتا چ بردنەوە نینن. سێتەکی بدانە دا دیناری ببی!",
         myActiveSets = "سێتێن من یێن ئەکتیڤ",
         autoSortedByLuck = "ڕێزکری ب شانسی",
+        showAllSets = "هەمیان نیشان بدە",
+        hideSets = "ڤەشارتن",
         winLabel = "بردن",
         hitsLabel = "لێکچوو",
         selectNumbersTitle = "ژماران هەلبژێرە",
@@ -714,7 +722,7 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         acceptedOnRound = "هاتە وەرگرتن د گەڕا",
         maxShort = "پترین",
         oneClickBet = "بەتا ب ئێک کلیک",
-        stakeRangeHint = "(١,٠٠٠ – ١,٨٥٠,٠٠٠ دینار)",
+        stakeRangeHint = "(١,٠٠٠ – ٢٥٠,٠٠٠ دینار)",
         totalStakeLabel = "کۆمێ بەتێ",
         maxWinLabel = "پترین بردنەوە",
         placingBet = "دهێتە ناردن...",
@@ -811,7 +819,7 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         termsTitle = "الشروط والأحكام",
         privacyTitle = "سياسة الخصوصية",
         termsAgeRule = "١٨+ فقط: يُمنع منعاً باتاً استخدام NovaKeno لمن هم دون سن ١٨ عاماً.",
-        termsPlayRule = "لعبة كينو حقيقية: يراهن اللاعبون بالدينار العراقي (من ١,٠٠٠ إلى ١,٨٥٠,٠٠٠ دينار) ويربحون في جولات متزامنة كل ٣ دقائق. العب بمسؤولية.",
+        termsPlayRule = "لعبة كينو حقيقية: يراهن اللاعبون بالدينار العراقي (من ١,٠٠٠ إلى ٢٥٠,٠٠٠ دينار) ويربحون في جولات متزامنة كل ٣ دقائق. العب بمسؤولية.",
         privacyIdentityRule = "تسجيل دخول جوجل: يعتمد NovaKeno على هوية جوجل وFirebase Authentication دون حفظ أي كلمات مرور.",
         privacySyncRule = "تتم مزامنة ملفك ورصيدك بالدينار وتذاكرك بأمان عبر Cloud Firestore على أندرويد والويب. يُحظر الاستخدام لمن هم دون ١٨ عاماً.",
         allRightsReserved = "© ٢٠٢٦ NovaKeno. جميع الحقوق محفوظة.",
@@ -866,6 +874,8 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         noWinsYet = "لا توجد أرباح مسجلة بعد. راهن بمجموعة لتربح!",
         myActiveSets = "مجموعاتي النشطة",
         autoSortedByLuck = "مرتبة حسب الحظ",
+        showAllSets = "عرض الكل",
+        hideSets = "إخفاء",
         winLabel = "ربح",
         hitsLabel = "إصابات",
         selectNumbersTitle = "اختر الأرقام",
@@ -906,7 +916,7 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         acceptedOnRound = "مقبول في الجولة",
         maxShort = "الأقصى",
         oneClickBet = "رهان بنقرة واحدة",
-        stakeRangeHint = "(١,٠٠٠ – ١,٨٥٠,٠٠٠ د.ع)",
+        stakeRangeHint = "(١,٠٠٠ – ٢٥٠,٠٠٠ د.ع)",
         totalStakeLabel = "إجمالي الرهان",
         maxWinLabel = "أقصى ربح",
         placingBet = "جاري الإرسال...",
@@ -989,6 +999,7 @@ object NovaPreferences {
     private const val PREFS_NAME = "novakeno_prefs"
     private const val KEY_LANG = "app_language"
     private const val KEY_DARK_MODE = "dark_mode"
+    private const val KEY_AUDIO_MUTED = "audio_muted"
 
     fun loadLanguage(context: Context): AppLanguage {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -1011,6 +1022,18 @@ object NovaPreferences {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_DARK_MODE, isDark)
+            .apply()
+    }
+
+    fun loadMuted(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_AUDIO_MUTED, false)
+    }
+
+    fun saveMuted(context: Context, isMuted: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_AUDIO_MUTED, isMuted)
             .apply()
     }
 }

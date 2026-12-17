@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ConfirmationNumber
+import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -55,11 +56,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.Alignment
@@ -73,8 +77,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
+import com.example.audio.KenoAudioEngine
 import com.example.localization.AppLanguage
+import com.example.localization.NovaPreferences
 import com.example.localization.NovaStrings
 import com.example.localization.stringsFor
 import com.example.model.BetType
@@ -131,6 +140,8 @@ fun KenoArenaScreen(
     onRedeemPromo: (String, (Boolean, String) -> Unit) -> Unit,
     onDismissBanner: () -> Unit
 ) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val strings = remember(language) { stringsFor(language) }
     val profile = (profileState as? UiState.Success)?.data
     val allTickets = (ticketsState as? UiState.Success)?.data.orEmpty()
@@ -139,6 +150,42 @@ fun KenoArenaScreen(
     var showPromoDialog by remember { mutableStateOf(false) }
     var outcomeTab by remember { mutableIntStateOf(0) } // 0 = TABLE, 1 = ODDS, 2 = STATS
     var bottomTab by remember { mutableIntStateOf(0) } // 0 = BET HISTORY, 1 = LAST RESULTS, 2 = LAST WINS
+
+    var isMuted by remember { mutableStateOf(NovaPreferences.loadMuted(context)) }
+    val audioEngine = remember { KenoAudioEngine() }
+
+    LaunchedEffect(isMuted) {
+        audioEngine.setMuted(isMuted)
+    }
+
+    DisposableEffect(lifecycleOwner, audioEngine) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> audioEngine.setActive(true)
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> audioEngine.setActive(false)
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        audioEngine.setActive(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            audioEngine.release()
+        }
+    }
+
+    LaunchedEffect(arenaState.revealedBalls.size, arenaState.isDrawing) {
+        if (arenaState.isDrawing && arenaState.revealedBalls.isNotEmpty()) {
+            audioEngine.playBallReveal(arenaState.revealedBalls.size)
+        }
+    }
+
+    LaunchedEffect(arenaState.statusBanner) {
+        val banner = arenaState.statusBanner
+        if (banner != null && banner.contains("Won", ignoreCase = true)) {
+            audioEngine.playWinFanfare()
+        }
+    }
 
     val topThreeWins = remember(allTickets) {
         allTickets.map { it.payout }.filter { it > 0L }.sortedDescending().take(3)
@@ -254,7 +301,13 @@ fun KenoArenaScreen(
                         ?: recentRounds.firstOrNull(),
                     activeSelectedNumbers = arenaState.selectedNumbers,
                     topThreeWinningsIqd = topThreeWins,
-                    language = language
+                    language = language,
+                    isMuted = isMuted,
+                    onToggleMute = {
+                        val next = !isMuted
+                        isMuted = next
+                        NovaPreferences.saveMuted(context, next)
+                    }
                 )
             }
 
@@ -422,6 +475,10 @@ private fun LiveActiveTicketsPanel(
     isDrawing: Boolean,
     modifier: Modifier = Modifier
 ) {
+    var expandedManually by remember { mutableStateOf(false) }
+    val isExpanded = isDrawing || expandedManually
+    val totalActiveStake = remember(tickets) { tickets.sumOf { it.ticket.stake } }
+
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
@@ -434,79 +491,130 @@ private fun LiveActiveTicketsPanel(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Star, contentDescription = null, tint = KenoGoldButton, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "${strings.myActiveSets} (${tickets.size}) • ${strings.autoSortedByLuck}",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = KenoGoldButton
-                    )
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Star, contentDescription = null, tint = KenoGoldButton, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (isDrawing) {
+                                "${strings.myActiveSets} (${tickets.size}) • ${strings.autoSortedByLuck}"
+                            } else {
+                                "${strings.myActiveSets} (${tickets.size})"
+                            },
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = KenoGoldButton
+                        )
+                    }
+                    if (!isDrawing) {
+                        Text(
+                            text = formatIqd(totalActiveStake),
+                            fontFamily = JetBrainsMonoFamily,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF9EA6B8),
+                            modifier = Modifier.padding(start = 22.dp, top = 2.dp)
+                        )
+                    }
+                }
+
+                if (!isDrawing) {
+                    Surface(
+                        onClick = { expandedManually = !expandedManually },
+                        shape = RoundedCornerShape(50),
+                        color = KenoGoldButton.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, KenoGoldButton.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("toggle_active_sets_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = if (expandedManually) strings.hideSets else "${strings.showAllSets} (${tickets.size})",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = KenoGoldButton
+                            )
+                            Icon(
+                                imageVector = if (expandedManually) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                contentDescription = null,
+                                tint = KenoGoldButton,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
                 }
             }
 
-            tickets.forEachIndexed { index, luck ->
-                val t = luck.ticket
-                val isTopLucky = index == 0 && (luck.liveMatched.isNotEmpty() || luck.currentPayout > 0L)
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (isTopLucky) Color(0xFF122719) else KenoInnerCard,
-                    border = BorderStroke(
-                        1.dp,
-                        if (isTopLucky) AppleEmerald else Color(0xFF2B303B)
-                    )
-                ) {
-                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "#${index + 1} • ${BetType.fromRaw(t.betType).localizedLabel(strings)} (${formatIqd(t.stake)})",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (isTopLucky) AppleEmerald else Color.White
+            AnimatedVisibility(visible = isExpanded) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    tickets.forEachIndexed { index, luck ->
+                        val t = luck.ticket
+                        val isTopLucky = index == 0 && (luck.liveMatched.isNotEmpty() || luck.currentPayout > 0L)
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isTopLucky) Color(0xFF122719) else KenoInnerCard,
+                            border = BorderStroke(
+                                1.dp,
+                                if (isTopLucky) AppleEmerald else Color(0xFF2B303B)
                             )
-                            Text(
-                                text = if (luck.currentPayout > 0L) {
-                                    "${strings.winLabel} ${formatIqd(luck.currentPayout)} (${luck.currentMultiplier}x)"
-                                } else {
-                                    "${strings.hitsLabel}: ${luck.liveMatched.size}/${t.selectedNumbers.size}"
-                                },
-                                fontFamily = JetBrainsMonoFamily,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (luck.currentPayout > 0L) AppleEmerald else KenoGoldButton
-                            )
-                        }
-
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            modifier = Modifier.horizontalScroll(rememberScrollState())
                         ) {
-                            t.selectedNumbers.forEach { num ->
-                                val matched = num in luck.liveMatched
-                                Box(
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(if (matched) AppleEmerald else Color(0xFF282D38))
-                                        .border(
-                                            1.dp,
-                                            if (matched) Color.White else Color(0xFF3E4554),
-                                            RoundedCornerShape(6.dp)
-                                        ),
-                                    contentAlignment = Alignment.Center
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = num.toString(),
-                                        fontFamily = JetBrainsMonoFamily,
-                                        fontWeight = FontWeight.Bold,
+                                        text = "#${index + 1} • ${BetType.fromRaw(t.betType).localizedLabel(strings)} (${formatIqd(t.stake)})",
                                         fontSize = 11.sp,
-                                        color = if (matched) Color.Black else Color.White
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isTopLucky) AppleEmerald else Color.White
                                     )
+                                    Text(
+                                        text = if (luck.currentPayout > 0L) {
+                                            "${strings.winLabel} ${formatIqd(luck.currentPayout)} (${luck.currentMultiplier}x)"
+                                        } else {
+                                            "${strings.hitsLabel}: ${luck.liveMatched.size}/${t.selectedNumbers.size}"
+                                        },
+                                        fontFamily = JetBrainsMonoFamily,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (luck.currentPayout > 0L) AppleEmerald else KenoGoldButton
+                                    )
+                                }
+
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                                ) {
+                                    t.selectedNumbers.forEach { num ->
+                                        val matched = num in luck.liveMatched
+                                        Box(
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(if (matched) AppleEmerald else Color(0xFF282D38))
+                                                .border(
+                                                    1.dp,
+                                                    if (matched) Color.White else Color(0xFF3E4554),
+                                                    RoundedCornerShape(6.dp)
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = num.toString(),
+                                                fontFamily = JetBrainsMonoFamily,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 11.sp,
+                                                color = if (matched) Color.Black else Color.White
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1296,8 +1404,13 @@ private fun BetSlipBottomSheetCard(
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
                             )
+                            val multText = if (draft.maxMultiplier % 1.0 == 0.0) {
+                                draft.maxMultiplier.toInt().toString()
+                            } else {
+                                draft.maxMultiplier.toString()
+                            }
                             Text(
-                                text = "${formatIqd(draft.stake)} • ${strings.maxShort} x${draft.maxMultiplier.toInt()}",
+                                text = "${formatIqd(draft.stake)} • ${strings.maxShort} x$multText",
                                 fontFamily = JetBrainsMonoFamily,
                                 fontSize = 11.sp,
                                 color = AppleEmerald
@@ -1335,7 +1448,7 @@ private fun BetSlipBottomSheetCard(
                             onClick = { onAdjustStake(-1000L) },
                             shape = RoundedCornerShape(8.dp),
                             color = KenoGoldButton,
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier.minimumInteractiveComponentSize().size(40.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(Icons.Rounded.Remove, contentDescription = null, tint = Color.Black)
@@ -1357,7 +1470,7 @@ private fun BetSlipBottomSheetCard(
                             onClick = { onAdjustStake(1000L) },
                             shape = RoundedCornerShape(8.dp),
                             color = KenoGoldButton,
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier.minimumInteractiveComponentSize().size(40.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.Black)

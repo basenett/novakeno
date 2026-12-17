@@ -179,50 +179,52 @@ fun formatIqd(amount: Long): String {
 
 object KenoPayoutEngine {
     const val MIN_STAKE_IQD = 1000L
-    const val MAX_STAKE_IQD = 1_850_000L
+    const val MAX_STAKE_IQD = 250_000L
+    const val MAX_PAYOUT_PER_TICKET_IQD = 25_000_000L
+    const val MAX_BOOST_MULTIPLIER = 1.15
     const val MIN_WALLET_IQD = 5000L
     const val MAX_WALLET_IQD = 5_000_000L
 
     private val secureRandom = SecureRandom()
 
-    // Exact Authentic Keno System Odds Table (Columns: 1..10 Selected, Rows: 0..10 Drawn)
+    // Calibrated Casino Keno System Odds Table (~78%-84% RTP => 16%-22% House Edge across Spots 1..10)
     val systemOddsTable: Map<Int, Map<Int, Double>> = mapOf(
-        1 to mapOf(1 to 3.8),
-        2 to mapOf(1 to 1.0, 2 to 10.0),
-        3 to mapOf(2 to 2.0, 3 to 45.0),
-        4 to mapOf(2 to 1.0, 3 to 10.0, 4 to 80.0),
-        5 to mapOf(2 to 1.0, 3 to 3.0, 4 to 30.0, 5 to 120.0),
-        6 to mapOf(3 to 2.0, 4 to 15.0, 5 to 60.0, 6 to 500.0),
-        7 to mapOf(0 to 1.0, 3 to 2.0, 4 to 4.0, 5 to 20.0, 6 to 80.0, 7 to 1000.0),
-        8 to mapOf(0 to 1.0, 4 to 5.0, 5 to 15.0, 6 to 50.0, 7 to 200.0, 8 to 2000.0),
-        9 to mapOf(0 to 2.0, 4 to 2.0, 5 to 10.0, 6 to 25.0, 7 to 125.0, 8 to 1000.0, 9 to 5000.0),
-        10 to mapOf(0 to 2.0, 5 to 5.0, 6 to 30.0, 7 to 100.0, 8 to 300.0, 9 to 2000.0, 10 to 10000.0)
+        1 to mapOf(1 to 3.3),
+        2 to mapOf(1 to 1.0, 2 to 7.5),
+        3 to mapOf(2 to 2.2, 3 to 37.0),
+        4 to mapOf(2 to 1.2, 3 to 6.5, 4 to 90.0),
+        5 to mapOf(3 to 3.0, 4 to 26.0, 5 to 420.0),
+        6 to mapOf(3 to 1.6, 4 to 8.5, 5 to 85.0, 6 to 950.0),
+        7 to mapOf(0 to 0.5, 4 to 4.5, 5 to 30.0, 6 to 250.0, 7 to 2800.0),
+        8 to mapOf(0 to 0.8, 4 to 1.8, 5 to 10.5, 6 to 85.0, 7 to 850.0, 8 to 8000.0),
+        9 to mapOf(0 to 1.2, 5 to 5.5, 6 to 40.0, 7 to 340.0, 8 to 3000.0, 9 to 22000.0),
+        10 to mapOf(0 to 1.8, 5 to 3.0, 6 to 18.0, 7 to 135.0, 8 to 950.0, 9 to 6500.0, 10 to 50000.0)
     )
 
     val allToBeDrawnOdds: Map<Int, Double> = mapOf(
-        1 to 3.8,
-        2 to 15.0,
-        3 to 68.0,
-        4 to 310.0,
-        5 to 1473.0,
-        6 to 7365.0,
-        7 to 38930.0,
-        8 to 218600.0,
-        9 to 500000.0,
-        10 to 1000000.0
+        1 to 3.3,
+        2 to 13.5,
+        3 to 58.0,
+        4 to 265.0,
+        5 to 1250.0,
+        6 to 6200.0,
+        7 to 33500.0,
+        8 to 188000.0,
+        9 to 1120000.0,
+        10 to 7200000.0
     )
 
     val allNotToBeDrawnOdds: Map<Int, Double> = mapOf(
-        1 to 1.27,
-        2 to 1.7,
-        3 to 2.28,
-        4 to 3.08,
-        5 to 4.18,
-        6 to 5.7,
-        7 to 7.81,
-        8 to 10.0,
-        9 to 14.0,
-        10 to 20.0
+        1 to 1.1,
+        2 to 1.48,
+        3 to 1.98,
+        4 to 2.68,
+        5 to 3.65,
+        6 to 5.0,
+        7 to 6.8,
+        8 to 9.2,
+        9 to 12.5,
+        10 to 17.5
     )
 
     // Preserves draw sequence order (1st drawn ball -> 20th drawn ball)
@@ -266,12 +268,13 @@ object KenoPayoutEngine {
     }
 
     fun maxMultiplierFor(picksCount: Int, betType: BetType, boostMultiplier: Double): Double {
+        val safeBoost = boostMultiplier.coerceIn(1.0, MAX_BOOST_MULTIPLIER)
         val base = when (betType) {
             BetType.SYSTEM -> systemOddsTable[picksCount]?.values?.maxOrNull() ?: 0.0
             BetType.ALL_IN -> allToBeDrawnOdds[picksCount] ?: 0.0
             BetType.NONE_IN -> allNotToBeDrawnOdds[picksCount] ?: 0.0
         }
-        val scaled = (base * boostMultiplier).coerceAtMost(1_000_000.0)
+        val scaled = (base * safeBoost).coerceAtMost(7_200_000.0)
         return (scaled * 100.0).roundToLong() / 100.0
     }
 
@@ -282,19 +285,20 @@ object KenoPayoutEngine {
         boostMultiplier: Double,
         isDrawFinished: Boolean = true
     ): Double {
+        val safeBoost = boostMultiplier.coerceIn(1.0, MAX_BOOST_MULTIPLIER)
         val base = when (betType) {
             BetType.SYSTEM -> systemOddsTable[picksCount]?.get(hits) ?: 0.0
             BetType.ALL_IN -> if (hits == picksCount) allToBeDrawnOdds[picksCount] ?: 0.0 else 0.0
             BetType.NONE_IN -> if (isDrawFinished && hits == 0) allNotToBeDrawnOdds[picksCount] ?: 0.0 else 0.0
         }
         if (base <= 0.0) return 0.0
-        val scaled = (base * boostMultiplier).coerceAtMost(1_000_000.0)
+        val scaled = (base * safeBoost).coerceAtMost(7_200_000.0)
         return (scaled * 100.0).roundToLong() / 100.0
     }
 
     fun calculatePayout(stake: Long, multiplier: Double): Long {
-        if (multiplier <= 0.0) return 0L
-        return (stake * multiplier).roundToLong().coerceAtMost(1_000_000_000L)
+        if (multiplier <= 0.0 || stake <= 0L) return 0L
+        return (stake * multiplier).roundToLong().coerceIn(0L, MAX_PAYOUT_PER_TICKET_IQD)
     }
 
     fun evaluateLiveLuck(

@@ -152,9 +152,6 @@
           <button class="nav-tab" data-nav="dashboard">Dashboard</button>
           <button class="nav-tab hidden" id="nav-tab-admin" data-nav="admin">Admin Pro</button>
         </nav>
-        <button id="btn-install-app" type="button" class="apk-mini-btn install-mini-btn" title="Install App / Add to Home Screen">
-          <span aria-hidden="true">⊕</span> <span id="nav-install-label">Install</span>
-        </button>
       </header>
 
       <!-- ARENA VIEW -->
@@ -180,6 +177,7 @@
           <div class="studio-top-meta">
             <span class="studio-live-badge"><span class="pulse-dot"></span> NOVAKENO HD</span>
             <div class="studio-right-meta">
+              <button id="btn-toggle-audio" class="studio-icon-btn studio-audio-btn" type="button" title="Mute / Unmute Sound" aria-label="Mute / Unmute Sound" aria-pressed="false">🔊</button>
               <button id="btn-toggle-zoom" class="studio-icon-btn" title="Toggle Zoom S-Tube">ZOOM CAM</button>
               <span id="studio-round-pill" class="studio-round-pill">KENO KN839859</span>
             </div>
@@ -211,10 +209,14 @@
 
         <!-- AUTO-SORTED ACTIVE SETS BY LUCK -->
         <section id="active-sets-panel" class="keno-card hidden">
-          <div class="card-header-row">
-            <span class="gold-label" id="active-sets-title">★ MY ACTIVE SETS (0) • AUTO-SORTED BY LUCK</span>
+          <div class="card-header-row active-sets-head">
+            <div class="active-sets-summary">
+              <span class="gold-label" id="active-sets-title">★ MY ACTIVE SETS (0)</span>
+              <span class="active-sets-meta" id="active-sets-meta">0 IQD</span>
+            </div>
+            <button id="btn-toggle-active-sets" type="button" class="active-sets-toggle-btn">Show All (0) ▾</button>
           </div>
-          <div id="active-sets-list" class="active-sets-list"></div>
+          <div id="active-sets-list" class="active-sets-list hidden"></div>
         </section>
 
         <!-- SELECT NUMBERS -->
@@ -504,8 +506,8 @@
             </label>
             <label class="field-label"><span id="admin-lbl-boost">Pro Boost Multiplier</span>
               <select id="admin-boost-select" class="keno-select">
-                <option value="1">1.0x</option><option value="1.5">1.5x</option>
-                <option value="2">2.0x</option><option value="3">3.0x</option>
+                <option value="1">1.0x</option><option value="1.05">1.05x</option>
+                <option value="1.1">1.10x</option><option value="1.15">1.15x</option>
               </select>
             </label>
             <button id="btn-admin-save-config" class="apple-pill-btn primary">Save Live Settings</button>
@@ -655,7 +657,7 @@
             <button id="btn-stake-minus" class="step-btn">−</button>
             <div class="stake-center">
               <strong id="slip-stake-display" class="mono">1,000 IQD</strong>
-              <small id="slip-stake-range">(Min 1,000 - 1,850,000 IQD)</small>
+              <small id="slip-stake-range">(Min 1,000 - 250,000 IQD)</small>
             </div>
             <button id="btn-stake-plus" class="step-btn">+</button>
           </div>
@@ -796,6 +798,20 @@
 
         <button id="btn-done-install-modal" class="ios-accent-btn" type="button" style="margin-top:14px;">Done</button>
       </div>
+    </div>
+
+    <!-- 5-SECOND TEMPORARY WEB INSTALL AD (AUTO-DISMISSES ON OPEN / SIGN-IN) -->
+    <div id="install-toast-ad" class="install-toast-ad hidden" role="region" aria-label="Install NovaKeno">
+      <div class="install-toast-inner">
+        <img src="./assets/app_icon_192.png" alt="NovaKeno" class="install-toast-logo" />
+        <div class="install-toast-copy">
+          <strong id="install-ad-title">Add NovaKeno to Home Screen</strong>
+          <span id="install-ad-sub">Quick shortcut for iPhone &amp; Android</span>
+        </div>
+        <button id="btn-install-toast-open" class="install-toast-cta" type="button">Install</button>
+        <button id="btn-dismiss-install-toast" class="install-toast-close" type="button" aria-label="Dismiss">✕</button>
+      </div>
+      <div class="install-toast-progress"><span id="install-toast-bar"></span></div>
     </div>
   </div>
 

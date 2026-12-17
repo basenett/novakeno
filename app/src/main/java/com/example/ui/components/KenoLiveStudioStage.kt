@@ -55,6 +55,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -184,6 +185,8 @@ fun KenoLiveStudioStage(
     activeSelectedNumbers: Set<Int>,
     topThreeWinningsIqd: List<Long>,
     language: AppLanguage = AppLanguage.EN,
+    isMuted: Boolean = false,
+    onToggleMute: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -194,7 +197,6 @@ fun KenoLiveStudioStage(
 
     var overlayPage by remember { mutableIntStateOf(0) } // 0 = 20-ball results, 1 = Top 3 winnings
     var manualZoomPip by remember { mutableStateOf(false) }
-    var isMuted by remember { mutableStateOf(false) }
     val showZoomedPip = isDrawing || manualZoomPip
 
     // Realistic 2.25s glide along S-tube + 0.45s spotlight settle per 2.7s ball draw!
@@ -274,6 +276,9 @@ fun KenoLiveStudioStage(
                     dstOffset = IntOffset.Zero,
                     dstSize = IntSize(w.roundToInt(), h.roundToInt())
                 )
+
+                // Live colorful twinkling bulbs on studio Christmas trees & garlands
+                drawChristmasLights(w = w, h = h, airPhase = airPhase)
 
                 // Mask top corners cleanly so no old text peeks behind NOVAKENO / KENO KN...
                 drawRect(
@@ -629,36 +634,60 @@ fun KenoLiveStudioStage(
                 }
             }
 
-            // Bottom-Right Studio Camera & Zoom Controls
+            // Bottom-Right Studio Camera & Audio Controls (48dp touch targets)
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 6.dp, bottom = 5.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    .padding(end = 2.dp, bottom = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 IconButton(
-                    onClick = { isMuted = !isMuted },
-                    modifier = Modifier.size(30.dp)
+                    onClick = onToggleMute,
+                    modifier = Modifier.testTag("toggle_studio_mute_button")
                 ) {
-                    Icon(
-                        imageVector = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-                        contentDescription = "Toggle Studio Sound",
-                        tint = Color.White.copy(alpha = 0.9f),
-                        modifier = Modifier.size(17.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.62f))
+                            .border(
+                                1.dp,
+                                if (isMuted) Color.White.copy(alpha = 0.25f) else StudioBrassGold.copy(alpha = 0.85f),
+                                CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                            contentDescription = "Toggle Studio Sound",
+                            tint = if (isMuted) Color.White.copy(alpha = 0.65f) else StudioBrassGold,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
                 IconButton(
                     onClick = { manualZoomPip = !manualZoomPip },
-                    modifier = Modifier
-                        .size(30.dp)
-                        .testTag("toggle_zoom_pip_button")
+                    modifier = Modifier.testTag("toggle_zoom_pip_button")
                 ) {
-                    Icon(
-                        imageVector = if (showZoomedPip) Icons.Rounded.ZoomIn else Icons.Rounded.CameraAlt,
-                        contentDescription = "Toggle Close-up Tube Zoom",
-                        tint = if (showZoomedPip) StudioBrassGold else Color.White.copy(alpha = 0.9f),
-                        modifier = Modifier.size(17.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.62f))
+                            .border(
+                                1.dp,
+                                if (showZoomedPip) StudioBrassGold.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.25f),
+                                CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (showZoomedPip) Icons.Rounded.ZoomIn else Icons.Rounded.CameraAlt,
+                            contentDescription = "Toggle Close-up Tube Zoom",
+                            tint = if (showZoomedPip) StudioBrassGold else Color.White.copy(alpha = 0.9f),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
 
@@ -979,3 +1008,86 @@ private fun DrawScope.drawRealisticMultiFaceKenoBall(
         style = Stroke(width = if (isMatchedRing) 2.dp.toPx() else 0.6.dp.toPx())
     )
 }
+
+private data class StudioChristmasLight(
+    val nx: Float,
+    val ny: Float,
+    val colorIndex: Int,
+    val phaseOffset: Float
+)
+
+private val STUDIO_CHRISTMAS_LIGHTS = listOf(
+    // Left Christmas tree
+    StudioChristmasLight(0.114f, 0.148f, 1, 0.2f), StudioChristmasLight(0.098f, 0.205f, 0, 1.1f),
+    StudioChristmasLight(0.128f, 0.220f, 2, 2.4f), StudioChristmasLight(0.084f, 0.275f, 3, 3.3f),
+    StudioChristmasLight(0.112f, 0.288f, 1, 4.1f), StudioChristmasLight(0.138f, 0.305f, 4, 0.9f),
+    StudioChristmasLight(0.070f, 0.355f, 5, 1.8f), StudioChristmasLight(0.102f, 0.365f, 0, 2.9f),
+    StudioChristmasLight(0.132f, 0.378f, 2, 4.7f), StudioChristmasLight(0.156f, 0.402f, 1, 5.4f),
+    StudioChristmasLight(0.064f, 0.440f, 2, 0.6f), StudioChristmasLight(0.094f, 0.452f, 4, 2.1f),
+    StudioChristmasLight(0.124f, 0.465f, 3, 3.8f), StudioChristmasLight(0.152f, 0.488f, 0, 1.4f),
+    StudioChristmasLight(0.058f, 0.530f, 1, 4.4f), StudioChristmasLight(0.088f, 0.542f, 5, 5.1f),
+    StudioChristmasLight(0.120f, 0.555f, 2, 0.3f), StudioChristmasLight(0.148f, 0.575f, 4, 2.7f),
+    StudioChristmasLight(0.062f, 0.615f, 0, 3.5f), StudioChristmasLight(0.098f, 0.625f, 1, 1.9f),
+    StudioChristmasLight(0.134f, 0.635f, 3, 4.9f),
+    // Left vertical pillar garland
+    StudioChristmasLight(0.204f, 0.095f, 1, 0.7f), StudioChristmasLight(0.224f, 0.145f, 0, 2.3f),
+    StudioChristmasLight(0.198f, 0.195f, 2, 3.9f), StudioChristmasLight(0.222f, 0.250f, 3, 5.2f),
+    StudioChristmasLight(0.200f, 0.310f, 4, 1.5f), StudioChristmasLight(0.220f, 0.368f, 1, 2.8f),
+    StudioChristmasLight(0.196f, 0.422f, 5, 4.2f),
+    // Top shelves & wreath garlands
+    StudioChristmasLight(0.375f, 0.075f, 1, 1.2f), StudioChristmasLight(0.420f, 0.085f, 0, 2.6f),
+    StudioChristmasLight(0.478f, 0.055f, 2, 4.0f), StudioChristmasLight(0.525f, 0.068f, 1, 5.5f),
+    StudioChristmasLight(0.585f, 0.072f, 3, 0.8f), StudioChristmasLight(0.635f, 0.088f, 4, 2.2f),
+    StudioChristmasLight(0.682f, 0.105f, 0, 3.7f),
+    // Right vertical pillar garland
+    StudioChristmasLight(0.752f, 0.085f, 1, 0.4f), StudioChristmasLight(0.772f, 0.140f, 2, 1.9f),
+    StudioChristmasLight(0.748f, 0.200f, 0, 3.2f), StudioChristmasLight(0.770f, 0.260f, 4, 4.6f),
+    StudioChristmasLight(0.750f, 0.325f, 3, 5.8f), StudioChristmasLight(0.772f, 0.388f, 1, 1.3f),
+    StudioChristmasLight(0.748f, 0.452f, 5, 2.7f), StudioChristmasLight(0.770f, 0.515f, 2, 4.1f),
+    StudioChristmasLight(0.754f, 0.578f, 0, 5.3f),
+    // Right window wreath & side garland
+    StudioChristmasLight(0.905f, 0.250f, 1, 2.0f), StudioChristmasLight(0.928f, 0.275f, 2, 3.6f),
+    StudioChristmasLight(0.910f, 0.315f, 0, 5.0f), StudioChristmasLight(0.915f, 0.465f, 4, 1.1f),
+    StudioChristmasLight(0.942f, 0.485f, 1, 3.1f)
+)
+
+private val STUDIO_LIGHT_COLORS = listOf(
+    Color(0xFFFF3B30), // warm red
+    Color(0xFFFFD60A), // gold
+    Color(0xFF30D158), // emerald
+    Color(0xFF38BDF8), // cyan blue
+    Color(0xFFFF9F0A), // amber
+    Color(0xFFBF5AF2)  // violet
+)
+
+private fun DrawScope.drawChristmasLights(
+    w: Float,
+    h: Float,
+    airPhase: Float
+) {
+    val baseR = 0.0085f * w
+    val colorShift = ((airPhase / (2f * PI.toFloat())) * 2f).toInt()
+    STUDIO_CHRISTMAS_LIGHTS.forEach { light ->
+        val px = light.nx * w
+        val py = light.ny * h
+        val pulse = 0.34f + 0.66f * (0.5f + 0.5f * sin(airPhase * 2f + light.phaseOffset))
+        val col = STUDIO_LIGHT_COLORS[(light.colorIndex + colorShift) % STUDIO_LIGHT_COLORS.size]
+        val haloR = baseR * (1.25f + 0.45f * pulse)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.88f * pulse),
+                    col.copy(alpha = 0.82f * pulse),
+                    col.copy(alpha = 0.28f * pulse),
+                    Color.Transparent
+                ),
+                center = Offset(px, py),
+                radius = haloR
+            ),
+            radius = haloR,
+            center = Offset(px, py),
+            blendMode = BlendMode.Screen
+        )
+    }
+}
+
