@@ -43,6 +43,7 @@ data class UserProfile(
     val gamesPlayed: Long = 0L,
     val gamesWon: Long = 0L,
     val bestMultiplier: Double = 0.0,
+    val lastRedeemedCode: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )

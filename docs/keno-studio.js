@@ -1,19 +1,21 @@
 /**
- * NovaKeno 100% Real Studio 4K HTML5 Canvas Renderer
- * Uses ./assets/studio_bg.jpg (1206x636), IMG_0311 multi-color 3D glossy balls
- * matched to the 8 Keno grid rows, smaller frosted globe balls, calibrated S-tube physics,
- * and 2.1x cropped Zoomed PiP tube window with spotlight ball & TOTAL.
+ * NovaKeno Studio 4K HTML5 Canvas Renderer
+ * - Real 60fps 2D physics tumbling balls inside the crystal globe (steady, calm pneumatic air-jet)
+ * - Smooth Bezier-rounded S-tube centerline calibrated to ./assets/studio_bg.jpg
+ * - Pixel-accurate tube masking (offscreen destination-in clip) so balls stay strictly INSIDE the tube
+ * - Synced reveal callback: ball leaves globe -> enters tube -> fires onRevealChange -> pops into LIVE DRAW row
+ * - Last 3 balls (#18, #19, #20) travel slightly slower with glow & spotlight zoom pulse
  */
 
 const BALL_PALETTES = [
-  ['#6aff6a', '#1ca81c', '#074207'], // 1..10 Green (Ball 2)
-  ['#d2ff66', '#8ad614', '#396104'], // 11..20 Lime (Ball 9)
-  ['#70f5ff', '#00b8d4', '#004f5e'], // 21..30 Cyan (Ball 4)
-  ['#7596ff', '#1b3ad6', '#081459'], // 31..40 Royal Blue (Ball 6)
-  ['#fff275', '#e0ba14', '#665104'], // 41..50 Yellow (Ball 3)
-  ['#ffb066', '#f56a00', '#6b2a00'], // 51..60 Orange (Ball 7)
-  ['#ff666b', '#d6181f', '#5d0508'], // 61..70 Crimson Red (Ball 1)
-  ['#ff75ce', '#d81b8a', '#5e0639']  // 71..80 Magenta (Ball 5)
+  ['#6aff6a', '#1ca81c', '#074207'], // 1..10 Green
+  ['#d2ff66', '#8ad614', '#396104'], // 11..20 Lime
+  ['#70f5ff', '#00b8d4', '#004f5e'], // 21..30 Cyan
+  ['#7596ff', '#1b3ad6', '#081459'], // 31..40 Royal Blue
+  ['#fff275', '#e0ba14', '#665104'], // 41..50 Yellow
+  ['#ffb066', '#f56a00', '#6b2a00'], // 51..60 Orange
+  ['#ff666b', '#d6181f', '#5d0508'], // 61..70 Crimson Red
+  ['#ff75ce', '#d81b8a', '#5e0639']  // 71..80 Magenta
 ];
 
 function paletteForNumber(num) {
@@ -21,54 +23,116 @@ function paletteForNumber(num) {
   return BALL_PALETTES[idx];
 }
 
-const TUBE_WAYPOINTS = [
-  [0.273, 0.500],
-  [0.273, 0.144],
-  [0.294, 0.144],
-  [0.542, 0.242],
-  [0.557, 0.258],
-  [0.557, 0.282],
-  [0.540, 0.298],
-  [0.416, 0.352],
-  [0.401, 0.368],
-  [0.401, 0.396],
-  [0.416, 0.414],
-  [0.540, 0.478],
-  [0.557, 0.494],
-  [0.557, 0.518],
-  [0.538, 0.536],
-  [0.392, 0.588]
+// Calibrated S-tube centerline in normalized [0..1] studio coordinates (matches studio_bg.jpg 1206x636)
+const RAW_TUBE_ANCHORS = [
+  [0.270, 0.380], // Inside top throat of crystal globe
+  [0.270, 0.145], // Vertical riser top T-cap
+  [0.292, 0.142], // Upper arm start
+  [0.535, 0.226], // Upper arm right end
+  [0.560, 0.244], // Right U-bend #1 top
+  [0.560, 0.272], // Right U-bend #1 bottom
+  [0.534, 0.289], // Middle arm right start
+  [0.415, 0.345], // Middle arm left end
+  [0.394, 0.363], // Left U-bend top
+  [0.394, 0.392], // Left U-bend bottom
+  [0.415, 0.409], // Lower-middle arm left start
+  [0.536, 0.467], // Lower-middle arm right end
+  [0.558, 0.484], // Right U-bend #2 top
+  [0.558, 0.509], // Right U-bend #2 bottom
+  [0.534, 0.523], // Bottom collection rail right start
+  [0.390, 0.571]  // Bottom collection rail left stop (at globe housing)
 ];
 
+function buildSmoothCurvePoints(anchors, w, h, cornerRadiusFrac = 0.36) {
+  const raw = anchors.map(([nx, ny]) => ({ x: nx * w, y: ny * h }));
+  const pts = [raw[0]];
+  for (let i = 1; i < raw.length - 1; i++) {
+    const prev = raw[i - 1];
+    const curr = raw[i];
+    const next = raw[i + 1];
+    const d1 = Math.hypot(curr.x - prev.x, curr.y - prev.y);
+    const d2 = Math.hypot(next.x - curr.x, next.y - curr.y);
+    const cut = Math.min(d1, d2) * cornerRadiusFrac;
+    const pIn = {
+      x: curr.x - ((curr.x - prev.x) / (d1 || 1)) * cut,
+      y: curr.y - ((curr.y - prev.y) / (d1 || 1)) * cut
+    };
+    const pOut = {
+      x: curr.x + ((next.x - curr.x) / (d2 || 1)) * cut,
+      y: curr.y + ((next.y - curr.y) / (d2 || 1)) * cut
+    };
+    const segs = 6;
+    for (let s = 0; s <= segs; s++) {
+      const t = s / segs;
+      const omt = 1 - t;
+      pts.push({
+        x: omt * omt * pIn.x + 2 * omt * t * curr.x + t * t * pOut.x,
+        y: omt * omt * pIn.y + 2 * omt * t * curr.y + t * t * pOut.y
+      });
+    }
+  }
+  pts.push(raw[raw.length - 1]);
+
+  const cum = [0];
+  let total = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    total += Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+    cum.push(total);
+  }
+  return { pts, cum, total };
+}
+
 export class KenoStudioRenderer {
-  constructor(canvas) {
+  constructor(canvas, callbacks = {}) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
+    this.callbacks = callbacks;
+
+    this.tubeCanvas = document.createElement('canvas');
+    this.tubeCanvas.width = canvas.width;
+    this.tubeCanvas.height = canvas.height;
+    this.tubeCtx = this.tubeCanvas.getContext('2d');
+
+    this.pipTubeCanvas = document.createElement('canvas');
+    this.pipTubeCanvas.width = 500;
+    this.pipTubeCanvas.height = 350;
+    this.pipTubeCtx = this.pipTubeCanvas.getContext('2d');
+
     this.bgImage = new Image();
     this.bgLoaded = false;
     this.bgImage.onload = () => { this.bgLoaded = true; };
     this.bgImage.src = './assets/studio_bg.jpg';
 
-    this.airPhase = 0;
-    this.revealedBalls = [];
+    this.queueBalls = [];
+    this.revealedCount = 0;
+    this.roundNumber = null;
     this.isDrawing = false;
     this.zoomMode = false;
     this.totalLabel = 'TOTAL';
+
     this.travelStartMs = 0;
-    this.travelDurationMs = 2250;
-    this.lastBallCount = 0;
+    this.travelDurationMs = 2350;
+    this.lastQueueLen = 0;
+    this.lastQueueRound = null;
+    this.finishNotifiedForRound = null;
     this.lastFrameMs = performance.now();
+    this.timeSec = 0;
     this.running = true;
 
-    this.mixingBalls = Array.from({ length: 42 }, (_, idx) => {
-      const frac = idx / 41;
+    this.polyCache = null;
+
+    // 45 real-physics balls inside normalized unit circle (radius = 1.0)
+    this.simBalls = Array.from({ length: 45 }, (_, idx) => {
+      const col = idx % 9;
+      const row = Math.floor(idx / 9);
       return {
         num: ((idx * 17 + 3) % 80) + 1,
-        phaseOffset: (idx * 0.57) % (Math.PI * 2),
-        lane: ((idx % 7) - 3) / 3,
-        speedFactor: 0.78 + ((idx * 11) % 7) * 0.12,
-        bowlAngle: 0.22 + frac * 2.70,
-        bowlDepth: 0.56 + ((idx * 13) % 34) / 100
+        x: (col - 4) * 0.145 + (row % 2) * 0.05,
+        y: 0.42 + row * 0.095,
+        vx: ((idx % 5) - 2) * 0.12,
+        vy: -0.05 * (idx % 4),
+        rot: idx * 0.65,
+        vrot: ((idx % 2 === 0 ? 1 : -1) * (1.1 + (idx % 5) * 0.28))
       };
     });
 
@@ -76,16 +140,44 @@ export class KenoStudioRenderer {
     requestAnimationFrame(this.loop);
   }
 
-  setState({ revealedBalls, isDrawing, zoomMode, totalLabel }) {
-    if (revealedBalls.length !== this.lastBallCount) {
-      this.lastBallCount = revealedBalls.length;
-      if (revealedBalls.length > 0 && isDrawing) {
+  setState({ queueBalls, revealedCount, isDrawing, zoomMode, totalLabel, roundNumber }) {
+    const nextQueue = Array.isArray(queueBalls) ? queueBalls : [];
+    const roundChanged = roundNumber !== this.lastQueueRound;
+
+    if (!isDrawing) {
+      this.queueBalls = [];
+      this.revealedCount = 0;
+      this.lastQueueLen = 0;
+      this.lastQueueRound = roundNumber ?? null;
+      this.travelStartMs = 0;
+    } else {
+      if (roundChanged || nextQueue.length < this.lastQueueLen) {
+        this.lastQueueLen = 0;
+        this.revealedCount = 0;
+        this.finishNotifiedForRound = null;
+        this.lastQueueRound = roundNumber ?? null;
+      }
+
+      if (nextQueue.length !== this.lastQueueLen) {
+        // Ensure any prior ball already counts as revealed before launching next ball
+        if (nextQueue.length > 1 && this.revealedCount < nextQueue.length - 1) {
+          this.revealedCount = nextQueue.length - 1;
+          this.callbacks.onRevealChange?.(this.revealedCount, nextQueue[this.revealedCount - 1]);
+        }
+        this.lastQueueLen = nextQueue.length;
         this.travelStartMs = performance.now();
+        // Last 3 balls (#18, #19, #20) travel slightly slower to build excitement
+        this.travelDurationMs = nextQueue.length >= 18 ? 3350 : 2250;
+      }
+      this.queueBalls = nextQueue;
+      if (typeof revealedCount === 'number' && revealedCount > this.revealedCount) {
+        this.revealedCount = revealedCount;
       }
     }
-    this.revealedBalls = revealedBalls;
-    this.isDrawing = isDrawing;
-    this.zoomMode = zoomMode;
+
+    this.roundNumber = roundNumber ?? null;
+    this.isDrawing = Boolean(isDrawing);
+    this.zoomMode = Boolean(zoomMode);
     if (totalLabel) this.totalLabel = totalLabel;
   }
 
@@ -93,15 +185,12 @@ export class KenoStudioRenderer {
     this.running = false;
   }
 
-  buildArcPolyline(w, h) {
-    const pts = TUBE_WAYPOINTS.map(([nx, ny]) => ({ x: nx * w, y: ny * h }));
-    const cum = [0];
-    let total = 0;
-    for (let i = 0; i < pts.length - 1; i++) {
-      total += Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
-      cum.push(total);
+  getPoly(w, h) {
+    if (!this.polyCache || this.polyCache.w !== w || this.polyCache.h !== h) {
+      const curve = buildSmoothCurvePoints(RAW_TUBE_ANCHORS, w, h);
+      this.polyCache = { w, h, ...curve };
     }
-    return { pts, cum, total };
+    return this.polyCache;
   }
 
   sampleAtDistance(poly, dist) {
@@ -120,10 +209,111 @@ export class KenoStudioRenderer {
     return poly.pts[poly.pts.length - 1];
   }
 
-  drawMultiFaceBall(ctx, x, y, r, num, rotationRad = 0, isSpotlight = false, depthAlpha = 1.0) {
+  stepGlobePhysics(dt) {
+    const balls = this.simBalls;
+    const rNorm = 0.068;
+    const maxR = 1.0 - rNorm - 0.02;
+    const n = balls.length;
+
+    for (let i = 0; i < n; i++) {
+      const b = balls[i];
+      if (this.isDrawing) {
+        // Calm, realistic pneumatic air-stream mixing: upward central jet + gentle swirl + gravity
+        b.vy += 0.72 * dt; // gravity
+        if (b.y > 0.16 && Math.abs(b.x) < 0.34) {
+          b.vy -= (2.45 + 0.35 * Math.sin(this.timeSec * 3.1 + i)) * dt;
+          b.vx += ((i % 2 === 0 ? 1 : -1) * 0.48 + Math.sin(this.timeSec * 2.3 + i) * 0.35) * dt;
+        }
+        // Subtle tangential swirl near upper bowl so balls cascade calmly
+        const swirl = 0.38 * dt;
+        b.vx += -b.y * swirl;
+        b.vy += b.x * swirl * 0.55;
+
+        // Calm speed clamp
+        const spd = Math.hypot(b.vx, b.vy);
+        const maxSpd = 1.62;
+        if (spd > maxSpd) {
+          b.vx = (b.vx / spd) * maxSpd;
+          b.vy = (b.vy / spd) * maxSpd;
+        }
+      } else {
+        // Idle bowl resting state with subtle breathing jitter
+        b.vy += 2.1 * dt;
+        b.vx *= Math.pow(0.25, dt);
+        b.vy *= Math.pow(0.35, dt);
+        b.vx += Math.sin(this.timeSec * 1.6 + i * 0.9) * 0.06 * dt;
+      }
+
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      b.rot += b.vrot * (this.isDrawing ? dt * 1.2 : dt * 0.15);
+
+      // Circular globe boundary collision
+      const dist = Math.hypot(b.x, b.y);
+      if (dist > maxR) {
+        const nx = b.x / (dist || 1);
+        const ny = b.y / (dist || 1);
+        b.x = nx * maxR;
+        b.y = ny * maxR;
+        const dot = b.vx * nx + b.vy * ny;
+        if (dot > 0) {
+          const bounce = this.isDrawing ? 0.78 : 0.25;
+          b.vx -= (1 + bounce) * dot * nx;
+          b.vy -= (1 + bounce) * dot * ny;
+          b.vrot = (b.vx * ny - b.vy * nx) * 2.2;
+        }
+      }
+    }
+
+    // Light ball-to-ball collision & anti-clumping separation
+    const minDist = rNorm * 2.02;
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        const a = balls[i];
+        const b = balls[j];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 > 0.00001 && d2 < minDist * minDist) {
+          const d = Math.sqrt(d2);
+          const nx = dx / d;
+          const ny = dy / d;
+          const overlap = (minDist - d) * 0.5;
+          a.x -= nx * overlap;
+          a.y -= ny * overlap;
+          b.x += nx * overlap;
+          b.y += ny * overlap;
+
+          const relVx = b.vx - a.vx;
+          const relVy = b.vy - a.vy;
+          const vn = relVx * nx + relVy * ny;
+          if (vn < 0) {
+            const jImp = -0.82 * vn * 0.5;
+            a.vx -= jImp * nx;
+            a.vy -= jImp * ny;
+            b.vx += jImp * nx;
+            b.vy += jImp * ny;
+          }
+        }
+      }
+    }
+  }
+
+  drawMultiFaceBall(ctx, x, y, r, num, rotationRad = 0, isSpotlight = false, depthAlpha = 1.0, glowColor = null) {
     const [hi, base, deep] = paletteForNumber(num);
     ctx.save();
     ctx.globalAlpha = depthAlpha;
+
+    if (glowColor) {
+      const aura = ctx.createRadialGradient(x, y, r * 0.6, x, y, r * 1.9);
+      aura.addColorStop(0, glowColor);
+      aura.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(x, y, r * 1.9, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.clip();
@@ -135,7 +325,7 @@ export class KenoStudioRenderer {
     ctx.fillStyle = grad;
     ctx.fillRect(x - r, y - r, r * 2, r * 2);
 
-    const sideShift = Math.sin(rotationRad) * r * 0.12;
+    const sideShift = Math.sin(rotationRad) * r * 0.14;
     ctx.fillStyle = 'rgba(242, 245, 248, 0.86)';
     if (!isSpotlight) {
       ctx.beginPath();
@@ -155,15 +345,15 @@ export class KenoStudioRenderer {
       ctx.fill();
     }
 
-    const discX = isSpotlight ? x : x - r * 0.08;
-    const discY = isSpotlight ? y : y + r * 0.06;
-    const discR = r * (isSpotlight ? 0.54 : 0.45);
+    const discX = isSpotlight ? x : x - r * 0.06;
+    const discY = isSpotlight ? y : y + r * 0.04;
+    const discR = r * (isSpotlight ? 0.54 : 0.46);
     ctx.fillStyle = '#fafafa';
     ctx.beginPath();
     ctx.arc(discX, discY, discR, 0, Math.PI * 2);
     ctx.fill();
 
-    if (num != null && r >= 4.5) {
+    if (num != null && r >= 4.2) {
       ctx.fillStyle = '#121216';
       ctx.font = `800 ${Math.max(7, Math.round(discR * 1.24))}px "JetBrains Mono", monospace`;
       ctx.textAlign = 'center';
@@ -180,7 +370,7 @@ export class KenoStudioRenderer {
     ctx.fill();
     ctx.restore();
 
-    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+    ctx.strokeStyle = 'rgba(255,255,255,0.30)';
     ctx.lineWidth = Math.max(0.6, r * 0.06);
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
@@ -189,14 +379,46 @@ export class KenoStudioRenderer {
 
   loop(nowMs) {
     if (!this.running) return;
-    const dt = Math.min(0.05, (nowMs - this.lastFrameMs) / 1000);
+    const dt = Math.min(0.035, Math.max(0.004, (nowMs - this.lastFrameMs) / 1000));
     this.lastFrameMs = nowMs;
-    this.airPhase += dt * (this.isDrawing ? 3.7 : 1.5);
+    this.timeSec += dt;
+
+    this.stepGlobePhysics(dt);
+
     const travelProgress = this.isDrawing && this.travelStartMs > 0
       ? Math.min(1, (nowMs - this.travelStartMs) / this.travelDurationMs)
       : 1;
+
+    // Synced reveal trigger: ONLY AFTER the current ball has left the globe riser and entered the tube curve!
+    if (this.isDrawing && this.queueBalls.length > 0) {
+      if (this.revealedCount < this.queueBalls.length && travelProgress >= 0.36) {
+        this.revealedCount = this.queueBalls.length;
+        this.callbacks.onRevealChange?.(this.revealedCount, this.queueBalls[this.revealedCount - 1]);
+      }
+      if (
+        this.queueBalls.length >= 20 &&
+        this.revealedCount >= 20 &&
+        travelProgress >= 0.96 &&
+        this.roundNumber != null &&
+        this.finishNotifiedForRound !== this.roundNumber
+      ) {
+        this.finishNotifiedForRound = this.roundNumber;
+        this.callbacks.onRoundAnimationComplete?.(this.roundNumber);
+      }
+    }
+
     this.draw(travelProgress);
     requestAnimationFrame(this.loop);
+  }
+
+  traceTubePath(ctx, pts, offsetX = 0, offsetY = 0, scaleX = 1, scaleY = 1) {
+    ctx.beginPath();
+    pts.forEach((p, idx) => {
+      const px = offsetX + p.x * scaleX;
+      const py = offsetY + p.y * scaleY;
+      if (idx === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
   }
 
   draw(travelProgress) {
@@ -212,17 +434,16 @@ export class KenoStudioRenderer {
       ctx.fillRect(0, 0, w, h);
     }
 
-    // Mask top corners cleanly
     const topMask = ctx.createLinearGradient(0, 0, 0, h * 0.11);
     topMask.addColorStop(0, 'rgba(11,14,20,0.92)');
     topMask.addColorStop(1, 'rgba(11,14,20,0)');
     ctx.fillStyle = topMask;
     ctx.fillRect(0, 0, w, h * 0.11);
 
-    // Smaller frosted crystal globe balls matching real proportions
+    // 1. Tumbling balls inside the frosted crystal globe
     const globeCx = 0.2685 * w;
     const globeCy = 0.556 * h;
-    const globeR = 0.095 * w;
+    const globeR = 0.094 * w;
     const globeBallR = 0.0064 * w;
 
     ctx.save();
@@ -231,28 +452,20 @@ export class KenoStudioRenderer {
     ctx.clip();
 
     if (this.isDrawing) {
-      ctx.fillStyle = 'rgba(26,20,18,0.22)';
+      ctx.fillStyle = 'rgba(22,18,16,0.18)';
       ctx.beginPath();
       ctx.arc(globeCx, globeCy, globeR, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    this.mixingBalls.forEach((pt) => {
-      let bx, by;
-      if (this.isDrawing) {
-        const t = (this.airPhase * pt.speedFactor + pt.phaseOffset) % (Math.PI * 2);
-        bx = globeCx + Math.cos(t * 0.72 + pt.lane) * (globeR * 0.76) + pt.lane * globeR * 0.12;
-        by = globeCy + Math.sin(t) * (globeR * 0.70) + globeR * 0.10;
-      } else {
-        bx = globeCx + Math.cos(pt.bowlAngle) * (globeR * 0.68 * pt.bowlDepth) + Math.sin(this.airPhase + pt.phaseOffset) * (globeR * 0.015);
-        by = globeCy + globeR * 0.24 + Math.sin(pt.bowlAngle) * (globeR * 0.52 * pt.bowlDepth) + Math.cos(this.airPhase * 1.2 + pt.phaseOffset) * (globeR * 0.012);
-      }
-      this.drawMultiFaceBall(ctx, bx, by, globeBallR, pt.num, this.isDrawing ? this.airPhase * pt.speedFactor : pt.phaseOffset, false, this.isDrawing ? 0.90 : 0.78);
+    this.simBalls.forEach((b) => {
+      const bx = globeCx + b.x * globeR;
+      const by = globeCy + b.y * globeR;
+      this.drawMultiFaceBall(ctx, bx, by, globeBallR, b.num, b.rot, false, this.isDrawing ? 0.90 : 0.78);
     });
 
-    // Frosted glass mist dome overlay
     const mist = ctx.createRadialGradient(globeCx - globeR * 0.25, globeCy - globeR * 0.25, globeR * 0.1, globeCx, globeCy, globeR * 1.15);
-    mist.addColorStop(0, 'rgba(243,239,232,0.28)');
+    mist.addColorStop(0, 'rgba(243,239,232,0.26)');
     mist.addColorStop(0.6, 'rgba(206,213,221,0.14)');
     mist.addColorStop(1, 'rgba(20,24,32,0.22)');
     ctx.fillStyle = mist;
@@ -261,37 +474,68 @@ export class KenoStudioRenderer {
     ctx.fill();
     ctx.restore();
 
-    // Arc-length S-tube stacking & flying ball
-    const poly = this.buildArcPolyline(w, h);
-    const tubeBallR = 0.0074 * w;
-    const spacing = tubeBallR * 2.04;
-    const latestBall = this.revealedBalls[this.revealedBalls.length - 1];
+    // 2. Tube Ball Queue + Flying Ball strictly masked INSIDE the S-tube glass walls
+    const poly = this.getPoly(w, h);
+    const tubeBallR = 0.0072 * w;
+    const spacing = tubeBallR * 2.05;
+    const latestBall = this.queueBalls[this.queueBalls.length - 1];
+    const isLastThree = this.queueBalls.length >= 18;
     const settledCount = this.isDrawing && travelProgress < 0.94
-      ? Math.max(0, this.revealedBalls.length - 1)
-      : this.revealedBalls.length;
+      ? Math.max(0, this.queueBalls.length - 1)
+      : this.queueBalls.length;
 
     const widePositions = [];
     for (let i = 0; i < Math.min(20, settledCount); i++) {
-      const slotDist = Math.max(0, poly.total - tubeBallR * 0.8 - i * spacing);
+      const slotDist = Math.max(0, poly.total - tubeBallR * 1.15 - i * spacing);
       const pos = this.sampleAtDistance(poly, slotDist);
-      widePositions.push({ pos, num: this.revealedBalls[i] });
-      this.drawMultiFaceBall(ctx, pos.x, pos.y, tubeBallR, this.revealedBalls[i], i * 0.7, false, 0.92);
+      widePositions.push({ pos, num: this.queueBalls[i], index: i });
     }
 
     let flyingPos = null;
     if (this.isDrawing && latestBall != null && travelProgress < 0.94) {
-      const idx = Math.max(0, this.revealedBalls.length - 1);
-      const targetDist = Math.max(0, poly.total - tubeBallR * 0.8 - idx * spacing);
+      const idx = Math.max(0, this.queueBalls.length - 1);
+      const targetDist = Math.max(0, poly.total - tubeBallR * 1.15 - idx * spacing);
       const tNorm = Math.min(1, travelProgress / 0.94);
-      const eased = tNorm * tNorm * (3 - 2 * tNorm);
+      // Natural eased curve speed (smooth exit from globe, steady glide, soft cushion stop)
+      const eased = tNorm < 0.5
+        ? 2 * tNorm * tNorm
+        : 1 - Math.pow(-2 * tNorm + 2, 2) / 2;
       const curDist = targetDist * eased;
       flyingPos = this.sampleAtDistance(poly, curDist);
-      this.drawMultiFaceBall(ctx, flyingPos.x, flyingPos.y, tubeBallR * 1.03, latestBall, curDist / tubeBallR);
     }
 
-    // Zoomed 2.1x PiP S-tube Inset
+    // Draw wide tube balls onto offscreen canvas and clip strictly to the glass tube path
+    if (this.tubeCanvas.width !== w || this.tubeCanvas.height !== h) {
+      this.tubeCanvas.width = w;
+      this.tubeCanvas.height = h;
+    }
+    const tCtx = this.tubeCtx;
+    tCtx.clearRect(0, 0, w, h);
+    tCtx.save();
+    widePositions.forEach(({ pos, num, index }) => {
+      const glow = index >= 17 ? 'rgba(255, 214, 10, 0.32)' : null;
+      this.drawMultiFaceBall(tCtx, pos.x, pos.y, tubeBallR, num, index * 0.7, false, 0.94, glow);
+    });
+    if (flyingPos && latestBall != null) {
+      const glow = isLastThree ? 'rgba(56, 189, 248, 0.55)' : null;
+      this.drawMultiFaceBall(tCtx, flyingPos.x, flyingPos.y, tubeBallR * (isLastThree ? 1.07 : 1.02), latestBall, travelProgress * 16, false, 0.98, glow);
+    }
+
+    // Mask strictly to S-tube interior width (keeps balls INSIDE the tube!)
+    tCtx.globalCompositeOperation = 'destination-in';
+    tCtx.lineCap = 'round';
+    tCtx.lineJoin = 'round';
+    tCtx.lineWidth = 0.0192 * w;
+    tCtx.strokeStyle = '#ffffff';
+    this.traceTubePath(tCtx, poly.pts);
+    tCtx.stroke();
+    tCtx.restore();
+
+    ctx.drawImage(this.tubeCanvas, 0, 0);
+
+    // 3. Zoomed 2.1x PiP S-tube Inset (also strictly tube-masked!)
     if (this.isDrawing || this.zoomMode) {
-      const cropL = 0.386, cropT = 0.368, cropR = 0.582, cropB = 0.624;
+      const cropL = 0.382, cropT = 0.365, cropR = 0.580, cropB = 0.618;
       const pipL = 0.544 * w, pipT = 0.112 * h, pipW = 0.402 * w, pipH = 0.526 * h;
 
       ctx.save();
@@ -311,42 +555,75 @@ export class KenoStudioRenderer {
 
       const scaleX = pipW / ((cropR - cropL) * w);
       const scaleY = pipH / ((cropB - cropT) * h);
-      const zoomBallR = tubeBallR * ((scaleX + scaleY) * 0.5) * 0.96;
+      const zoomBallR = tubeBallR * ((scaleX + scaleY) * 0.5) * 0.95;
 
       const mapPip = (pos) => ({
         x: pipL + ((pos.x / w - cropL) / (cropR - cropL)) * pipW,
-        y: pipTopMap(pos.y, h, cropT, cropB, pipT, pipH)
+        y: pipT + ((pos.y / h - cropT) / (cropB - cropT)) * pipH
       });
 
-      widePositions.forEach(({ pos, num }, idx) => {
+      if (this.pipTubeCanvas.width !== Math.round(pipW) || this.pipTubeCanvas.height !== Math.round(pipH)) {
+        this.pipTubeCanvas.width = Math.max(1, Math.round(pipW));
+        this.pipTubeCanvas.height = Math.max(1, Math.round(pipH));
+      }
+      const pCtx = this.pipTubeCtx;
+      pCtx.clearRect(0, 0, this.pipTubeCanvas.width, this.pipTubeCanvas.height);
+      pCtx.save();
+
+      widePositions.forEach(({ pos, num, index }) => {
         const mp = mapPip(pos);
-        if (mp.x > pipL - zoomBallR && mp.x < pipL + pipW + zoomBallR &&
-            mp.y > pipT - zoomBallR && mp.y < pipT + pipH + zoomBallR) {
-          this.drawMultiFaceBall(ctx, mp.x, mp.y, zoomBallR, num, idx * 0.65, false, 0.94);
+        const lx = mp.x - pipL;
+        const ly = mp.y - pipT;
+        if (lx > -zoomBallR && lx < pipW + zoomBallR && ly > -zoomBallR && ly < pipH + zoomBallR) {
+          this.drawMultiFaceBall(pCtx, lx, ly, zoomBallR, num, index * 0.65, false, 0.95, index >= 17 ? 'rgba(255, 214, 10, 0.35)' : null);
         }
       });
 
       if (flyingPos && latestBall != null) {
         const mf = mapPip(flyingPos);
-        if (mf.x > pipL - zoomBallR && mf.x < pipL + pipW + zoomBallR &&
-            mf.y > pipT - zoomBallR && mf.y < pipT + pipH + zoomBallR) {
-          this.drawMultiFaceBall(ctx, mf.x, mf.y, zoomBallR * 1.03, latestBall, travelProgress * 18);
+        const lx = mf.x - pipL;
+        const ly = mf.y - pipT;
+        if (lx > -zoomBallR && lx < pipW + zoomBallR && ly > -zoomBallR && ly < pipH + zoomBallR) {
+          this.drawMultiFaceBall(pCtx, lx, ly, zoomBallR * (isLastThree ? 1.07 : 1.02), latestBall, travelProgress * 16, false, 0.98, isLastThree ? 'rgba(56, 189, 248, 0.55)' : null);
         }
       }
 
-      if (latestBall != null && (!this.isDrawing || travelProgress >= 0.72)) {
+      // Mask PiP balls to the zoomed S-tube centerline as well
+      pCtx.globalCompositeOperation = 'destination-in';
+      pCtx.lineCap = 'round';
+      pCtx.lineJoin = 'round';
+      pCtx.lineWidth = 0.0192 * w * ((scaleX + scaleY) * 0.5);
+      pCtx.strokeStyle = '#ffffff';
+      pCtx.beginPath();
+      poly.pts.forEach((pt, idx) => {
+        const mp = mapPip(pt);
+        const lx = mp.x - pipL;
+        const ly = mp.y - pipT;
+        if (idx === 0) pCtx.moveTo(lx, ly);
+        else pCtx.lineTo(lx, ly);
+      });
+      pCtx.stroke();
+      pCtx.restore();
+
+      ctx.drawImage(this.pipTubeCanvas, pipL, pipT);
+
+      // Spotlight badge only for ALREADY revealed balls (matching LIVE DRAW row!)
+      const revealedList = this.queueBalls.slice(0, this.revealedCount);
+      const spotlightNum = revealedList[revealedList.length - 1];
+      if (spotlightNum != null) {
         const sx = pipL + pipW * 0.22;
         const sy = pipT + pipH * 0.515;
-        const sr = pipH * 0.135;
+        const pulse = isLastThree ? (1 + 0.06 * Math.sin(this.timeSec * 5.2)) : 1;
+        const sr = pipH * 0.135 * pulse;
         ctx.fillStyle = 'rgba(0,0,0,0.55)';
         ctx.beginPath();
         ctx.arc(sx, sy + 5, sr * 1.08, 0, Math.PI * 2);
         ctx.fill();
-        this.drawMultiFaceBall(ctx, sx, sy, sr, latestBall, 0.1, true);
+        this.drawMultiFaceBall(ctx, sx, sy, sr, spotlightNum, 0.1, true, 1.0, isLastThree ? 'rgba(255, 214, 10, 0.65)' : null);
       }
 
-      if (this.revealedBalls.length > 0) {
-        const sum = this.revealedBalls.reduce((a, b) => a + b, 0);
+      if (revealedList.length > 0) {
+        const sum = revealedList.reduce((a, b) => a + b, 0);
         ctx.fillStyle = '#ffffff';
         ctx.font = `800 ${Math.round(pipH * 0.088)}px "Plus Jakarta Sans", sans-serif`;
         ctx.textAlign = 'left';
@@ -366,8 +643,4 @@ export class KenoStudioRenderer {
       ctx.stroke();
     }
   }
-}
-
-function pipTopMap(y, h, cropT, cropB, pipT, pipH) {
-  return pipT + ((y / h - cropT) / (cropB - cropT)) * pipH;
 }

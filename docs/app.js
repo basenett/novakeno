@@ -7,6 +7,9 @@ import {
   signInWithPopup,
   signInWithRedirect,
   getRedirectResult,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
   signOut,
   onAuthStateChanged
 } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js';
@@ -22,6 +25,7 @@ import {
   getDoc,
   setDoc,
   updateDoc,
+  deleteDoc,
   runTransaction,
   serverTimestamp
 } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js';
@@ -38,9 +42,11 @@ const FIREBASE_CONFIG = {
 };
 const FIRESTORE_DB_ID = 'ai-studio-android-novakeno-7555865c-4673-42f0-989a-4a9311007d84';
 const BOOTSTRAP_ADMIN_EMAIL = 'rayanitawfiq@gmail.com';
+const USERNAME_SYNTHETIC_DOMAIN = 'novakeno.app';
 const MIN_STAKE_IQD = 1000;
 const MAX_STAKE_IQD = 1850000;
-const MIN_WALLET_IQD = 5000;
+const MIN_DEPOSIT_IQD = 2000;
+const MIN_WITHDRAW_IQD = 10000;
 const MAX_WALLET_IQD = 5000000;
 const DRAW_BALL_INTERVAL_MS = 2700;
 
@@ -66,19 +72,27 @@ const db = getFirestore(app, FIRESTORE_DB_ID);
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
+// Secondary worker Auth instance so Admin creating a user never signs out the Admin session
+const adminWorkerApp = initializeApp(FIREBASE_CONFIG, 'admin-auth-worker');
+const adminWorkerAuth = getAuth(adminWorkerApp);
+
 const roundNumbersCache = new Map(); // roundNumber -> number[20]
 const roundFetchInFlight = new Set();
 const settledRoundsDone = new Set();
+const settlingRoundsInFlight = new Set();
 
 const state = {
   user: null,
   profile: null,
   isAdmin: false,
+  adminListenersAttached: false,
   tickets: [],
   rounds: [],
+  paymentMethods: [],
   walletRequests: [],
   adminWalletRequests: [],
   adminUsers: [],
+  balanceLogs: [],
   config: {
     roundDurationSeconds: 180,
     happyHourMultiplier: 1.0,
@@ -97,17 +111,28 @@ const state = {
   oneClickBet: false,
   isPlacingBet: false,
   isDrawing: false,
+  queueBalls: [],
   revealedBalls: [],
+  lastPopBall: null,
   outcomeTab: 'table',
   historyTab: 'bets',
   dashPage: 'overview',
-  depositMethod: 'ZainCash',
-  withdrawMethod: 'ZainCash',
+  depositMethodId: '',
+  withdrawMethodId: '',
+  depositScreenshotDataUrl: '',
+  withdrawQrDataUrl: '',
+  pmLogoDataUrl: '',
+  pmQrDataUrl: '',
+  adminReqStatusFilter: 'ALL',
+  adminReqTypeFilter: 'ALL',
+  adminUserSearch: '',
+  balanceModalTargetUid: null,
   showTop3: false,
   zoomCam: false,
   pendingSignupName: null,
   pendingPromoCode: null,
-  unsubs: []
+  unsubs: [],
+  adminUnsubs: []
 };
 
 let studioRenderer = null;
@@ -290,18 +315,18 @@ const I18N = {
     typeDeposit: 'DEPOSIT',
     typeWithdraw: 'WITHDRAW',
     depositTitle: 'Deposit IQD',
-    depositCopy: 'Select a payment method, enter the IQD amount (5,000 – 5,000,000 IQD), and submit your transfer details.',
+    depositCopy: 'Min deposit 2,000 IQD. Choose amount, select a payment method, send funds, and upload your transfer screenshot.',
     depositBalLabel: 'Current Balance',
-    depositAmtLabel: 'Amount (IQD)',
+    depositAmtLabel: 'Amount (IQD • Min 2,000)',
     depositAcctLabel: 'Sender Phone / Wallet Number',
-    depositNoteLabel: 'Transfer Reference (Optional)',
-    depositNotePlaceholder: 'TXN / Receipt ID',
+    depositNoteLabel: 'Note (Optional)',
+    depositNotePlaceholder: 'Extra transfer note',
     depositSubmitBtn: 'Submit Deposit Request',
     depositHistoryTitle: 'Deposit History',
     withdrawTitle: 'Withdraw IQD',
-    withdrawCopy: 'Request a fast IQD payout to your wallet (min 5,000 IQD). Funds are reserved immediately while pending review.',
+    withdrawCopy: 'Min withdraw 10,000 IQD. Funds are held immediately while your payout request is reviewed.',
     withdrawBalLabel: 'Available to Withdraw',
-    withdrawAmtLabel: 'Withdraw Amount (IQD)',
+    withdrawAmtLabel: 'Withdraw Amount (IQD • Min 10,000)',
     withdrawAcctLabel: 'Recipient Wallet / Phone Number',
     withdrawNoteLabel: 'Note (Optional)',
     withdrawNotePlaceholder: 'Account holder name',
@@ -334,11 +359,11 @@ const I18N = {
     errBetFailed: 'Bet failed',
     msgSetsLocked: (count, r) => `${count} set(s) locked for Round KN${r}!`,
     msgRoundWon: (r, amt) => `Round KN${r} Won ${amt}!`,
-    errDepositRange: 'Deposit amount must be 5,000 – 5,000,000 IQD.',
+    errDepositRange: 'Deposit amount must be 2,000 – 5,000,000 IQD.',
     errValidSenderAcct: 'Enter a valid sender phone / wallet number (min 4 chars).',
     msgDepositSent: (amt) => `Deposit request (${amt}) submitted! Status: PENDING`,
     errDepositFailed: 'Deposit request failed',
-    errWithdrawRange: 'Withdraw amount must be 5,000 – 5,000,000 IQD.',
+    errWithdrawRange: 'Withdraw amount must be 10,000 – 5,000,000 IQD.',
     errInsufficientAvail: (amt) => `Insufficient balance (Available: ${amt}).`,
     errValidRecipientAcct: 'Enter a valid recipient wallet / phone number.',
     msgWithdrawSent: (amt) => `Withdrawal request (${amt}) sent! Reserved & pending approval.`,
@@ -346,7 +371,21 @@ const I18N = {
     msgWalletResolved: (st) => `Wallet request ${st}`,
     msgAdminSaved: 'Admin Live Settings saved',
     msgPromoPublished: (code, amt) => `Promo ${code} (${amt}) published!`,
-    msgGranted5k: 'Granted +5,000 IQD'
+    msgGranted5k: 'Granted +5,000 IQD',
+    statusWin: 'WIN',
+    statusLost: 'LOST',
+    lockedForRound: (r) => `Locked for Round KN${r}`,
+    drawingLockForRound: (drawR, nextR) => `Drawing KN${drawR} • Next bets Locked for Round KN${nextR}`,
+    pendingSetsTitle: 'Pending Sets',
+    ticketHistoryTitle: 'Ticket History',
+    signInUsername: 'Sign in with Username & Password',
+    chooseMethodFirst: 'Please select a payment method first.',
+    errScreenshotReq: 'Please upload your transaction screenshot first.',
+    errTransferRefReq: 'Enter your transfer reference / receipt ID.',
+    errHolderReq: 'Enter recipient account holder name.',
+    copiedLabel: 'Copied!',
+    copyBtn: 'Copy',
+    noMethodsAvailable: 'No payment methods enabled yet. Ask Admin to add one in Admin Pro.'
   },
   ckb: {
     dir: 'rtl',
@@ -462,18 +501,18 @@ const I18N = {
     typeDeposit: 'پارەدانان',
     typeWithdraw: 'ڕاکێشان',
     depositTitle: 'پارەدانان (Deposit IQD)',
-    depositCopy: 'ڕێگای پارەدان هەڵبژێرە، بڕی دینار بنووسە (٥,٠٠٠ – ٥,٠٠٠,٠٠٠ دینار) و زانیاری ناردنەکە بنێرە.',
+    depositCopy: 'کەمترین پارەدانان ٢,٠٠٠ دینارە. بڕ و ڕێگای پارەدان هەڵبژێرە، پارە بنێرە و وێنەی پسوڵە باربکە.',
     depositBalLabel: 'باڵانسی ئێستا',
-    depositAmtLabel: 'بڕ (دینار)',
+    depositAmtLabel: 'بڕ (دینار • کەمترین ٢,٠٠٠)',
     depositAcctLabel: 'ژمارەی مۆبایل / جزدانەکەت',
-    depositNoteLabel: 'کۆدی گواستنەوە (ئارەزوومەندانە)',
-    depositNotePlaceholder: 'ژمارەی پسوڵە / حەواڵە',
+    depositNoteLabel: 'تێبینی (ئارەزوومەندانە)',
+    depositNotePlaceholder: 'تێبینی زیاتر',
     depositSubmitBtn: 'ناردنی داواکاری پارەدانان',
     depositHistoryTitle: 'مێژووی پارەدانان',
     withdrawTitle: 'ڕاکێشانی پارە (Withdraw IQD)',
-    withdrawCopy: 'داوای ڕاکێشانی خێرای دینار بکە بۆ جزدانەکەت (کەمترین ٥,٠٠٠ دینار). بڕەکە تەرخان دەکرێت تا پەسەند دەکرێت.',
+    withdrawCopy: 'کەمترین ڕاکێشان ١٠,٠٠٠ دینارە. بڕەکە ڕاستەوخۆ ڕادەگیرێت تا پەسەند دەکرێت.',
     withdrawBalLabel: 'بەردەست بۆ ڕاکێشان',
-    withdrawAmtLabel: 'بڕی ڕاکێشان (دینار)',
+    withdrawAmtLabel: 'بڕی ڕاکێشان (دینار • کەمترین ١٠,٠٠٠)',
     withdrawAcctLabel: 'ژمارەی مۆبایل / جزدانی وەرگر',
     withdrawNoteLabel: 'تێبینی (ئارەزوومەندانە)',
     withdrawNotePlaceholder: 'ناوی خاوەن هەژمار',
@@ -506,11 +545,11 @@ const I18N = {
     errBetFailed: 'گرەو سەرکەوتوو نەبوو',
     msgSetsLocked: (count, r) => `${count} سێت بۆ گەڕی KN${r} تۆمارکرا!`,
     msgRoundWon: (r, amt) => `لە گەڕی KN${r} بڕی ${amt} ت بردەوە!`,
-    errDepositRange: 'بڕی پارەدانان دەبێت ٥,٠٠٠ – ٥,٠٠٠,٠٠٠ دینار بێت.',
+    errDepositRange: 'بڕی پارەدانان دەبێت ٢,٠٠٠ – ٥,٠٠٠,٠٠٠ دینار بیت.',
     errValidSenderAcct: 'ژمارەی مۆبایل یان جزدانی دروست بنووسە (کەمترین ٤ پیت/ژمارە).',
     msgDepositSent: (amt) => `داواکاری پارەدانان (${amt}) نێردرا! دۆخ: چاوەڕوان`,
     errDepositFailed: 'ناردنی داواکاری پارەدانان سەرکەوتوو نەبوو',
-    errWithdrawRange: 'بڕی ڕاکێشان دەبێت ٥,٠٠٠ – ٥,٠٠٠,٠٠٠ دینار بێت.',
+    errWithdrawRange: 'بڕی ڕاکێشان دەبێت ١٠,٠٠٠ – ٥,٠٠٠,٠٠٠ دینار بێت.',
     errInsufficientAvail: (amt) => `باڵانس بەش ناکات (بەردەست: ${amt}).`,
     errValidRecipientAcct: 'ژمارەی جزدانی وەرگر یان مۆبایل بنووسە.',
     msgWithdrawSent: (amt) => `داواکاری ڕاکێشان (${amt}) نێردرا! لە چاوەڕوانی پەسەندکردندایە.`,
@@ -518,7 +557,21 @@ const I18N = {
     msgWalletResolved: (st) => `دۆخی داواکاری جزدان: ${st}`,
     msgAdminSaved: 'ڕێکخستنە ڕاستەوخۆکانی ئەدمین پاشەکەوت کران',
     msgPromoPublished: (code, amt) => `کۆدی ${code} (${amt}) بڵاوکرایەوە!`,
-    msgGranted5k: '+٥,٠٠٠ دینار بەخشرا'
+    msgGranted5k: '+٥,٠٠٠ دینار بەخشرا',
+    statusWin: 'بردنەوە',
+    statusLost: 'دۆڕان',
+    lockedForRound: (r) => `تۆماردەکرێت بۆ گەڕی KN${r}`,
+    drawingLockForRound: (drawR, nextR) => `ڕاکێشانی KN${drawR} • گرەوی نوێ بۆ گەڕی KN${nextR} تۆماردەکرێت`,
+    pendingSetsTitle: 'سێتە چاوەڕوانەکان',
+    ticketHistoryTitle: 'مێژووی تیکتەکان',
+    signInUsername: 'چوونەژوورەوە بە ناوی بەکارهێنەر و وشەی نهێنی',
+    chooseMethodFirst: 'تکایە سەرەتا ڕێگای پارەدان هەڵبژێرە.',
+    errScreenshotReq: 'تکایە وێنەی پسوڵەی ناردنەکە باربکە.',
+    errTransferRefReq: 'ژمارەی پسوڵە یان کۆدی حەواڵە بنووسە.',
+    errHolderReq: 'ناوی خاوەن هەژماری وەرگر بنووسە.',
+    copiedLabel: 'کۆپی کرا!',
+    copyBtn: 'کۆپی',
+    noMethodsAvailable: 'هێشتا هیچ ڕێگایەکی پارەدان زیادنەکراوە.'
   },
   kmr: {
     dir: 'rtl',
@@ -634,18 +687,18 @@ const I18N = {
     typeDeposit: 'پارەدانان',
     typeWithdraw: 'ڕاکێشان',
     depositTitle: 'پارەدانان (Deposit IQD)',
-    depositCopy: 'ڕێکا پارەدانێ هەلبژێرە، بڕێ دینار بنڤیسە (٥,٠٠٠ – ٥,٠٠٠,٠٠٠ دینار) و زانیاریان بنێرە.',
+    depositCopy: 'کێمترین پارەدانان ٢,٠٠٠ دینارە. بڕ و ڕێکا پارەدانێ هەلبژێرە و وێنێ پسۆلێ باربکە.',
     depositBalLabel: 'باڵانسێ نوکە',
-    depositAmtLabel: 'بڕ (دینار)',
+    depositAmtLabel: 'بڕ (دینار • کێمترین ٢,٠٠٠)',
     depositAcctLabel: 'ژمارا مۆبایل / جزدانێ تە',
-    depositNoteLabel: 'کۆدێ حەواڵێ (ب دڵێ تە)',
-    depositNotePlaceholder: 'ژمارا پسۆلە / حەواڵێ',
+    depositNoteLabel: 'تێبینی (ب دڵێ تە)',
+    depositNotePlaceholder: 'تێبینییا زێدە',
     depositSubmitBtn: 'ناردنا داخوازا پارەدانانێ',
     depositHistoryTitle: 'تۆمارا پارەدانانێ',
     withdrawTitle: 'ڕاکێشانا پارەی (Withdraw IQD)',
-    withdrawCopy: 'داخوازا ڕاکێشانا بلەز یا دیناری بکە بۆ جزدانێ خو (کێمترین ٥,٠٠٠ دینار).',
+    withdrawCopy: 'کێمترین ڕاکێشان ١٠,٠٠٠ دینارە. پارە دێ هێتە گرتن هەتا پەسەندبیت.',
     withdrawBalLabel: 'بەردەست بۆ ڕاکێشانێ',
-    withdrawAmtLabel: 'بڕێ ڕاکێشانێ (دینار)',
+    withdrawAmtLabel: 'بڕێ ڕاکێشانێ (دینار • کێمترین ١٠,٠٠٠)',
     withdrawAcctLabel: 'ژمارا مۆبایل / جزدانێ وەرگری',
     withdrawNoteLabel: 'تێبینی (ب دڵێ تە)',
     withdrawNotePlaceholder: 'ناڤێ خودانێ هەژمارێ',
@@ -678,11 +731,11 @@ const I18N = {
     errBetFailed: 'گرەو سەرنەکەفت',
     msgSetsLocked: (count, r) => `${count} سێت بۆ گەڕا KN${r} هاتنە تۆمارکرن!`,
     msgRoundWon: (r, amt) => `د گەڕا KN${r} دا تە ${amt} بر!`,
-    errDepositRange: 'بڕێ پارەدانانێ دڤێت ٥,٠٠٠ – ٥,٠٠٠,٠٠٠ دینار بیت.',
+    errDepositRange: 'بڕێ پارەدانانێ دڤێت ٢,٠٠٠ – ٥,٠٠٠,٠٠٠ دینار بیت.',
     errValidSenderAcct: 'ژمارا مۆبایل یان جزدانێ دروست بنڤیسە (کێمترین ٤ پیت).',
     msgDepositSent: (amt) => `داخوازا پارەدانانێ (${amt}) هاتە هنارتن! ل هێڤیێ یە`,
     errDepositFailed: 'داخوازا پارەدانانێ سەرنەکەفت',
-    errWithdrawRange: 'بڕێ ڕاکێشانێ دڤێت ٥,٠٠٠ – ٥,٠٠٠,٠٠٠ دینار بیت.',
+    errWithdrawRange: 'بڕێ ڕاکێشانێ دڤێت ١٠,٠٠٠ – ٥,٠٠٠,٠٠٠ دینار بیت.',
     errInsufficientAvail: (amt) => `باڵانس بەس نینە (بەردەست: ${amt}).`,
     errValidRecipientAcct: 'ژمارا جزدانێ وەرگری یان مۆبایلێ بنڤیسە.',
     msgWithdrawSent: (amt) => `داخوازا ڕاکێشانێ (${amt}) هاتە هنارتن! ل هێڤییا پەسەندکرنێ یە.`,
@@ -690,7 +743,21 @@ const I18N = {
     msgWalletResolved: (st) => `داخوازا جزدانێ: ${st}`,
     msgAdminSaved: 'ڕێکخستنێن ئەدمین هاتنە هەلگرتن',
     msgPromoPublished: (code, amt) => `پرۆمۆ ${code} (${amt}) هاتە بەلاڤکرن!`,
-    msgGranted5k: '+٥,٠٠٠ دینار هاتە دان'
+    msgGranted5k: '+٥,٠٠٠ دینار هاتە دان',
+    statusWin: 'بردن',
+    statusLost: 'دۆڕان',
+    lockedForRound: (r) => `تۆماردبیت بۆ گەڕا KN${r}`,
+    drawingLockForRound: (drawR, nextR) => `کێشانا KN${drawR} • گرەوێن نوی بۆ گەڕا KN${nextR} دهێنە تۆمارکرن`,
+    pendingSetsTitle: 'سێتێن ل هێڤیێ',
+    ticketHistoryTitle: 'مێژوویا بلیتان',
+    signInUsername: 'چوونا ژوور ب ناڤێ بەکارهێنەری و پەیڤا نهێنی',
+    chooseMethodFirst: 'تکایە بەری هینگێ ڕێکا پارەدانێ هەلبژێرە.',
+    errScreenshotReq: 'تکایە وێنێ پسۆلا هنارتنێ باربکە.',
+    errTransferRefReq: 'ژمارا پسۆلێ یان کۆدێ حەواڵێ بنڤیسە.',
+    errHolderReq: 'ناڤێ خودانێ هەژمارێ بنڤیسە.',
+    copiedLabel: 'هاتە کۆپیکرن!',
+    copyBtn: 'کۆپی',
+    noMethodsAvailable: 'هێشتا چ ڕێکێن پارەدانێ نەهاتینە زێدەکرن.'
   },
   ar: {
     dir: 'rtl',
@@ -806,18 +873,18 @@ const I18N = {
     typeDeposit: 'إيداع',
     typeWithdraw: 'سحب',
     depositTitle: 'إيداع دينار عراقي',
-    depositCopy: 'اختر طريقة الدفع، وأدخل المبلغ بالدينار (٥,٠٠٠ – ٥,٠٠٠,٠٠٠ د.ع)، وأرسل تفاصيل التحويل.',
+    depositCopy: 'الحد الأدنى للإيداع ٢,٠٠٠ د.ع. اختر المبلغ وطريقة الدفع وأرفق صورة الإيصال.',
     depositBalLabel: 'الرصيد الحالي',
-    depositAmtLabel: 'المبلغ (د.ع)',
+    depositAmtLabel: 'المبلغ (د.ع • الحد الأدنى ٢,٠٠٠)',
     depositAcctLabel: 'رقم الهاتف / المحفظة المرسلة',
-    depositNoteLabel: 'رقم الحوالة / الملاحظة (اختياري)',
-    depositNotePlaceholder: 'رقم الإيصال / الحوالة',
+    depositNoteLabel: 'ملاحظة (اختياري)',
+    depositNotePlaceholder: 'ملاحظة إضافية',
     depositSubmitBtn: 'إرسال طلب الإيداع',
     depositHistoryTitle: 'سجل الإيداعات',
     withdrawTitle: 'سحب دينار عراقي',
-    withdrawCopy: 'اطلب سحباً سريعاً إلى محفظتك (الحد الأدنى ٥,٠٠٠ د.ع). يتم حجز المبلغ فورياً لحين المراجعة.',
+    withdrawCopy: 'الحد الأدنى للسحب ١٠,٠٠٠ د.ع. يتم حجز المبلغ فورياً لحين مراجعة الطلب.',
     withdrawBalLabel: 'المتاح للسحب',
-    withdrawAmtLabel: 'مبلغ السحب (د.ع)',
+    withdrawAmtLabel: 'مبلغ السحب (د.ع • الحد الأدنى ١٠,٠٠٠)',
     withdrawAcctLabel: 'رقم الهاتف / المحفظة المستلمة',
     withdrawNoteLabel: 'ملاحظة (اختياري)',
     withdrawNotePlaceholder: 'اسم صاحب الحساب',
@@ -850,11 +917,11 @@ const I18N = {
     errBetFailed: 'فشل إرسال الرهان',
     msgSetsLocked: (count, r) => `تم تثبيت ${count} تذكرة للجولة KN${r}!`,
     msgRoundWon: (r, amt) => `ربحت ${amt} في الجولة KN${r}!`,
-    errDepositRange: 'يجب أن يكون مبلغ الإيداع ٥,٠٠٠ – ٥,٠٠٠,٠٠٠ د.ع.',
+    errDepositRange: 'يجب أن يكون مبلغ الإيداع ٢,٠٠٠ – ٥,٠٠٠,٠٠٠ د.ع.',
     errValidSenderAcct: 'أدخل رقم هاتف أو محفظة صحيحاً (٤ أحرف على الأقل).',
     msgDepositSent: (amt) => `تم إرسال طلب الإيداع (${amt})! الحالة: قيد الانتظار`,
     errDepositFailed: 'فشل إرسال طلب الإيداع',
-    errWithdrawRange: 'يجب أن يكون مبلغ السحب ٥,٠٠٠ – ٥,٠٠٠,٠٠٠ د.ع.',
+    errWithdrawRange: 'يجب أن يكون مبلغ السحب ١٠,٠٠٠ – ٥,٠٠٠,٠٠٠ د.ع.',
     errInsufficientAvail: (amt) => `الرصيد غير كافٍ (المتاح: ${amt}).`,
     errValidRecipientAcct: 'أدخل رقم المحفظة أو الهاتف المستلم الصحيح.',
     msgWithdrawSent: (amt) => `تم إرسال طلب السحب (${amt})! قيد المراجعة.`,
@@ -862,7 +929,21 @@ const I18N = {
     msgWalletResolved: (st) => `تحديث طلب المحفظة: ${st}`,
     msgAdminSaved: 'تم حفظ إعدادات الاستوديو المباشر',
     msgPromoPublished: (code, amt) => `تم نشر الرمز ${code} (${amt})!`,
-    msgGranted5k: 'تمت إضافة +٥,٠٠٠ د.ع'
+    msgGranted5k: 'تمت إضافة +٥,٠٠٠ د.ع',
+    statusWin: 'فوز',
+    statusLost: 'خسارة',
+    lockedForRound: (r) => `مثبت للجولة KN${r}`,
+    drawingLockForRound: (drawR, nextR) => `سحب KN${drawR} جارٍ • الرهانات الجديدة للجولة KN${nextR}`,
+    pendingSetsTitle: 'التذاكر المعلقة',
+    ticketHistoryTitle: 'سجل التذاكر',
+    signInUsername: 'تسجيل الدخول باسم المستخدم وكلمة المرور',
+    chooseMethodFirst: 'يرجى اختيار طريقة الدفع أولاً.',
+    errScreenshotReq: 'يرجى رفع صورة إيصال التحويل أولاً.',
+    errTransferRefReq: 'أدخل رقم الحوالة أو الإيصال.',
+    errHolderReq: 'أدخل اسم صاحب الحساب المستلم.',
+    copiedLabel: 'تم النسخ!',
+    copyBtn: 'نسخ',
+    noMethodsAvailable: 'لا توجد طرق دفع مفعّلة بعد.'
   }
 };
 
@@ -914,6 +995,8 @@ function statusLabel(st, t) {
   const s = (st || 'PENDING').toUpperCase();
   if (s === 'APPROVED') return t.statusApproved;
   if (s === 'REJECTED') return t.statusRejected;
+  if (s === 'WIN') return t.statusWin || 'WIN';
+  if (s === 'LOST') return t.statusLost || 'LOST';
   return t.statusPending;
 }
 
@@ -934,6 +1017,7 @@ function applyLanguage(lang) {
   setText('ios-subtitle', t.subtitle);
   setText('google-btn-text', t.continueGoogle);
   setText('btn-new-here-bonus', t.newHereBonus);
+  setText('btn-open-username-signin', t.signInUsername || 'Sign in with Username & Password');
   setText('footer-age-prefix', t.footerPrefix);
   setText('btn-open-terms', t.terms);
   setText('btn-open-privacy', t.privacy);
@@ -1043,6 +1127,7 @@ function applyLanguage(lang) {
   if (state.profile) {
     renderAll();
     renderAdminWalletRequests();
+    renderAdminPaymentMethods();
     renderAdminUsers();
   }
 }
@@ -1085,6 +1170,81 @@ document.getElementById('btn-dash-theme-toggle')?.addEventListener('click', () =
 
 applyLanguage(currentLang);
 
+// --- UTILITY HELPERS ---
+function normalizeUsernameToEmail(rawInput) {
+  const clean = String(rawInput || '').trim();
+  if (!clean) return '';
+  if (clean.includes('@')) return clean.toLowerCase();
+  const slug = clean.toLowerCase().replace(/[^a-z0-9._-]/g, '');
+  return slug ? `${slug}@${USERNAME_SYNTHETIC_DOMAIN}` : '';
+}
+
+function getTargetBetRound() {
+  const baseRound = Math.floor(state.globalRoundNumber || 839850);
+  const existingCur = state.rounds.find((r) => Number(r.roundNumber) === baseRound);
+  if (state.secondsRemaining <= 2 || (existingCur && existingCur.status !== 'OPEN')) {
+    return baseRound + 1;
+  }
+  return baseRound;
+}
+
+function formatDateTime(ts) {
+  try {
+    const ms = ts?.toMillis ? ts.toMillis() : (typeof ts === 'number' ? ts : 0);
+    if (!ms) return '';
+    return new Date(ms).toLocaleString([], {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+  } catch (_) {
+    return '';
+  }
+}
+
+async function fileToCompressedDataUrl(file, maxDim = 760, maxChars = 190000) {
+  if (!file) return '';
+  const rawUrl = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Could not read selected image'));
+    reader.readAsDataURL(file);
+  });
+  const img = await new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error('Invalid image file'));
+    image.src = rawUrl;
+  });
+  let scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  for (let attempt = 0; attempt < 5; attempt++) {
+    canvas.width = Math.max(1, Math.round((img.width || 1) * scale));
+    canvas.height = Math.max(1, Math.round((img.height || 1) * scale));
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const quality = Math.max(0.45, 0.84 - attempt * 0.12);
+    const out = canvas.toDataURL('image/jpeg', quality);
+    if (out.length <= maxChars) return out;
+    scale *= 0.72;
+  }
+  const fallback = canvas.toDataURL('image/jpeg', 0.4);
+  if (fallback.length > 240000) throw new Error('Image is too large even after compression.');
+  return fallback;
+}
+
+function openImageLightbox(src, caption = '') {
+  if (!src) return;
+  const modal = document.getElementById('image-lightbox-modal');
+  const img = document.getElementById('lightbox-img');
+  const cap = document.getElementById('lightbox-caption');
+  if (img) img.src = src;
+  if (cap) cap.textContent = caption;
+  modal?.classList.remove('hidden');
+}
+
 // --- MINIMAL AUTH FLOW & MODALS ---
 function formatAuthError(err) {
   const code = err?.code || '';
@@ -1094,6 +1254,9 @@ function formatAuthError(err) {
   }
   if (code === 'auth/popup-closed-by-user') {
     return 'Google sign-in popup was closed before completing.';
+  }
+  if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+    return 'Invalid username/email or password.';
   }
   return err?.message || 'Sign-in failed. Please try again.';
 }
@@ -1143,6 +1306,37 @@ document.getElementById('btn-close-bonus')?.addEventListener('click', () => {
 });
 document.getElementById('btn-google-signup')?.addEventListener('click', () => handleGoogleLogin(true));
 
+document.getElementById('btn-open-username-signin')?.addEventListener('click', () => {
+  document.getElementById('username-auth-error')?.classList.add('hidden');
+  document.getElementById('username-auth-modal')?.classList.remove('hidden');
+});
+document.getElementById('btn-close-username-signin')?.addEventListener('click', () => {
+  document.getElementById('username-auth-modal')?.classList.add('hidden');
+});
+document.getElementById('btn-username-signin-submit')?.addEventListener('click', async () => {
+  const errEl = document.getElementById('username-auth-error');
+  const rawUser = document.getElementById('login-username-input')?.value || '';
+  const pass = document.getElementById('login-password-input')?.value || '';
+  const email = normalizeUsernameToEmail(rawUser);
+  if (errEl) errEl.classList.add('hidden');
+  if (!email || pass.length < 6) {
+    if (errEl) {
+      errEl.textContent = 'Enter a valid username/email and password (min 6 chars).';
+      errEl.classList.remove('hidden');
+    }
+    return;
+  }
+  try {
+    await signInWithEmailAndPassword(auth, email, pass);
+    document.getElementById('username-auth-modal')?.classList.add('hidden');
+  } catch (err) {
+    if (errEl) {
+      errEl.textContent = formatAuthError(err);
+      errEl.classList.remove('hidden');
+    }
+  }
+});
+
 getRedirectResult(auth)
   .then(() => {
     try {
@@ -1183,14 +1377,29 @@ document.getElementById('btn-open-privacy')?.addEventListener('click', () => ope
 document.getElementById('btn-close-legal')?.addEventListener('click', () => document.getElementById('legal-modal')?.classList.add('hidden'));
 document.getElementById('btn-accept-legal')?.addEventListener('click', () => document.getElementById('legal-modal')?.classList.add('hidden'));
 
+function forceKickBlockedUser(reasonText) {
+  const errBox = document.getElementById('auth-error-box');
+  if (errBox && reasonText) {
+    errBox.textContent = reasonText;
+    errBox.classList.remove('hidden');
+  }
+  signOut(auth).catch(() => {});
+}
+
 onAuthStateChanged(auth, async (user) => {
   state.unsubs.forEach((u) => u());
   state.unsubs = [];
+  state.adminUnsubs.forEach((u) => u());
+  state.adminUnsubs = [];
+  state.adminListenersAttached = false;
   state.user = user;
   state.profile = null;
+  state.isAdmin = false;
   state.isDrawing = false;
   state.drawingRoundNumber = null;
+  state.queueBalls = [];
   state.revealedBalls = [];
+  state.lastPopBall = null;
 
   const authView = document.getElementById('auth-view');
   const shellView = document.getElementById('shell-view');
@@ -1205,10 +1414,26 @@ onAuthStateChanged(auth, async (user) => {
   shellView.classList.remove('hidden');
 
   if (!studioRenderer) {
-    studioRenderer = new KenoStudioRenderer(document.getElementById('keno-studio-canvas'));
+    studioRenderer = new KenoStudioRenderer(document.getElementById('keno-studio-canvas'), {
+      onRevealChange: (revealedCount, ballNum) => {
+        if (!state.isDrawing || !state.queueBalls.length) return;
+        state.revealedBalls = state.queueBalls.slice(0, revealedCount);
+        state.lastPopBall = ballNum;
+        renderStudioAndActiveSets();
+        renderKenoGrid();
+      },
+      onRoundAnimationComplete: async (roundNum) => {
+        if (settledRoundsDone.has(Number(roundNum))) return;
+        const balls = await ensureGlobalRoundNumbers(roundNum);
+        if (balls && balls.length === 20) {
+          await settlePendingTickets(roundNum, balls, state.config.happyHourMultiplier || 1.0);
+        }
+      }
+    });
   }
 
-  await ensureUserProfile(user);
+  const allowed = await ensureUserProfile(user);
+  if (!allowed) return;
   attachListeners(user);
   syncLiveClockTick();
 });
@@ -1216,8 +1441,14 @@ onAuthStateChanged(auth, async (user) => {
 async function ensureUserProfile(user) {
   const ref = doc(db, 'users', user.uid);
   const cleanEmail = (user.email || '').trim().slice(0, 120);
-  const cleanName = (state.pendingSignupName || user.displayName || 'Nova Player').trim().slice(0, 50) || 'Nova Player';
+  const cleanName = (state.pendingSignupName || user.displayName || cleanEmail.split('@')[0] || 'Nova Player').trim().slice(0, 50) || 'Nova Player';
   try {
+    const delSnap = await getDoc(doc(db, 'deleted_users', user.uid)).catch(() => null);
+    if (delSnap?.exists()) {
+      forceKickBlockedUser('This account has been deleted by an administrator.');
+      return false;
+    }
+
     const snap = await getDoc(ref);
     if (!snap.exists()) {
       const payload = {
@@ -1240,6 +1471,10 @@ async function ensureUserProfile(user) {
       state.profile = { ...payload, balance: 25000 };
     } else {
       state.profile = snap.data();
+      if (state.profile.status === 'banned' || state.profile.status === 'suspended') {
+        forceKickBlockedUser('Your account has been banned or suspended by an administrator.');
+        return false;
+      }
     }
   } catch (err) {
     setBanner(err?.message || 'Profile sync error');
@@ -1265,6 +1500,7 @@ async function ensureUserProfile(user) {
       setBanner(`Welcome bonus added via ${code}!`);
     } catch (_) {}
   }
+  return true;
 }
 
 async function redeemPromoInternal(uid, code) {
@@ -1286,28 +1522,76 @@ async function redeemPromoInternal(uid, code) {
 
     tx.set(rRef, { userId: uid, code: cleanCode, rewardCoins: pData.rewardCoins, createdAt: serverTimestamp() });
     tx.update(pRef, { usedCount: pData.usedCount + 1, updatedAt: serverTimestamp() });
-    tx.update(uRef, { balance: (uSnap.data().balance || 0) + pData.rewardCoins, updatedAt: serverTimestamp() });
+    tx.update(uRef, {
+      balance: (uSnap.data().balance || 0) + pData.rewardCoins,
+      lastRedeemedCode: cleanCode,
+      updatedAt: serverTimestamp()
+    });
     return pData.rewardCoins;
   });
+}
+
+function attachAdminListeners() {
+  if (!state.isAdmin || state.adminListenersAttached) return;
+  state.adminListenersAttached = true;
+
+  state.adminUnsubs.push(
+    onSnapshot(query(collection(db, 'users'), limit(120)), (snap) => {
+      state.adminUsers = snap.docs.map((d) => d.data());
+      renderAdminUsers();
+    }, () => {})
+  );
+
+  state.adminUnsubs.push(
+    onSnapshot(query(collection(db, 'wallet_requests'), orderBy('createdAt', 'desc'), limit(80)), (snap) => {
+      state.adminWalletRequests = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      renderAdminWalletRequests();
+    }, () => {})
+  );
+
+  state.adminUnsubs.push(
+    onSnapshot(query(collection(db, 'balance_logs'), orderBy('createdAt', 'desc'), limit(40)), (snap) => {
+      state.balanceLogs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      renderAdminBalanceLogs();
+    }, () => {})
+  );
 }
 
 function attachListeners(user) {
   state.unsubs.push(
     onSnapshot(doc(db, 'users', user.uid), (snap) => {
-      if (snap.exists()) {
-        state.profile = snap.data();
-        const isBoot = (user.email || '').toLowerCase() === BOOTSTRAP_ADMIN_EMAIL && user.emailVerified;
-        state.isAdmin = state.profile.role === 'admin' || isBoot;
-        document.getElementById('nav-tab-admin')?.classList.toggle('hidden', !state.isAdmin);
-        renderAll();
+      if (!snap.exists()) {
+        forceKickBlockedUser('Your account is no longer active.');
+        return;
       }
+      state.profile = snap.data();
+      if (state.profile.status === 'banned' || state.profile.status === 'suspended') {
+        forceKickBlockedUser('Your account has been banned or suspended.');
+        return;
+      }
+      const isBoot = (user.email || '').toLowerCase() === BOOTSTRAP_ADMIN_EMAIL && user.emailVerified;
+      state.isAdmin = state.profile.role === 'admin' || isBoot;
+      document.getElementById('nav-tab-admin')?.classList.toggle('hidden', !state.isAdmin);
+      if (state.isAdmin) attachAdminListeners();
+      renderAll();
     }, (err) => setBanner(err?.message || 'Profile listener error'))
+  );
+
+  // Also check /admins/{uid} doc so any admin promoted by another admin gains UI access immediately
+  state.unsubs.push(
+    onSnapshot(doc(db, 'admins', user.uid), (snap) => {
+      if (snap.exists()) {
+        state.isAdmin = true;
+        document.getElementById('nav-tab-admin')?.classList.remove('hidden');
+        attachAdminListeners();
+      }
+    }, () => {})
   );
 
   // Synced 1:1 with firestore.rules -> /users/{userId}/tickets/{ticketId}
   state.unsubs.push(
     onSnapshot(
-      query(collection(db, 'users', user.uid, 'tickets'), orderBy('createdAt', 'desc'), limit(60)),
+      query(collection(db, 'users', user.uid, 'tickets'), orderBy('createdAt', 'desc'), limit(80)),
       (snap) => {
         state.tickets = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
         renderAll();
@@ -1316,10 +1600,23 @@ function attachListeners(user) {
     )
   );
 
+  // Payment methods (Admin-managed Deposit & Withdraw channels)
+  state.unsubs.push(
+    onSnapshot(
+      query(collection(db, 'payment_methods'), orderBy('createdAt', 'asc'), limit(40)),
+      (snap) => {
+        state.paymentMethods = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        renderPaymentMethodSelectors();
+        renderAdminPaymentMethods();
+      },
+      () => {}
+    )
+  );
+
   // Player Deposit & Withdraw requests (query matches rule: resource.data.userId == request.auth.uid)
   state.unsubs.push(
     onSnapshot(
-      query(collection(db, 'wallet_requests'), where('userId', '==', user.uid), limit(30)),
+      query(collection(db, 'wallet_requests'), where('userId', '==', user.uid), limit(40)),
       (snap) => {
         state.walletRequests = snap.docs
           .map((d) => ({ id: d.id, ...d.data() }))
@@ -1355,22 +1652,7 @@ function attachListeners(user) {
     })
   );
 
-  const isBootAdmin = (user.email || '').toLowerCase() === BOOTSTRAP_ADMIN_EMAIL && user.emailVerified;
-  if (isBootAdmin) {
-    state.unsubs.push(
-      onSnapshot(query(collection(db, 'users'), limit(50)), (snap) => {
-        state.adminUsers = snap.docs.map((d) => d.data());
-        renderAdminUsers();
-      })
-    );
-
-    state.unsubs.push(
-      onSnapshot(query(collection(db, 'wallet_requests'), orderBy('createdAt', 'desc'), limit(40)), (snap) => {
-        state.adminWalletRequests = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        renderAdminWalletRequests();
-      })
-    );
-  }
+  if (state.isAdmin) attachAdminListeners();
 }
 
 // --- 100% CONTINUOUS EPOCH-SYNCHRONIZED LIVE DRAW ENGINE ---
@@ -1413,7 +1695,6 @@ async function ensureGlobalRoundNumbers(roundNum) {
       return roundData.drawnNumbers;
     }
   } catch (err) {
-    // Fallback read if concurrent creation raced
     try {
       const snap = await getDoc(roundRef);
       if (snap.exists() && Array.isArray(snap.data()?.drawnNumbers)) {
@@ -1444,7 +1725,7 @@ async function syncLiveClockTick() {
   const cdEl = document.getElementById('countdown-text');
   if (cdEl) cdEl.textContent = `${mins}:${secs}`;
 
-  // Continuous live draw broadcast runs ONLY during [0 .. drawWindowMs) of each cycle for the just-closed round (currentRound - 1)
+  // Continuous live draw broadcast runs during [0 .. drawWindowMs) for justClosedRound (currentRound - 1)
   const drawWindowMs = Math.min(20 * DRAW_BALL_INTERVAL_MS, Math.max(20000, (dur - 4) * 1000));
   const ballIntervalMs = drawWindowMs / 20;
   const justClosedRound = currentRound - 1;
@@ -1452,28 +1733,36 @@ async function syncLiveClockTick() {
 
   if (autoDrawActive && elapsedMs < drawWindowMs) {
     const targetBallCount = Math.min(20, Math.floor(elapsedMs / ballIntervalMs) + 1);
-    const prevCount = state.revealedBalls.length;
     const prevDrawRound = state.drawingRoundNumber;
+    const prevQueueLen = state.queueBalls.length;
     const drawNums = await ensureGlobalRoundNumbers(justClosedRound);
 
     if (drawNums && drawNums.length === 20) {
+      const nextQueue = drawNums.slice(0, targetBallCount);
       state.isDrawing = true;
       state.drawingRoundNumber = justClosedRound;
-      state.revealedBalls = drawNums.slice(0, targetBallCount);
-      if (prevDrawRound !== justClosedRound || prevCount !== state.revealedBalls.length) {
+      state.queueBalls = nextQueue;
+
+      // If joining mid-draw on a brand-new round render, pre-reveal prior balls in the queue while the current ball flies through the tube
+      if (prevDrawRound !== justClosedRound) {
+        state.revealedBalls = targetBallCount > 1 ? nextQueue.slice(0, targetBallCount - 1) : [];
+        state.lastPopBall = null;
+      }
+
+      if (prevDrawRound !== justClosedRound || prevQueueLen !== nextQueue.length) {
         renderStudioAndActiveSets();
         renderKenoGrid();
       }
     }
   } else {
-    // Betting phase (PLACE YOUR BETS): S-tube & live draw state clear cleanly so nobody sees an old round as live!
-    const wasDrawing = state.isDrawing || state.revealedBalls.length > 0;
+    const wasDrawing = state.isDrawing || state.revealedBalls.length > 0 || state.queueBalls.length > 0;
     state.isDrawing = false;
     state.drawingRoundNumber = null;
+    state.queueBalls = [];
     state.revealedBalls = [];
+    state.lastPopBall = null;
 
     if (autoDrawActive && state.rounds[0]?.roundNumber !== justClosedRound && !roundFetchInFlight.has(justClosedRound)) {
-      // Silently ensure latest closed round exists for static LAST GAME RESULT card
       ensureGlobalRoundNumbers(justClosedRound);
     }
 
@@ -1486,23 +1775,24 @@ async function syncLiveClockTick() {
   const pillEl = document.getElementById('studio-round-pill');
   if (pillEl) pillEl.textContent = `KENO KN${state.drawingRoundNumber || currentRound}`;
 
-  // Automatically settle any PENDING tickets for rounds whose live draw window is already completed
+  renderRoundLockBanner();
+
+  // Settle PENDING tickets ONLY after their round finishes drawing ALL 20 numbers
   const pendingFinishedRounds = new Set(
     state.tickets
       .filter((t) => {
         if (t.status !== 'PENDING') return false;
-        if (t.roundNumber < justClosedRound) return true;
-        if (t.roundNumber === justClosedRound && elapsedMs >= drawWindowMs) return true;
+        if (Number(t.roundNumber) < justClosedRound) return true;
+        if (Number(t.roundNumber) === justClosedRound && elapsedMs >= drawWindowMs) return true;
         return false;
       })
       .map((t) => Number(t.roundNumber))
   );
 
   for (const rNum of pendingFinishedRounds) {
-    if (settledRoundsDone.has(rNum)) continue;
+    if (settledRoundsDone.has(rNum) || settlingRoundsInFlight.has(rNum)) continue;
     const balls = await ensureGlobalRoundNumbers(rNum);
     if (balls && balls.length === 20) {
-      settledRoundsDone.add(rNum);
       await settlePendingTickets(rNum, balls, state.config.happyHourMultiplier || 1.0);
     }
   }
@@ -1513,71 +1803,97 @@ setInterval(() => {
 }, 1000);
 
 async function settlePendingTickets(roundNum, balls, boost) {
-  if (!state.user || !state.profile) return;
-  const pending = state.tickets.filter((t) => Number(t.roundNumber) === Number(roundNum) && t.status === 'PENDING');
+  const rNum = Number(roundNum);
+  if (!state.user || !state.profile || settledRoundsDone.has(rNum) || settlingRoundsInFlight.has(rNum)) return;
+  const pending = state.tickets.filter((t) => Number(t.roundNumber) === rNum && t.status === 'PENDING');
   if (pending.length === 0) return;
 
+  settlingRoundsInFlight.add(rNum);
   const ballSet = new Set(balls);
   let totalPayout = 0;
 
   try {
     await runTransaction(db, async (tx) => {
+      // ALL READS FIRST (Firestore transaction requirement — fixes multi-set settlement!)
       const userRef = doc(db, 'users', state.user.uid);
-      const uSnap = await tx.get(userRef);
+      const roundRef = doc(db, 'keno_rounds', `round_${rNum}`);
+      const ticketRefs = pending.map((t) => doc(db, 'users', state.user.uid, 'tickets', t.id));
+
+      const [uSnap, roundSnap, ...tSnaps] = await Promise.all([
+        tx.get(userRef),
+        tx.get(roundRef),
+        ...ticketRefs.map((ref) => tx.get(ref))
+      ]);
+
       if (!uSnap.exists()) return;
+      if (!roundSnap.exists() || roundSnap.data().status !== 'COMPLETED') return;
+
       const uData = uSnap.data();
       const curBal = Number(uData.balance || 0);
       let wins = 0;
       let playedCount = 0;
       let bestMult = Number(uData.bestMultiplier || 0);
+      const ticketUpdates = [];
 
-      for (const t of pending) {
-        const tRef = doc(db, 'users', state.user.uid, 'tickets', t.id);
-        const tSnap = await tx.get(tRef);
-        if (!tSnap.exists() || tSnap.data().status !== 'PENDING') continue;
-
+      tSnaps.forEach((tSnap, idx) => {
+        if (!tSnap.exists() || tSnap.data().status !== 'PENDING') return;
         const tData = tSnap.data();
-        const matched = (tData.selectedNumbers || []).filter((n) => ballSet.has(n));
-        const mult = calcMultiplier(tData.selectedNumbers.length, matched.length, tData.betType || 'SYSTEM', boost, true);
+        const picks = Array.isArray(tData.selectedNumbers) ? tData.selectedNumbers : [];
+        const matched = picks.filter((n) => ballSet.has(n));
+        const mult = calcMultiplier(picks.length, matched.length, tData.betType || 'SYSTEM', boost, true);
         const payout = mult > 0 ? Math.round(Number(tData.stake) * mult) : 0;
+        const finalStatus = payout > 0 ? 'WIN' : 'LOST';
+
         totalPayout += payout;
         playedCount++;
         if (payout > 0) wins++;
         if (mult > bestMult) bestMult = mult;
 
-        tx.update(tRef, {
-          drawnNumbers: balls,
-          matchedNumbers: matched,
-          multiplier: mult,
-          payout,
-          status: 'SETTLED',
-          updatedAt: serverTimestamp()
+        ticketUpdates.push({
+          ref: ticketRefs[idx],
+          payload: {
+            drawnNumbers: balls,
+            matchedNumbers: matched,
+            multiplier: mult,
+            payout,
+            status: finalStatus,
+            updatedAt: serverTimestamp()
+          }
         });
-      }
+      });
+
+      // ALL WRITES AFTER ALL READS
+      ticketUpdates.forEach(({ ref, payload }) => tx.update(ref, payload));
 
       if (playedCount > 0) {
-        tx.update(userRef, {
-          balance: Math.min(1000000000, curBal + totalPayout),
-          totalWon: (uData.totalWon || 0) + totalPayout,
-          gamesPlayed: (uData.gamesPlayed || 0) + playedCount,
-          gamesWon: (uData.gamesWon || 0) + wins,
+        const userPatch = {
+          balance: totalPayout > 0 ? Math.min(1000000000, curBal + totalPayout) : curBal,
+          gamesPlayed: Number(uData.gamesPlayed || 0) + playedCount,
+          gamesWon: Number(uData.gamesWon || 0) + wins,
           bestMultiplier: bestMult,
           updatedAt: serverTimestamp()
-        });
+        };
+        if (totalPayout > 0) {
+          userPatch.totalWon = Number(uData.totalWon || 0) + totalPayout;
+        }
+        tx.update(userRef, userPatch);
       }
     });
 
+    settledRoundsDone.add(rNum);
     if (totalPayout > 0) {
       const tr = I18N[currentLang] || I18N.en;
-      setBanner(tr.msgRoundWon(roundNum, formatIqd(totalPayout)));
+      setBanner(tr.msgRoundWon(rNum, formatIqd(totalPayout)));
     }
   } catch (err) {
-    settledRoundsDone.delete(Number(roundNum));
+    settledRoundsDone.delete(rNum);
     console.error('Settlement error:', err);
+  } finally {
+    settlingRoundsInFlight.delete(rNum);
   }
 }
 
-// --- MULTI-SET BETTING (100% ALIGNED WITH firestore.rules) ---
+// --- MULTI-SET BETTING (100% ALIGNED WITH firestore.rules & PER-ROUND LOCKING) ---
 async function placeDrafts(drafts) {
   if (state.isPlacingBet) return;
   setSlipError(null);
@@ -1588,10 +1904,15 @@ async function placeDrafts(drafts) {
     return;
   }
   if (!state.profile) {
-    await ensureUserProfile(state.user);
+    const ok = await ensureUserProfile(state.user);
+    if (!ok) return;
   }
   if (!state.profile) {
     setSlipError(tr.errProfileSyncing);
+    return;
+  }
+  if (state.profile.status === 'banned' || state.profile.status === 'suspended') {
+    setSlipError('Account is currently suspended.');
     return;
   }
   if (state.config.maintenanceMode) {
@@ -1629,7 +1950,7 @@ async function placeDrafts(drafts) {
     return;
   }
 
-  const betRound = Math.floor(state.globalRoundNumber);
+  let betRound = getTargetBetRound();
   const btn = document.getElementById('btn-place-all-bets');
   state.isPlacingBet = true;
   if (btn) {
@@ -1640,12 +1961,19 @@ async function placeDrafts(drafts) {
   try {
     await runTransaction(db, async (tx) => {
       const uRef = doc(db, 'users', state.user.uid);
-      const uSnap = await tx.get(uRef);
+      const rRef = doc(db, 'keno_rounds', `round_${betRound}`);
+      const [uSnap, rSnap] = await Promise.all([tx.get(uRef), tx.get(rRef)]);
+
       if (!uSnap.exists()) throw new Error(tr.errProfileSyncing);
       const uData = uSnap.data();
       if (uData.status !== 'active') throw new Error('Account is currently suspended.');
       const bal = Number(uData.balance || 0);
       if (bal < totalStake) throw new Error(tr.errInsufficientNeed(formatIqd(totalStake)));
+
+      // Server-side round lock check: if chosen round already started drawing or completed, auto-assign NEXT round ID!
+      if (rSnap.exists() && rSnap.data().status !== 'OPEN') {
+        betRound = betRound + 1;
+      }
 
       tx.update(uRef, {
         balance: Math.max(0, bal - totalStake),
@@ -1691,14 +2019,146 @@ async function placeDrafts(drafts) {
   }
 }
 
+// --- ROUND LOCK UI BANNER ---
+function renderRoundLockBanner() {
+  const tr = I18N[currentLang] || I18N.en;
+  const targetRound = getTargetBetRound();
+  const curRound = Math.floor(state.globalRoundNumber || 839850);
+  const isDrawingLock = Boolean(state.isDrawing || targetRound > curRound);
+
+  const text = isDrawingLock
+    ? (tr.drawingLockForRound
+        ? tr.drawingLockForRound(state.drawingRoundNumber || curRound, targetRound)
+        : `Drawing KN${state.drawingRoundNumber || curRound} • Next bets Locked for Round KN${targetRound}`)
+    : (tr.lockedForRound ? tr.lockedForRound(targetRound) : `Locked for Round KN${targetRound}`);
+
+  ['bet-round-lock-banner', 'slip-lock-pill'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = text;
+    el.classList.toggle('drawing-lock', isDrawingLock);
+  });
+}
+
+// --- PAYMENT METHODS SELECTORS & RECEIVER CARD ---
+function renderMethodCardsHtml(methods, selectedId, attrName) {
+  const tr = I18N[currentLang] || I18N.en;
+  if (!methods.length) {
+    return `<p class="panel-copy" style="grid-column:1/-1;margin:4px 0;">${escapeHtml(tr.noMethodsAvailable || 'No payment methods enabled yet.')}</p>`;
+  }
+  return methods.map((m) => {
+    const active = m.id === selectedId ? 'active' : '';
+    const letter = escapeHtml((m.name || 'P').charAt(0).toUpperCase());
+    const logoHtml = m.logoDataUrl
+      ? `<img src="${escapeHtml(m.logoDataUrl)}" alt="${escapeHtml(m.name)}" class="method-logo-img" />`
+      : `<span class="method-logo-fallback">${letter}</span>`;
+    return `
+      <button type="button" class="method-card ${active}" ${attrName}="${escapeHtml(m.id)}">
+        ${logoHtml}
+        <span>${escapeHtml(m.name)}</span>
+      </button>
+    `;
+  }).join('');
+}
+
+function renderSelectedDepositMethodDetails() {
+  const tr = I18N[currentLang] || I18N.en;
+  const box = document.getElementById('deposit-method-details');
+  if (!box) return;
+  const pm = state.paymentMethods.find((m) => m.id === state.depositMethodId && m.depositEnabled !== false);
+  if (!pm) {
+    box.classList.add('hidden');
+    box.innerHTML = '';
+    return;
+  }
+
+  box.classList.remove('hidden');
+  const letter = escapeHtml((pm.name || 'P').charAt(0).toUpperCase());
+  const logoHtml = pm.logoDataUrl
+    ? `<img src="${escapeHtml(pm.logoDataUrl)}" alt="${escapeHtml(pm.name)}" class="method-logo-img" />`
+    : `<span class="method-logo-fallback">${letter}</span>`;
+
+  box.innerHTML = `
+    <div class="pm-detail-head">
+      <div class="pm-detail-brand">
+        ${logoHtml}
+        <div>
+          <strong>${escapeHtml(pm.name)}</strong>
+          ${pm.accountHolderName ? `<div class="muted-small">${escapeHtml(pm.accountHolderName)}</div>` : ''}
+        </div>
+      </div>
+      ${pm.qrDataUrl ? `<img src="${escapeHtml(pm.qrDataUrl)}" alt="Payment QR" class="upload-thumb" data-lightbox-src="${escapeHtml(pm.qrDataUrl)}" data-lightbox-cap="${escapeHtml(pm.name)} QR" />` : ''}
+    </div>
+    <div class="pm-account-box">
+      <strong class="mono">${escapeHtml(pm.accountNumber)}</strong>
+      <button type="button" class="copy-mini-btn" id="btn-copy-pm-acct">${escapeHtml(tr.copyBtn || 'Copy')}</button>
+    </div>
+    ${pm.notes ? `<div class="muted-small">${escapeHtml(pm.notes)}</div>` : ''}
+  `;
+
+  document.getElementById('btn-copy-pm-acct')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    try {
+      await navigator.clipboard.writeText(pm.accountNumber);
+      btn.textContent = tr.copiedLabel || 'Copied!';
+      setTimeout(() => { btn.textContent = tr.copyBtn || 'Copy'; }, 1600);
+    } catch (_) {
+      setBanner(pm.accountNumber);
+    }
+  });
+  box.querySelectorAll('[data-lightbox-src]').forEach((img) => {
+    img.addEventListener('click', () => openImageLightbox(img.dataset.lightboxSrc, img.dataset.lightboxCap || ''));
+  });
+}
+
+function renderPaymentMethodSelectors() {
+  const depositMethods = state.paymentMethods.filter((m) => m.depositEnabled !== false);
+  const withdrawMethods = state.paymentMethods.filter((m) => m.withdrawEnabled !== false);
+
+  if (!depositMethods.some((m) => m.id === state.depositMethodId)) {
+    state.depositMethodId = depositMethods[0]?.id || '';
+  }
+  if (!withdrawMethods.some((m) => m.id === state.withdrawMethodId)) {
+    state.withdrawMethodId = withdrawMethods[0]?.id || '';
+  }
+
+  const depGrid = document.getElementById('deposit-method-grid');
+  if (depGrid) {
+    depGrid.innerHTML = renderMethodCardsHtml(depositMethods, state.depositMethodId, 'data-dep-method-id');
+    depGrid.querySelectorAll('[data-dep-method-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.depositMethodId = btn.dataset.depMethodId;
+        renderPaymentMethodSelectors();
+      });
+    });
+  }
+
+  const wdGrid = document.getElementById('withdraw-method-grid');
+  if (wdGrid) {
+    wdGrid.innerHTML = renderMethodCardsHtml(withdrawMethods, state.withdrawMethodId, 'data-wd-method-id');
+    wdGrid.querySelectorAll('[data-wd-method-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.withdrawMethodId = btn.dataset.wdMethodId;
+        renderPaymentMethodSelectors();
+      });
+    });
+  }
+
+  renderSelectedDepositMethodDetails();
+}
+
 // --- DEPOSIT & WITHDRAW (DASHBOARD WALLET PAGES) ---
 async function submitDepositRequest() {
   const tr = I18N[currentLang] || I18N.en;
   const fb = document.getElementById('deposit-feedback');
   const btn = document.getElementById('btn-submit-deposit');
   const amt = Math.round(Number(document.getElementById('deposit-amount-input')?.value || 0));
-  const account = (document.getElementById('deposit-account-input')?.value || '').trim().slice(0, 40);
-  const note = (document.getElementById('deposit-note-input')?.value || '').trim().slice(0, 120);
+  const amountSent = Math.round(Number(document.getElementById('deposit-sent-input')?.value || amt));
+  const transferRef = (document.getElementById('deposit-ref-input')?.value || '').trim().slice(0, 80);
+  const senderName = (document.getElementById('deposit-sender-name-input')?.value || '').trim().slice(0, 80);
+  const account = (document.getElementById('deposit-account-input')?.value || '').trim().slice(0, 80);
+  const note = (document.getElementById('deposit-note-input')?.value || '').trim().slice(0, 240);
+  const pm = state.paymentMethods.find((m) => m.id === state.depositMethodId && m.depositEnabled !== false);
 
   const showFb = (msg, ok) => {
     if (!fb) return;
@@ -1711,12 +2171,24 @@ async function submitDepositRequest() {
     showFb(tr.errProfileSyncing, false);
     return;
   }
-  if (amt < MIN_WALLET_IQD || amt > MAX_WALLET_IQD) {
+  if (!pm) {
+    showFb(tr.chooseMethodFirst || 'Please select a payment method first.', false);
+    return;
+  }
+  if (amt < MIN_DEPOSIT_IQD || amt > MAX_WALLET_IQD) {
     showFb(tr.errDepositRange, false);
+    return;
+  }
+  if (transferRef.length < 2) {
+    showFb(tr.errTransferRefReq || 'Enter your transfer reference / receipt ID.', false);
     return;
   }
   if (account.length < 4) {
     showFb(tr.errValidSenderAcct, false);
+    return;
+  }
+  if (!state.depositScreenshotDataUrl) {
+    showFb(tr.errScreenshotReq || 'Please upload your transaction screenshot first.', false);
     return;
   }
 
@@ -1728,16 +2200,30 @@ async function submitDepositRequest() {
       userName: (state.profile.displayName || 'Nova Player').slice(0, 60),
       userEmail: (state.profile.email || state.user.email || '').slice(0, 120),
       type: 'DEPOSIT',
-      method: state.depositMethod,
+      methodId: pm.id,
+      method: pm.name.slice(0, 60),
       amount: amt,
+      amountSent: Math.max(0, Math.min(MAX_WALLET_IQD, amountSent || amt)),
+      transferReference: transferRef,
+      senderAccountName: senderName || (state.profile.displayName || 'Nova Player').slice(0, 80),
       accountNumber: account,
+      screenshotDataUrl: state.depositScreenshotDataUrl,
       note,
+      adminNote: null,
+      processedByUid: null,
       status: 'PENDING',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
     });
+    document.getElementById('deposit-ref-input').value = '';
+    document.getElementById('deposit-sender-name-input').value = '';
     document.getElementById('deposit-account-input').value = '';
     document.getElementById('deposit-note-input').value = '';
+    state.depositScreenshotDataUrl = '';
+    const shotFile = document.getElementById('deposit-screenshot-file');
+    if (shotFile) shotFile.value = '';
+    const shotPrev = document.getElementById('deposit-screenshot-preview');
+    if (shotPrev) { shotPrev.innerHTML = ''; shotPrev.classList.add('hidden'); }
     showFb(tr.msgDepositSent(formatIqd(amt)), true);
   } catch (err) {
     showFb(err?.message || tr.errDepositFailed, false);
@@ -1751,8 +2237,10 @@ async function submitWithdrawRequest() {
   const fb = document.getElementById('withdraw-feedback');
   const btn = document.getElementById('btn-submit-withdraw');
   const amt = Math.round(Number(document.getElementById('withdraw-amount-input')?.value || 0));
-  const account = (document.getElementById('withdraw-account-input')?.value || '').trim().slice(0, 40);
-  const note = (document.getElementById('withdraw-note-input')?.value || '').trim().slice(0, 120);
+  const holder = (document.getElementById('withdraw-holder-input')?.value || '').trim().slice(0, 80);
+  const account = (document.getElementById('withdraw-account-input')?.value || '').trim().slice(0, 80);
+  const note = (document.getElementById('withdraw-note-input')?.value || '').trim().slice(0, 240);
+  const pm = state.paymentMethods.find((m) => m.id === state.withdrawMethodId && m.withdrawEnabled !== false);
 
   const showFb = (msg, ok) => {
     if (!fb) return;
@@ -1765,12 +2253,20 @@ async function submitWithdrawRequest() {
     showFb(tr.errProfileSyncing, false);
     return;
   }
-  if (amt < MIN_WALLET_IQD || amt > MAX_WALLET_IQD) {
+  if (!pm) {
+    showFb(tr.chooseMethodFirst || 'Please select a payment method first.', false);
+    return;
+  }
+  if (amt < MIN_WITHDRAW_IQD || amt > MAX_WALLET_IQD) {
     showFb(tr.errWithdrawRange, false);
     return;
   }
   if (amt > Number(state.profile.balance || 0)) {
     showFb(tr.errInsufficientAvail(formatIqd(state.profile.balance)), false);
+    return;
+  }
+  if (holder.length < 2) {
+    showFb(tr.errHolderReq || 'Enter recipient account holder name.', false);
     return;
   }
   if (account.length < 4) {
@@ -1798,17 +2294,28 @@ async function submitWithdrawRequest() {
         userName: (state.profile.displayName || 'Nova Player').slice(0, 60),
         userEmail: (state.profile.email || state.user.email || '').slice(0, 120),
         type: 'WITHDRAW',
-        method: state.withdrawMethod,
+        methodId: pm.id,
+        method: pm.name.slice(0, 60),
         amount: amt,
+        accountHolderName: holder,
         accountNumber: account,
+        userQrDataUrl: state.withdrawQrDataUrl || null,
         note,
+        adminNote: null,
+        processedByUid: null,
         status: 'PENDING',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp()
       });
     });
+    document.getElementById('withdraw-holder-input').value = '';
     document.getElementById('withdraw-account-input').value = '';
     document.getElementById('withdraw-note-input').value = '';
+    state.withdrawQrDataUrl = '';
+    const qrFile = document.getElementById('withdraw-qr-file');
+    if (qrFile) qrFile.value = '';
+    const qrPrev = document.getElementById('withdraw-qr-preview');
+    if (qrPrev) { qrPrev.innerHTML = ''; qrPrev.classList.add('hidden'); }
     showFb(tr.msgWithdrawSent(formatIqd(amt)), true);
   } catch (err) {
     showFb(err?.message || tr.errWithdrawFailed, false);
@@ -1817,36 +2324,413 @@ async function submitWithdrawRequest() {
   }
 }
 
-async function resolveAdminWalletRequest(reqId, nextStatus) {
+async function resolveAdminWalletRequest(reqId, nextStatus, adminNoteRaw = '') {
   const tr = I18N[currentLang] || I18N.en;
+  const adminNote = String(adminNoteRaw || '').trim().slice(0, 240);
   try {
     await runTransaction(db, async (tx) => {
+      // ALL READS FIRST
       const rRef = doc(db, 'wallet_requests', reqId);
       const rSnap = await tx.get(rRef);
       if (!rSnap.exists()) throw new Error('Request missing');
       const rData = rSnap.data();
       if (rData.status !== 'PENDING') throw new Error('Request already processed');
 
+      const uRef = doc(db, 'users', rData.userId);
+      const uSnap = await tx.get(uRef);
+
       const shouldCreditUser =
         (rData.type === 'DEPOSIT' && nextStatus === 'APPROVED') ||
         (rData.type === 'WITHDRAW' && nextStatus === 'REJECTED');
 
-      if (shouldCreditUser) {
-        const uRef = doc(db, 'users', rData.userId);
-        const uSnap = await tx.get(uRef);
-        if (uSnap.exists()) {
-          const curBal = Number(uSnap.data().balance || 0);
-          tx.update(uRef, {
-            balance: Math.min(1000000000, curBal + Number(rData.amount || 0)),
-            updatedAt: serverTimestamp()
+      const deltaAmt = Number(rData.amount || 0);
+
+      // ALL WRITES AFTER ALL READS
+      if (shouldCreditUser && uSnap.exists() && deltaAmt > 0) {
+        const uData = uSnap.data();
+        const curBal = Number(uData.balance || 0);
+        const nextBal = Math.min(1000000000, curBal + deltaAmt);
+        const appliedDelta = nextBal - curBal;
+        tx.update(uRef, {
+          balance: nextBal,
+          updatedAt: serverTimestamp()
+        });
+        if (appliedDelta !== 0) {
+          const logRef = doc(collection(db, 'balance_logs'));
+          const reasonTag = rData.type === 'DEPOSIT' ? 'Deposit approved' : 'Withdraw rejected refund';
+          tx.set(logRef, {
+            userId: rData.userId,
+            userName: String(uData.displayName || rData.userName || 'Player').slice(0, 60),
+            delta: appliedDelta,
+            balanceBefore: curBal,
+            balanceAfter: nextBal,
+            note: `${reasonTag} (${rData.method})${adminNote ? `: ${adminNote}` : ''}`.slice(0, 240),
+            adminUid: state.user.uid,
+            adminEmail: String(state.profile?.email || state.user?.email || '').slice(0, 120),
+            createdAt: serverTimestamp()
           });
         }
       }
-      tx.update(rRef, { status: nextStatus, updatedAt: serverTimestamp() });
+
+      tx.update(rRef, {
+        status: nextStatus,
+        adminNote: adminNote || null,
+        processedByUid: state.user.uid,
+        updatedAt: serverTimestamp()
+      });
     });
     setBanner(tr.msgWalletResolved(statusLabel(nextStatus, tr)));
   } catch (err) {
     setBanner(err?.message || 'Failed to resolve request');
+  }
+}
+
+// --- ADMIN PAYMENT METHODS MANAGER ---
+function resetAdminPaymentMethodForm() {
+  const setVal = (id, v) => {
+    const el = document.getElementById(id);
+    if (el) el.value = v;
+  };
+  setVal('admin-pm-id', '');
+  setVal('admin-pm-name', '');
+  setVal('admin-pm-holder', '');
+  setVal('admin-pm-account', '');
+  setVal('admin-pm-notes', '');
+  const depChk = document.getElementById('admin-pm-deposit-enabled');
+  if (depChk) depChk.checked = true;
+  const wdChk = document.getElementById('admin-pm-withdraw-enabled');
+  if (wdChk) wdChk.checked = true;
+  state.pmLogoDataUrl = '';
+  state.pmQrDataUrl = '';
+  ['admin-pm-logo-file', 'admin-pm-qr-file'].forEach((id) => {
+    const f = document.getElementById(id);
+    if (f) f.value = '';
+  });
+  ['admin-pm-logo-preview', 'admin-pm-qr-preview'].forEach((id) => {
+    const p = document.getElementById(id);
+    if (p) { p.innerHTML = ''; p.classList.add('hidden'); }
+  });
+  document.getElementById('admin-pm-feedback')?.classList.add('hidden');
+}
+
+function renderUploadThumb(previewId, src, caption) {
+  const box = document.getElementById(previewId);
+  if (!box) return;
+  if (!src) {
+    box.innerHTML = '';
+    box.classList.add('hidden');
+    return;
+  }
+  box.classList.remove('hidden');
+  box.innerHTML = `
+    <img src="${escapeHtml(src)}" alt="${escapeHtml(caption)}" class="upload-thumb" />
+    <span class="muted-small">${escapeHtml(caption)}</span>
+  `;
+  box.querySelector('img')?.addEventListener('click', () => openImageLightbox(src, caption));
+}
+
+function editAdminPaymentMethod(pm) {
+  if (!pm) return;
+  document.getElementById('admin-pm-id').value = pm.id;
+  document.getElementById('admin-pm-name').value = pm.name || '';
+  document.getElementById('admin-pm-holder').value = pm.accountHolderName || '';
+  document.getElementById('admin-pm-account').value = pm.accountNumber || '';
+  document.getElementById('admin-pm-notes').value = pm.notes || '';
+  document.getElementById('admin-pm-deposit-enabled').checked = pm.depositEnabled !== false;
+  document.getElementById('admin-pm-withdraw-enabled').checked = pm.withdrawEnabled !== false;
+  state.pmLogoDataUrl = pm.logoDataUrl || '';
+  state.pmQrDataUrl = pm.qrDataUrl || '';
+  renderUploadThumb('admin-pm-logo-preview', state.pmLogoDataUrl, 'Current Logo');
+  renderUploadThumb('admin-pm-qr-preview', state.pmQrDataUrl, 'Current QR');
+  document.getElementById('admin-pm-name')?.focus();
+}
+
+async function saveAdminPaymentMethod() {
+  const fb = document.getElementById('admin-pm-feedback');
+  const showFb = (msg, ok) => {
+    if (!fb) return;
+    fb.textContent = msg;
+    fb.style.color = ok ? '#30d158' : '#ff453a';
+    fb.classList.remove('hidden');
+  };
+  if (!state.isAdmin || !state.user) return;
+
+  const existingId = (document.getElementById('admin-pm-id')?.value || '').trim();
+  const name = (document.getElementById('admin-pm-name')?.value || '').trim().slice(0, 60);
+  const holder = (document.getElementById('admin-pm-holder')?.value || '').trim().slice(0, 80);
+  const account = (document.getElementById('admin-pm-account')?.value || '').trim().slice(0, 80);
+  const notes = (document.getElementById('admin-pm-notes')?.value || '').trim().slice(0, 300);
+  const depositEnabled = Boolean(document.getElementById('admin-pm-deposit-enabled')?.checked);
+  const withdrawEnabled = Boolean(document.getElementById('admin-pm-withdraw-enabled')?.checked);
+
+  if (name.length < 1 || account.length < 1) {
+    showFb('Method name and account number are required.', false);
+    return;
+  }
+
+  try {
+    const ref = existingId ? doc(db, 'payment_methods', existingId) : doc(collection(db, 'payment_methods'));
+    const existingPm = existingId ? state.paymentMethods.find((m) => m.id === existingId) : null;
+    await setDoc(ref, {
+      name,
+      logoDataUrl: state.pmLogoDataUrl || null,
+      accountHolderName: holder,
+      accountNumber: account,
+      qrDataUrl: state.pmQrDataUrl || null,
+      notes: notes || null,
+      depositEnabled,
+      withdrawEnabled,
+      updatedByUid: state.user.uid,
+      createdAt: existingPm?.createdAt || serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+    resetAdminPaymentMethodForm();
+    showFb(`Payment method "${name}" saved!`, true);
+  } catch (err) {
+    showFb(err?.message || 'Failed to save payment method', false);
+  }
+}
+
+async function deleteAdminPaymentMethod(pmId, pmName) {
+  if (!state.isAdmin) return;
+  if (!window.confirm(`Delete payment method "${pmName}"?`)) return;
+  try {
+    await deleteDoc(doc(db, 'payment_methods', pmId));
+    setBanner(`Deleted payment method "${pmName}".`);
+  } catch (err) {
+    setBanner(err?.message || 'Failed to delete payment method');
+  }
+}
+
+// --- ADMIN USER MANAGEMENT ---
+async function createAdminUserDirectly() {
+  const fb = document.getElementById('admin-cu-feedback');
+  const btn = document.getElementById('btn-admin-create-user');
+  const showFb = (msg, ok) => {
+    if (!fb) return;
+    fb.textContent = msg;
+    fb.style.color = ok ? '#30d158' : '#ff453a';
+    fb.classList.remove('hidden');
+  };
+  if (!state.isAdmin || !state.user) return;
+
+  const rawUser = (document.getElementById('admin-cu-username')?.value || '').trim();
+  const password = document.getElementById('admin-cu-password')?.value || '';
+  const role = document.getElementById('admin-cu-role')?.value === 'admin' ? 'admin' : 'player';
+  const startBal = Math.max(0, Math.min(1000000000, Math.round(Number(document.getElementById('admin-cu-balance')?.value || 0))));
+
+  const email = normalizeUsernameToEmail(rawUser);
+  if (rawUser.length < 2 || !email) {
+    showFb('Enter a valid username (letters/numbers) or email.', false);
+    return;
+  }
+  if (password.length < 6) {
+    showFb('Password must be at least 6 characters.', false);
+    return;
+  }
+
+  const displayName = rawUser.slice(0, 50);
+  const username = (rawUser.includes('@') ? rawUser.split('@')[0] : rawUser).slice(0, 40);
+
+  if (btn) btn.disabled = true;
+  try {
+    const cred = await createUserWithEmailAndPassword(adminWorkerAuth, email, password);
+    const newUid = cred.user.uid;
+    await setDoc(doc(db, 'users', newUid), {
+      userId: newUid,
+      displayName,
+      username,
+      email: email.slice(0, 120),
+      role,
+      status: 'active',
+      balance: startBal,
+      totalWagered: 0,
+      totalWon: 0,
+      gamesPlayed: 0,
+      gamesWon: 0,
+      bestMultiplier: 0,
+      createdByAdmin: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+    if (role === 'admin') {
+      await setDoc(doc(db, 'admins', newUid), {
+        uid: newUid,
+        email: email.slice(0, 120),
+        grantedBy: state.user.uid,
+        createdAt: serverTimestamp()
+      });
+    }
+    document.getElementById('admin-cu-username').value = '';
+    document.getElementById('admin-cu-password').value = '';
+    showFb(`User "${displayName}" created & active! Login ID: ${rawUser.includes('@') ? email : username}`, true);
+  } catch (err) {
+    showFb(err?.code === 'auth/email-already-in-use'
+      ? 'That username/email is already registered.'
+      : (err?.message || 'Failed to create user (ensure Email/Password is enabled in Firebase Auth).'), false);
+  } finally {
+    await signOut(adminWorkerAuth).catch(() => {});
+    if (btn) btn.disabled = false;
+  }
+}
+
+function openBalanceModal(u) {
+  if (!u) return;
+  state.balanceModalTargetUid = u.userId;
+  const sum = document.getElementById('admin-bal-user-summary');
+  if (sum) sum.textContent = `${u.displayName || 'Player'} (${u.username || u.email || u.userId}) • Current: ${formatIqd(u.balance)}`;
+  document.getElementById('admin-bal-amount').value = '5000';
+  document.getElementById('admin-bal-note').value = '';
+  document.getElementById('admin-bal-feedback')?.classList.add('hidden');
+  document.getElementById('admin-balance-modal')?.classList.remove('hidden');
+}
+
+async function adjustAdminUserBalance(isAdd) {
+  const fb = document.getElementById('admin-bal-feedback');
+  const showFb = (msg, ok) => {
+    if (!fb) return;
+    fb.textContent = msg;
+    fb.style.color = ok ? '#30d158' : '#ff453a';
+    fb.classList.remove('hidden');
+  };
+  const uid = state.balanceModalTargetUid;
+  const amt = Math.round(Number(document.getElementById('admin-bal-amount')?.value || 0));
+  const note = (document.getElementById('admin-bal-note')?.value || '').trim().slice(0, 200);
+  if (!uid || !state.isAdmin || amt <= 0) {
+    showFb('Enter a valid amount above 0 IQD.', false);
+    return;
+  }
+
+  try {
+    let finalDelta = 0;
+    let finalBal = 0;
+    await runTransaction(db, async (tx) => {
+      const uRef = doc(db, 'users', uid);
+      const uSnap = await tx.get(uRef);
+      if (!uSnap.exists()) throw new Error('User profile not found');
+      const uData = uSnap.data();
+      const curBal = Number(uData.balance || 0);
+      const rawDelta = isAdd ? amt : -amt;
+      const nextBal = Math.max(0, Math.min(1000000000, curBal + rawDelta));
+      const appliedDelta = nextBal - curBal;
+      if (appliedDelta === 0) throw new Error(isAdd ? 'Maximum balance reached.' : 'User balance is already 0 IQD.');
+
+      finalDelta = appliedDelta;
+      finalBal = nextBal;
+
+      tx.update(uRef, {
+        balance: nextBal,
+        updatedAt: serverTimestamp()
+      });
+
+      const logRef = doc(collection(db, 'balance_logs'));
+      tx.set(logRef, {
+        userId: uid,
+        userName: String(uData.displayName || 'Player').slice(0, 60),
+        delta: appliedDelta,
+        balanceBefore: curBal,
+        balanceAfter: nextBal,
+        note: note || (appliedDelta > 0 ? 'Admin credit' : 'Admin deduction'),
+        adminUid: state.user.uid,
+        adminEmail: String(state.profile?.email || state.user?.email || '').slice(0, 120),
+        createdAt: serverTimestamp()
+      });
+    });
+
+    document.getElementById('admin-balance-modal')?.classList.add('hidden');
+    setBanner(`Balance updated (${finalDelta > 0 ? '+' : ''}${formatIqd(finalDelta)}) → ${formatIqd(finalBal)}`);
+  } catch (err) {
+    showFb(err?.message || 'Balance update failed', false);
+  }
+}
+
+async function toggleBanAdminUser(u) {
+  if (!state.isAdmin || !u) return;
+  if (u.userId === state.user.uid) {
+    setBanner('You cannot ban your own admin account.');
+    return;
+  }
+  const nextStatus = (u.status === 'banned' || u.status === 'suspended') ? 'active' : 'banned';
+  try {
+    await updateDoc(doc(db, 'users', u.userId), {
+      status: nextStatus,
+      updatedAt: serverTimestamp()
+    });
+    setBanner(`${u.displayName || 'User'} status set to ${nextStatus.toUpperCase()}.`);
+  } catch (err) {
+    setBanner(err?.message || 'Failed to update user status');
+  }
+}
+
+async function toggleRoleAdminUser(u) {
+  if (!state.isAdmin || !u) return;
+  if (u.userId === state.user.uid) {
+    setBanner('You cannot change your own active admin role here.');
+    return;
+  }
+  if ((u.email || '').toLowerCase() === BOOTSTRAP_ADMIN_EMAIL) {
+    setBanner('Bootstrap owner role cannot be demoted.');
+    return;
+  }
+  const nextRole = u.role === 'admin' ? 'player' : 'admin';
+  try {
+    await updateDoc(doc(db, 'users', u.userId), {
+      role: nextRole,
+      updatedAt: serverTimestamp()
+    });
+    if (nextRole === 'admin') {
+      await setDoc(doc(db, 'admins', u.userId), {
+        uid: u.userId,
+        email: String(u.email || `${u.userId}@${USERNAME_SYNTHETIC_DOMAIN}`).slice(0, 120),
+        grantedBy: state.user.uid,
+        createdAt: serverTimestamp()
+      });
+    } else {
+      await deleteDoc(doc(db, 'admins', u.userId)).catch(() => {});
+    }
+    setBanner(`${u.displayName || 'User'} role updated to ${nextRole.toUpperCase()}.`);
+  } catch (err) {
+    setBanner(err?.message || 'Failed to update user role');
+  }
+}
+
+async function resetPasswordAdminUser(u) {
+  if (!state.isAdmin || !u) return;
+  try {
+    await updateDoc(doc(db, 'users', u.userId), {
+      forcePasswordReset: true,
+      updatedAt: serverTimestamp()
+    });
+    const email = String(u.email || '');
+    if (email && !email.endsWith(`@${USERNAME_SYNTHETIC_DOMAIN}`) && email.includes('@')) {
+      await sendPasswordResetEmail(auth, email);
+      setBanner(`Password reset email sent to ${email}.`);
+    } else {
+      setBanner(`Marked "${u.displayName || u.username}" for password reset (update Auth password in Firebase Console → Users).`);
+    }
+  } catch (err) {
+    setBanner(err?.message || 'Password reset action failed');
+  }
+}
+
+async function deleteAdminUser(u) {
+  if (!state.isAdmin || !u) return;
+  if (u.userId === state.user.uid) {
+    setBanner('You cannot delete your own active admin account.');
+    return;
+  }
+  if (!window.confirm(`Permanently delete user "${u.displayName || u.email}"?`)) return;
+  try {
+    await setDoc(doc(db, 'deleted_users', u.userId), {
+      userId: u.userId,
+      deletedByUid: state.user.uid,
+      createdAt: serverTimestamp()
+    });
+    await deleteDoc(doc(db, 'admins', u.userId)).catch(() => {});
+    await deleteDoc(doc(db, 'users', u.userId));
+    setBanner(`Deleted user "${u.displayName || u.userId}".`);
+  } catch (err) {
+    setBanner(err?.message || 'Failed to delete user');
   }
 }
 
@@ -1871,9 +2755,9 @@ function renderStudioAndActiveSets() {
   const ballBox = document.getElementById('twenty-ball-box');
   const liveSyncPill = document.getElementById('live-sync-pill');
 
-  // Strict separation: ONLY show live balls during active live draw; otherwise show static LAST GAME RESULT example!
+  // Strict separation: during active draw, show ONLY balls revealed AFTER entering the S-tube!
   const lastCompleted = state.rounds.find((r) => Number(r.roundNumber) < state.globalRoundNumber) || state.rounds[0];
-  const displayBalls = state.isDrawing && state.revealedBalls.length > 0
+  const displayBalls = state.isDrawing
     ? state.revealedBalls
     : (lastCompleted?.drawnNumbers || []);
 
@@ -1888,26 +2772,34 @@ function renderStudioAndActiveSets() {
 
   if (studioRenderer) {
     studioRenderer.setState({
-      revealedBalls: state.isDrawing ? state.revealedBalls : [],
+      queueBalls: state.isDrawing ? state.queueBalls : [],
+      revealedCount: state.isDrawing ? state.revealedBalls.length : 0,
       isDrawing: state.isDrawing,
       zoomMode: state.zoomCam,
-      totalLabel: tr.totalLabel
+      totalLabel: tr.totalLabel,
+      roundNumber: state.drawingRoundNumber || state.globalRoundNumber
     });
   }
 
   if (ballBox) {
+    const drawnHighlightSet = state.isDrawing ? new Set(state.revealedBalls) : state.selectedNumbers;
     ballBox.innerHTML = '';
     for (let i = 0; i < 20; i++) {
       const b = displayBalls[i];
       const div = document.createElement('div');
       if (b != null) {
         const cIdx = Math.floor(Math.max(0, Math.min(79, b - 1)) / 10);
-        div.className = `studio-ball c${cIdx}${state.selectedNumbers.has(b) ? ' hit' : ''}`;
+        const isPop = state.isDrawing && state.lastPopBall === b && i === displayBalls.length - 1;
+        const isHit = state.selectedNumbers.has(b) && (state.isDrawing ? drawnHighlightSet.has(b) : false);
+        div.className = `studio-ball c${cIdx}${isHit || (!state.isDrawing && state.selectedNumbers.has(b)) ? ' hit' : ''}${isPop ? ' pop-in' : ''}`;
         div.innerHTML = `<span>${b}</span>`;
       } else {
         div.className = 'studio-ball empty';
       }
       ballBox.appendChild(div);
+    }
+    if (state.isDrawing && state.lastPopBall != null) {
+      state.lastPopBall = null;
     }
   }
 
@@ -1920,9 +2812,8 @@ function renderStudioAndActiveSets() {
       : `<p class="panel-copy">${escapeHtml(tr.noWinsYet)}</p>`;
   }
 
-  // Active sets auto-sorted by luck!
-  const targetRound = state.drawingRoundNumber || state.globalRoundNumber;
-  const active = state.tickets.filter((t) => Number(t.roundNumber) === Number(targetRound));
+  // My Active Sets: show ALL PENDING sets (locked for active draw OR upcoming round), keeping status PENDING until all 20 draw!
+  const active = state.tickets.filter((t) => t.status === 'PENDING');
   const panel = document.getElementById('active-sets-panel');
   if (!panel) return;
   if (active.length === 0) {
@@ -1932,23 +2823,22 @@ function renderStudioAndActiveSets() {
   panel.classList.remove('hidden');
   document.getElementById('active-sets-title').textContent = tr.activeSetsTitle(active.length);
 
-  const drawnSet = new Set(state.revealedBalls);
+  const liveRevealedSet = new Set(state.isDrawing ? state.revealedBalls : []);
   const evaluated = active.map((t) => {
-    const hits = (t.selectedNumbers || []).filter((n) => drawnSet.has(n));
-    const mult = t.status === 'SETTLED' ? t.multiplier : calcMultiplier(t.selectedNumbers.length, hits.length, t.betType, state.config.happyHourMultiplier, state.revealedBalls.length >= 20);
-    const pay = t.status === 'SETTLED' ? t.payout : Math.round(t.stake * mult);
-    const score = pay * 10 + hits.length * 1000 + (hits.length / Math.max(1, t.selectedNumbers.length)) * 500;
-    return { t, hits, mult, pay, score };
+    const isThisDrawRound = state.isDrawing && Number(t.roundNumber) === Number(state.drawingRoundNumber);
+    const hits = isThisDrawRound ? (t.selectedNumbers || []).filter((n) => liveRevealedSet.has(n)) : [];
+    const score = (isThisDrawRound ? 100000 : 0) + hits.length * 1000 + Number(t.roundNumber || 0);
+    return { t, hits, isThisDrawRound, score };
   }).sort((a, b) => b.score - a.score);
 
   document.getElementById('active-sets-list').innerHTML = evaluated.map((e, idx) => `
-    <div class="active-set-card ${idx === 0 && (e.hits.length > 0 || e.pay > 0) ? 'top-lucky' : ''}">
+    <div class="active-set-card ${idx === 0 && e.hits.length > 0 ? 'top-lucky' : ''}">
       <div class="card-header-row">
-        <strong>#${idx + 1} • ${escapeHtml(betTypeLabel(e.t.betType, tr))} (${formatIqd(e.t.stake)})</strong>
-        <span class="${e.pay > 0 ? 'emerald-text' : 'gold-label'}">${e.pay > 0 ? `${escapeHtml(tr.winWord)} ${formatIqd(e.pay)}` : `${escapeHtml(tr.hitsWord)}: ${e.hits.length}/${e.t.selectedNumbers.length}`}</span>
+        <strong>#${idx + 1} • KN${e.t.roundNumber} • ${escapeHtml(betTypeLabel(e.t.betType, tr))} (${formatIqd(e.t.stake)})</strong>
+        <span class="status-pill pending">${escapeHtml(tr.statusPending)} • ${escapeHtml(tr.hitsWord)}: ${e.hits.length}/${(e.t.selectedNumbers || []).length}</span>
       </div>
       <div class="mini-nums-row">
-        ${(e.t.selectedNumbers || []).map((n) => `<span class="mini-num ${drawnSet.has(n) ? 'hit' : ''}">${n}</span>`).join('')}
+        ${(e.t.selectedNumbers || []).map((n) => `<span class="mini-num ${e.isThisDrawRound && liveRevealedSet.has(n) ? 'hit' : ''}">${n}</span>`).join('')}
       </div>
     </div>
   `).join('');
@@ -1959,7 +2849,7 @@ function renderKenoGrid() {
   const container = document.getElementById('keno-grid-container');
   if (!container) return;
   container.innerHTML = '';
-  const drawnSet = new Set(state.revealedBalls);
+  const drawnSet = new Set(state.isDrawing ? state.revealedBalls : []);
 
   for (let r = 0; r < 8; r++) {
     const rowDiv = document.createElement('div');
@@ -2003,6 +2893,9 @@ function renderKenoGrid() {
 
 function renderBetSlipControls() {
   const tr = I18N[currentLang] || I18N.en;
+  renderRoundLockBanner();
+  const targetRound = getTargetBetRound();
+
   const confirmBtn = document.getElementById('btn-confirm-set');
   if (confirmBtn) confirmBtn.textContent = state.oneClickBet ? tr.betOneClickBtn(formatIqd(state.stake)) : tr.confirmBtn(state.selectedNumbers.size);
 
@@ -2025,7 +2918,7 @@ function renderBetSlipControls() {
   document.getElementById('staged-drafts-list').innerHTML = state.stagedDrafts.map((d) => `
     <div class="staged-draft">
       <div>
-        <div class="gold-label">${escapeHtml(tr.acceptedOnRound(state.globalRoundNumber))}</div>
+        <div class="gold-label">${escapeHtml(tr.acceptedOnRound(targetRound))}</div>
         <div><strong>${escapeHtml(betTypeLabel(d.betType, tr))}: ${d.selectedNumbers.join(', ')}</strong></div>
         <div class="emerald-small">${formatIqd(d.stake)} • ${escapeHtml(tr.maxMultLabel(d.maxMultiplier))}</div>
       </div>
@@ -2078,21 +2971,36 @@ function renderOutcomeSection() {
   }
 }
 
+function getTicketDisplayStatus(t) {
+  if (t.status === 'PENDING') return 'PENDING';
+  if (t.status === 'WIN' || t.status === 'LOST') return t.status;
+  return Number(t.payout || 0) > 0 ? 'WIN' : 'LOST';
+}
+
 function renderHistorySection() {
   const tr = I18N[currentLang] || I18N.en;
   const el = document.getElementById('history-content');
   if (!el) return;
   if (state.historyTab === 'bets') {
     el.innerHTML = state.tickets.length
-      ? state.tickets.slice(0, 10).map((t) => `
-        <div class="ledger-card">
-          <div class="card-header-row">
-            <span>KENO KN${t.roundNumber}</span>
-            <strong class="${t.payout > 0 ? 'emerald-text' : ''}">${t.status === 'PENDING' ? escapeHtml(tr.statusPending) : formatIqd(t.payout)}</strong>
+      ? state.tickets.slice(0, 15).map((t) => {
+        const st = getTicketDisplayStatus(t);
+        const stCls = st.toLowerCase();
+        const hitsCount = (t.matchedNumbers || []).length;
+        const pickCount = (t.selectedNumbers || []).length;
+        return `
+          <div class="ledger-card">
+            <div class="card-header-row">
+              <strong>KN${t.roundNumber} • ${escapeHtml(betTypeLabel(t.betType, tr))}</strong>
+              <span class="status-pill ${stCls}">${escapeHtml(statusLabel(st, tr))}</span>
+            </div>
+            <div class="card-header-row" style="margin-top:5px;">
+              <span class="muted-small">${(t.selectedNumbers || []).join(', ')} • ${escapeHtml(tr.hitsWord)}: ${hitsCount}/${pickCount}</span>
+              <strong class="mono ${st === 'WIN' ? 'emerald-text' : st === 'LOST' ? '' : 'gold-label'}">${st === 'PENDING' ? formatIqd(t.stake) : st === 'WIN' ? `+${formatIqd(t.payout)}` : `0 IQD`}</strong>
+            </div>
           </div>
-          <div class="muted-small">${(t.selectedNumbers || []).join(', ')} • ${formatIqd(t.stake)}</div>
-        </div>
-      `).join('')
+        `;
+      }).join('')
       : `<p class="panel-copy">${escapeHtml(tr.emptyBets)}</p>`;
   } else if (state.historyTab === 'results') {
     el.innerHTML = state.rounds.slice(0, 6).map((r) => `
@@ -2114,6 +3022,8 @@ function renderWalletReqCard(r) {
   const st = (r.status || 'PENDING').toLowerCase();
   const sign = r.type === 'DEPOSIT' ? '+' : '−';
   const typeText = r.type === 'DEPOSIT' ? tr.typeDeposit : tr.typeWithdraw;
+  const dt = formatDateTime(r.createdAt);
+  const thumbSrc = r.screenshotDataUrl || r.userQrDataUrl || '';
   return `
     <div class="ledger-card">
       <div class="card-header-row">
@@ -2121,8 +3031,43 @@ function renderWalletReqCard(r) {
         <span class="status-pill ${st}">${escapeHtml(statusLabel(r.status, tr))}</span>
       </div>
       <div class="card-header-row" style="margin-top:6px;">
-        <span class="muted-small">${escapeHtml(r.accountNumber)} ${r.note ? `• ${escapeHtml(r.note)}` : ''}</span>
+        <span class="muted-small">${escapeHtml(r.accountNumber)}${r.transferReference ? ` • Ref: ${escapeHtml(r.transferReference)}` : ''}${dt ? ` • ${escapeHtml(dt)}` : ''}</span>
         <strong class="mono ${r.type === 'DEPOSIT' ? 'emerald-text' : 'gold-label'}">${sign}${formatIqd(r.amount)}</strong>
+      </div>
+      ${thumbSrc ? `
+        <div class="admin-req-thumbs">
+          <img src="${escapeHtml(thumbSrc)}" alt="Proof" class="upload-thumb" data-lightbox-src="${escapeHtml(thumbSrc)}" data-lightbox-cap="${escapeHtml(typeText)} • ${formatIqd(r.amount)}" />
+        </div>
+      ` : ''}
+      ${r.adminNote ? `<div class="admin-note-box ${st === 'approved' ? 'approved' : ''}">Admin Note: ${escapeHtml(r.adminNote)}</div>` : ''}
+    </div>
+  `;
+}
+
+function renderTicketLedgerCard(t, tr) {
+  const st = getTicketDisplayStatus(t);
+  const stCls = st.toLowerCase();
+  const hitsCount = (t.matchedNumbers || []).length;
+  const picksCount = (t.selectedNumbers || []).length;
+  const matchedSet = new Set(t.matchedNumbers || []);
+  const amountText = st === 'PENDING'
+    ? formatIqd(t.stake)
+    : st === 'WIN'
+      ? `+${formatIqd(t.payout)}`
+      : '0 IQD';
+
+  return `
+    <div class="ledger-card">
+      <div class="card-header-row">
+        <strong>KN${t.roundNumber} • ${escapeHtml(betTypeLabel(t.betType, tr))}</strong>
+        <span class="status-pill ${stCls}">${escapeHtml(statusLabel(st, tr))}</span>
+      </div>
+      <div class="card-header-row" style="margin-top:6px;">
+        <span class="muted-small">${escapeHtml(tr.hitsWord)}: ${hitsCount}/${picksCount} • Stake: ${formatIqd(t.stake)}</span>
+        <strong class="mono ${st === 'WIN' ? 'emerald-text' : st === 'LOST' ? '' : 'gold-label'}">${amountText}</strong>
+      </div>
+      <div class="mini-nums-row">
+        ${(t.selectedNumbers || []).map((n) => `<span class="mini-num ${matchedSet.has(n) ? 'hit' : ''}">${n}</span>`).join('')}
       </div>
     </div>
   `;
@@ -2147,38 +3092,52 @@ function renderDashboard() {
   const net = (p.totalWon || 0) - (p.totalWagered || 0);
   document.getElementById('dash-net').textContent = net >= 0 ? `+${formatIqd(net)}` : `-${formatIqd(-net)}`;
 
+  const bindThumbs = (container) => {
+    container?.querySelectorAll('[data-lightbox-src]').forEach((img) => {
+      img.addEventListener('click', () => openImageLightbox(img.dataset.lightboxSrc, img.dataset.lightboxCap || ''));
+    });
+  };
+
   const miniWalletEl = document.getElementById('dash-wallet-history-mini');
   if (miniWalletEl) {
     miniWalletEl.innerHTML = state.walletRequests.length
-      ? state.walletRequests.slice(0, 5).map(renderWalletReqCard).join('')
+      ? state.walletRequests.slice(0, 6).map(renderWalletReqCard).join('')
       : `<p class="panel-copy" style="margin:0;">${escapeHtml(tr.emptyWalletReq)}</p>`;
+    bindThumbs(miniWalletEl);
   }
 
   const depListEl = document.getElementById('deposit-history-list');
   if (depListEl) {
     const deps = state.walletRequests.filter((r) => r.type === 'DEPOSIT');
     depListEl.innerHTML = deps.length ? deps.map(renderWalletReqCard).join('') : `<p class="panel-copy" style="margin:0;">${escapeHtml(tr.emptyDepositReq)}</p>`;
+    bindThumbs(depListEl);
   }
 
   const wdListEl = document.getElementById('withdraw-history-list');
   if (wdListEl) {
     const wds = state.walletRequests.filter((r) => r.type === 'WITHDRAW');
     wdListEl.innerHTML = wds.length ? wds.map(renderWalletReqCard).join('') : `<p class="panel-copy" style="margin:0;">${escapeHtml(tr.emptyWithdrawReq)}</p>`;
+    bindThumbs(wdListEl);
   }
 
   const ledgerEl = document.getElementById('dash-ledger');
   if (ledgerEl) {
-    ledgerEl.innerHTML = state.tickets.length
-      ? state.tickets.slice(0, 20).map((t) => `
-        <div class="ledger-card">
-          <div class="card-header-row">
-            <strong>KN${t.roundNumber} • ${escapeHtml(betTypeLabel(t.betType, tr))}</strong>
-            <span class="${t.payout > 0 ? 'emerald-text' : 'gold-label'}">${t.status === 'PENDING' ? escapeHtml(tr.statusPending) : t.payout > 0 ? `+${formatIqd(t.payout)}` : `-${formatIqd(t.stake)}`}</span>
-          </div>
-          <div class="muted-small">${(t.selectedNumbers || []).join(', ')} • ${escapeHtml(tr.hitsWord)}: ${(t.matchedNumbers || []).length}/${(t.selectedNumbers || []).length}</div>
-        </div>
-      `).join('')
-      : `<p class="panel-copy">${escapeHtml(tr.emptyTickets)}</p>`;
+    if (!state.tickets.length) {
+      ledgerEl.innerHTML = `<p class="panel-copy">${escapeHtml(tr.emptyTickets)}</p>`;
+      return;
+    }
+    const pendingTickets = state.tickets.filter((t) => t.status === 'PENDING');
+    const historyTickets = state.tickets.filter((t) => t.status !== 'PENDING');
+    let html = '';
+    if (pendingTickets.length) {
+      html += `<div class="ledger-group-title">${escapeHtml(tr.pendingSetsTitle || 'Pending Sets')} (${pendingTickets.length})</div>`;
+      html += pendingTickets.map((t) => renderTicketLedgerCard(t, tr)).join('');
+    }
+    if (historyTickets.length) {
+      html += `<div class="ledger-group-title">${escapeHtml(tr.ticketHistoryTitle || 'Ticket History')} (${historyTickets.length})</div>`;
+      html += historyTickets.slice(0, 25).map((t) => renderTicketLedgerCard(t, tr)).join('');
+    }
+    ledgerEl.innerHTML = html;
   }
 }
 
@@ -2186,22 +3145,47 @@ function renderAdminWalletRequests() {
   const tr = I18N[currentLang] || I18N.en;
   const el = document.getElementById('admin-wallet-requests-list');
   if (!el) return;
-  if (state.adminWalletRequests.length === 0) {
+
+  const filtered = state.adminWalletRequests.filter((r) => {
+    const stOk = state.adminReqStatusFilter === 'ALL' || r.status === state.adminReqStatusFilter;
+    const tpOk = state.adminReqTypeFilter === 'ALL' || r.type === state.adminReqTypeFilter;
+    return stOk && tpOk;
+  });
+
+  if (filtered.length === 0) {
     el.innerHTML = `<p class="panel-copy" style="margin:0;">${escapeHtml(tr.adminNoWalletReq)}</p>`;
     return;
   }
-  el.innerHTML = state.adminWalletRequests.map((r) => {
+
+  el.innerHTML = filtered.map((r) => {
     const st = (r.status || 'PENDING').toLowerCase();
     const isPending = r.status === 'PENDING';
     const typeText = r.type === 'DEPOSIT' ? tr.typeDeposit : tr.typeWithdraw;
+    const dt = formatDateTime(r.createdAt);
     return `
       <div class="ledger-card">
         <div class="card-header-row">
           <strong>${escapeHtml(typeText)} • ${formatIqd(r.amount)}</strong>
           <span class="status-pill ${st}">${escapeHtml(statusLabel(r.status, tr))}</span>
         </div>
-        <div class="muted-small">${escapeHtml(r.userName)} (${escapeHtml(r.userEmail)}) • ${escapeHtml(r.method)}: ${escapeHtml(r.accountNumber)}</div>
+        <div class="muted-small" style="margin-top:4px;">
+          ${escapeHtml(r.userName)} (${escapeHtml(r.userEmail)}) • ${escapeHtml(r.method)}: ${escapeHtml(r.accountNumber)}
+          ${r.accountHolderName ? ` • Holder: ${escapeHtml(r.accountHolderName)}` : ''}
+          ${r.senderAccountName ? ` • Sender: ${escapeHtml(r.senderAccountName)}` : ''}
+          ${r.transferReference ? ` • Ref: ${escapeHtml(r.transferReference)}` : ''}
+          ${r.amountSent ? ` • Sent: ${formatIqd(r.amountSent)}` : ''}
+          ${dt ? ` • ${escapeHtml(dt)}` : ''}
+        </div>
+        ${r.note ? `<div class="muted-small">User note: ${escapeHtml(r.note)}</div>` : ''}
+        ${(r.screenshotDataUrl || r.userQrDataUrl) ? `
+          <div class="admin-req-thumbs">
+            ${r.screenshotDataUrl ? `<img src="${escapeHtml(r.screenshotDataUrl)}" alt="Receipt Screenshot" class="upload-thumb" data-lightbox-src="${escapeHtml(r.screenshotDataUrl)}" data-lightbox-cap="Deposit Screenshot • ${escapeHtml(r.userName)}" />` : ''}
+            ${r.userQrDataUrl ? `<img src="${escapeHtml(r.userQrDataUrl)}" alt="User QR" class="upload-thumb" data-lightbox-src="${escapeHtml(r.userQrDataUrl)}" data-lightbox-cap="Withdraw QR • ${escapeHtml(r.userName)}" />` : ''}
+          </div>
+        ` : ''}
+        ${r.adminNote ? `<div class="admin-note-box ${st === 'approved' ? 'approved' : ''}">Admin Note: ${escapeHtml(r.adminNote)}</div>` : ''}
         ${isPending ? `
+          <input type="text" class="apple-input" style="margin-top:8px;padding:8px 10px;font-size:12px;" maxlength="240" placeholder="Optional reason / admin note..." data-admin-note-for="${escapeHtml(r.id)}" />
           <div style="display:flex;gap:8px;margin-top:8px;">
             <button class="pill-chip emerald" data-resolve-req="${escapeHtml(r.id)}" data-resolve-status="APPROVED">${escapeHtml(tr.adminApprove)}</button>
             <button class="pill-chip gold" style="border-color:#ff453a;color:#ff453a;" data-resolve-req="${escapeHtml(r.id)}" data-resolve-status="REJECTED">${escapeHtml(tr.adminReject)}</button>
@@ -2211,9 +3195,63 @@ function renderAdminWalletRequests() {
     `;
   }).join('');
 
+  el.querySelectorAll('[data-lightbox-src]').forEach((img) => {
+    img.addEventListener('click', () => openImageLightbox(img.dataset.lightboxSrc, img.dataset.lightboxCap || ''));
+  });
   el.querySelectorAll('[data-resolve-req]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      resolveAdminWalletRequest(btn.dataset.resolveReq, btn.dataset.resolveStatus);
+      const reqId = btn.dataset.resolveReq;
+      const noteInp = el.querySelector(`[data-admin-note-for="${CSS.escape(reqId)}"]`);
+      resolveAdminWalletRequest(reqId, btn.dataset.resolveStatus, noteInp?.value || '');
+    });
+  });
+}
+
+function renderAdminPaymentMethods() {
+  const listEl = document.getElementById('admin-pm-list');
+  if (!listEl) return;
+  if (!state.paymentMethods.length) {
+    listEl.innerHTML = '<p class="panel-copy" style="margin:0;">No payment methods configured yet.</p>';
+    return;
+  }
+  listEl.innerHTML = state.paymentMethods.map((pm) => {
+    const letter = escapeHtml((pm.name || 'P').charAt(0).toUpperCase());
+    return `
+      <div class="ledger-card">
+        <div class="pm-detail-head">
+          <div class="pm-detail-brand">
+            ${pm.logoDataUrl ? `<img src="${escapeHtml(pm.logoDataUrl)}" alt="${escapeHtml(pm.name)}" class="method-logo-img" />` : `<span class="method-logo-fallback">${letter}</span>`}
+            <div>
+              <strong>${escapeHtml(pm.name)}</strong>
+              <div class="muted-small">${escapeHtml(pm.accountHolderName || '')} • ${escapeHtml(pm.accountNumber)}</div>
+            </div>
+          </div>
+          ${pm.qrDataUrl ? `<img src="${escapeHtml(pm.qrDataUrl)}" alt="QR" class="upload-thumb" style="width:42px;height:42px;" data-lightbox-src="${escapeHtml(pm.qrDataUrl)}" data-lightbox-cap="${escapeHtml(pm.name)} QR" />` : ''}
+        </div>
+        ${pm.notes ? `<div class="muted-small" style="margin-top:4px;">${escapeHtml(pm.notes)}</div>` : ''}
+        <div class="admin-user-actions">
+          <span class="status-pill ${pm.depositEnabled !== false ? 'active' : 'rejected'}">Deposit: ${pm.depositEnabled !== false ? 'ON' : 'OFF'}</span>
+          <span class="status-pill ${pm.withdrawEnabled !== false ? 'active' : 'rejected'}">Withdraw: ${pm.withdrawEnabled !== false ? 'ON' : 'OFF'}</span>
+          <button type="button" class="mini-action-btn blue" data-pm-edit="${escapeHtml(pm.id)}">Edit</button>
+          <button type="button" class="mini-action-btn coral" data-pm-delete="${escapeHtml(pm.id)}">Delete</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  listEl.querySelectorAll('[data-lightbox-src]').forEach((img) => {
+    img.addEventListener('click', () => openImageLightbox(img.dataset.lightboxSrc, img.dataset.lightboxCap || ''));
+  });
+  listEl.querySelectorAll('[data-pm-edit]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const pm = state.paymentMethods.find((m) => m.id === btn.dataset.pmEdit);
+      editAdminPaymentMethod(pm);
+    });
+  });
+  listEl.querySelectorAll('[data-pm-delete]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const pm = state.paymentMethods.find((m) => m.id === btn.dataset.pmDelete);
+      if (pm) deleteAdminPaymentMethod(pm.id, pm.name);
     });
   });
 }
@@ -2222,26 +3260,80 @@ function renderAdminUsers() {
   const tr = I18N[currentLang] || I18N.en;
   const listEl = document.getElementById('admin-users-list');
   if (!listEl) return;
-  listEl.innerHTML = state.adminUsers.map((u) => `
-    <div class="ledger-card">
-      <div class="card-header-row">
-        <strong>${escapeHtml(u.displayName || 'Player')}</strong>
-        <span class="gold-label">${formatIqd(u.balance)}</span>
-      </div>
-      <div class="muted-small">${escapeHtml(u.email || '')} • ${escapeHtml(tr.gamesWord)}: ${u.gamesPlayed || 0}</div>
-      <div style="margin-top:8px;">
-        <button class="pill-chip emerald" data-grant-uid="${escapeHtml(u.userId)}" data-grant-bal="${Number(u.balance || 0)}">${escapeHtml(tr.grant5kBtn)}</button>
-      </div>
-    </div>
-  `).join('');
-  listEl.querySelectorAll('[data-grant-uid]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const uid = btn.dataset.grantUid;
-      const bal = Number(btn.dataset.grantBal || 0);
-      await updateDoc(doc(db, 'users', uid), { balance: bal + 5000, updatedAt: serverTimestamp() });
-      setBanner((I18N[currentLang] || I18N.en).msgGranted5k);
-    });
+
+  const q = state.adminUserSearch.trim().toLowerCase();
+  const filtered = state.adminUsers.filter((u) => {
+    if (!q) return true;
+    return (
+      String(u.displayName || '').toLowerCase().includes(q) ||
+      String(u.username || '').toLowerCase().includes(q) ||
+      String(u.email || '').toLowerCase().includes(q) ||
+      String(u.userId || '').toLowerCase().includes(q)
+    );
   });
+
+  if (!filtered.length) {
+    listEl.innerHTML = '<p class="panel-copy" style="margin:0;">No matching users found.</p>';
+    return;
+  }
+
+  listEl.innerHTML = filtered.map((u) => {
+    const isBanned = u.status === 'banned' || u.status === 'suspended';
+    const isAdm = u.role === 'admin';
+    return `
+      <div class="ledger-card">
+        <div class="card-header-row">
+          <strong>${escapeHtml(u.displayName || 'Player')} ${u.username ? `<span class="muted-small">(@${escapeHtml(u.username)})</span>` : ''}</strong>
+          <span class="gold-label mono">${formatIqd(u.balance)}</span>
+        </div>
+        <div class="card-header-row" style="margin-top:4px;">
+          <span class="muted-small">${escapeHtml(u.email || '')} • ${escapeHtml(tr.gamesWord)}: ${u.gamesPlayed || 0}</span>
+          <div style="display:flex;gap:4px;">
+            <span class="status-pill ${isAdm ? 'admin' : 'player'}">${isAdm ? 'ADMIN' : 'PLAYER'}</span>
+            <span class="status-pill ${isBanned ? 'banned' : 'active'}">${isBanned ? 'BANNED' : 'ACTIVE'}</span>
+          </div>
+        </div>
+        <div class="admin-user-actions">
+          <button type="button" class="mini-action-btn emerald" data-u-bal="${escapeHtml(u.userId)}">+ / − Balance</button>
+          <button type="button" class="mini-action-btn ${isBanned ? 'emerald' : 'gold'}" data-u-ban="${escapeHtml(u.userId)}">${isBanned ? 'Unban' : 'Ban'}</button>
+          <button type="button" class="mini-action-btn blue" data-u-role="${escapeHtml(u.userId)}">${isAdm ? 'Make Player' : 'Make Admin'}</button>
+          <button type="button" class="mini-action-btn" data-u-reset="${escapeHtml(u.userId)}">Reset Password</button>
+          <button type="button" class="mini-action-btn coral" data-u-del="${escapeHtml(u.userId)}">Delete</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  const byId = new Map(state.adminUsers.map((u) => [u.userId, u]));
+  listEl.querySelectorAll('[data-u-bal]').forEach((b) => b.addEventListener('click', () => openBalanceModal(byId.get(b.dataset.uBal))));
+  listEl.querySelectorAll('[data-u-ban]').forEach((b) => b.addEventListener('click', () => toggleBanAdminUser(byId.get(b.dataset.uBan))));
+  listEl.querySelectorAll('[data-u-role]').forEach((b) => b.addEventListener('click', () => toggleRoleAdminUser(byId.get(b.dataset.uRole))));
+  listEl.querySelectorAll('[data-u-reset]').forEach((b) => b.addEventListener('click', () => resetPasswordAdminUser(byId.get(b.dataset.uReset))));
+  listEl.querySelectorAll('[data-u-del]').forEach((b) => b.addEventListener('click', () => deleteAdminUser(byId.get(b.dataset.uDel))));
+}
+
+function renderAdminBalanceLogs() {
+  const el = document.getElementById('admin-balance-logs-list');
+  if (!el) return;
+  if (!state.balanceLogs.length) {
+    el.innerHTML = '<p class="panel-copy" style="margin:0;">No balance adjustment logs yet.</p>';
+    return;
+  }
+  el.innerHTML = state.balanceLogs.slice(0, 20).map((l) => {
+    const pos = Number(l.delta || 0) > 0;
+    const dt = formatDateTime(l.createdAt);
+    return `
+      <div class="ledger-card">
+        <div class="card-header-row">
+          <strong>${escapeHtml(l.userName || 'Player')}</strong>
+          <strong class="mono ${pos ? 'emerald-text' : ''}" style="${pos ? '' : 'color:#ff453a;'}">${pos ? '+' : '−'}${formatIqd(Math.abs(Number(l.delta || 0)))}</strong>
+        </div>
+        <div class="muted-small" style="margin-top:3px;">
+          ${formatIqd(l.balanceBefore)} → ${formatIqd(l.balanceAfter)} • ${escapeHtml(l.note || '')}${dt ? ` • ${escapeHtml(dt)}` : ''}
+        </div>
+      </div>
+    `;
+  }).join('');
 }
 
 function switchDashboardPage(page) {
@@ -2268,22 +3360,12 @@ document.querySelectorAll('[data-dash-page]').forEach((btn) => {
 document.getElementById('btn-open-deposit-page')?.addEventListener('click', () => switchDashboardPage('deposit'));
 document.getElementById('btn-open-withdraw-page')?.addEventListener('click', () => switchDashboardPage('withdraw'));
 
-document.querySelectorAll('[data-dep-method]').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    state.depositMethod = btn.dataset.depMethod;
-    document.querySelectorAll('[data-dep-method]').forEach((b) => b.classList.toggle('active', b === btn));
-  });
-});
-document.querySelectorAll('[data-wd-method]').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    state.withdrawMethod = btn.dataset.wdMethod;
-    document.querySelectorAll('[data-wd-method]').forEach((b) => b.classList.toggle('active', b === btn));
-  });
-});
 document.querySelectorAll('[data-dep-amt]').forEach((btn) => {
   btn.addEventListener('click', () => {
     const inp = document.getElementById('deposit-amount-input');
+    const sent = document.getElementById('deposit-sent-input');
     if (inp) inp.value = btn.dataset.depAmt;
+    if (sent) sent.value = btn.dataset.depAmt;
   });
 });
 document.querySelectorAll('[data-wd-amt]').forEach((btn) => {
@@ -2294,6 +3376,84 @@ document.querySelectorAll('[data-wd-amt]').forEach((btn) => {
 });
 document.getElementById('btn-submit-deposit')?.addEventListener('click', submitDepositRequest);
 document.getElementById('btn-submit-withdraw')?.addEventListener('click', submitWithdrawRequest);
+
+// Image Upload Handlers (compressed data URLs for Firestore storage & preview)
+document.getElementById('deposit-screenshot-file')?.addEventListener('change', async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  try {
+    state.depositScreenshotDataUrl = await fileToCompressedDataUrl(file, 800, 190000);
+    renderUploadThumb('deposit-screenshot-preview', state.depositScreenshotDataUrl, 'Screenshot Ready (Tap to Preview)');
+  } catch (err) {
+    setBanner(err?.message || 'Screenshot upload failed');
+  }
+});
+document.getElementById('withdraw-qr-file')?.addEventListener('change', async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  try {
+    state.withdrawQrDataUrl = await fileToCompressedDataUrl(file, 640, 160000);
+    renderUploadThumb('withdraw-qr-preview', state.withdrawQrDataUrl, 'QR Ready (Tap to Preview)');
+  } catch (err) {
+    setBanner(err?.message || 'QR upload failed');
+  }
+});
+document.getElementById('admin-pm-logo-file')?.addEventListener('change', async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  try {
+    state.pmLogoDataUrl = await fileToCompressedDataUrl(file, 240, 80000);
+    renderUploadThumb('admin-pm-logo-preview', state.pmLogoDataUrl, 'Logo Ready');
+  } catch (err) {
+    setBanner(err?.message || 'Logo upload failed');
+  }
+});
+document.getElementById('admin-pm-qr-file')?.addEventListener('change', async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  try {
+    state.pmQrDataUrl = await fileToCompressedDataUrl(file, 640, 160000);
+    renderUploadThumb('admin-pm-qr-preview', state.pmQrDataUrl, 'QR Ready');
+  } catch (err) {
+    setBanner(err?.message || 'QR upload failed');
+  }
+});
+
+// Admin Filters, Search, PM Manager, Balance Modal & Lightbox
+document.querySelectorAll('#admin-req-status-filters [data-req-status]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    state.adminReqStatusFilter = btn.dataset.reqStatus;
+    document.querySelectorAll('#admin-req-status-filters .filter-pill').forEach((b) => b.classList.toggle('active', b === btn));
+    renderAdminWalletRequests();
+  });
+});
+document.querySelectorAll('#admin-req-type-filters [data-req-type]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    state.adminReqTypeFilter = btn.dataset.reqType;
+    document.querySelectorAll('#admin-req-type-filters .filter-pill').forEach((b) => b.classList.toggle('active', b === btn));
+    renderAdminWalletRequests();
+  });
+});
+document.getElementById('admin-users-search')?.addEventListener('input', (e) => {
+  state.adminUserSearch = e.target.value || '';
+  renderAdminUsers();
+});
+document.getElementById('btn-admin-save-pm')?.addEventListener('click', saveAdminPaymentMethod);
+document.getElementById('btn-admin-pm-reset')?.addEventListener('click', resetAdminPaymentMethodForm);
+document.getElementById('btn-admin-create-user')?.addEventListener('click', createAdminUserDirectly);
+
+document.getElementById('btn-close-admin-bal')?.addEventListener('click', () => {
+  document.getElementById('admin-balance-modal')?.classList.add('hidden');
+});
+document.getElementById('btn-admin-bal-add')?.addEventListener('click', () => adjustAdminUserBalance(true));
+document.getElementById('btn-admin-bal-reduce')?.addEventListener('click', () => adjustAdminUserBalance(false));
+
+document.getElementById('btn-close-lightbox')?.addEventListener('click', () => {
+  document.getElementById('image-lightbox-modal')?.classList.add('hidden');
+});
+document.getElementById('image-lightbox-modal')?.addEventListener('click', (e) => {
+  if (e.target.id === 'image-lightbox-modal') e.target.classList.add('hidden');
+});
 
 document.getElementById('btn-toggle-zoom')?.addEventListener('click', () => {
   state.zoomCam = !state.zoomCam;

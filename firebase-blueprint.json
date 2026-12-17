@@ -7,16 +7,20 @@
       "properties": {
         "userId": { "type": "string" },
         "displayName": { "type": "string" },
+        "username": { "type": "string" },
         "email": { "type": "string" },
         "avatarUrl": { "type": "string" },
         "role": { "type": "string", "enum": ["player", "admin"] },
-        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "status": { "type": "string", "enum": ["active", "suspended", "banned"] },
         "balance": { "type": "integer" },
         "totalWagered": { "type": "integer" },
         "totalWon": { "type": "integer" },
         "gamesPlayed": { "type": "integer" },
         "gamesWon": { "type": "integer" },
         "bestMultiplier": { "type": "number" },
+        "createdByAdmin": { "type": "boolean" },
+        "forcePasswordReset": { "type": "boolean" },
+        "lastRedeemedCode": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -48,7 +52,7 @@
         "multiplier": { "type": "number" },
         "betType": { "type": "string", "enum": ["SYSTEM", "ALL_IN", "NONE_IN"] },
         "payout": { "type": "integer" },
-        "status": { "type": "string", "enum": ["PENDING", "SETTLED"] },
+        "status": { "type": "string", "enum": ["PENDING", "SETTLED", "WIN", "LOST"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -113,24 +117,69 @@
       },
       "required": ["userId", "code", "rewardCoins", "createdAt"]
     },
+    "PaymentMethod": {
+      "title": "PaymentMethod",
+      "description": "Admin-configured payment channel (FIB, ZainCash, AsiaHawala, Bank, etc.).",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "logoDataUrl": { "type": "string" },
+        "accountHolderName": { "type": "string" },
+        "accountNumber": { "type": "string" },
+        "qrDataUrl": { "type": "string" },
+        "notes": { "type": "string" },
+        "depositEnabled": { "type": "boolean" },
+        "withdrawEnabled": { "type": "boolean" },
+        "updatedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "accountHolderName", "accountNumber", "depositEnabled", "withdrawEnabled", "updatedByUid", "createdAt", "updatedAt"]
+    },
     "WalletRequest": {
       "title": "WalletRequest",
-      "description": "Player IQD Deposit or Withdraw request via Iraqi payment wallets.",
+      "description": "Player IQD Deposit or Withdraw request via Iraqi payment methods.",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
         "userName": { "type": "string" },
         "userEmail": { "type": "string" },
         "type": { "type": "string", "enum": ["DEPOSIT", "WITHDRAW"] },
-        "method": { "type": "string", "enum": ["ZainCash", "AsiaHawala", "FastPay", "QiCard"] },
+        "method": { "type": "string" },
+        "methodId": { "type": "string" },
         "amount": { "type": "integer" },
+        "amountSent": { "type": "integer" },
         "accountNumber": { "type": "string" },
+        "accountHolderName": { "type": "string" },
+        "senderAccountName": { "type": "string" },
+        "transferReference": { "type": "string" },
+        "screenshotDataUrl": { "type": "string" },
+        "userQrDataUrl": { "type": "string" },
         "note": { "type": "string" },
+        "adminNote": { "type": "string" },
+        "processedByUid": { "type": "string" },
         "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "userName", "userEmail", "type", "method", "amount", "accountNumber", "note", "status", "createdAt", "updatedAt"]
+    },
+    "BalanceLog": {
+      "title": "BalanceLog",
+      "description": "Admin balance adjustment audit log.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "delta": { "type": "integer" },
+        "balanceBefore": { "type": "integer" },
+        "balanceAfter": { "type": "integer" },
+        "note": { "type": "string" },
+        "adminUid": { "type": "string" },
+        "adminEmail": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "delta", "balanceBefore", "balanceAfter", "note", "adminUid", "adminEmail", "createdAt"]
     }
   },
   "firestore": {
@@ -162,9 +211,17 @@
       "schema": { "$ref": "#/entities/PromoCode" },
       "description": "Promo bonus codes managed by admins."
     },
+    "/payment_methods/{methodId}": {
+      "schema": { "$ref": "#/entities/PaymentMethod" },
+      "description": "Admin-managed payment methods."
+    },
     "/wallet_requests/{requestId}": {
       "schema": { "$ref": "#/entities/WalletRequest" },
       "description": "Deposit and withdraw IQD wallet requests."
+    },
+    "/balance_logs/{logId}": {
+      "schema": { "$ref": "#/entities/BalanceLog" },
+      "description": "Admin balance adjustment transaction log."
     }
   }
 }

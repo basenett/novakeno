@@ -113,6 +113,11 @@
             New here? Get 25,000 IQD bonus
           </button>
 
+          <!-- Subtle link for admin-created username/password accounts -->
+          <button id="btn-open-username-signin" class="ios-username-link" type="button">
+            Sign in with Username &amp; Password
+          </button>
+
           <div id="auth-error-box" class="ios-error-pill hidden"></div>
         </div>
 
@@ -209,6 +214,7 @@
             <h2 id="select-numbers-title" class="section-title">SELECT NUMBERS</h2>
             <button id="btn-open-slip-chip" class="slip-chip hidden">SLIP (0)</button>
           </div>
+          <div id="bet-round-lock-banner" class="round-lock-pill">Locked for Round KN839859</div>
 
           <div class="controls-row">
             <select id="bet-type-select" class="keno-select">
@@ -342,39 +348,61 @@
               <h2 id="deposit-page-title" class="panel-heading" style="margin:0;">Deposit IQD</h2>
               <button class="ios-top-pill" type="button" data-dash-page="overview" id="btn-deposit-back">← Back</button>
             </div>
-            <p id="deposit-page-copy" class="panel-copy">Select a payment method, enter the IQD amount (5,000 – 5,000,000 IQD), and submit your transfer details.</p>
+            <p id="deposit-page-copy" class="panel-copy">Min deposit 2,000 IQD. Choose amount, select a payment method, send funds, and upload your transfer screenshot.</p>
 
             <div class="wallet-balance-pill">
               <span id="deposit-bal-label" class="tile-k">Current Balance</span>
               <strong id="deposit-current-balance" class="mono gold-label">25,000 IQD</strong>
             </div>
 
-            <div class="wallet-method-grid" id="deposit-method-grid">
-              <button type="button" class="method-chip active" data-dep-method="ZainCash">ZainCash</button>
-              <button type="button" class="method-chip" data-dep-method="AsiaHawala">AsiaHawala</button>
-              <button type="button" class="method-chip" data-dep-method="FastPay">FastPay</button>
-              <button type="button" class="method-chip" data-dep-method="QiCard">QiCard</button>
-            </div>
-
-            <div class="wallet-quick-amounts">
+            <div class="wallet-quick-amounts six-cols" style="margin-bottom:10px;">
+              <button type="button" class="q-chip" data-dep-amt="2000">2,000</button>
               <button type="button" class="q-chip" data-dep-amt="5000">5,000</button>
               <button type="button" class="q-chip" data-dep-amt="10000">10,000</button>
               <button type="button" class="q-chip" data-dep-amt="25000">25,000</button>
               <button type="button" class="q-chip" data-dep-amt="50000">50,000</button>
+              <button type="button" class="q-chip" data-dep-amt="100000">100,000</button>
             </div>
 
-            <div class="admin-form" style="margin-top:10px;">
+            <label class="field-label">
+              <span id="deposit-amt-label">Amount (IQD • Min 2,000)</span>
+              <input id="deposit-amount-input" type="number" min="2000" max="5000000" step="1000" value="10000" class="apple-input mono" />
+            </label>
+
+            <div class="section-subtitle" id="deposit-choose-method-label">Choose Payment Method</div>
+            <div class="wallet-method-grid" id="deposit-method-grid"></div>
+
+            <!-- Selected payment method receiver details (Logo, Account Name, Account Number, Copy, QR, Notes) -->
+            <div id="deposit-method-details" class="payment-details-card hidden"></div>
+
+            <div class="admin-form" style="margin-top:12px;">
               <label class="field-label">
-                <span id="deposit-amt-label">Amount (IQD)</span>
-                <input id="deposit-amount-input" type="number" min="5000" max="5000000" step="1000" value="25000" class="apple-input mono" />
+                <span id="deposit-ref-label">Transfer Reference / Receipt ID</span>
+                <input id="deposit-ref-input" type="text" maxlength="80" placeholder="e.g. TXN-984321" class="apple-input" />
+              </label>
+              <label class="field-label">
+                <span id="deposit-sent-label">Amount Sent (IQD)</span>
+                <input id="deposit-sent-input" type="number" min="2000" max="5000000" step="500" value="10000" class="apple-input mono" />
+              </label>
+              <label class="field-label">
+                <span id="deposit-sender-name-label">Sender Account Name</span>
+                <input id="deposit-sender-name-input" type="text" maxlength="80" placeholder="Your wallet / bank account name" class="apple-input" />
               </label>
               <label class="field-label">
                 <span id="deposit-acct-label">Sender Phone / Wallet Number</span>
                 <input id="deposit-account-input" type="text" maxlength="40" placeholder="0780 123 4567" class="apple-input" />
               </label>
+              <div class="field-label">
+                <span id="deposit-shot-label">Transaction Screenshot (Required)</span>
+                <label class="upload-dropzone" for="deposit-screenshot-file">
+                  <span id="deposit-shot-btn-text">+ Upload Screenshot</span>
+                  <input id="deposit-screenshot-file" type="file" accept="image/*" class="hidden-file-input" />
+                </label>
+                <div id="deposit-screenshot-preview" class="upload-preview-wrap hidden"></div>
+              </div>
               <label class="field-label">
-                <span id="deposit-note-label">Transfer Reference (Optional)</span>
-                <input id="deposit-note-input" type="text" maxlength="120" placeholder="TXN / Receipt ID" class="apple-input" />
+                <span id="deposit-note-label">Note (Optional)</span>
+                <input id="deposit-note-input" type="text" maxlength="120" placeholder="Extra transfer note" class="apple-input" />
               </label>
               <div id="deposit-feedback" class="promo-feedback hidden"></div>
               <button id="btn-submit-deposit" class="apple-pill-btn emerald" type="button">Submit Deposit Request</button>
@@ -394,39 +422,48 @@
               <h2 id="withdraw-page-title" class="panel-heading" style="margin:0;">Withdraw IQD</h2>
               <button class="ios-top-pill" type="button" data-dash-page="overview" id="btn-withdraw-back">← Back</button>
             </div>
-            <p id="withdraw-page-copy" class="panel-copy">Request a fast IQD payout to your wallet (min 5,000 IQD). Funds are reserved immediately while pending review.</p>
+            <p id="withdraw-page-copy" class="panel-copy">Min withdraw 10,000 IQD. Funds are held immediately while your payout request is reviewed.</p>
 
             <div class="wallet-balance-pill">
               <span id="withdraw-bal-label" class="tile-k">Available to Withdraw</span>
               <strong id="withdraw-current-balance" class="mono emerald-text">25,000 IQD</strong>
             </div>
 
-            <div class="wallet-method-grid" id="withdraw-method-grid">
-              <button type="button" class="method-chip active" data-wd-method="ZainCash">ZainCash</button>
-              <button type="button" class="method-chip" data-wd-method="AsiaHawala">AsiaHawala</button>
-              <button type="button" class="method-chip" data-wd-method="FastPay">FastPay</button>
-              <button type="button" class="method-chip" data-wd-method="QiCard">QiCard</button>
-            </div>
-
-            <div class="wallet-quick-amounts">
-              <button type="button" class="q-chip" data-wd-amt="5000">5,000</button>
+            <div class="wallet-quick-amounts" style="margin-bottom:10px;">
               <button type="button" class="q-chip" data-wd-amt="10000">10,000</button>
               <button type="button" class="q-chip" data-wd-amt="25000">25,000</button>
               <button type="button" class="q-chip" data-wd-amt="50000">50,000</button>
+              <button type="button" class="q-chip" data-wd-amt="100000">100,000</button>
             </div>
+
+            <label class="field-label">
+              <span id="withdraw-amt-label">Withdraw Amount (IQD • Min 10,000)</span>
+              <input id="withdraw-amount-input" type="number" min="10000" max="5000000" step="1000" value="10000" class="apple-input mono" />
+            </label>
+
+            <div class="section-subtitle" id="withdraw-choose-method-label">Choose Payout Method</div>
+            <div class="wallet-method-grid" id="withdraw-method-grid"></div>
 
             <div class="admin-form" style="margin-top:10px;">
               <label class="field-label">
-                <span id="withdraw-amt-label">Withdraw Amount (IQD)</span>
-                <input id="withdraw-amount-input" type="number" min="5000" max="5000000" step="1000" value="10000" class="apple-input mono" />
+                <span id="withdraw-holder-label">Recipient Account Holder Name</span>
+                <input id="withdraw-holder-input" type="text" maxlength="80" placeholder="Full name on wallet / bank" class="apple-input" />
               </label>
               <label class="field-label">
-                <span id="withdraw-acct-label">Recipient Wallet / Phone Number</span>
+                <span id="withdraw-acct-label">Recipient Account / Phone Number</span>
                 <input id="withdraw-account-input" type="text" maxlength="40" placeholder="0770 123 4567" class="apple-input" />
               </label>
+              <div class="field-label">
+                <span id="withdraw-qr-label">Your QR Code Image (Optional)</span>
+                <label class="upload-dropzone" for="withdraw-qr-file">
+                  <span id="withdraw-qr-btn-text">+ Upload Your QR Code</span>
+                  <input id="withdraw-qr-file" type="file" accept="image/*" class="hidden-file-input" />
+                </label>
+                <div id="withdraw-qr-preview" class="upload-preview-wrap hidden"></div>
+              </div>
               <label class="field-label">
                 <span id="withdraw-note-label">Note (Optional)</span>
-                <input id="withdraw-note-input" type="text" maxlength="120" placeholder="Account holder name" class="apple-input" />
+                <input id="withdraw-note-input" type="text" maxlength="120" placeholder="Optional payout note" class="apple-input" />
               </label>
               <div id="withdraw-feedback" class="promo-feedback hidden"></div>
               <button id="btn-submit-withdraw" class="apple-pill-btn primary" type="button">Request Withdrawal</button>
@@ -444,7 +481,7 @@
       <main id="tab-admin" class="tab-content hidden">
         <div class="glass-card">
           <h2 id="admin-heading" class="panel-heading">Admin Pro Command</h2>
-          <p id="admin-subheading" class="panel-copy gold-label">Live Studio • Promo Codes • Player Economy</p>
+          <p id="admin-subheading" class="panel-copy gold-label">Live Studio • Promo Codes • Payment Methods • User Management</p>
 
           <div class="admin-form">
             <label class="field-label"><span id="admin-lbl-duration">Round Cycle Duration (30s - 300s):</span> <span id="admin-dur-val">180s</span>
@@ -460,9 +497,112 @@
           </div>
         </div>
 
+        <!-- ADMIN REQUESTS PAGE (DEPOSIT & WITHDRAW) -->
         <div class="glass-card">
           <h3 id="admin-wallet-req-title" class="section-title" style="margin-bottom:10px;">Deposit &amp; Withdraw Requests</h3>
+          <div class="filter-bar">
+            <div class="filter-group" id="admin-req-status-filters">
+              <button type="button" class="filter-pill active" data-req-status="ALL">All</button>
+              <button type="button" class="filter-pill" data-req-status="PENDING">Pending</button>
+              <button type="button" class="filter-pill" data-req-status="APPROVED">Approved</button>
+              <button type="button" class="filter-pill" data-req-status="REJECTED">Rejected</button>
+            </div>
+            <div class="filter-group" id="admin-req-type-filters">
+              <button type="button" class="filter-pill active" data-req-type="ALL">All</button>
+              <button type="button" class="filter-pill" data-req-type="DEPOSIT">Deposit</button>
+              <button type="button" class="filter-pill" data-req-type="WITHDRAW">Withdraw</button>
+            </div>
+          </div>
           <div id="admin-wallet-requests-list" class="ledger-list"></div>
+        </div>
+
+        <!-- ADMIN PAYMENT METHODS MANAGER -->
+        <div class="glass-card">
+          <div class="card-header-row" style="margin-bottom:10px;">
+            <h3 id="admin-pm-title" class="section-title">Payment Methods Manager</h3>
+            <button id="btn-admin-pm-reset" class="pill-chip gold" type="button">+ New Method</button>
+          </div>
+          <div class="admin-form">
+            <input id="admin-pm-id" type="hidden" value="" />
+            <div class="two-col-grid">
+              <label class="field-label"><span>Method Name</span>
+                <input id="admin-pm-name" type="text" maxlength="60" placeholder="FIB, ZainCash, AsiaHawala..." class="apple-input" />
+              </label>
+              <label class="field-label"><span>Account Holder Name</span>
+                <input id="admin-pm-holder" type="text" maxlength="80" placeholder="Account owner name" class="apple-input" />
+              </label>
+            </div>
+            <label class="field-label"><span>Account / Wallet Number</span>
+              <input id="admin-pm-account" type="text" maxlength="80" placeholder="0750 123 4567 / IBAN" class="apple-input" />
+            </label>
+            <div class="two-col-grid">
+              <div class="field-label">
+                <span>Logo Upload</span>
+                <label class="upload-dropzone small" for="admin-pm-logo-file">
+                  <span>+ Logo</span>
+                  <input id="admin-pm-logo-file" type="file" accept="image/*" class="hidden-file-input" />
+                </label>
+                <div id="admin-pm-logo-preview" class="upload-preview-wrap hidden"></div>
+              </div>
+              <div class="field-label">
+                <span>QR Code (Optional)</span>
+                <label class="upload-dropzone small" for="admin-pm-qr-file">
+                  <span>+ QR Image</span>
+                  <input id="admin-pm-qr-file" type="file" accept="image/*" class="hidden-file-input" />
+                </label>
+                <div id="admin-pm-qr-preview" class="upload-preview-wrap hidden"></div>
+              </div>
+            </div>
+            <label class="field-label"><span>Notes / Transfer Instructions</span>
+              <input id="admin-pm-notes" type="text" maxlength="300" placeholder="e.g. Send exact IQD & include receipt" class="apple-input" />
+            </label>
+            <div class="toggle-row">
+              <label class="check-pill"><input id="admin-pm-deposit-enabled" type="checkbox" checked /> <span>Deposit Enabled</span></label>
+              <label class="check-pill"><input id="admin-pm-withdraw-enabled" type="checkbox" checked /> <span>Withdraw Enabled</span></label>
+            </div>
+            <div id="admin-pm-feedback" class="promo-feedback hidden"></div>
+            <button id="btn-admin-save-pm" class="apple-pill-btn emerald" type="button">Save Payment Method</button>
+          </div>
+          <div id="admin-pm-list" class="ledger-list" style="margin-top:12px;"></div>
+        </div>
+
+        <!-- ADMIN USER MANAGEMENT -->
+        <div class="glass-card">
+          <h3 id="admin-players-title" class="section-title" style="margin-bottom:10px;">User Management</h3>
+
+          <!-- Create User Directly -->
+          <div class="admin-subcard">
+            <div class="section-subtitle" id="admin-create-user-title">Create User Directly (Instant Active Account)</div>
+            <div class="two-col-grid">
+              <label class="field-label"><span>Name / Username</span>
+                <input id="admin-cu-username" type="text" maxlength="40" placeholder="e.g. karwan77 or user@mail.com" class="apple-input" />
+              </label>
+              <label class="field-label"><span>Password (Min 6 chars)</span>
+                <input id="admin-cu-password" type="password" maxlength="64" placeholder="••••••••" class="apple-input" />
+              </label>
+            </div>
+            <div class="two-col-grid">
+              <label class="field-label"><span>Role</span>
+                <select id="admin-cu-role" class="keno-select">
+                  <option value="player">Player</option>
+                  <option value="admin">Admin</option>
+                </select>
+              </label>
+              <label class="field-label"><span>Starting Balance (IQD)</span>
+                <input id="admin-cu-balance" type="number" min="0" max="1000000000" value="25000" class="apple-input mono" />
+              </label>
+            </div>
+            <div id="admin-cu-feedback" class="promo-feedback hidden"></div>
+            <button id="btn-admin-create-user" class="apple-pill-btn primary small" type="button">Create User Account</button>
+          </div>
+
+          <input id="admin-users-search" type="search" placeholder="Search users by name, username, or email..." class="apple-input" style="margin:12px 0 10px;" />
+          <div id="admin-users-list" class="ledger-list"></div>
+
+          <div style="margin-top:14px;">
+            <h4 class="section-subtitle" id="admin-balance-logs-title">Recent Balance Logs</h4>
+            <div id="admin-balance-logs-list" class="ledger-list"></div>
+          </div>
         </div>
 
         <div class="glass-card">
@@ -472,11 +612,6 @@
             <input id="admin-promo-reward" type="number" min="1000" max="5000000" value="5000" class="apple-input" />
             <button id="btn-admin-create-promo" class="apple-pill-btn gold">Publish Promo Code</button>
           </div>
-        </div>
-
-        <div class="glass-card">
-          <h3 id="admin-players-title" class="section-title">Players</h3>
-          <div id="admin-users-list" class="ledger-list"></div>
         </div>
       </main>
     </section>
@@ -488,6 +623,7 @@
           <h3 id="slip-title" class="gold-label">BET SLIP (0 SETS)</h3>
           <button id="btn-close-slip" class="close-btn">✕</button>
         </div>
+        <div id="slip-lock-pill" class="round-lock-pill">Locked for Round KN839859</div>
         <button id="btn-add-another-set" class="add-set-btn">+ ADD SELECTION (BUY ANOTHER SET)</button>
         <div id="staged-drafts-list" class="staged-list"></div>
 
@@ -534,6 +670,48 @@
           <button id="btn-close-promo" class="keno-pill-btn dark">Close</button>
           <button id="btn-redeem-promo" class="keno-pill-btn gold">Redeem</button>
         </div>
+      </div>
+    </div>
+
+    <!-- USERNAME / PASSWORD SIGN-IN MODAL (FOR ADMIN-CREATED ACCOUNTS) -->
+    <div id="username-auth-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="username-auth-title">
+      <div class="ios-sheet-dialog">
+        <div class="slip-header">
+          <h3 id="username-auth-title">Username Sign In</h3>
+          <button id="btn-close-username-signin" class="close-btn" type="button" aria-label="Close sign in dialog">✕</button>
+        </div>
+        <p id="username-auth-copy" class="ios-dialog-copy">Sign in with your username or email and password.</p>
+        <input id="login-username-input" type="text" maxlength="80" placeholder="Username or Email" class="ios-field" autocomplete="username" />
+        <input id="login-password-input" type="password" maxlength="64" placeholder="Password" class="ios-field" autocomplete="current-password" />
+        <div id="username-auth-error" class="ios-error-pill hidden"></div>
+        <button id="btn-username-signin-submit" class="ios-accent-btn" type="button">Sign In</button>
+      </div>
+    </div>
+
+    <!-- ADMIN BALANCE ADJUSTMENT MODAL -->
+    <div id="admin-balance-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="ios-sheet-dialog">
+        <div class="slip-header">
+          <h3 id="admin-bal-modal-title">Adjust User Balance</h3>
+          <button id="btn-close-admin-bal" class="close-btn" type="button">✕</button>
+        </div>
+        <p id="admin-bal-user-summary" class="ios-dialog-copy"></p>
+        <input id="admin-bal-amount" type="number" min="100" max="500000000" value="5000" placeholder="Amount (IQD)" class="ios-field mono" />
+        <input id="admin-bal-note" type="text" maxlength="200" placeholder="Transaction note (optional)" class="ios-field" />
+        <div id="admin-bal-feedback" class="promo-feedback hidden"></div>
+        <div class="dialog-actions">
+          <button id="btn-admin-bal-add" class="apple-pill-btn emerald small" type="button">+ Add Balance</button>
+          <button id="btn-admin-bal-reduce" class="apple-pill-btn coral small" type="button">− Reduce Balance</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- IMAGE LIGHTBOX MODAL -->
+    <div id="image-lightbox-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="lightbox-dialog">
+        <button id="btn-close-lightbox" class="lightbox-close-btn" type="button" aria-label="Close image">✕</button>
+        <img id="lightbox-img" src="" alt="Preview" class="lightbox-img" />
+        <div id="lightbox-caption" class="lightbox-caption"></div>
       </div>
     </div>
 

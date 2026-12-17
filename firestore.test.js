@@ -16,6 +16,10 @@ const ADMIN_EMAIL = "rayanitawfiq@gmail.com";
 const [emulatorHost, emulatorPortStr] = (process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085").split(":");
 const emulatorPort = parseInt(emulatorPortStr, 10);
 
+function currentServerRoundEstimate(dur = 180) {
+  return Math.floor(Date.now() / (dur * 1000)) + 839850;
+}
+
 before(async () => {
   const rules = fs.readFileSync("./firestore.rules", "utf8");
   testEnv = await initializeTestEnvironment({
@@ -66,21 +70,23 @@ test("Unauthenticated users are denied across all collections", async () => {
   await assertFails(unauthDb.collection("keno_rounds").get());
   await assertFails(unauthDb.collection("promo_codes").doc("NOVAPRO").get());
   await assertFails(unauthDb.collection("game_config").doc("live_settings").get());
+  await assertFails(unauthDb.collection("payment_methods").get());
+  await assertFails(unauthDb.collection("balance_logs").get());
 });
 
-test("User profile signup (25,000 IQD), isolation, and anti-privilege-escalation", async () => {
+test("User profile signup, isolation, and anti-balance/role-tampering", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com", email_verified: true }).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID, { email: "bob@example.com", email_verified: true }).firestore();
 
   await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).set(validUserPayload(ALICE_UID)));
 
+  // Role escalation or inflated balance on signup fails
   await assertFails(
     bobDb.collection("users").doc(BOB_UID).set({
       ...validUserPayload(BOB_UID, "bob@example.com"),
       role: "admin",
     })
   );
-
   await assertFails(
     bobDb.collection("users").doc(BOB_UID).set({
       ...validUserPayload(BOB_UID, "bob@example.com"),
@@ -91,18 +97,15 @@ test("User profile signup (25,000 IQD), isolation, and anti-privilege-escalation
   await assertFails(bobDb.collection("users").doc(ALICE_UID).get());
   await assertFails(bobDb.collection("users").get());
 
-  await assertSucceeds(
+  // Arbitrary balance boost without settling games or promo fails
+  await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
-      balance: 28000,
-      totalWagered: 1000,
-      totalWon: 4000,
-      gamesPlayed: 1,
-      gamesWon: 1,
-      bestMultiplier: 4.0,
+      balance: 50000,
       updatedAt: new Date(Date.now() - 500),
     })
   );
 
+  // Role escalation fails
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       role: "admin",
@@ -137,77 +140,101 @@ test("Email spoofing test: unverified admin email is rejected; verified admin su
   await assertSucceeds(verifiedAdminDb.collection("game_config").doc("live_settings").set(configPayload));
 });
 
-test("Keno tickets: enforces min 1,000 IQD stake, multi-set creation, and settlement lock", async () => {
+test("Keno tickets: enforces min 1,000 IQD stake, server round lock, balance hold, and WIN/LOST settlement", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const now = new Date(Date.now() - 3000);
+  const roundNow = currentServerRoundEstimate(180);
+  const drawn = [1, 3, 6, 7, 14, 18, 22, 27, 31, 35, 40, 44, 49, 53, 58, 61, 67, 70, 74, 79];
 
-  // Reject stake under 1,000 IQD
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).collection("tickets").doc("tkt_low").set({
-      userId: ALICE_UID,
-      roundNumber: 839859,
-      selectedNumbers: [7, 14, 21, 35],
-      drawnNumbers: [],
-      matchedNumbers: [],
-      stake: 500,
-      multiplier: 0,
-      betType: "SYSTEM",
-      payout: 0,
-      status: "PENDING",
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const adminFs = ctx.firestore();
+    await adminFs.collection("users").doc(ALICE_UID).set(validUserPayload(ALICE_UID));
+    await adminFs.collection("keno_rounds").doc(`round_${roundNow - 1}`).set({
+      roundNumber: roundNow - 1,
+      drawnNumbers: drawn,
+      status: "COMPLETED",
+      boostMultiplier: 1.0,
+      totalPool: 0,
+      createdByUid: ALICE_UID,
       createdAt: now,
       updatedAt: now,
+    });
+  });
+
+  // Reject betting on past/already-drawing round
+  await assertFails(
+    aliceDb.runTransaction(async (tx) => {
+      const uRef = aliceDb.collection("users").doc(ALICE_UID);
+      await tx.get(uRef);
+      tx.update(uRef, { balance: 24000, totalWagered: 1000, updatedAt: new Date(Date.now() - 500) });
+      tx.set(uRef.collection("tickets").doc("tkt_past"), {
+        userId: ALICE_UID,
+        roundNumber: roundNow - 1,
+        selectedNumbers: [6, 7, 67, 77],
+        drawnNumbers: [],
+        matchedNumbers: [],
+        stake: 1000,
+        multiplier: 0,
+        betType: "SYSTEM",
+        payout: 0,
+        status: "PENDING",
+        createdAt: now,
+        updatedAt: now,
+      });
     })
   );
 
-  // Valid >= 1,000 IQD multi-set tickets
+  // Valid transaction: deducts balance and creates PENDING ticket for current round
+  await assertSucceeds(
+    aliceDb.runTransaction(async (tx) => {
+      const uRef = aliceDb.collection("users").doc(ALICE_UID);
+      await tx.get(uRef);
+      tx.update(uRef, { balance: 24000, totalWagered: 1000, updatedAt: new Date(Date.now() - 500) });
+      tx.set(uRef.collection("tickets").doc("tkt_1"), {
+        userId: ALICE_UID,
+        roundNumber: roundNow,
+        selectedNumbers: [6, 7, 67, 77],
+        drawnNumbers: [],
+        matchedNumbers: [],
+        stake: 1000,
+        multiplier: 0,
+        betType: "SYSTEM",
+        payout: 0,
+        status: "PENDING",
+        createdAt: now,
+        updatedAt: now,
+      });
+    })
+  );
+
+  // Mark round COMPLETED via privileged context then settle ticket cleanly as WIN
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("keno_rounds").doc(`round_${roundNow}`).set({
+      roundNumber: roundNow,
+      drawnNumbers: drawn,
+      status: "COMPLETED",
+      boostMultiplier: 1.0,
+      totalPool: 1000,
+      createdByUid: ALICE_UID,
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+
   const tkt1 = aliceDb.collection("users").doc(ALICE_UID).collection("tickets").doc("tkt_1");
   await assertSucceeds(
-    tkt1.set({
-      userId: ALICE_UID,
-      roundNumber: 839859,
-      selectedNumbers: [6, 7, 67, 77],
-      drawnNumbers: [],
-      matchedNumbers: [],
-      stake: 1000,
-      multiplier: 0,
-      betType: "SYSTEM",
-      payout: 0,
-      status: "PENDING",
-      createdAt: now,
-      updatedAt: now,
-    })
-  );
-
-  const tkt2 = aliceDb.collection("users").doc(ALICE_UID).collection("tickets").doc("tkt_2");
-  await assertSucceeds(
-    tkt2.set({
-      userId: ALICE_UID,
-      roundNumber: 839859,
-      selectedNumbers: [19, 42, 61, 73],
-      drawnNumbers: [],
-      matchedNumbers: [],
-      stake: 2000,
-      multiplier: 0,
-      betType: "ALL_IN",
-      payout: 0,
-      status: "PENDING",
-      createdAt: now,
-      updatedAt: now,
-    })
-  );
-
-  await assertSucceeds(
     tkt1.update({
-      drawnNumbers: [1, 3, 6, 7, 14, 18, 22, 27, 31, 35, 40, 44, 49, 53, 58, 61, 67, 70, 74, 79],
+      drawnNumbers: drawn,
       matchedNumbers: [6, 7, 67],
       multiplier: 10,
       payout: 10000,
-      status: "SETTLED",
+      status: "WIN",
       updatedAt: new Date(Date.now() - 500),
     })
   );
 
+  // Cannot re-edit settled ticket
   await assertFails(
     tkt1.update({
       payout: 999999,
@@ -225,10 +252,13 @@ test("Global live rounds & IQD promo codes", async () => {
   }).firestore();
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const now = new Date(Date.now() - 2000);
+  const roundNow = currentServerRoundEstimate(180);
+
+  await aliceDb.collection("users").doc(ALICE_UID).set(validUserPayload(ALICE_UID));
 
   await assertSucceeds(
-    aliceDb.collection("keno_rounds").doc("round_839859").set({
-      roundNumber: 839859,
+    aliceDb.collection("keno_rounds").doc(`round_${roundNow}`).set({
+      roundNumber: roundNow,
       drawnNumbers: [1, 2, 4, 11, 12, 15, 19, 23, 24, 29, 31, 39, 41, 53, 65, 66, 72, 74, 77, 79],
       status: "COMPLETED",
       boostMultiplier: 1.0,
@@ -253,22 +283,21 @@ test("Global live rounds & IQD promo codes", async () => {
   );
 
   await assertSucceeds(
-    aliceDb.collection("promo_codes").doc("KENO5000").update({
-      usedCount: 1,
-      updatedAt: new Date(Date.now() - 500),
-    })
-  );
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("redeemed_promos").doc("KENO5000").set({
-      userId: ALICE_UID,
-      code: "KENO5000",
-      rewardCoins: 5000,
-      createdAt: new Date(Date.now() - 500),
+    aliceDb.runTransaction(async (tx) => {
+      const pRef = aliceDb.collection("promo_codes").doc("KENO5000");
+      const rRef = aliceDb.collection("users").doc(ALICE_UID).collection("redeemed_promos").doc("KENO5000");
+      const uRef = aliceDb.collection("users").doc(ALICE_UID);
+      await tx.get(pRef);
+      await tx.get(rRef);
+      await tx.get(uRef);
+      tx.update(pRef, { usedCount: 1, updatedAt: new Date(Date.now() - 400) });
+      tx.set(rRef, { userId: ALICE_UID, code: "KENO5000", rewardCoins: 5000, createdAt: new Date(Date.now() - 400) });
+      tx.update(uRef, { balance: 30000, lastRedeemedCode: "KENO5000", updatedAt: new Date(Date.now() - 400) });
     })
   );
 });
 
-test("Deposit & Withdraw wallet requests enforce ownership, limits, and admin approval", async () => {
+test("Deposit (>= 2,000 IQD), Withdraw (>= 10,000 IQD with immediate hold), Payment Methods & Admin User Management", async () => {
   const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
     email: ADMIN_EMAIL,
     email_verified: true,
@@ -277,53 +306,151 @@ test("Deposit & Withdraw wallet requests enforce ownership, limits, and admin ap
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const now = new Date(Date.now() - 2000);
 
-  // Valid deposit request by Alice
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).set(validUserPayload(ALICE_UID)));
+
+  // Admin creates payment method; normal user cannot
+  await assertFails(
+    aliceDb.collection("payment_methods").doc("pm_fib").set({
+      name: "FIB",
+      accountHolderName: "Nova Agent",
+      accountNumber: "07500000000",
+      depositEnabled: true,
+      withdrawEnabled: true,
+      updatedByUid: ALICE_UID,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("payment_methods").doc("pm_fib").set({
+      name: "FIB",
+      accountHolderName: "Nova Agent",
+      accountNumber: "07500000000",
+      notes: "Send IQD and upload screenshot",
+      depositEnabled: true,
+      withdrawEnabled: true,
+      updatedByUid: ADMIN_UID,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Deposit of 2,000 IQD succeeds; 1,000 IQD fails
   await assertSucceeds(
     aliceDb.collection("wallet_requests").doc("req_dep_1").set({
       userId: ALICE_UID,
       userName: "Alice Nova",
       userEmail: "alice@example.com",
       type: "DEPOSIT",
-      method: "ZainCash",
-      amount: 25000,
+      method: "FIB",
+      methodId: "pm_fib",
+      amount: 2000,
+      amountSent: 2000,
       accountNumber: "07801234567",
-      note: "ZainCash ref #991",
+      senderAccountName: "Alice",
+      transferReference: "TXN-123",
+      note: "TXN-123",
       status: "PENDING",
       createdAt: now,
       updatedAt: now,
     })
   );
 
-  // Reject user trying to self-approve or under minimum 5,000 IQD
   await assertFails(
-    aliceDb.collection("wallet_requests").doc("req_dep_bad").set({
+    aliceDb.collection("wallet_requests").doc("req_dep_too_small").set({
       userId: ALICE_UID,
       userName: "Alice Nova",
       userEmail: "alice@example.com",
       type: "DEPOSIT",
-      method: "ZainCash",
+      method: "FIB",
       amount: 1000,
       accountNumber: "07801234567",
       note: "",
-      status: "APPROVED",
+      status: "PENDING",
       createdAt: now,
       updatedAt: now,
     })
   );
 
-  // Filtered owner list succeeds; unfiltered list fails for normal player
-  await assertSucceeds(
-    aliceDb.collection("wallet_requests").where("userId", "==", ALICE_UID).get()
+  // Withdraw under 10,000 IQD or without deducting balance fails
+  await assertFails(
+    aliceDb.collection("wallet_requests").doc("req_wd_no_hold").set({
+      userId: ALICE_UID,
+      userName: "Alice Nova",
+      userEmail: "alice@example.com",
+      type: "WITHDRAW",
+      method: "FIB",
+      amount: 10000,
+      accountNumber: "07801234567",
+      note: "",
+      status: "PENDING",
+      createdAt: now,
+      updatedAt: now,
+    })
   );
-  await assertFails(bobDb.collection("wallet_requests").get());
-  await assertFails(bobDb.collection("wallet_requests").doc("req_dep_1").get());
 
-  // Admin can list and approve
-  await assertSucceeds(adminDb.collection("wallet_requests").get());
+  // Atomic withdraw with balance hold succeeds
+  await assertSucceeds(
+    aliceDb.runTransaction(async (tx) => {
+      const uRef = aliceDb.collection("users").doc(ALICE_UID);
+      await tx.get(uRef);
+      tx.update(uRef, { balance: 15000, updatedAt: new Date(Date.now() - 300) });
+      tx.set(aliceDb.collection("wallet_requests").doc("req_wd_1"), {
+        userId: ALICE_UID,
+        userName: "Alice Nova",
+        userEmail: "alice@example.com",
+        type: "WITHDRAW",
+        method: "FIB",
+        methodId: "pm_fib",
+        amount: 10000,
+        accountNumber: "07801234567",
+        accountHolderName: "Alice Nova",
+        note: "Alice Nova",
+        status: "PENDING",
+        createdAt: now,
+        updatedAt: now,
+      });
+    })
+  );
+
+  // Filtered owner list succeeds; Bob cannot inspect Alice's requests
+  await assertSucceeds(aliceDb.collection("wallet_requests").where("userId", "==", ALICE_UID).get());
+  await assertFails(bobDb.collection("wallet_requests").get());
+
+  // Admin can reject with adminNote and create balance_log
   await assertSucceeds(
     adminDb.collection("wallet_requests").doc("req_dep_1").update({
-      status: "APPROVED",
-      updatedAt: new Date(Date.now() - 500),
+      status: "REJECTED",
+      adminNote: "Blurry receipt",
+      processedByUid: ADMIN_UID,
+      updatedAt: new Date(Date.now() - 300),
+    })
+  );
+
+  await assertSucceeds(
+    adminDb.collection("balance_logs").doc("log_1").set({
+      userId: ALICE_UID,
+      userName: "Alice Nova",
+      delta: 5000,
+      balanceBefore: 15000,
+      balanceAfter: 20000,
+      note: "Manual bonus",
+      adminUid: ADMIN_UID,
+      adminEmail: ADMIN_EMAIL,
+      createdAt: new Date(Date.now() - 300),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("balance_logs").doc("log_bad").set({
+      userId: ALICE_UID,
+      userName: "Alice Nova",
+      delta: 5000,
+      balanceBefore: 15000,
+      balanceAfter: 20000,
+      note: "Self",
+      adminUid: ALICE_UID,
+      adminEmail: "alice@example.com",
+      createdAt: new Date(Date.now() - 300),
     })
   );
 });

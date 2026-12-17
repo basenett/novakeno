@@ -453,6 +453,7 @@ class NovaKenoRepository(
                 db.collection("users").document(uid),
                 mapOf(
                     "balance" to newBalance,
+                    "lastRedeemedCode" to codeId,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             )

@@ -1485,3 +1485,370 @@ body.light-mode #tab-dashboard .method-chip.active {
   border-color: #d49200;
   color: #8f6200;
 }
+
+/* --- UPGRADE ADDITIONS: REVEAL POP, ROUND LOCK, WIN/LOST BADGES, METHODS, UPLOADS, ADMIN MANAGEMENT --- */
+.ios-username-link {
+  margin-top: 2px;
+  min-height: 36px;
+  background: transparent;
+  border: none;
+  padding: 4px 12px;
+  border-radius: 12px;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  color: rgba(226, 232, 246, 0.72);
+  cursor: pointer;
+  transition: opacity 140ms ease;
+}
+.ios-username-link:hover { opacity: 0.95; text-decoration: underline; }
+body.light-mode .ios-username-link { color: #465373; }
+
+@keyframes ballPopIn {
+  0% { transform: scale(0.35); opacity: 0.15; }
+  65% { transform: scale(1.18); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+.studio-ball.pop-in {
+  animation: ballPopIn 420ms cubic-bezier(0.22, 1.35, 0.36, 1) both;
+}
+
+.round-lock-pill {
+  padding: 7px 11px;
+  border-radius: 9px;
+  background: rgba(229, 164, 25, 0.12);
+  border: 1px solid rgba(229, 164, 25, 0.42);
+  color: var(--gold);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+}
+.round-lock-pill.drawing-lock {
+  background: rgba(10, 132, 255, 0.14);
+  border-color: rgba(10, 132, 255, 0.45);
+  color: #60a5fa;
+}
+
+.status-pill.win { background: rgba(48, 209, 88, 0.18); color: var(--emerald); }
+.status-pill.lost { background: rgba(255, 69, 58, 0.18); color: var(--coral); }
+.status-pill.banned,
+.status-pill.suspended { background: rgba(255, 69, 58, 0.22); color: var(--coral); }
+.status-pill.active { background: rgba(48, 209, 88, 0.18); color: var(--emerald); }
+.status-pill.admin { background: rgba(10, 132, 255, 0.2); color: #60a5fa; }
+.status-pill.player { background: rgba(255, 255, 255, 0.1); color: var(--muted); }
+
+.ledger-group-title {
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--muted);
+  margin: 6px 0 2px;
+}
+
+.section-subtitle {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+
+.wallet-quick-amounts.six-cols {
+  grid-template-columns: repeat(3, 1fr);
+}
+@media (min-width: 520px) {
+  .wallet-quick-amounts.six-cols {
+    grid-template-columns: repeat(6, 1fr);
+  }
+}
+
+.method-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid #2b303c;
+  background: var(--inner);
+  color: #e6ebf5;
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+  text-align: start;
+}
+.method-card.active {
+  border-color: var(--gold);
+  background: rgba(229, 164, 25, 0.16);
+  color: var(--gold);
+}
+.method-logo-img {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  object-fit: cover;
+  background: rgba(255, 255, 255, 0.08);
+  flex-shrink: 0;
+}
+.method-logo-fallback {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: rgba(229, 164, 25, 0.2);
+  color: var(--gold);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.payment-details-card {
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: 14px;
+  background: rgba(10, 132, 255, 0.08);
+  border: 1px solid rgba(10, 132, 255, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pm-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.pm-detail-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pm-account-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.copy-mini-btn {
+  border: 1px solid var(--gold);
+  background: rgba(229, 164, 25, 0.16);
+  color: var(--gold);
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.hidden-file-input {
+  display: none;
+}
+.upload-dropzone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1.5px dashed rgba(229, 164, 25, 0.45);
+  background: rgba(229, 164, 25, 0.06);
+  color: var(--gold);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.upload-dropzone.small {
+  min-height: 40px;
+  font-size: 12px;
+  padding: 8px 10px;
+}
+.upload-preview-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+.upload-thumb {
+  width: 58px;
+  height: 58px;
+  border-radius: 10px;
+  object-fit: cover;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  cursor: zoom-in;
+}
+
+.two-col-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+@media (min-width: 540px) {
+  .two-col-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.toggle-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.check-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: var(--inner);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.admin-subcard {
+  padding: 12px;
+  border-radius: 14px;
+  background: rgba(10, 132, 255, 0.06);
+  border: 1px solid rgba(10, 132, 255, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.filter-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.filter-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.filter-pill {
+  border: 1px solid #2b303c;
+  background: var(--inner);
+  color: var(--muted);
+  border-radius: 99px;
+  padding: 5px 12px;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.filter-pill.active {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #fff;
+}
+
+.admin-user-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.mini-action-btn {
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid #353b4a;
+  background: #232834;
+  color: #e6ebf5;
+}
+.mini-action-btn.emerald { border-color: rgba(48, 209, 88, 0.5); color: var(--emerald); }
+.mini-action-btn.gold { border-color: rgba(229, 164, 25, 0.5); color: var(--gold); }
+.mini-action-btn.blue { border-color: rgba(10, 132, 255, 0.5); color: #60a5fa; }
+.mini-action-btn.coral { border-color: rgba(255, 69, 58, 0.5); color: var(--coral); }
+
+.admin-note-box {
+  margin-top: 6px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(255, 69, 58, 0.12);
+  border: 1px solid rgba(255, 69, 58, 0.35);
+  color: #ffb3ae;
+  font-size: 12px;
+}
+.admin-note-box.approved {
+  background: rgba(48, 209, 88, 0.12);
+  border-color: rgba(48, 209, 88, 0.35);
+  color: #86efac;
+}
+
+.admin-req-thumbs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.lightbox-dialog {
+  position: relative;
+  margin: auto;
+  max-width: 92vw;
+  max-height: 88vh;
+  background: #14171f;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 16px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.lightbox-img {
+  max-width: 86vw;
+  max-height: 74vh;
+  border-radius: 10px;
+  object-fit: contain;
+}
+.lightbox-close-btn {
+  align-self: flex-end;
+  background: rgba(255, 255, 255, 0.12);
+  border: none;
+  color: #fff;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  font-size: 16px;
+  cursor: pointer;
+}
+.lightbox-caption {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* Light mode support for upgraded cards */
+body.light-mode #tab-dashboard .method-card,
+body.light-mode #tab-dashboard .payment-details-card {
+  background: #f5f5f7;
+  border-color: #dcdce1;
+  color: #0b0b0f;
+}
+body.light-mode #tab-dashboard .method-card.active {
+  background: rgba(229, 164, 25, 0.14);
+  border-color: #d49200;
+  color: #8f6200;
+}
+body.light-mode #tab-dashboard .pm-account-box {
+  background: #ffffff;
+  border-color: #e5e5ea;
+}
+body.light-mode #tab-dashboard .admin-note-box {
+  color: #9f1239;
+}
+body.light-mode #tab-dashboard .admin-note-box.approved {
+  color: #166534;
+}
