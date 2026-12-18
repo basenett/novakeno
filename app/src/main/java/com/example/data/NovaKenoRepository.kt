@@ -1,5 +1,6 @@
 package com.example.data
 
+import com.example.model.AppNotification
 import com.example.model.BalanceLog
 import com.example.model.BetType
 import com.example.model.GameConfig
@@ -13,6 +14,7 @@ import com.example.model.TelegramBotConfig
 import com.example.model.UserProfile
 import com.example.model.WalletRequest
 import com.example.model.WalletRequestType
+import com.example.model.formatIqd
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
@@ -26,6 +28,7 @@ import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
@@ -962,7 +965,8 @@ class NovaKenoRepository(
         methodName: String,
         amount: Long,
         accountNumber: String,
-        note: String
+        note: String,
+        proofDataUrl: String? = null
     ): Result<Unit> {
         val path = "wallet_requests"
         return try {
@@ -978,6 +982,7 @@ class NovaKenoRepository(
             val cleanNote = note.trim().take(240)
             val cleanName = profile.displayName.trim().ifBlank { "Nova Player" }.take(60)
             val cleanEmail = profile.email.trim().take(120)
+            val cleanProof = proofDataUrl?.takeIf { it.startsWith("data:image/") && it.length <= 245_000 }
 
             val docPayload = mutableMapOf<String, Any>(
                 "userId" to uid,
@@ -994,6 +999,9 @@ class NovaKenoRepository(
             )
             if (!methodId.isNullOrBlank()) {
                 docPayload["methodId"] = methodId.take(128)
+            }
+            if (cleanProof != null) {
+                docPayload["screenshotDataUrl"] = cleanProof
             }
 
             db.collection(path).document().set(docPayload).await()
@@ -1013,7 +1021,8 @@ class NovaKenoRepository(
         methodName: String,
         amount: Long,
         accountNumber: String,
-        note: String
+        note: String,
+        proofDataUrl: String? = null
     ): Result<Unit> {
         val path = "wallet_requests"
         return try {
@@ -1029,6 +1038,7 @@ class NovaKenoRepository(
             val cleanNote = note.trim().take(240)
             val cleanName = profile.displayName.trim().ifBlank { "Nova Player" }.take(60)
             val cleanEmail = profile.email.trim().take(120)
+            val cleanProof = proofDataUrl?.takeIf { it.startsWith("data:image/") && it.length <= 245_000 }
 
             db.runTransaction { tx ->
                 val userRef = db.collection("users").document(uid)
@@ -1062,6 +1072,9 @@ class NovaKenoRepository(
                 if (!methodId.isNullOrBlank()) {
                     docPayload["methodId"] = methodId.take(128)
                 }
+                if (cleanProof != null) {
+                    docPayload["userQrDataUrl"] = cleanProof
+                }
                 tx.set(reqRef, docPayload)
             }.await()
             Result.success(Unit)
@@ -1085,7 +1098,7 @@ class NovaKenoRepository(
             require(nextStatus in listOf("APPROVED", "REJECTED")) { "Invalid target status." }
             val cleanAdminNote = adminNote.trim().take(240)
 
-            db.runTransaction { tx ->
+            val resolvedInfo = db.runTransaction { tx ->
                 val reqRef = db.collection("wallet_requests").document(requestId)
                 val reqSnap = tx.get(reqRef)
                 check(reqSnap.exists()) { "Wallet request not found." }
@@ -1095,7 +1108,8 @@ class NovaKenoRepository(
                 val reqType = reqSnap.getString("type") ?: ""
                 val reqUid = reqSnap.getString("userId") ?: ""
                 val reqAmount = reqSnap.getLong("amount") ?: 0L
-                val reqUserName = (reqSnap.getString("userName") ?: "Player").take(60)
+                val reqMethod = (reqSnap.getString("method") ?: "").take(60)
+                val reqUserName = (reqSnap.getString("userName") ?: "Player").take(80)
 
                 val shouldCreditUser =
                     (reqType == WalletRequestType.DEPOSIT.id && nextStatus == "APPROVED") ||
@@ -1125,7 +1139,7 @@ class NovaKenoRepository(
                             db.collection("balance_logs").document(),
                             mapOf(
                                 "userId" to reqUid,
-                                "userName" to reqUserName,
+                                "userName" to reqUserName.take(60),
                                 "delta" to logDelta,
                                 "balanceBefore" to curBal,
                                 "balanceAfter" to nextBal,
@@ -1147,12 +1161,184 @@ class NovaKenoRepository(
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
+
+                arrayOf(reqUid, reqUserName, reqType, reqMethod, reqAmount.toString())
             }.await()
+
+            val targetUid = resolvedInfo[0]
+            if (targetUid.isNotBlank()) {
+                val targetName = resolvedInfo[1].ifBlank { "Player" }.take(80)
+                val reqType = resolvedInfo[2]
+                val reqMethod = resolvedInfo[3].take(60)
+                val reqAmount = resolvedInfo[4].toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+                val isDeposit = reqType == WalletRequestType.DEPOSIT.id
+                val isApproved = nextStatus == "APPROVED"
+
+                val title = if (isDeposit) {
+                    if (isApproved) "Deposit Approved" else "Deposit Rejected"
+                } else {
+                    if (isApproved) "Withdrawal Approved" else "Withdrawal Rejected"
+                }.take(100)
+
+                val baseBody = if (isDeposit) {
+                    if (isApproved) {
+                        "Your deposit of ${formatIqd(reqAmount)} ($reqMethod) has been approved and added to your balance."
+                    } else {
+                        "Your deposit of ${formatIqd(reqAmount)} ($reqMethod) was rejected."
+                    }
+                } else {
+                    if (isApproved) {
+                        "Your withdrawal of ${formatIqd(reqAmount)} ($reqMethod) has been approved and processed."
+                    } else {
+                        "Your withdrawal of ${formatIqd(reqAmount)} ($reqMethod) was rejected and refunded to your balance."
+                    }
+                }
+                val fullBody = (if (cleanAdminNote.isNotBlank()) "$baseBody Note: $cleanAdminNote" else baseBody).take(500)
+
+                runCatching {
+                    db.collection("notifications").document().set(
+                        mapOf(
+                            "targetType" to "USER",
+                            "targetUid" to targetUid.take(128),
+                            "targetName" to targetName,
+                            "category" to "WALLET_STATUS",
+                            "title" to title,
+                            "body" to fullBody,
+                            "badgeText" to nextStatus.take(32),
+                            "relatedRequestId" to requestId.take(128),
+                            "walletType" to if (isDeposit) "DEPOSIT" else "WITHDRAW",
+                            "walletStatus" to nextStatus,
+                            "amount" to reqAmount,
+                            "method" to reqMethod,
+                            "senderUid" to adminUid,
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
+            }
+
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    // --- APP NOTIFICATIONS & ADMIN ADS ---
+
+    fun observeUserNotifications(uid: String): Flow<List<AppNotification>> = flow {
+        require(uid.isNotBlank()) { "User ID must not be blank." }
+        val ownFlow = db.collection("notifications")
+            .whereEqualTo("targetUid", uid)
+            .limit(30)
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(AppNotification::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            }
+            .catch { error ->
+                logStreamErrorIfActive(error, OperationType.LIST, "notifications", uid)
+                emit(emptyList())
+            }
+
+        val allFlow = db.collection("notifications")
+            .whereEqualTo("targetType", "ALL")
+            .limit(30)
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(AppNotification::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            }
+            .catch { error ->
+                logStreamErrorIfActive(error, OperationType.LIST, "notifications", uid)
+                emit(emptyList())
+            }
+
+        emitAll(
+            combine(ownFlow, allFlow) { own, broadcast ->
+                (own + broadcast)
+                    .distinctBy { it.id }
+                    .sortedByDescending { it.createdAt?.seconds ?: Long.MAX_VALUE }
+            }
+        )
+    }
+
+    fun observeAllNotifications(): Flow<List<AppNotification>> = flow {
+        val uid = requireUserId()
+        val path = "notifications"
+        emitAll(
+            db.collection(path)
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(50)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(AppNotification::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    logStreamErrorIfActive(error, OperationType.LIST, path, uid)
+                    emit(emptyList())
+                }
+        )
+    }
+
+    suspend fun sendCustomNotification(
+        targetType: String,
+        targetUid: String,
+        targetName: String,
+        category: String,
+        title: String,
+        body: String,
+        badgeText: String?
+    ): Result<Unit> {
+        val path = "notifications"
+        return try {
+            val adminUid = requireUserId()
+            val safeTargetType = if (targetType == "USER") "USER" else "ALL"
+            val safeUid = if (safeTargetType == "USER") targetUid.trim().take(128) else ""
+            val safeName = if (safeTargetType == "USER") targetName.trim().ifBlank { "Player" }.take(80) else "All Users"
+            if (safeTargetType == "USER") {
+                require(safeUid.isNotEmpty()) { "Select a target user first." }
+            }
+            val safeCat = if (category in listOf("AD", "PROMO", "ANNOUNCEMENT", "ALERT")) category else "AD"
+            val cleanTitle = title.trim().take(100)
+            val cleanBody = body.trim().take(500)
+            require(cleanTitle.isNotEmpty() && cleanBody.isNotEmpty()) {
+                "Notification title and message are required."
+            }
+            val cleanBadge = badgeText?.trim()?.takeIf { it.isNotEmpty() }?.take(32) ?: safeCat
+
+            db.collection(path).document().set(
+                mapOf(
+                    "targetType" to safeTargetType,
+                    "targetUid" to safeUid,
+                    "targetName" to safeName,
+                    "category" to safeCat,
+                    "title" to cleanTitle,
+                    "body" to cleanBody,
+                    "badgeText" to cleanBadge,
+                    "senderUid" to adminUid,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteNotification(notifId: String): Result<Unit> {
+        val path = "notifications/$notifId"
+        return try {
+            requireUserId()
+            db.collection("notifications").document(notifId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
         }
     }

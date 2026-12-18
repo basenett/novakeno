@@ -45,8 +45,7 @@ jobs:
 
       - name: Accept SDK Licenses & Install Android 36.1
         run: |
-          set +o pipefail
-          yes | sdkmanager --licenses > /dev/null
+          yes | sdkmanager --licenses > /dev/null || true
           sdkmanager --install "platform-tools" "platforms;android-36.1" "platforms;android-36" "build-tools;36.0.0"
           ls -la "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/platforms"
 
@@ -66,7 +65,7 @@ jobs:
 
       - name: Build Android app-debug.apk
         env:
-          GRADLE_OPTS: "-Xmx3g -XX:MaxMetaspaceSize=768m -Djava.awt.headless=true -Dfile.encoding=UTF-8"
+          GRADLE_OPTS: "-Xmx512m -Djava.awt.headless=true -Dfile.encoding=UTF-8"
         run: |
           chmod +x gradlew
           set -o pipefail
@@ -74,8 +73,11 @@ jobs:
             --no-daemon \
             --no-configuration-cache \
             --no-build-cache \
+            --no-parallel \
             --max-workers=2 \
             --console=plain \
+            -Pkotlin.incremental=false \
+            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
             -Dkotlin.compiler.execution.strategy=in-process 2>&1 | tee /tmp/gradle-build.log; then
             echo "::warning::First Gradle build failed; clearing transform locks and retrying cleanly..."
             rm -rf ~/.gradle/caches/modules-2/files-2.1/com.android* ~/.gradle/caches/*/transforms* ~/.gradle/daemon || true
@@ -83,12 +85,17 @@ jobs:
               --no-daemon \
               --no-configuration-cache \
               --no-build-cache \
+              --no-parallel \
               --max-workers=2 \
               --console=plain \
               --stacktrace \
+              -Pkotlin.incremental=false \
+              -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
               -Dkotlin.compiler.execution.strategy=in-process 2>&1 | tee /tmp/gradle-retry.log; then
-              echo "=== ROOT FAILURE SUMMARY ==="
-              grep -n -C 8 -E "FAILURE:|Execution failed for task|Caused by:|e: |FATAL|OutOfMemoryError" /tmp/gradle-retry.log | head -n 80 || true
+              echo "=== ROOT FAILURE ERRORS ==="
+              grep -n -E "^e: |FATAL|OutOfMemoryError|Execution failed for task|FAILURE:" /tmp/gradle-retry.log | head -n 60 || true
+              echo "=== TAIL OF GRADLE LOG ==="
+              tail -n 60 /tmp/gradle-retry.log || true
               exit 1
             fi
           fi

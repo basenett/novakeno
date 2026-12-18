@@ -1,31 +1,52 @@
 package com.example
 
+import android.Manifest
 import android.app.Application
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Casino
 import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Casino
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -34,9 +55,12 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -44,6 +68,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -52,9 +77,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -68,12 +95,17 @@ import com.example.data.NovaKenoRepository
 import com.example.localization.AppLanguage
 import com.example.localization.NovaPreferences
 import com.example.localization.stringsFor
+import com.example.model.AppNotification
+import com.example.notifications.NovaNotificationHelper
 import com.example.ui.screens.AdminScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.KenoArenaScreen
+import com.example.ui.screens.NotificationsInboxScreen
 import com.example.ui.theme.AppleBlue
 import com.example.ui.theme.AppleCoral
+import com.example.ui.theme.AppleEmerald
+import com.example.ui.theme.AppleGold
 import com.example.ui.theme.MidnightSurface
 import com.example.ui.theme.NovaKenoTheme
 import com.example.ui.theme.ObsidianBg
@@ -82,6 +114,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.delay
 
 enum class NovaTab(
     val labelRes: Int,
@@ -91,6 +124,7 @@ enum class NovaTab(
 ) {
     ARENA(R.string.nav_arena, Icons.Rounded.Casino, Icons.Outlined.Casino, "nav_tab_arena"),
     DASHBOARD(R.string.nav_dashboard, Icons.Rounded.Dashboard, Icons.Outlined.Dashboard, "nav_tab_dashboard"),
+    ALERTS(R.string.nav_alerts, Icons.Rounded.Notifications, Icons.Outlined.Notifications, "nav_tab_alerts"),
     ADMIN(R.string.nav_admin, Icons.Rounded.AdminPanelSettings, Icons.Outlined.AdminPanelSettings, "nav_tab_admin")
 }
 
@@ -194,6 +228,7 @@ private fun AuthenticatedNovaShell(
     fun tabLabel(tab: NovaTab): String = when (tab) {
         NovaTab.ARENA -> strings.navArena
         NovaTab.DASHBOARD -> strings.navDashboard
+        NovaTab.ALERTS -> strings.notifInboxTitle
         NovaTab.ADMIN -> strings.navAdmin
     }
 
@@ -221,6 +256,23 @@ private fun AuthenticatedNovaShell(
         }
     )
 
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ -> }
+
+    LaunchedEffect(user.uid) {
+        NovaNotificationHelper.ensureChannel(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
     val profileState by viewModel.userProfileState.collectAsStateWithLifecycle()
     val isAdmin by viewModel.isAdmin.collectAsStateWithLifecycle()
     val ticketsState by viewModel.ticketsState.collectAsStateWithLifecycle()
@@ -234,9 +286,52 @@ private fun AuthenticatedNovaShell(
     val adminPromoCodesState by viewModel.adminPromoCodesState.collectAsStateWithLifecycle()
     val adminWalletRequestsState by viewModel.adminWalletRequestsState.collectAsStateWithLifecycle()
     val adminBalanceLogsState by viewModel.adminBalanceLogsState.collectAsStateWithLifecycle()
+    val adminNotificationsState by viewModel.adminNotificationsState.collectAsStateWithLifecycle()
+    val userNotifications by viewModel.userNotificationsState.collectAsStateWithLifecycle()
     val telegramConfig by viewModel.telegramConfigState.collectAsStateWithLifecycle()
+
     val pendingAdminWalletCount = remember(adminWalletRequestsState) {
         (adminWalletRequestsState as? com.example.model.UiState.Success)?.data?.count { it.status == "PENDING" } ?: 0
+    }
+
+    var readNotifIds by remember(user.uid) {
+        mutableStateOf(NovaPreferences.getReadNotificationIds(context, user.uid))
+    }
+    var liveBannerNotif by remember(user.uid) { mutableStateOf<AppNotification?>(null) }
+
+    val unreadNotifCount = remember(userNotifications, readNotifIds) {
+        userNotifications.count { it.id !in readNotifIds }
+    }
+
+    LaunchedEffect(userNotifications, user.uid) {
+        if (userNotifications.isEmpty()) return@LaunchedEffect
+        val delivered = NovaPreferences.getDeliveredNotificationIds(context, user.uid)
+        val isFirstSeed = delivered.isEmpty()
+        val nowSec = System.currentTimeMillis() / 1000L
+
+        userNotifications.forEach { notif ->
+            if (notif.id.isBlank() || notif.id in delivered) return@forEach
+            NovaPreferences.markNotificationDelivered(context, user.uid, notif.id)
+            val createdSec = notif.createdAt?.seconds ?: nowSec
+            val isRecent = (nowSec - createdSec) < 600L
+            if (!isFirstSeed || isRecent) {
+                NovaNotificationHelper.showLocalNotification(
+                    context = context,
+                    notifId = notif.id,
+                    title = notif.title,
+                    body = notif.body,
+                    category = notif.badgeText ?: notif.category
+                )
+                liveBannerNotif = notif
+            }
+        }
+    }
+
+    LaunchedEffect(liveBannerNotif?.id) {
+        if (liveBannerNotif != null) {
+            delay(5500L)
+            liveBannerNotif = null
+        }
     }
 
     var currentTab by remember { mutableStateOf(NovaTab.ARENA) }
@@ -246,7 +341,7 @@ private fun AuthenticatedNovaShell(
     }
 
     val visibleTabs = remember(isAdmin) {
-        if (isAdmin) NovaTab.entries else listOf(NovaTab.ARENA, NovaTab.DASHBOARD)
+        if (isAdmin) NovaTab.entries else listOf(NovaTab.ARENA, NovaTab.DASHBOARD, NovaTab.ALERTS)
     }
 
     val shellBgModifier = if (isDarkMode) {
@@ -275,20 +370,24 @@ private fun AuthenticatedNovaShell(
                 ) {
                     visibleTabs.forEach { tab ->
                         val selected = currentTab == tab
-                        val showAdminBadge = tab == NovaTab.ADMIN && pendingAdminWalletCount > 0
+                        val badgeCount = when (tab) {
+                            NovaTab.ADMIN -> pendingAdminWalletCount
+                            NovaTab.ALERTS -> unreadNotifCount
+                            else -> 0
+                        }
                         NavigationRailItem(
                             selected = selected,
                             onClick = { currentTab = tab },
                             icon = {
                                 BadgedBox(
                                     badge = {
-                                        if (showAdminBadge) {
+                                        if (badgeCount > 0) {
                                             Badge(
                                                 containerColor = AppleCoral,
                                                 contentColor = Color.White
                                             ) {
                                                 Text(
-                                                    text = if (pendingAdminWalletCount > 99) "99+" else pendingAdminWalletCount.toString()
+                                                    text = if (badgeCount > 99) "99+" else badgeCount.toString()
                                                 )
                                             }
                                         }
@@ -332,6 +431,17 @@ private fun AuthenticatedNovaShell(
                         adminPromoCodesState = adminPromoCodesState,
                         adminWalletRequestsState = adminWalletRequestsState,
                         adminBalanceLogsState = adminBalanceLogsState,
+                        adminNotificationsState = adminNotificationsState,
+                        userNotifications = userNotifications,
+                        readNotifIds = readNotifIds,
+                        onMarkNotifRead = { id ->
+                            NovaPreferences.markNotificationsRead(context, user.uid, listOf(id))
+                            readNotifIds = NovaPreferences.getReadNotificationIds(context, user.uid)
+                        },
+                        onMarkAllNotifsRead = {
+                            NovaPreferences.markNotificationsRead(context, user.uid, userNotifications.map { it.id })
+                            readNotifIds = NovaPreferences.getReadNotificationIds(context, user.uid)
+                        },
                         telegramConfig = telegramConfig,
                         onSignOut = { signOutUser(credentialManager, scope) }
                     )
@@ -348,20 +458,24 @@ private fun AuthenticatedNovaShell(
                     ) {
                         visibleTabs.forEach { tab ->
                             val selected = currentTab == tab
-                            val showAdminBadge = tab == NovaTab.ADMIN && pendingAdminWalletCount > 0
+                            val badgeCount = when (tab) {
+                                NovaTab.ADMIN -> pendingAdminWalletCount
+                                NovaTab.ALERTS -> unreadNotifCount
+                                else -> 0
+                            }
                             NavigationBarItem(
                                 selected = selected,
                                 onClick = { currentTab = tab },
                                 icon = {
                                     BadgedBox(
                                         badge = {
-                                            if (showAdminBadge) {
+                                            if (badgeCount > 0) {
                                                 Badge(
                                                     containerColor = AppleCoral,
                                                     contentColor = Color.White
                                                 ) {
                                                     Text(
-                                                        text = if (pendingAdminWalletCount > 99) "99+" else pendingAdminWalletCount.toString()
+                                                        text = if (badgeCount > 99) "99+" else badgeCount.toString()
                                                     )
                                                 }
                                             }
@@ -407,9 +521,96 @@ private fun AuthenticatedNovaShell(
                         adminPromoCodesState = adminPromoCodesState,
                         adminWalletRequestsState = adminWalletRequestsState,
                         adminBalanceLogsState = adminBalanceLogsState,
+                        adminNotificationsState = adminNotificationsState,
+                        userNotifications = userNotifications,
+                        readNotifIds = readNotifIds,
+                        onMarkNotifRead = { id ->
+                            NovaPreferences.markNotificationsRead(context, user.uid, listOf(id))
+                            readNotifIds = NovaPreferences.getReadNotificationIds(context, user.uid)
+                        },
+                        onMarkAllNotifsRead = {
+                            NovaPreferences.markNotificationsRead(context, user.uid, userNotifications.map { it.id })
+                            readNotifIds = NovaPreferences.getReadNotificationIds(context, user.uid)
+                        },
                         telegramConfig = telegramConfig,
                         onSignOut = { signOutUser(credentialManager, scope) }
                     )
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = liveBannerNotif != null,
+            enter = slideInVertically { -it } + fadeIn(),
+            exit = slideOutVertically { -it } + fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+        ) {
+            liveBannerNotif?.let { banner ->
+                val bannerColor = when {
+                    banner.walletStatus == "APPROVED" -> AppleEmerald
+                    banner.walletStatus == "REJECTED" -> AppleCoral
+                    banner.category == "AD" -> AppleGold
+                    else -> AppleBlue
+                }
+                Surface(
+                    onClick = {
+                        NovaPreferences.markNotificationsRead(context, user.uid, listOf(banner.id))
+                        readNotifIds = NovaPreferences.getReadNotificationIds(context, user.uid)
+                        liveBannerNotif = null
+                        currentTab = NovaTab.ALERTS
+                    },
+                    shape = RoundedCornerShape(18.dp),
+                    color = MidnightSurface.copy(alpha = 0.96f),
+                    border = BorderStroke(1.dp, bannerColor.copy(alpha = 0.7f)),
+                    shadowElevation = 10.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("live_notif_banner")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Campaign,
+                            contentDescription = banner.category,
+                            tint = bannerColor,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = banner.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = banner.body,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.82f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        IconButton(
+                            onClick = { liveBannerNotif = null },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("live_notif_banner_close")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = strings.closeBtn,
+                                tint = Color.White.copy(alpha = 0.75f)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -438,6 +639,11 @@ private fun TabContent(
     adminPromoCodesState: com.example.model.UiState<List<com.example.model.PromoCode>>,
     adminWalletRequestsState: com.example.model.UiState<List<com.example.model.WalletRequest>>,
     adminBalanceLogsState: com.example.model.UiState<List<com.example.model.BalanceLog>>,
+    adminNotificationsState: com.example.model.UiState<List<AppNotification>>,
+    userNotifications: List<AppNotification>,
+    readNotifIds: Set<String>,
+    onMarkNotifRead: (String) -> Unit,
+    onMarkAllNotifsRead: () -> Unit,
     telegramConfig: com.example.model.TelegramBotConfig,
     onSignOut: () -> Unit
 ) {
@@ -490,6 +696,14 @@ private fun TabContent(
             onSignOut = onSignOut
         )
 
+        NovaTab.ALERTS -> NotificationsInboxScreen(
+            language = language,
+            notifications = userNotifications,
+            readIds = readNotifIds,
+            onMarkRead = onMarkNotifRead,
+            onMarkAllRead = onMarkAllNotifsRead
+        )
+
         NovaTab.ADMIN -> AdminScreen(
             isAdmin = isAdmin,
             language = language,
@@ -500,6 +714,7 @@ private fun TabContent(
             promoCodesState = adminPromoCodesState,
             walletRequestsState = adminWalletRequestsState,
             balanceLogsState = adminBalanceLogsState,
+            notificationsState = adminNotificationsState,
             onSaveConfig = viewModel::saveAdminConfig,
             onTriggerLiveDraw = viewModel::triggerInstantAdminDraw,
             onCreatePromo = viewModel::createPromoCode,
@@ -511,7 +726,9 @@ private fun TabContent(
             onAdjustUserBalanceDelta = viewModel::adjustUserBalanceDelta,
             onToggleUserStatus = viewModel::toggleUserSuspension,
             onSaveTelegramConfig = viewModel::saveTelegramConfig,
-            onTestTelegramAlert = viewModel::testTelegramAlert
+            onTestTelegramAlert = viewModel::testTelegramAlert,
+            onSendNotification = viewModel::sendCustomNotification,
+            onDeleteNotification = viewModel::deleteNotification
         )
     }
 }

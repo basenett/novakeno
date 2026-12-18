@@ -1,7 +1,16 @@
 package com.example.ui.screens
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.Base64
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,10 +36,12 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.ConfirmationNumber
 import androidx.compose.material.icons.rounded.DarkMode
@@ -44,6 +55,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -53,17 +65,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.example.localization.AppLanguage
 import com.example.localization.NovaStrings
 import com.example.localization.stringsFor
@@ -116,8 +136,8 @@ fun DashboardScreen(
     walletRequestsState: UiState<List<WalletRequest>>,
     paymentMethods: List<PaymentMethod>,
     isAdmin: Boolean,
-    onSubmitDeposit: (String?, String, Long, String, String, (Boolean, String) -> Unit) -> Unit,
-    onSubmitWithdraw: (String?, String, Long, String, String, (Boolean, String) -> Unit) -> Unit,
+    onSubmitDeposit: (String?, String, Long, String, String, String?, (Boolean, String) -> Unit) -> Unit,
+    onSubmitWithdraw: (String?, String, Long, String, String, String?, (Boolean, String) -> Unit) -> Unit,
     onRedeemPromo: (String, (Boolean, String) -> Unit) -> Unit,
     onUpdateDisplayName: (String, (Boolean, String) -> Unit) -> Unit,
     onSignOut: () -> Unit
@@ -713,8 +733,10 @@ private fun WalletTransactionPage(
     currentBalance: Long,
     methods: List<PaymentMethod>,
     onBack: () -> Unit,
-    onSubmit: (String?, String, Long, String, String, (Boolean, String) -> Unit) -> Unit
+    onSubmit: (String?, String, Long, String, String, String?, (Boolean, String) -> Unit) -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var selectedMethodId by remember(methods) {
         mutableStateOf(methods.firstOrNull()?.id.orEmpty())
     }
@@ -722,8 +744,29 @@ private fun WalletTransactionPage(
     var amountText by remember { mutableStateOf("10000") }
     var accountNumber by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
+    var proofDataUrl by remember { mutableStateOf<String?>(null) }
+    var proofPreviewBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var encodingProof by remember { mutableStateOf(false) }
     var submitting by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+
+    val pickPhotoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        encodingProof = true
+        scope.launch {
+            val encoded = encodeUriToProofDataUrl(context, uri)
+            encodingProof = false
+            if (encoded != null) {
+                proofDataUrl = encoded.first
+                proofPreviewBitmap = encoded.second
+                feedback = null
+            } else {
+                feedback = false to "Could not read selected image."
+            }
+        }
+    }
 
     val accent = if (isDeposit) AppleEmerald else AppleBlue
 
@@ -919,6 +962,86 @@ private fun WalletTransactionPage(
                 .testTag(if (isDeposit) "deposit_note_input" else "withdraw_note_input")
         )
 
+        Spacer(Modifier.height(12.dp))
+        OutlinedButton(
+            enabled = !encodingProof && !submitting,
+            onClick = {
+                pickPhotoLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            },
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, accent.copy(alpha = 0.6f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .minimumInteractiveComponentSize()
+                .testTag(if (isDeposit) "deposit_pick_screenshot_btn" else "withdraw_pick_qr_btn")
+        ) {
+            if (encodingProof) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(8.dp))
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.AddPhotoAlternate,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(
+                text = if (isDeposit) strings.walletUploadScreenshotBtn else strings.walletUploadQrBtn,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+
+        proofPreviewBitmap?.let { bmp ->
+            Spacer(Modifier.height(10.dp))
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = strings.walletProofReadyLabel,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                    )
+                    Text(
+                        text = strings.walletProofReadyLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = accent,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = {
+                            proofDataUrl = null
+                            proofPreviewBitmap = null
+                        },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag(if (isDeposit) "deposit_clear_proof_btn" else "withdraw_clear_proof_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = strings.walletRemoveProofBtn,
+                            tint = AppleCoral
+                        )
+                    }
+                }
+            }
+        }
+
         feedback?.let { (ok, msg) ->
             Spacer(Modifier.height(10.dp))
             Text(
@@ -956,17 +1079,64 @@ private fun WalletTransactionPage(
                 val chosen = selectedMethod ?: return@ApplePillButton
                 submitting = true
                 feedback = null
-                onSubmit(chosen.id, chosen.name, amt, accountNumber.trim(), note.trim()) { ok, msg ->
+                onSubmit(chosen.id, chosen.name, amt, accountNumber.trim(), note.trim(), proofDataUrl) { ok, msg ->
                     submitting = false
                     feedback = ok to msg
                     if (ok) {
                         accountNumber = ""
                         note = ""
+                        proofDataUrl = null
+                        proofPreviewBitmap = null
                     }
                 }
             }
         )
     }
+}
+
+private suspend fun encodeUriToProofDataUrl(
+    context: Context,
+    uri: Uri
+): Pair<String, Bitmap>? = withContext(Dispatchers.IO) {
+    runCatching {
+        val rawBitmap = context.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream)
+        } ?: return@runCatching null
+
+        val maxDim = 800
+        val longest = maxOf(rawBitmap.width, rawBitmap.height).coerceAtLeast(1)
+        val initialScale = minOf(1f, maxDim.toFloat() / longest.toFloat())
+        var scaled = if (initialScale < 1f) {
+            Bitmap.createScaledBitmap(
+                rawBitmap,
+                (rawBitmap.width * initialScale).toInt().coerceAtLeast(1),
+                (rawBitmap.height * initialScale).toInt().coerceAtLeast(1),
+                true
+            )
+        } else {
+            rawBitmap
+        }
+
+        val baos = ByteArrayOutputStream()
+        var dataUrl = ""
+        for (attempt in 0..4) {
+            baos.reset()
+            val quality = (82 - attempt * 12).coerceAtLeast(40)
+            scaled.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+            val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+            val candidate = "data:image/jpeg;base64,$b64"
+            dataUrl = candidate
+            if (candidate.length <= 190_000) break
+            scaled = Bitmap.createScaledBitmap(
+                scaled,
+                (scaled.width * 0.72f).toInt().coerceAtLeast(64),
+                (scaled.height * 0.72f).toInt().coerceAtLeast(64),
+                true
+            )
+        }
+        if (dataUrl.length > 240_000) return@runCatching null
+        dataUrl to scaled
+    }.getOrNull()
 }
 
 @Composable

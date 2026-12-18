@@ -122,6 +122,8 @@ data class WalletRequest(
     val accountNumber: String = "",
     val accountHolderName: String? = null,
     val senderAccountName: String? = null,
+    val screenshotDataUrl: String? = null,
+    val userQrDataUrl: String? = null,
     val note: String = "",
     val adminNote: String? = null,
     val processedByUid: String? = null,
@@ -173,6 +175,26 @@ data class TelegramBotConfig(
     val notifyWithdraw: Boolean = true,
     val updatedByUid: String = "",
     @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class AppNotification(
+    @DocumentId val id: String = "",
+    val targetType: String = "ALL",
+    val targetUid: String = "",
+    val targetName: String = "",
+    val category: String = "ALERT",
+    val title: String = "",
+    val body: String = "",
+    val badgeText: String? = null,
+    val relatedRequestId: String? = null,
+    val walletType: String? = null,
+    val walletStatus: String? = null,
+    val amount: Long? = null,
+    val method: String? = null,
+    val senderUid: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
 )
 
 enum class WalletMethod(val id: String, val displayName: String) {

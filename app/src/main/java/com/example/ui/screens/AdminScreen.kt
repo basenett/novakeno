@@ -1,8 +1,13 @@
 package com.example.ui.screens
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Base64
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,11 +34,13 @@ import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.ConfirmationNumber
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Tune
@@ -55,8 +62,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -66,6 +76,7 @@ import androidx.compose.ui.unit.sp
 import com.example.localization.AppLanguage
 import com.example.localization.NovaStrings
 import com.example.localization.stringsFor
+import com.example.model.AppNotification
 import com.example.model.BalanceLog
 import com.example.model.GameConfig
 import com.example.model.PaymentMethod
@@ -100,7 +111,9 @@ enum class AdminPage {
     BALANCE,
     GAME_EDIT,
     PROMOS,
-    TELEGRAM
+    TELEGRAM,
+    NOTIFY,
+    NOTIF_LOGS
 }
 
 @Composable
@@ -114,6 +127,7 @@ fun AdminScreen(
     promoCodesState: UiState<List<PromoCode>>,
     walletRequestsState: UiState<List<WalletRequest>>,
     balanceLogsState: UiState<List<BalanceLog>>,
+    notificationsState: UiState<List<AppNotification>>,
     onSaveConfig: (Int, Double, Boolean, String, Boolean, (Boolean, String) -> Unit) -> Unit,
     onTriggerLiveDraw: ((Boolean, String) -> Unit) -> Unit,
     onCreatePromo: (String, Long, Long, (Boolean, String) -> Unit) -> Unit,
@@ -125,7 +139,9 @@ fun AdminScreen(
     onAdjustUserBalanceDelta: (String, Long, String, (Boolean, String) -> Unit) -> Unit,
     onToggleUserStatus: (String, String) -> Unit,
     onSaveTelegramConfig: (Boolean, String, String, Boolean, Boolean, (Boolean, String) -> Unit) -> Unit,
-    onTestTelegramAlert: (String, String, (Boolean, String) -> Unit) -> Unit
+    onTestTelegramAlert: (String, String, (Boolean, String) -> Unit) -> Unit,
+    onSendNotification: (String, String, String, String, String, String, String?, (Boolean, String) -> Unit) -> Unit,
+    onDeleteNotification: (String, (Boolean, String) -> Unit) -> Unit
 ) {
     val strings = remember(language) { stringsFor(language) }
     var currentPage by remember { mutableStateOf(AdminPage.HUB) }
@@ -177,6 +193,7 @@ fun AdminScreen(
     val users = (usersState as? UiState.Success)?.data.orEmpty()
     val promos = (promoCodesState as? UiState.Success)?.data.orEmpty()
     val balanceLogs = (balanceLogsState as? UiState.Success)?.data.orEmpty()
+    val adminNotifications = (notificationsState as? UiState.Success)?.data.orEmpty()
     val tgActive = telegramConfig.enabled && telegramConfig.botToken.isNotBlank() && telegramConfig.chatId.isNotBlank()
 
     fun pageTitle(page: AdminPage): String = when (page) {
@@ -189,6 +206,8 @@ fun AdminScreen(
         AdminPage.GAME_EDIT -> strings.adminTileGame
         AdminPage.PROMOS -> strings.adminTilePromos
         AdminPage.TELEGRAM -> strings.adminTileTelegram
+        AdminPage.NOTIFY -> strings.adminTileNotify
+        AdminPage.NOTIF_LOGS -> strings.adminTileNotifLogs
     }
 
     LazyColumn(
@@ -358,6 +377,40 @@ fun AdminScreen(
                         onClick = {
                             statusMessage = null
                             currentPage = AdminPage.TELEGRAM
+                        }
+                    )
+                }
+            }
+
+            // Row 5: Notify / Ad (left) | Sent Alerts (right)
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    AdminBentoTile(
+                        title = strings.adminTileNotify,
+                        subtitle = strings.adminSubNotify,
+                        icon = Icons.Rounded.Campaign,
+                        accentColor = AppleCoral,
+                        tag = "admin_tile_notify",
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            statusMessage = null
+                            currentPage = AdminPage.NOTIFY
+                        }
+                    )
+                    AdminBentoTile(
+                        title = strings.adminTileNotifLogs,
+                        subtitle = strings.adminSubNotifLogs,
+                        icon = Icons.Rounded.NotificationsActive,
+                        accentColor = AppleGold,
+                        badgeCount = adminNotifications.size,
+                        tag = "admin_tile_notif_logs",
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            statusMessage = null
+                            currentPage = AdminPage.NOTIF_LOGS
                         }
                     )
                 }
@@ -675,6 +728,46 @@ fun AdminScreen(
                     )
                 }
             }
+
+            AdminPage.NOTIFY -> {
+                item {
+                    AdminSendNotificationCard(
+                        strings = strings,
+                        users = users,
+                        onSend = { targetType, targetUid, targetName, category, title, body, badgeText ->
+                            onSendNotification(targetType, targetUid, targetName, category, title, body, badgeText) { _, msg ->
+                                statusMessage = msg
+                            }
+                        }
+                    )
+                }
+            }
+
+            AdminPage.NOTIF_LOGS -> {
+                if (adminNotifications.isEmpty()) {
+                    item {
+                        AppleGlassCard {
+                            Text(
+                                text = strings.adminNotifLogsEmpty,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else {
+                    items(adminNotifications, key = { it.id }) { notif ->
+                        AdminNotificationHistoryCard(
+                            strings = strings,
+                            notification = notif,
+                            onDelete = {
+                                onDeleteNotification(notif.id) { _, msg ->
+                                    statusMessage = msg
+                                }
+                            }
+                        )
+                    }
+                }
+            }
         }
 
         item { Spacer(Modifier.height(16.dp)) }
@@ -856,6 +949,73 @@ private fun AdminWalletRequestCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = statusColor,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
+        }
+        val proofBmp: Bitmap? = remember(request.id, request.screenshotDataUrl, request.userQrDataUrl) {
+            val raw = request.screenshotDataUrl?.takeIf { it.isNotBlank() }
+                ?: request.userQrDataUrl?.takeIf { it.isNotBlank() }
+                ?: return@remember null
+            val comma = raw.indexOf(',')
+            if (comma < 0) return@remember null
+            runCatching {
+                val bytes = Base64.decode(raw.substring(comma + 1), Base64.DEFAULT)
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            }.getOrNull()
+        }
+        var showFullProof by remember(request.id) { mutableStateOf(false) }
+
+        if (proofBmp != null) {
+            Spacer(Modifier.height(10.dp))
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, statusColor.copy(alpha = 0.4f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showFullProof = true }
+            ) {
+                Row(
+                    modifier = Modifier.padding(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Image(
+                        bitmap = proofBmp.asImageBitmap(),
+                        contentDescription = typeLabel,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                    )
+                    Text(
+                        text = strings.walletProofReadyLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+            if (showFullProof) {
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { showFullProof = false },
+                    confirmButton = {
+                        androidx.compose.material3.TextButton(onClick = { showFullProof = false }) {
+                            Text(strings.closeBtn)
+                        }
+                    },
+                    title = { Text("$typeLabel • ${request.userName}") },
+                    text = {
+                        Image(
+                            bitmap = proofBmp.asImageBitmap(),
+                            contentDescription = typeLabel,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 420.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                        )
+                    }
                 )
             }
         }
@@ -1627,5 +1787,338 @@ private fun AdminUserRowCard(
             onClick = onToggleStatus,
             modifier = Modifier.fillMaxWidth()
         )
+    }
+}
+
+@Composable
+private fun AdminSendNotificationCard(
+    strings: NovaStrings,
+    users: List<UserProfile>,
+    onSend: (String, String, String, String, String, String, String?) -> Unit
+) {
+    var targetType by remember { mutableStateOf("ALL") }
+    var selectedUserUid by remember { mutableStateOf("") }
+    var userSearch by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf("AD") }
+    var badgeText by remember { mutableStateOf("") }
+    var title by remember { mutableStateOf("") }
+    var body by remember { mutableStateOf("") }
+
+    val filteredUsers = remember(users, userSearch) {
+        val q = userSearch.trim().lowercase()
+        if (q.isEmpty()) users
+        else users.filter {
+            it.displayName.lowercase().contains(q) ||
+                it.email.lowercase().contains(q) ||
+                it.userId.lowercase().contains(q)
+        }
+    }
+    val selectedUser = remember(users, selectedUserUid) {
+        users.firstOrNull { it.userId == selectedUserUid }
+    }
+
+    val categories = remember(strings) {
+        listOf(
+            "AD" to strings.notifCatAd,
+            "PROMO" to strings.notifCatPromo,
+            "ANNOUNCEMENT" to strings.notifCatAnnouncement,
+            "ALERT" to strings.notifCatAlert
+        )
+    }
+
+    AppleGlassCard(accentGlow = AppleCoral) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .background(AppleCoral.copy(alpha = 0.16f), RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Campaign,
+                    contentDescription = strings.adminNotifPageTitle,
+                    tint = AppleCoral
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = strings.adminNotifPageTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = strings.adminNotifPageCopy,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(
+                "ALL" to strings.adminNotifTargetAll,
+                "USER" to strings.adminNotifTargetUser
+            ).forEach { (key, label) ->
+                val active = targetType == key
+                Surface(
+                    onClick = { targetType = key },
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (active) AppleBlue else ElevatedGlass,
+                    border = BorderStroke(1.dp, if (active) Color.White else GlassBorder),
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .heightIn(min = 48.dp)
+                        .testTag("admin_notif_target_${key.lowercase()}")
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        if (targetType == "USER") {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = strings.adminNotifSelectUser,
+                style = MaterialTheme.typography.labelLarge,
+                color = AppleGold
+            )
+            Spacer(Modifier.height(6.dp))
+            OutlinedTextField(
+                value = userSearch,
+                onValueChange = { userSearch = it },
+                label = { Text(strings.adminTileUsers) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(6.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                filteredUsers.take(8).forEach { u ->
+                    val isSel = u.userId == selectedUserUid
+                    Surface(
+                        onClick = { selectedUserUid = u.userId },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isSel) AppleEmerald.copy(alpha = 0.2f) else ElevatedGlass.copy(alpha = 0.7f),
+                        border = BorderStroke(1.dp, if (isSel) AppleEmerald else GlassBorder),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .heightIn(min = 48.dp)
+                            .testTag("admin_notif_pick_${u.userId}")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = u.displayName.ifBlank { "Player" },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = u.email,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (isSel) {
+                                Text(
+                                    text = "✓",
+                                    color = AppleEmerald,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Text(
+            text = strings.adminNotifCategoryLabel,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            categories.forEach { (catKey, catLabel) ->
+                val active = category == catKey
+                Surface(
+                    onClick = { category = catKey },
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (active) AppleCoral else ElevatedGlass,
+                    border = BorderStroke(1.dp, if (active) Color.White else GlassBorder),
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .heightIn(min = 48.dp)
+                        .testTag("admin_notif_cat_${catKey.lowercase()}")
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)) {
+                        Text(
+                            text = catLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(
+            value = badgeText,
+            onValueChange = { if (it.length <= 32) badgeText = it },
+            label = { Text(strings.adminNotifBadgeLabel) },
+            placeholder = { Text("AD / VIP / BONUS") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = title,
+            onValueChange = { if (it.length <= 100) title = it },
+            label = { Text(strings.adminNotifTitleLabel) },
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("admin_notif_title_input")
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = body,
+            onValueChange = { if (it.length <= 500) body = it },
+            label = { Text(strings.adminNotifBodyLabel) },
+            minLines = 3,
+            maxLines = 5,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("admin_notif_body_input")
+        )
+
+        Spacer(Modifier.height(14.dp))
+        val canSend = title.trim().isNotEmpty() && body.trim().isNotEmpty() &&
+            (targetType == "ALL" || selectedUser != null)
+        ApplePillButton(
+            text = strings.adminNotifSendBtn,
+            icon = Icons.AutoMirrored.Rounded.Send,
+            tag = "admin_send_notif_button",
+            enabled = canSend,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                val u = selectedUser
+                onSend(
+                    targetType,
+                    if (targetType == "USER") u?.userId.orEmpty() else "",
+                    if (targetType == "USER") u?.displayName?.ifBlank { u.email } ?: "Player" else "All Users",
+                    category,
+                    title,
+                    body,
+                    badgeText.takeIf { it.isNotBlank() }
+                )
+                title = ""
+                body = ""
+                badgeText = ""
+            }
+        )
+    }
+}
+
+@Composable
+private fun AdminNotificationHistoryCard(
+    strings: NovaStrings,
+    notification: AppNotification,
+    onDelete: () -> Unit
+) {
+    val accent = when {
+        notification.walletStatus == "APPROVED" -> AppleEmerald
+        notification.walletStatus == "REJECTED" || notification.category == "ALERT" -> AppleCoral
+        notification.category == "AD" -> AppleGold
+        else -> AppleBlue
+    }
+    val audienceText = if (notification.targetType == "ALL") {
+        strings.adminNotifTargetAll
+    } else {
+        "${notification.targetName.ifBlank { "Player" }} (${notification.targetUid.take(8)}…)"
+    }
+    AppleGlassCard(accentGlow = accent, contentPadding = 14.dp) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = accent.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, accent.copy(alpha = 0.7f))
+                    ) {
+                        Text(
+                            text = notification.badgeText?.takeIf { it.isNotBlank() } ?: notification.category,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = accent,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                    Text(
+                        text = notification.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = notification.body,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = audienceText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AppleCyan
+                )
+            }
+            IconButton(
+                onClick = onDelete,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("admin_del_notif_${notification.id}")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Delete,
+                    contentDescription = "Delete Notification",
+                    tint = AppleCoral
+                )
+            }
+        }
     }
 }

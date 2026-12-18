@@ -193,6 +193,25 @@ service cloud.firestore {
              isValidTimestamp(data.createdAt);
     }
 
+    function isValidAppNotification(data) {
+      return data.targetType in ['ALL', 'USER'] &&
+             data.targetUid is string &&
+             ((data.targetType == 'ALL' && data.targetUid == '') ||
+              (data.targetType == 'USER' && data.targetUid.size() >= 1 && data.targetUid.size() <= 128)) &&
+             data.targetName is string && data.targetName.size() <= 80 &&
+             data.category in ['WALLET_STATUS', 'AD', 'PROMO', 'ANNOUNCEMENT', 'ALERT'] &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             data.body is string && data.body.size() >= 1 && data.body.size() <= 500 &&
+             (!('badgeText' in data) || data.badgeText == null || (data.badgeText is string && data.badgeText.size() <= 32)) &&
+             (!('relatedRequestId' in data) || data.relatedRequestId == null || (data.relatedRequestId is string && data.relatedRequestId.size() <= 128)) &&
+             (!('walletType' in data) || data.walletType == null || data.walletType in ['DEPOSIT', 'WITHDRAW']) &&
+             (!('walletStatus' in data) || data.walletStatus == null || data.walletStatus in ['APPROVED', 'REJECTED']) &&
+             (!('amount' in data) || data.amount == null || (data.amount is int && data.amount >= 0 && data.amount <= 1000000000)) &&
+             (!('method' in data) || data.method == null || (data.method is string && data.method.size() <= 60)) &&
+             data.senderUid is string && data.senderUid == request.auth.uid &&
+             isValidTimestamp(data.createdAt);
+    }
+
     // 1. User Profiles & IQD Virtual Wallet
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
@@ -477,6 +496,22 @@ service cloud.firestore {
                                incoming().updatedByUid is string && incoming().updatedByUid == request.auth.uid &&
                                isValidTimestamp(incoming().updatedAt);
       allow delete: if isAdmin();
+    }
+
+    // 10. App Notifications (Wallet status alerts + Admin custom broadcasts/ads)
+    match /notifications/{notifId} {
+      allow get: if isValidId(notifId) &&
+                    isSignedIn() &&
+                    (isAdmin() || resource.data.targetType == 'ALL' || resource.data.targetUid == request.auth.uid);
+      allow list: if isSignedIn() &&
+                     (isAdmin() || resource.data.targetType == 'ALL' || resource.data.targetUid == request.auth.uid);
+      allow create: if isValidId(notifId) &&
+                       isAdmin() &&
+                       incoming().keys().hasAll(['targetType', 'targetUid', 'targetName', 'category', 'title', 'body', 'senderUid', 'createdAt']) &&
+                       incoming().keys().hasOnly(['targetType', 'targetUid', 'targetName', 'category', 'title', 'body', 'badgeText', 'relatedRequestId', 'walletType', 'walletStatus', 'amount', 'method', 'senderUid', 'createdAt']) &&
+                       isValidAppNotification(incoming());
+      allow update: if false;
+      allow delete: if isValidId(notifId) && isAdmin();
     }
   }
 }

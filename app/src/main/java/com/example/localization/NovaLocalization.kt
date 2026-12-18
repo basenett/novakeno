@@ -257,7 +257,33 @@ data class NovaStrings(
     val adminTgDepLabel: String,
     val adminTgWdLabel: String,
     val adminTgSaveBtn: String,
-    val adminTgTestBtn: String
+    val adminTgTestBtn: String,
+    val adminTileNotify: String,
+    val adminSubNotify: String,
+    val adminTileNotifLogs: String,
+    val adminSubNotifLogs: String,
+    val adminNotifPageTitle: String,
+    val adminNotifPageCopy: String,
+    val adminNotifTargetAll: String,
+    val adminNotifTargetUser: String,
+    val adminNotifSelectUser: String,
+    val adminNotifCategoryLabel: String,
+    val adminNotifBadgeLabel: String,
+    val adminNotifTitleLabel: String,
+    val adminNotifBodyLabel: String,
+    val adminNotifSendBtn: String,
+    val adminNotifLogsEmpty: String,
+    val notifInboxTitle: String,
+    val notifMarkAllRead: String,
+    val notifEmpty: String,
+    val notifCatAd: String,
+    val notifCatPromo: String,
+    val notifCatAnnouncement: String,
+    val notifCatAlert: String,
+    val walletUploadScreenshotBtn: String,
+    val walletUploadQrBtn: String,
+    val walletProofReadyLabel: String,
+    val walletRemoveProofBtn: String
 )
 
 fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
@@ -494,7 +520,33 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         adminTgDepLabel = "Notify on Deposit Requests",
         adminTgWdLabel = "Notify on Withdraw Requests",
         adminTgSaveBtn = "Save Bot Settings",
-        adminTgTestBtn = "Send Test Alert"
+        adminTgTestBtn = "Send Test Alert",
+        adminTileNotify = "Notify / Ad",
+        adminSubNotify = "All or custom user",
+        adminTileNotifLogs = "Sent Alerts",
+        adminSubNotifLogs = "Ads & broadcasts",
+        adminNotifPageTitle = "Send Notification / Ad",
+        adminNotifPageCopy = "Broadcast an Ad, Promo, or Alert to all users or a specific custom user.",
+        adminNotifTargetAll = "All Users",
+        adminNotifTargetUser = "Custom User",
+        adminNotifSelectUser = "Select Target User",
+        adminNotifCategoryLabel = "Type / Category",
+        adminNotifBadgeLabel = "Tag / Badge (Optional)",
+        adminNotifTitleLabel = "Notification Title",
+        adminNotifBodyLabel = "Message / Ad Content",
+        adminNotifSendBtn = "Send Notification Now",
+        adminNotifLogsEmpty = "No notifications sent yet.",
+        notifInboxTitle = "Notifications",
+        notifMarkAllRead = "Mark all read",
+        notifEmpty = "No notifications yet.",
+        notifCatAd = "AD",
+        notifCatPromo = "PROMO",
+        notifCatAnnouncement = "NEWS",
+        notifCatAlert = "ALERT",
+        walletUploadScreenshotBtn = "+ Upload Screenshot (Optional)",
+        walletUploadQrBtn = "+ Upload Screenshot / QR (Optional)",
+        walletProofReadyLabel = "Screenshot Ready • Will also send to Telegram",
+        walletRemoveProofBtn = "Remove"
     )
 
     AppLanguage.SORANI -> NovaStrings(
@@ -730,7 +782,33 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         adminTgDepLabel = "ئاگادارکردنەوە لە پارەدانان",
         adminTgWdLabel = "ئاگادارکردنەوە لە ڕاکێشان",
         adminTgSaveBtn = "پاشەکەوتکردنی بۆت",
-        adminTgTestBtn = "ناردنی تاقیکردنەوە"
+        adminTgTestBtn = "ناردنی تاقیکردنەوە",
+        adminTileNotify = "ئاگاداری / ڕیکلام",
+        adminSubNotify = "هەموو یان کەسێک",
+        adminTileNotifLogs = "مێژووی نێردراو",
+        adminSubNotifLogs = "ڕیکلام و پەیامەکان",
+        adminNotifPageTitle = "ناردنی ئاگاداری / ڕیکلام",
+        adminNotifPageCopy = "ڕیکلام، پرۆمۆ یان ئاگاداری بنێرە بۆ هەموو یاریزانەکان یان بەکارهێنەرێکی دیاریکراو.",
+        adminNotifTargetAll = "هەموو یاریزانەکان",
+        adminNotifTargetUser = "بەکارهێنەری دیاریکراو",
+        adminNotifSelectUser = "بەکارهێنەر هەڵبژێرە",
+        adminNotifCategoryLabel = "جۆر / پۆلێن",
+        adminNotifBadgeLabel = "تاگ / نیشانە (ئارەزوومەندانە)",
+        adminNotifTitleLabel = "سەردێڕی ئاگاداری",
+        adminNotifBodyLabel = "ناوەڕۆکی پەیام / ڕیکلام",
+        adminNotifSendBtn = "ناردنی ئاگاداری ئێستا",
+        adminNotifLogsEmpty = "هێشتا هیچ ئاگادارکردنەوەیەک نەنێردراوە.",
+        notifInboxTitle = "ئاگادارکردنەوەکان",
+        notifMarkAllRead = "هەمووی خوێندرایەوە",
+        notifEmpty = "هێشتا هیچ ئاگادارکردنەوەیەک نییە.",
+        notifCatAd = "ڕیکلام",
+        notifCatPromo = "پرۆمۆ",
+        notifCatAnnouncement = "ئاگاداری",
+        notifCatAlert = "گرنگ",
+        walletUploadScreenshotBtn = "+ بارکردنی وێنەی پسووڵە (ئارەزوومەندانە)",
+        walletUploadQrBtn = "+ بارکردنی وێنە / QR (ئارەزوومەندانە)",
+        walletProofReadyLabel = "وێنە ئامادەیە • بۆ تێلێگرامیش دەنێردرێت",
+        walletRemoveProofBtn = "لابردن"
     )
 
     AppLanguage.BADINI -> NovaStrings(
@@ -966,7 +1044,33 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         adminTgDepLabel = "ئاگادارکرنا دیپۆستی",
         adminTgWdLabel = "ئاگادارکرنا وێدراوی",
         adminTgSaveBtn = "تۆمارکرنا بۆتی",
-        adminTgTestBtn = "تێستا بۆتی بنێرە"
+        adminTgTestBtn = "تێستا بۆتی بنێرە",
+        adminTileNotify = "نوتیفیکەیشن / ڕیکلام",
+        adminSubNotify = "هەمی یان کەسەک",
+        adminTileNotifLogs = "نوتیفیکەیشنێن هنارتی",
+        adminSubNotifLogs = "ڕیکلام و پەیام",
+        adminNotifPageTitle = "هنارتنا نوتیفیکەیشن / ڕیکلام",
+        adminNotifPageCopy = "ڕیکلام یان ئاگاداریەکێ بهنێرە بو هەمی یوسەران یان کەسەکێ تایبەت.",
+        adminNotifTargetAll = "هەمی یوسەر",
+        adminNotifTargetUser = "یوسەرەکێ دیارکری",
+        adminNotifSelectUser = "یوسەرەکی هەلبژێرە",
+        adminNotifCategoryLabel = "جور / پۆل",
+        adminNotifBadgeLabel = "تاگ / نیشان (ب دلێ تە)",
+        adminNotifTitleLabel = "سەردێڕێ نوتیفیکەیشنێ",
+        adminNotifBodyLabel = "ناڤەڕۆکا پەیامێ / ڕیکلامێ",
+        adminNotifSendBtn = "نۆکە بهنێرە",
+        adminNotifLogsEmpty = "هێشتا چ نوتیفیکەیشن نەهاتینە هنارتن.",
+        notifInboxTitle = "نوتیفیکەیشن",
+        notifMarkAllRead = "هەمی خواند",
+        notifEmpty = "هێشتا چ نوتیفیکەیشن نینن.",
+        notifCatAd = "ڕیکلام",
+        notifCatPromo = "پرۆمۆ",
+        notifCatAnnouncement = "ئاگەهداری",
+        notifCatAlert = "گرنگ",
+        walletUploadScreenshotBtn = "+ بارکرنا سکرینشۆتێ پسولێ (ب دلێ تە)",
+        walletUploadQrBtn = "+ بارکرنا سکرینشۆت / QR (ب دلێ تە)",
+        walletProofReadyLabel = "وێنە ئامادەیە • بو تیلیگرامی ژیک دێ چیت",
+        walletRemoveProofBtn = "لابرن"
     )
 
     AppLanguage.ARABIC -> NovaStrings(
@@ -1202,7 +1306,33 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         adminTgDepLabel = "التنبيه عند الإيداع",
         adminTgWdLabel = "التنبيه عند السحب",
         adminTgSaveBtn = "حفظ إعدادات البوت",
-        adminTgTestBtn = "إرسال رسالة تجريبية"
+        adminTgTestBtn = "إرسال رسالة تجريبية",
+        adminTileNotify = "إشعار / إعلان",
+        adminSubNotify = "للجميع أو لمستخدم",
+        adminTileNotifLogs = "سجل الإشعارات",
+        adminSubNotifLogs = "الإعلانات المرسلة",
+        adminNotifPageTitle = "إرسال إشعار / إعلان",
+        adminNotifPageCopy = "أرسل إعلاناً أو عرضاً ترويجياً أو تنبيهاً لجميع المستخدمين أو لمستخدم محدد.",
+        adminNotifTargetAll = "جميع المستخدمين",
+        adminNotifTargetUser = "مستخدم محدد",
+        adminNotifSelectUser = "اختر المستخدم المستهدف",
+        adminNotifCategoryLabel = "النوع / الفئة",
+        adminNotifBadgeLabel = "شارة مميزة (اختياري)",
+        adminNotifTitleLabel = "عنوان الإشعار",
+        adminNotifBodyLabel = "نص الرسالة / الإعلان",
+        adminNotifSendBtn = "إرسال الإشعار الآن",
+        adminNotifLogsEmpty = "لم يتم إرسال أي إشعارات بعد.",
+        notifInboxTitle = "الإشعارات",
+        notifMarkAllRead = "تحديد الكل كمقروء",
+        notifEmpty = "لا توجد إشعارات بعد.",
+        notifCatAd = "إعلان",
+        notifCatPromo = "عرض",
+        notifCatAnnouncement = "إشعار",
+        notifCatAlert = "تنبيه",
+        walletUploadScreenshotBtn = "+ رفع لقطة شاشة التحويل (اختياري)",
+        walletUploadQrBtn = "+ رفع صورة / رمز QR (اختياري)",
+        walletProofReadyLabel = "الصورة جاهزة • سيتم إرسالها أيضاً إلى تيليجرام",
+        walletRemoveProofBtn = "إزالة"
     )
 }
 
@@ -1246,5 +1376,32 @@ object NovaPreferences {
             .edit()
             .putBoolean(KEY_AUDIO_MUTED, isMuted)
             .apply()
+    }
+
+    fun getDeliveredNotificationIds(context: Context, uid: String): Set<String> {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getStringSet("delivered_notifs_$uid", emptySet()).orEmpty().toSet()
+    }
+
+    fun markNotificationDelivered(context: Context, uid: String, notifId: String) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val cur = prefs.getStringSet("delivered_notifs_$uid", emptySet()).orEmpty().toMutableSet()
+        cur.add(notifId)
+        val trimmed = if (cur.size > 120) cur.toList().takeLast(120).toSet() else cur
+        prefs.edit().putStringSet("delivered_notifs_$uid", trimmed).apply()
+    }
+
+    fun getReadNotificationIds(context: Context, uid: String): Set<String> {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getStringSet("read_notifs_$uid", emptySet()).orEmpty().toSet()
+    }
+
+    fun markNotificationsRead(context: Context, uid: String, notifIds: Collection<String>) {
+        if (notifIds.isEmpty()) return
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val cur = prefs.getStringSet("read_notifs_$uid", emptySet()).orEmpty().toMutableSet()
+        cur.addAll(notifIds)
+        val trimmed = if (cur.size > 150) cur.toList().takeLast(150).toSet() else cur
+        prefs.edit().putStringSet("read_notifs_$uid", trimmed).apply()
     }
 }

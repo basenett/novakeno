@@ -195,6 +195,28 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["enabled", "botToken", "chatId", "notifyDeposit", "notifyWithdraw", "updatedByUid", "updatedAt"]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "In-app and push-style notifications for deposit/withdraw status updates and admin custom alerts/ads.",
+      "type": "object",
+      "properties": {
+        "targetType": { "type": "string", "enum": ["ALL", "USER"] },
+        "targetUid": { "type": "string" },
+        "targetName": { "type": "string" },
+        "category": { "type": "string", "enum": ["WALLET_STATUS", "AD", "PROMO", "ANNOUNCEMENT", "ALERT"] },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "badgeText": { "type": "string" },
+        "relatedRequestId": { "type": "string" },
+        "walletType": { "type": "string" },
+        "walletStatus": { "type": "string" },
+        "amount": { "type": "integer" },
+        "method": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["targetType", "targetUid", "targetName", "category", "title", "body", "senderUid", "createdAt"]
     }
   },
   "firestore": {
@@ -241,6 +263,10 @@
     "/integration_settings/{docId}": {
       "schema": { "$ref": "#/entities/TelegramBotConfig" },
       "description": "Telegram Bot notification configuration."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/AppNotification" },
+      "description": "User-targeted and broadcast notifications/ads."
     }
   }
 }

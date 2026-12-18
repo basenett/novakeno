@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.NovaKenoRepository
+import com.example.model.AppNotification
 import com.example.model.BalanceLog
 import com.example.model.BetType
 import com.example.model.GameConfig
@@ -174,6 +175,28 @@ class NovaKenoViewModel(
                 started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
                 initialValue = TelegramBotConfig()
             )
+
+    val userNotificationsState: StateFlow<List<AppNotification>> =
+        repository.observeUserNotifications(currentUserId)
+            .catch { error ->
+                if (error is CancellationException) throw error
+                emit(emptyList())
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = emptyList()
+            )
+
+    val adminNotificationsState: StateFlow<UiState<List<AppNotification>>> =
+        isAdmin.flatMapLatest { admin ->
+            if (admin) repository.observeAllNotifications().toUiStateFlow("Failed to load sent notifications")
+            else flowOf(UiState.Success(emptyList()))
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = UiState.Loading
+        )
 
     private val _arenaState = MutableStateFlow(ArenaUiState())
     val arenaState: StateFlow<ArenaUiState> = _arenaState.asStateFlow()
@@ -618,6 +641,7 @@ class NovaKenoViewModel(
         amount: Long,
         accountNumber: String,
         note: String,
+        proofDataUrl: String? = null,
         onResult: (Boolean, String) -> Unit
     ) {
         val profile = (userProfileState.value as? UiState.Success)?.data ?: run {
@@ -632,7 +656,8 @@ class NovaKenoViewModel(
                 methodName = methodName,
                 amount = amount,
                 accountNumber = accountNumber,
-                note = note
+                note = note,
+                proofDataUrl = proofDataUrl
             ).onSuccess {
                 onResult(true, "Deposit request (${formatIqd(amount)}) submitted!")
                 dispatchTelegramWalletNotification(
@@ -642,7 +667,8 @@ class NovaKenoViewModel(
                     userName = profile.displayName,
                     userEmail = profile.email,
                     accountNumber = accountNumber,
-                    note = note
+                    note = note,
+                    proofDataUrl = proofDataUrl
                 )
             }.onFailure { err ->
                 onResult(false, err.message ?: "Deposit request failed")
@@ -656,6 +682,7 @@ class NovaKenoViewModel(
         amount: Long,
         accountNumber: String,
         note: String,
+        proofDataUrl: String? = null,
         onResult: (Boolean, String) -> Unit
     ) {
         val profile = (userProfileState.value as? UiState.Success)?.data ?: run {
@@ -670,7 +697,8 @@ class NovaKenoViewModel(
                 methodName = methodName,
                 amount = amount,
                 accountNumber = accountNumber,
-                note = note
+                note = note,
+                proofDataUrl = proofDataUrl
             ).onSuccess {
                 onResult(true, "Withdrawal (${formatIqd(amount)}) sent! Reserved & pending approval.")
                 dispatchTelegramWalletNotification(
@@ -680,7 +708,8 @@ class NovaKenoViewModel(
                     userName = profile.displayName,
                     userEmail = profile.email,
                     accountNumber = accountNumber,
-                    note = note
+                    note = note,
+                    proofDataUrl = proofDataUrl
                 )
             }.onFailure { err ->
                 onResult(false, err.message ?: "Withdrawal failed")
@@ -695,7 +724,8 @@ class NovaKenoViewModel(
         userName: String,
         userEmail: String,
         accountNumber: String,
-        note: String
+        note: String,
+        proofDataUrl: String? = null
     ) {
         val cfg = telegramConfigState.value
         if (!cfg.enabled || cfg.botToken.isBlank() || cfg.chatId.isBlank()) return
@@ -713,6 +743,11 @@ class NovaKenoViewModel(
             note = note
         )
         viewModelScope.launch {
+            if (!proofDataUrl.isNullOrBlank()) {
+                val photoRes = TelegramNotifier.sendPhoto(cfg.botToken, cfg.chatId, msg, proofDataUrl)
+                if (photoRes.isSuccess) return@launch
+                Log.w(TAG, "Telegram sendPhoto failed, falling back to sendMessage: ${photoRes.exceptionOrNull()?.message}")
+            }
             TelegramNotifier.sendMessage(cfg.botToken, cfg.chatId, msg)
                 .onFailure { err -> Log.w(TAG, "Telegram alert failed: ${err.message}") }
         }
@@ -843,6 +878,41 @@ class NovaKenoViewModel(
         viewModelScope.launch {
             repository.adminSetUserStatus(targetUid, next)
                 .onFailure { setBanner(it.message ?: "Failed to update user status") }
+        }
+    }
+
+    fun sendCustomNotification(
+        targetType: String,
+        targetUid: String,
+        targetName: String,
+        category: String,
+        title: String,
+        body: String,
+        badgeText: String?,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        viewModelScope.launch {
+            repository.sendCustomNotification(
+                targetType = targetType,
+                targetUid = targetUid,
+                targetName = targetName,
+                category = category,
+                title = title,
+                body = body,
+                badgeText = badgeText
+            ).onSuccess {
+                onResult(true, "Notification sent successfully!")
+            }.onFailure { err ->
+                onResult(false, err.message ?: "Failed to send notification")
+            }
+        }
+    }
+
+    fun deleteNotification(notifId: String, onResult: (Boolean, String) -> Unit) {
+        viewModelScope.launch {
+            repository.deleteNotification(notifId)
+                .onSuccess { onResult(true, "Notification deleted") }
+                .onFailure { err -> onResult(false, err.message ?: "Failed to delete notification") }
         }
     }
 

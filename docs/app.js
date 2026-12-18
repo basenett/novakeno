@@ -97,6 +97,13 @@ const state = {
   adminWalletRequests: [],
   adminUsers: [],
   balanceLogs: [],
+  userNotificationsOwn: [],
+  userNotificationsAll: [],
+  notifications: [],
+  adminNotifications: [],
+  notificationsSyncedOwn: false,
+  notificationsSyncedAll: false,
+  notifToastTimer: null,
   config: {
     roundDurationSeconds: 180,
     happyHourMultiplier: 1.0,
@@ -481,7 +488,26 @@ const I18N = {
     adminTgDepLbl: 'Deposit Requests',
     adminTgWdLbl: 'Withdraw Requests',
     adminTgSaveBtn: 'Save Telegram Bot',
-    adminTgTestBtn: 'Send Test Alert'
+    adminTgTestBtn: 'Send Test Alert',
+    tileNotify: 'Notify / Ad',
+    tileNotifLogs: 'Sent Alerts',
+    subNotify: 'All or custom user',
+    subNotifLogs: 'Broadcast history',
+    adminNotifPageTitle: 'Send Notification / Ad',
+    adminNotifPageCopy: 'Broadcast an Ad, Promo, or Alert to all users or target a specific user directly inside the app and website.',
+    adminNotifTargetLbl: 'Target Audience',
+    adminNotifCatLbl: 'Type / Category',
+    adminNotifUserLbl: 'Select Custom User',
+    adminNotifBadgeLbl: 'Tag / Badge Label (Optional)',
+    adminNotifTitleLbl: 'Notification Title',
+    adminNotifBodyLbl: 'Message / Ad Content',
+    adminNotifSendBtn: 'Send Notification Now',
+    adminNotifLogsTitle: 'Sent Notifications & Status Alerts',
+    notifModalTitle: 'Notifications',
+    markAllReadBtn: 'Mark all read',
+    notifEmpty: 'No notifications yet.',
+    notifAllAudience: 'All Users',
+    notifSentSuccess: 'Notification sent successfully!'
   },
   ckb: {
     dir: 'rtl',
@@ -719,7 +745,26 @@ const I18N = {
     adminTgDepLbl: 'داواکاری پارەدانان',
     adminTgWdLbl: 'داواکاری ڕاکێشان',
     adminTgSaveBtn: 'پاشەکەوتکردنی تیلیگرام',
-    adminTgTestBtn: 'ناردنی نامەی تاقیکردنەوە'
+    adminTgTestBtn: 'ناردنی نامەی تاقیکردنەوە',
+    tileNotify: 'ئاگاداری / ڕیکلام',
+    tileNotifLogs: 'مێژووی نێردراو',
+    subNotify: 'هەموو یان کەسێک',
+    subNotifLogs: 'پەیام و ڕیکلامەکان',
+    adminNotifPageTitle: 'ناردنی ئاگاداری / ڕیکلام',
+    adminNotifPageCopy: 'ڕیکلام یان ئاگاداری بنێرە بۆ هەموو یاریزانەکان یان بەکارهێنەرێکی دیاریکراو لە ناو ئەپ و وێبسایتدا.',
+    adminNotifTargetLbl: 'ئاراستەکراو',
+    adminNotifCatLbl: 'جۆر / پۆلێن',
+    adminNotifUserLbl: 'بەکارهێنەر هەڵبژێرە',
+    adminNotifBadgeLbl: 'ناونیشانی بچووک (ئارەزوومەندانە)',
+    adminNotifTitleLbl: 'سەردێڕی ئاگاداری',
+    adminNotifBodyLbl: 'دەقی پەیام / ڕیکلام',
+    adminNotifSendBtn: 'ناردنی ئاگاداری ئێستا',
+    adminNotifLogsTitle: 'ئاگاداری و پەیامە نێردراوەکان',
+    notifModalTitle: 'ئاگادارکردنەوەکان',
+    markAllReadBtn: 'هەمووی خوێندرایەوە',
+    notifEmpty: 'هێشتا هیچ ئاگادارکردنەوەیەک نییە.',
+    notifAllAudience: 'هەموو بەکارهێنەران',
+    notifSentSuccess: 'ئاگادارکردنەوەکە بە سەرکەوتوویی نێردرا!'
   },
   kmr: {
     dir: 'rtl',
@@ -957,7 +1002,26 @@ const I18N = {
     adminTgDepLbl: 'داخوازێن پارەدانانێ',
     adminTgWdLbl: 'داخوازێن ڕاکێشانێ',
     adminTgSaveBtn: 'هەلگرتنا تیلیگرامێ',
-    adminTgTestBtn: 'هنارتنا تێستێ'
+    adminTgTestBtn: 'هنارتنا تێستێ',
+    tileNotify: 'نوتیفیکەیشن / ڕیکلام',
+    tileNotifLogs: 'مێژوویا نوتیفیکەیشن',
+    subNotify: 'هەمی یان کەسەک',
+    subNotifLogs: 'پەیام و ڕیکلامێن هنارتی',
+    adminNotifPageTitle: 'هنارتنا نوتیفیکەیشن / ڕیکلام',
+    adminNotifPageCopy: 'ڕیکلام یان ئاگاداریەکێ بهنێرە بو هەمی یوسەران یان کەسەکێ تایبەت د ناڤ ئەپێ و وێبسایتی دا.',
+    adminNotifTargetLbl: 'ئاراستەکرن',
+    adminNotifCatLbl: 'جور / پۆل',
+    adminNotifUserLbl: 'یوسەرەکی هەلبژێرە',
+    adminNotifBadgeLbl: 'تاگ / نیشان (ب دلێ تە)',
+    adminNotifTitleLbl: 'سەردێڕێ نوتیفیکەیشنێ',
+    adminNotifBodyLbl: 'ناڤەڕۆکا پەیامێ / ڕیکلامێ',
+    adminNotifSendBtn: 'نۆکە بهنێرە',
+    adminNotifLogsTitle: 'نوتیفیکەیشن و ئاگەهداریێن هنارتی',
+    notifModalTitle: 'نوتیفیکەیشن',
+    markAllReadBtn: 'هەمی خواند',
+    notifEmpty: 'هێشتا چ نوتیفیکەیشن نینن.',
+    notifAllAudience: 'هەمی یوسەر',
+    notifSentSuccess: 'نوتیفیکەیشن ب سەرکەفتی هاتە هنارتن!'
   },
   ar: {
     dir: 'rtl',
@@ -1195,7 +1259,26 @@ const I18N = {
     adminTgDepLbl: 'طلبات الإيداع',
     adminTgWdLbl: 'طلبات السحب',
     adminTgSaveBtn: 'حفظ إعدادات تيليجرام',
-    adminTgTestBtn: 'إرسال رسالة تجريبية'
+    adminTgTestBtn: 'إرسال رسالة تجريبية',
+    tileNotify: 'إشعار / إعلان',
+    tileNotifLogs: 'سجل الإشعارات',
+    subNotify: 'للجميع أو لمستخدم محدد',
+    subNotifLogs: 'الإعلانات والتنبيهات',
+    adminNotifPageTitle: 'إرسال إشعار / إعلان',
+    adminNotifPageCopy: 'أرسل إعلاناً أو عرضاً أو تنبيهاً لجميع المستخدمين أو لمستخدم محدد مباشرة داخل التطبيق والموقع.',
+    adminNotifTargetLbl: 'الجمهور المستهدف',
+    adminNotifCatLbl: 'النوع / الفئة',
+    adminNotifUserLbl: 'اختر المستخدم',
+    adminNotifBadgeLbl: 'شارة مميزة (اختياري)',
+    adminNotifTitleLbl: 'عنوان الإشعار',
+    adminNotifBodyLbl: 'نص الرسالة / الإعلان',
+    adminNotifSendBtn: 'إرسال الإشعار الآن',
+    adminNotifLogsTitle: 'الإشعارات وتنبيهات الحالة المرسلة',
+    notifModalTitle: 'الإشعارات',
+    markAllReadBtn: 'تحديد الكل كمقروء',
+    notifEmpty: 'لا توجد إشعارات بعد.',
+    notifAllAudience: 'جميع المستخدمين',
+    notifSentSuccess: 'تم إرسال الإشعار بنجاح!'
   }
 };
 
@@ -1437,6 +1520,22 @@ function applyLanguage(lang) {
   setText('admin-tg-wd-lbl', t.adminTgWdLbl);
   setText('btn-admin-save-tg', t.adminTgSaveBtn);
   setText('btn-admin-test-tg', t.adminTgTestBtn);
+  setText('tile-title-notify', t.tileNotify || 'Notify / Ad');
+  setText('tile-title-notif-logs', t.tileNotifLogs || 'Sent Alerts');
+  setText('sub-admin-notify', t.subNotify || 'All or custom user');
+  setText('sub-admin-notif-logs', t.subNotifLogs || 'Broadcast history');
+  setText('admin-notif-page-title', t.adminNotifPageTitle || 'Send Notification / Ad');
+  setText('admin-notif-page-copy', t.adminNotifPageCopy || '');
+  setText('admin-notif-target-lbl', t.adminNotifTargetLbl || 'Target Audience');
+  setText('admin-notif-cat-lbl', t.adminNotifCatLbl || 'Type / Category');
+  setText('admin-notif-user-lbl', t.adminNotifUserLbl || 'Select Custom User');
+  setText('admin-notif-badge-lbl', t.adminNotifBadgeLbl || 'Tag / Badge Label (Optional)');
+  setText('admin-notif-title-lbl', t.adminNotifTitleLbl || 'Notification Title');
+  setText('admin-notif-body-lbl', t.adminNotifBodyLbl || 'Message / Ad Content');
+  setText('btn-admin-send-notif', t.adminNotifSendBtn || 'Send Notification Now');
+  setText('admin-notif-logs-title', t.adminNotifLogsTitle || 'Sent Notifications & Status Alerts');
+  setText('notif-modal-title', t.notifModalTitle || 'Notifications');
+  setText('btn-mark-all-notifs-read', t.markAllReadBtn || 'Mark all read');
 
   document.querySelectorAll('.ios-lang-option, .dash-lang-chip').forEach((opt) => {
     opt.classList.toggle('active', opt.dataset.lang === currentLang);
@@ -1452,6 +1551,8 @@ function applyLanguage(lang) {
     renderAdminPaymentMethods();
     renderAdminUsers();
     renderAdminBalancePage();
+    renderUserNotificationsUi();
+    renderAdminNotificationsList();
   }
 }
 
@@ -1726,6 +1827,17 @@ onAuthStateChanged(auth, async (user) => {
   state.queueBalls = [];
   state.revealedBalls = [];
   state.lastPopBall = null;
+  state.userNotificationsOwn = [];
+  state.userNotificationsAll = [];
+  state.notifications = [];
+  state.adminNotifications = [];
+  state.notificationsSyncedOwn = false;
+  state.notificationsSyncedAll = false;
+  if (state.notifToastTimer) {
+    clearTimeout(state.notifToastTimer);
+    state.notifToastTimer = null;
+  }
+  document.getElementById('app-live-notif-toast')?.classList.add('hidden');
 
   const isFreshSignIn = authInitializedForAd && Boolean(user) && user.uid !== prevAuthUidForAd;
   authInitializedForAd = true;
@@ -1883,6 +1995,7 @@ function attachAdminListeners() {
       renderAdminHubBadges();
       renderAdminUsers();
       renderAdminBalancePage();
+      renderAdminNotificationUserSelect();
     }, () => {})
   );
 
@@ -1898,6 +2011,14 @@ function attachAdminListeners() {
     onSnapshot(query(collection(db, 'balance_logs'), orderBy('createdAt', 'desc'), limit(40)), (snap) => {
       state.balanceLogs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
       renderAdminBalanceLogs();
+    }, () => {})
+  );
+
+  state.adminUnsubs.push(
+    onSnapshot(query(collection(db, 'notifications'), orderBy('createdAt', 'desc'), limit(50)), (snap) => {
+      state.adminNotifications = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      renderAdminHubBadges();
+      renderAdminNotificationsList();
     }, () => {})
   );
 }
@@ -2020,6 +2141,32 @@ function attachListeners(user) {
         renderAll();
       }
     })
+  );
+
+  // Notifications targeted to current user + global ALL broadcasts (no composite index needed)
+  state.unsubs.push(
+    onSnapshot(
+      query(collection(db, 'notifications'), where('targetUid', '==', user.uid), limit(30)),
+      (snap) => {
+        state.userNotificationsOwn = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        const wasSynced = state.notificationsSyncedOwn;
+        state.notificationsSyncedOwn = true;
+        mergeAndNotifyUserAlerts(wasSynced);
+      },
+      () => {}
+    )
+  );
+  state.unsubs.push(
+    onSnapshot(
+      query(collection(db, 'notifications'), where('targetType', '==', 'ALL'), limit(30)),
+      (snap) => {
+        state.userNotificationsAll = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        const wasSynced = state.notificationsSyncedAll;
+        state.notificationsSyncedAll = true;
+        mergeAndNotifyUserAlerts(wasSynced);
+      },
+      () => {}
+    )
   );
 
   if (state.isAdmin) attachAdminListeners();
@@ -2519,6 +2666,19 @@ function renderPaymentMethodSelectors() {
 }
 
 // --- TELEGRAM BOT ALERT DISPATCHER ---
+function dataUrlToBlob(dataUrl) {
+  const raw = String(dataUrl || '');
+  const match = raw.match(/^data:([^;]+);base64,(.+)$/);
+  if (!match) return null;
+  const mime = match[1] || 'image/jpeg';
+  const binStr = atob(match[2]);
+  const bytes = new Uint8Array(binStr.length);
+  for (let i = 0; i < binStr.length; i++) {
+    bytes[i] = binStr.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mime });
+}
+
 async function sendTelegramMessageDirect(botToken, chatId, text) {
   const token = String(botToken || '').trim();
   const chat = String(chatId || '').trim();
@@ -2535,6 +2695,32 @@ async function sendTelegramMessageDirect(botToken, chatId, text) {
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok || data.ok === false) {
     throw new Error(data.description || `Telegram HTTP ${resp.status}`);
+  }
+  return data;
+}
+
+async function sendTelegramPhotoDirect(botToken, chatId, caption, imageDataUrl) {
+  const token = String(botToken || '').trim();
+  const chat = String(chatId || '').trim();
+  if (!token || !chat) throw new Error('Bot Token and Chat ID are required.');
+  const blob = dataUrlToBlob(imageDataUrl);
+  if (!blob) {
+    return sendTelegramMessageDirect(token, chat, caption);
+  }
+  const safeCaption = String(caption || '').slice(0, 1020);
+  const form = new FormData();
+  form.append('chat_id', chat);
+  form.append('caption', safeCaption);
+  const ext = blob.type.includes('png') ? 'png' : 'jpg';
+  form.append('photo', blob, `novakeno-proof.${ext}`);
+
+  const resp = await fetch(`https://api.telegram.org/bot${encodeURIComponent(token)}/sendPhoto`, {
+    method: 'POST',
+    body: form
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok || data.ok === false) {
+    throw new Error(data.description || `Telegram Photo HTTP ${resp.status}`);
   }
   return data;
 }
@@ -2560,9 +2746,18 @@ async function dispatchTelegramWalletAlert(reqInfo) {
     reqInfo.note ? `Note: ${reqInfo.note}` : '',
     `Time: ${new Date().toLocaleString()}`
   ].filter(Boolean);
+  const textPayload = lines.join('\n');
 
   try {
-    await sendTelegramMessageDirect(cfg.botToken, cfg.chatId, lines.join('\n'));
+    if (reqInfo.imageDataUrl && String(reqInfo.imageDataUrl).startsWith('data:image/')) {
+      try {
+        await sendTelegramPhotoDirect(cfg.botToken, cfg.chatId, textPayload, reqInfo.imageDataUrl);
+        return;
+      } catch (photoErr) {
+        console.warn('Telegram sendPhoto failed, falling back to sendMessage:', photoErr?.message || photoErr);
+      }
+    }
+    await sendTelegramMessageDirect(cfg.botToken, cfg.chatId, textPayload);
   } catch (err) {
     console.warn('Telegram alert delivery failed:', err?.message || err);
   }
@@ -2612,6 +2807,7 @@ async function submitDepositRequest() {
     const reqRef = doc(collection(db, 'wallet_requests'));
     const safeSender = senderName || (state.profile.displayName || 'Nova Player').slice(0, 80);
     const safeSent = Math.max(0, Math.min(MAX_WALLET_IQD, amountSent || amt));
+    const shotDataUrl = state.depositScreenshotDataUrl || '';
     await setDoc(reqRef, {
       userId: state.user.uid,
       userName: (state.profile.displayName || 'Nova Player').slice(0, 60),
@@ -2624,7 +2820,7 @@ async function submitDepositRequest() {
       transferReference: null,
       senderAccountName: safeSender,
       accountNumber: account,
-      screenshotDataUrl: state.depositScreenshotDataUrl,
+      screenshotDataUrl: shotDataUrl,
       note: '',
       adminNote: null,
       processedByUid: null,
@@ -2640,7 +2836,8 @@ async function submitDepositRequest() {
       userName: state.profile.displayName || 'Nova Player',
       userEmail: state.profile.email || state.user.email || '',
       senderAccountName: safeSender,
-      accountNumber: account
+      accountNumber: account,
+      imageDataUrl: shotDataUrl
     });
     const senderNameEl = document.getElementById('deposit-sender-name-input');
     if (senderNameEl) senderNameEl.value = '';
@@ -2703,6 +2900,7 @@ async function submitWithdrawRequest() {
 
   if (btn) btn.disabled = true;
   try {
+    const wdQrDataUrl = state.withdrawQrDataUrl || '';
     await runTransaction(db, async (tx) => {
       const uRef = doc(db, 'users', state.user.uid);
       const uSnap = await tx.get(uRef);
@@ -2726,7 +2924,7 @@ async function submitWithdrawRequest() {
         amount: amt,
         accountHolderName: holder,
         accountNumber: account,
-        userQrDataUrl: state.withdrawQrDataUrl || null,
+        userQrDataUrl: wdQrDataUrl || null,
         note,
         adminNote: null,
         processedByUid: null,
@@ -2743,7 +2941,8 @@ async function submitWithdrawRequest() {
       userEmail: state.profile.email || state.user.email || '',
       accountHolderName: holder,
       accountNumber: account,
-      note
+      note,
+      imageDataUrl: wdQrDataUrl
     });
     document.getElementById('withdraw-holder-input').value = '';
     document.getElementById('withdraw-account-input').value = '';
@@ -2765,7 +2964,7 @@ async function resolveAdminWalletRequest(reqId, nextStatus, adminNoteRaw = '') {
   const tr = I18N[currentLang] || I18N.en;
   const adminNote = String(adminNoteRaw || '').trim().slice(0, 240);
   try {
-    await runTransaction(db, async (tx) => {
+    const resolvedMeta = await runTransaction(db, async (tx) => {
       // ALL READS FIRST
       const rRef = doc(db, 'wallet_requests', reqId);
       const rSnap = await tx.get(rRef);
@@ -2815,7 +3014,53 @@ async function resolveAdminWalletRequest(reqId, nextStatus, adminNoteRaw = '') {
         processedByUid: state.user.uid,
         updatedAt: serverTimestamp()
       });
+
+      return {
+        userId: String(rData.userId || ''),
+        userName: String(uSnap.data()?.displayName || rData.userName || 'Player'),
+        type: String(rData.type || 'DEPOSIT'),
+        method: String(rData.method || ''),
+        amount: Math.round(Number(rData.amount || 0))
+      };
     });
+
+    // Notify player in Firestore (/notifications) so both Android app & Web receive real-time push alert
+    if (resolvedMeta?.userId) {
+      try {
+        const isDeposit = resolvedMeta.type === 'DEPOSIT';
+        const isApproved = nextStatus === 'APPROVED';
+        const nTitle = isDeposit
+          ? (isApproved ? 'Deposit Approved' : 'Deposit Rejected')
+          : (isApproved ? 'Withdrawal Approved' : 'Withdrawal Rejected');
+        let nBody = isDeposit
+          ? (isApproved
+            ? `Your deposit of ${formatIqd(resolvedMeta.amount)} (${resolvedMeta.method}) has been approved and added to your balance.`
+            : `Your deposit of ${formatIqd(resolvedMeta.amount)} (${resolvedMeta.method}) was rejected.`)
+          : (isApproved
+            ? `Your withdrawal of ${formatIqd(resolvedMeta.amount)} (${resolvedMeta.method}) has been approved and processed.`
+            : `Your withdrawal of ${formatIqd(resolvedMeta.amount)} (${resolvedMeta.method}) was rejected and refunded to your balance.`);
+        if (adminNote) {
+          nBody = `${nBody} Note: ${adminNote}`;
+        }
+        await setDoc(doc(collection(db, 'notifications')), {
+          targetType: 'USER',
+          targetUid: resolvedMeta.userId.slice(0, 128),
+          targetName: resolvedMeta.userName.slice(0, 80) || 'Player',
+          category: 'WALLET_STATUS',
+          title: nTitle.slice(0, 100),
+          body: nBody.slice(0, 500),
+          badgeText: nextStatus.slice(0, 32),
+          relatedRequestId: String(reqId).slice(0, 128),
+          walletType: resolvedMeta.type === 'WITHDRAW' ? 'WITHDRAW' : 'DEPOSIT',
+          walletStatus: isApproved ? 'APPROVED' : 'REJECTED',
+          amount: Math.max(0, resolvedMeta.amount),
+          method: resolvedMeta.method.slice(0, 60),
+          senderUid: state.user.uid,
+          createdAt: serverTimestamp()
+        });
+      } catch (_) {}
+    }
+
     setBanner(tr.msgWalletResolved(statusLabel(nextStatus, tr)));
   } catch (err) {
     setBanner(err?.message || 'Failed to resolve request');
@@ -3646,7 +3891,7 @@ function renderDashboard() {
 }
 
 function switchAdminPage(page = 'hub') {
-  const valid = ['hub', 'deposit', 'withdraw', 'payments', 'users', 'balance', 'game', 'promos', 'telegram'];
+  const valid = ['hub', 'deposit', 'withdraw', 'payments', 'users', 'balance', 'game', 'promos', 'telegram', 'notify', 'notif-logs'];
   state.adminPage = valid.includes(page) ? page : 'hub';
   const hubEl = document.getElementById('admin-hub-grid');
   const backBtn = document.getElementById('btn-admin-back-hub');
@@ -3666,6 +3911,10 @@ function switchAdminPage(page = 'hub') {
     renderAdminTelegramForm();
   } else if (state.adminPage === 'balance') {
     renderAdminBalancePage();
+  } else if (state.adminPage === 'notify') {
+    renderAdminNotificationUserSelect();
+  } else if (state.adminPage === 'notif-logs') {
+    renderAdminNotificationsList();
   }
 }
 
@@ -3717,6 +3966,12 @@ function renderAdminHubBadges() {
     tgBadge.textContent = on ? 'ON' : 'OFF';
     tgBadge.classList.toggle('status-on', on);
     tgBadge.classList.toggle('status-off', !on);
+  }
+
+  const nBadge = document.getElementById('badge-admin-notif-logs');
+  if (nBadge) {
+    nBadge.textContent = String(state.adminNotifications.length);
+    nBadge.classList.toggle('hidden', state.adminNotifications.length === 0);
   }
 }
 
@@ -4030,6 +4285,267 @@ async function testAdminTelegramBot() {
   }
 }
 
+// --- IN-APP NOTIFICATIONS & ADMIN CUSTOM BROADCAST / ADS ---
+function getNotifStorageKey(prefix) {
+  const uid = state.user?.uid || 'anon';
+  return `novakeno_${prefix}_${uid}`;
+}
+
+function getIdSetFromStorage(prefix) {
+  try {
+    const raw = localStorage.getItem(getNotifStorageKey(prefix));
+    const arr = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(arr) ? arr : []);
+  } catch (_) {
+    return new Set();
+  }
+}
+
+function saveIdSetToStorage(prefix, set) {
+  try {
+    const arr = Array.from(set).slice(-120);
+    localStorage.setItem(getNotifStorageKey(prefix), JSON.stringify(arr));
+  } catch (_) {}
+}
+
+function showLiveNotifToast(notif) {
+  const toast = document.getElementById('app-live-notif-toast');
+  if (!toast || !notif) return;
+  const tagEl = document.getElementById('live-notif-tag');
+  const titleEl = document.getElementById('live-notif-title');
+  const bodyEl = document.getElementById('live-notif-body');
+  if (tagEl) tagEl.textContent = notif.badgeText || notif.category || 'ALERT';
+  if (titleEl) titleEl.textContent = notif.title || 'Notification';
+  if (bodyEl) bodyEl.textContent = notif.body || '';
+  toast.classList.remove('hidden');
+  if (state.notifToastTimer) clearTimeout(state.notifToastTimer);
+  state.notifToastTimer = setTimeout(() => {
+    toast.classList.add('hidden');
+  }, 6500);
+}
+
+function mergeAndNotifyUserAlerts(canTriggerPopup = false) {
+  const map = new Map();
+  [...(state.userNotificationsOwn || []), ...(state.userNotificationsAll || [])].forEach((n) => {
+    if (n && n.id) map.set(n.id, n);
+  });
+  const merged = Array.from(map.values()).sort(
+    (a, b) => (b.createdAt?.toMillis?.() || Date.now()) - (a.createdAt?.toMillis?.() || Date.now())
+  );
+  state.notifications = merged;
+
+  const known = getIdSetFromStorage('known_notifs');
+  const read = getIdSetFromStorage('read_notifs');
+
+  if (!canTriggerPopup && known.size === 0 && merged.length) {
+    // First ever load on this browser: show toast only for unread alerts created in last 10 minutes
+    const nowMs = Date.now();
+    const freshUnread = merged.find((n) => {
+      const ms = n.createdAt?.toMillis?.() || 0;
+      return !read.has(n.id) && ms > 0 && nowMs - ms < 10 * 60 * 1000;
+    });
+    merged.forEach((n) => known.add(n.id));
+    saveIdSetToStorage('known_notifs', known);
+    if (freshUnread) showLiveNotifToast(freshUnread);
+  } else {
+    const newOnes = merged.filter((n) => !known.has(n.id));
+    if (newOnes.length) {
+      newOnes.forEach((n) => known.add(n.id));
+      saveIdSetToStorage('known_notifs', known);
+      if (canTriggerPopup) {
+        const top = newOnes[0];
+        showLiveNotifToast(top);
+        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+          try {
+            new Notification(top.title || 'NovaKeno', { body: top.body || '', icon: './assets/app_icon_192.png' });
+          } catch (_) {}
+        }
+      }
+    }
+  }
+
+  renderUserNotificationsUi();
+}
+
+function renderUserNotificationsUi() {
+  const tr = I18N[currentLang] || I18N.en;
+  const read = getIdSetFromStorage('read_notifs');
+  const list = state.notifications || [];
+  const unreadCount = list.filter((n) => !read.has(n.id)).length;
+
+  const badge = document.getElementById('nav-notif-badge');
+  if (badge) {
+    badge.textContent = unreadCount > 99 ? '99+' : String(unreadCount);
+    badge.classList.toggle('hidden', unreadCount === 0);
+  }
+
+  const listEl = document.getElementById('user-notifications-list');
+  if (!listEl) return;
+  if (!list.length) {
+    listEl.innerHTML = `<p class="panel-copy" style="margin:8px 0;">${escapeHtml(tr.notifEmpty || 'No notifications yet.')}</p>`;
+    return;
+  }
+
+  listEl.innerHTML = list.map((n) => {
+    const isUnread = !read.has(n.id);
+    const dt = formatDateTime(n.createdAt);
+    const tag = n.badgeText || n.category || 'ALERT';
+    const stClass = n.walletStatus === 'APPROVED'
+      ? 'approved'
+      : (n.walletStatus === 'REJECTED' || n.category === 'ALERT' ? 'rejected' : 'active');
+    return `
+      <div class="ledger-card notif-item-card ${isUnread ? 'unread' : ''}" data-notif-read="${escapeHtml(n.id)}">
+        <div class="card-header-row">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span class="status-pill ${stClass}">${escapeHtml(tag)}</span>
+            <strong>${escapeHtml(n.title || 'Notification')}</strong>
+          </div>
+          ${dt ? `<span class="muted-small">${escapeHtml(dt)}</span>` : ''}
+        </div>
+        <div style="margin-top:6px;font-size:13px;line-height:1.45;">${escapeHtml(n.body || '')}</div>
+      </div>
+    `;
+  }).join('');
+
+  listEl.querySelectorAll('[data-notif-read]').forEach((card) => {
+    card.addEventListener('click', () => {
+      const id = card.dataset.notifRead;
+      if (!id) return;
+      const rSet = getIdSetFromStorage('read_notifs');
+      rSet.add(id);
+      saveIdSetToStorage('read_notifs', rSet);
+      renderUserNotificationsUi();
+    });
+  });
+}
+
+function renderAdminNotificationUserSelect() {
+  const sel = document.getElementById('admin-notif-user-select');
+  if (!sel) return;
+  const prev = sel.value;
+  const sorted = [...(state.adminUsers || [])].sort((a, b) =>
+    String(a.displayName || '').localeCompare(String(b.displayName || ''))
+  );
+  if (!sorted.length) {
+    sel.innerHTML = '<option value="">No users loaded</option>';
+    return;
+  }
+  sel.innerHTML = sorted.map((u) => {
+    const label = `${u.displayName || 'Player'}${u.username ? ` (@${u.username})` : ''}${u.email ? ` • ${u.email}` : ''}`;
+    return `<option value="${escapeHtml(u.userId)}">${escapeHtml(label)}</option>`;
+  }).join('');
+  if (prev && sorted.some((u) => u.userId === prev)) sel.value = prev;
+}
+
+function renderAdminNotificationsList() {
+  const tr = I18N[currentLang] || I18N.en;
+  const listEl = document.getElementById('admin-notif-logs-list');
+  if (!listEl) return;
+  const list = state.adminNotifications || [];
+  if (!list.length) {
+    listEl.innerHTML = `<p class="panel-copy" style="margin:0;">${escapeHtml(tr.notifEmpty || 'No notifications sent yet.')}</p>`;
+    return;
+  }
+  listEl.innerHTML = list.map((n) => {
+    const dt = formatDateTime(n.createdAt);
+    const audience = n.targetType === 'ALL'
+      ? (tr.notifAllAudience || 'All Users')
+      : `${n.targetName || 'User'} (${String(n.targetUid || '').slice(0, 8)}…)`;
+    return `
+      <div class="ledger-card">
+        <div class="card-header-row">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span class="status-pill ${n.targetType === 'ALL' ? 'admin' : 'player'}">${escapeHtml(n.badgeText || n.category || 'ALERT')}</span>
+            <strong>${escapeHtml(n.title || '')}</strong>
+          </div>
+          <button type="button" class="mini-action-btn coral" data-del-notif="${escapeHtml(n.id)}">Delete</button>
+        </div>
+        <div style="margin-top:5px;font-size:13px;">${escapeHtml(n.body || '')}</div>
+        <div class="muted-small" style="margin-top:5px;">
+          To: ${escapeHtml(audience)}${dt ? ` • ${escapeHtml(dt)}` : ''}
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  listEl.querySelectorAll('[data-del-notif]').forEach((btn) => {
+    btn.addEventListener('click', () => deleteAdminNotification(btn.dataset.delNotif));
+  });
+}
+
+async function sendAdminCustomNotification() {
+  if (!state.isAdmin || !state.user) return;
+  const tr = I18N[currentLang] || I18N.en;
+  const fb = document.getElementById('admin-notif-feedback');
+  const showFb = (msg, ok) => {
+    if (!fb) return;
+    fb.textContent = msg;
+    fb.style.color = ok ? '#30d158' : '#ff453a';
+    fb.classList.remove('hidden');
+  };
+
+  const targetType = document.getElementById('admin-notif-target')?.value === 'USER' ? 'USER' : 'ALL';
+  const category = String(document.getElementById('admin-notif-category')?.value || 'AD');
+  const allowedCats = ['AD', 'PROMO', 'ANNOUNCEMENT', 'ALERT'];
+  const safeCat = allowedCats.includes(category) ? category : 'AD';
+  const badgeText = (document.getElementById('admin-notif-badge')?.value || '').trim().slice(0, 32);
+  const title = (document.getElementById('admin-notif-title')?.value || '').trim().slice(0, 100);
+  const body = (document.getElementById('admin-notif-body')?.value || '').trim().slice(0, 500);
+
+  let targetUid = '';
+  let targetName = 'All Users';
+  if (targetType === 'USER') {
+    targetUid = String(document.getElementById('admin-notif-user-select')?.value || '').trim().slice(0, 128);
+    if (!targetUid) {
+      showFb('Select a target user first.', false);
+      return;
+    }
+    const found = (state.adminUsers || []).find((u) => u.userId === targetUid);
+    targetName = String(found?.displayName || found?.email || 'Player').slice(0, 80);
+  }
+
+  if (!title || !body) {
+    showFb('Enter both notification title and message.', false);
+    return;
+  }
+
+  const btn = document.getElementById('btn-admin-send-notif');
+  if (btn) btn.disabled = true;
+  try {
+    await setDoc(doc(collection(db, 'notifications')), {
+      targetType,
+      targetUid,
+      targetName,
+      category: safeCat,
+      title,
+      body,
+      badgeText: badgeText || safeCat,
+      senderUid: state.user.uid,
+      createdAt: serverTimestamp()
+    });
+    const titleInp = document.getElementById('admin-notif-title');
+    const bodyInp = document.getElementById('admin-notif-body');
+    const badgeInp = document.getElementById('admin-notif-badge');
+    if (titleInp) titleInp.value = '';
+    if (bodyInp) bodyInp.value = '';
+    if (badgeInp) badgeInp.value = '';
+    showFb(tr.notifSentSuccess || 'Notification sent successfully!', true);
+  } catch (err) {
+    showFb(err?.message || 'Failed to send notification', false);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function deleteAdminNotification(id) {
+  if (!state.isAdmin || !id) return;
+  try {
+    await deleteDoc(doc(db, 'notifications', id));
+  } catch (err) {
+    setBanner(err?.message || 'Failed to delete notification');
+  }
+}
+
 function switchDashboardPage(page) {
   state.dashPage = page;
   ['overview', 'deposit', 'withdraw'].forEach((p) => {
@@ -4158,6 +4674,35 @@ document.getElementById('btn-admin-create-user')?.addEventListener('click', crea
 document.getElementById('btn-admin-reset-all-balances')?.addEventListener('click', resetAllUsersBalanceToZero);
 document.getElementById('btn-admin-save-tg')?.addEventListener('click', saveAdminTelegramSettings);
 document.getElementById('btn-admin-test-tg')?.addEventListener('click', testAdminTelegramBot);
+document.getElementById('admin-notif-target')?.addEventListener('change', (e) => {
+  const isUser = e.target.value === 'USER';
+  document.getElementById('admin-notif-user-wrap')?.classList.toggle('hidden', !isUser);
+  if (isUser) renderAdminNotificationUserSelect();
+});
+document.getElementById('btn-admin-send-notif')?.addEventListener('click', sendAdminCustomNotification);
+
+document.getElementById('btn-open-notifications')?.addEventListener('click', () => {
+  if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+    Notification.requestPermission().catch(() => {});
+  }
+  renderUserNotificationsUi();
+  document.getElementById('notifications-modal')?.classList.remove('hidden');
+});
+document.getElementById('btn-close-notifs')?.addEventListener('click', () => {
+  document.getElementById('notifications-modal')?.classList.add('hidden');
+});
+document.getElementById('notifications-modal')?.addEventListener('click', (e) => {
+  if (e.target.id === 'notifications-modal') e.target.classList.add('hidden');
+});
+document.getElementById('btn-mark-all-notifs-read')?.addEventListener('click', () => {
+  const read = getIdSetFromStorage('read_notifs');
+  (state.notifications || []).forEach((n) => read.add(n.id));
+  saveIdSetToStorage('read_notifs', read);
+  renderUserNotificationsUi();
+});
+document.getElementById('btn-dismiss-live-notif')?.addEventListener('click', () => {
+  document.getElementById('app-live-notif-toast')?.classList.add('hidden');
+});
 
 document.getElementById('btn-close-admin-bal')?.addEventListener('click', () => {
   document.getElementById('admin-balance-modal')?.classList.add('hidden');

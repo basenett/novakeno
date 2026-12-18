@@ -17,6 +17,7 @@
     <string name="nav_arena">Live Keno</string>
     <string name="nav_dashboard">Dashboard</string>
     <string name="nav_admin">Admin Pro</string>
+    <string name="nav_alerts">Alerts</string>
     <string name="keno_quick_pick">Quick Pick</string>
     <string name="keno_clear_board">Clear</string>
     <string name="keno_place_bet_draw">Play Live Round</string>

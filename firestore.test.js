@@ -496,3 +496,52 @@ test("Integration settings: admin configures Telegram bot and signed-in players 
   await assertSucceeds(aliceDb.collection("integration_settings").doc("telegram").get());
 });
 
+test("App notifications: admins broadcast/target users; users only read ALL or own notifications", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const now = new Date(Date.now() - 1000);
+
+  const userNotif = {
+    targetType: "USER",
+    targetUid: ALICE_UID,
+    targetName: "Alice Nova",
+    category: "WALLET_STATUS",
+    title: "Deposit Approved",
+    body: "Your deposit of 10,000 IQD via FIB was approved.",
+    walletType: "DEPOSIT",
+    walletStatus: "APPROVED",
+    amount: 10000,
+    method: "FIB",
+    senderUid: ADMIN_UID,
+    createdAt: now,
+  };
+
+  const broadcastAd = {
+    targetType: "ALL",
+    targetUid: "",
+    targetName: "All Users",
+    category: "AD",
+    title: "Weekend 1.15x Boost!",
+    body: "Play live Keno rounds tonight with 1.15x boosted payouts.",
+    badgeText: "LIVE AD",
+    senderUid: ADMIN_UID,
+    createdAt: now,
+  };
+
+  await assertFails(aliceDb.collection("notifications").doc("n1").set({ ...userNotif, senderUid: ALICE_UID }));
+  await assertSucceeds(adminDb.collection("notifications").doc("n1").set(userNotif));
+  await assertSucceeds(adminDb.collection("notifications").doc("n2").set(broadcastAd));
+
+  await assertSucceeds(aliceDb.collection("notifications").doc("n1").get());
+  await assertSucceeds(aliceDb.collection("notifications").doc("n2").get());
+  await assertFails(bobDb.collection("notifications").doc("n1").get());
+  await assertSucceeds(bobDb.collection("notifications").doc("n2").get());
+  await assertSucceeds(aliceDb.collection("notifications").where("targetUid", "==", ALICE_UID).get());
+  await assertSucceeds(bobDb.collection("notifications").where("targetType", "==", "ALL").get());
+});
+
+
