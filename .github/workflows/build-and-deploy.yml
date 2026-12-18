@@ -65,17 +65,33 @@ jobs:
           gradle-home-cache-cleanup: true
 
       - name: Build Android app-debug.apk
+        env:
+          GRADLE_OPTS: "-Xmx3g -XX:MaxMetaspaceSize=768m -Djava.awt.headless=true -Dfile.encoding=UTF-8"
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleDebug \
+          set -o pipefail
+          if ! ./gradlew :app:assembleDebug \
+            --no-daemon \
             --no-configuration-cache \
             --no-build-cache \
             --max-workers=2 \
-            --stacktrace \
             --console=plain \
-            -Dkotlin.compiler.execution.strategy=daemon \
-            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
-          ./gradlew --stop || true
+            -Dkotlin.compiler.execution.strategy=in-process 2>&1 | tee /tmp/gradle-build.log; then
+            echo "::warning::First Gradle build failed; clearing transform locks and retrying cleanly..."
+            rm -rf ~/.gradle/caches/modules-2/files-2.1/com.android* ~/.gradle/caches/*/transforms* ~/.gradle/daemon || true
+            if ! ./gradlew :app:assembleDebug \
+              --no-daemon \
+              --no-configuration-cache \
+              --no-build-cache \
+              --max-workers=2 \
+              --console=plain \
+              --stacktrace \
+              -Dkotlin.compiler.execution.strategy=in-process 2>&1 | tee /tmp/gradle-retry.log; then
+              echo "=== ROOT FAILURE SUMMARY ==="
+              grep -n -C 8 -E "FAILURE:|Execution failed for task|Caused by:|e: |FATAL|OutOfMemoryError" /tmp/gradle-retry.log | head -n 80 || true
+              exit 1
+            fi
+          fi
           ls -lh app/build/outputs/apk/debug/app-debug.apk
 
       - name: Upload app-debug.apk Artifact

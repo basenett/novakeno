@@ -1094,9 +1094,25 @@ let currentTheme = (() => {
   }
 })();
 
+function updateChromeThemeState() {
+  const isLight = currentTheme === 'light';
+  const onAuth = !state.user;
+  document.documentElement.classList.toggle('light-mode', isLight);
+  document.body.classList.toggle('light-mode', isLight);
+  document.documentElement.classList.toggle('auth-active', onAuth);
+  document.body.classList.toggle('auth-active', onAuth);
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) {
+    metaTheme.setAttribute(
+      'content',
+      isLight ? (onAuth ? '#EEF3FF' : '#F5F5F7') : (onAuth ? '#0B1026' : '#090A0D')
+    );
+  }
+}
+
 function applyTheme(theme) {
   currentTheme = theme === 'light' ? 'light' : 'dark';
-  document.body.classList.toggle('light-mode', currentTheme === 'light');
+  updateChromeThemeState();
   try { localStorage.setItem('novakeno_theme', currentTheme); } catch (_) {}
 
   const t = I18N[currentLang] || I18N.en;
@@ -1571,11 +1587,13 @@ onAuthStateChanged(auth, async (user) => {
     syncAudioState();
     authView.classList.remove('hidden');
     shellView.classList.add('hidden');
+    updateChromeThemeState();
     return;
   }
 
   authView.classList.add('hidden');
   shellView.classList.remove('hidden');
+  updateChromeThemeState();
   syncAudioState();
   updateAudioToggleUi();
   if (isFreshSignIn) {
@@ -3030,13 +3048,13 @@ function renderStudioAndActiveSets() {
   panel.classList.remove('hidden');
   const totalActiveStake = active.reduce((s, t) => s + Number(t.stake || 0), 0);
   const isExpanded = Boolean(state.isDrawing || state.activeSetsExpanded);
-  const titleEl = document.getElementById('active-sets-title');
+  const activeSetsTitleEl = document.getElementById('active-sets-title');
   const metaEl = document.getElementById('active-sets-meta');
   const toggleBtn = document.getElementById('btn-toggle-active-sets');
   const listEl = document.getElementById('active-sets-list');
 
-  if (titleEl) {
-    titleEl.textContent = state.isDrawing
+  if (activeSetsTitleEl) {
+    activeSetsTitleEl.textContent = state.isDrawing
       ? tr.activeSetsTitle(active.length)
       : (tr.activeSetsCompactTitle ? tr.activeSetsCompactTitle(active.length) : tr.activeSetsTitle(active.length));
   }
