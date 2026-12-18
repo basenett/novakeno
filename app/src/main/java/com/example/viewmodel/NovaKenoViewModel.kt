@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.NovaKenoRepository
+import com.example.model.BalanceLog
 import com.example.model.BetType
 import com.example.model.GameConfig
 import com.example.model.KenoPayoutEngine
@@ -13,10 +14,13 @@ import com.example.model.LiveTicketLuck
 import com.example.model.PaymentMethod
 import com.example.model.PromoCode
 import com.example.model.StagedTicketDraft
+import com.example.model.TelegramBotConfig
 import com.example.model.UiState
 import com.example.model.UserProfile
 import com.example.model.WalletRequest
 import com.example.model.formatIqd
+import com.example.network.TelegramNotifier
+import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FirebaseFirestoreException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArraySet
@@ -148,6 +152,28 @@ class NovaKenoViewModel(
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
             initialValue = UiState.Loading
         )
+
+    val adminBalanceLogsState: StateFlow<UiState<List<BalanceLog>>> =
+        isAdmin.flatMapLatest { admin ->
+            if (admin) repository.observeBalanceLogs().toUiStateFlow("Failed to load balance logs")
+            else flowOf(UiState.Success(emptyList()))
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = UiState.Loading
+        )
+
+    val telegramConfigState: StateFlow<TelegramBotConfig> =
+        repository.observeTelegramConfig()
+            .catch { error ->
+                if (error is CancellationException) throw error
+                emit(TelegramBotConfig())
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = TelegramBotConfig()
+            )
 
     private val _arenaState = MutableStateFlow(ArenaUiState())
     val arenaState: StateFlow<ArenaUiState> = _arenaState.asStateFlow()
@@ -609,6 +635,15 @@ class NovaKenoViewModel(
                 note = note
             ).onSuccess {
                 onResult(true, "Deposit request (${formatIqd(amount)}) submitted!")
+                dispatchTelegramWalletNotification(
+                    type = "DEPOSIT",
+                    amount = amount,
+                    method = methodName,
+                    userName = profile.displayName,
+                    userEmail = profile.email,
+                    accountNumber = accountNumber,
+                    note = note
+                )
             }.onFailure { err ->
                 onResult(false, err.message ?: "Deposit request failed")
             }
@@ -638,17 +673,126 @@ class NovaKenoViewModel(
                 note = note
             ).onSuccess {
                 onResult(true, "Withdrawal (${formatIqd(amount)}) sent! Reserved & pending approval.")
+                dispatchTelegramWalletNotification(
+                    type = "WITHDRAW",
+                    amount = amount,
+                    method = methodName,
+                    userName = profile.displayName,
+                    userEmail = profile.email,
+                    accountNumber = accountNumber,
+                    note = note
+                )
             }.onFailure { err ->
                 onResult(false, err.message ?: "Withdrawal failed")
             }
         }
     }
 
-    fun resolveWalletRequest(requestId: String, nextStatus: String, onResult: (Boolean, String) -> Unit) {
+    private fun dispatchTelegramWalletNotification(
+        type: String,
+        amount: Long,
+        method: String,
+        userName: String,
+        userEmail: String,
+        accountNumber: String,
+        note: String
+    ) {
+        val cfg = telegramConfigState.value
+        if (!cfg.enabled || cfg.botToken.isBlank() || cfg.chatId.isBlank()) return
+        val isDeposit = type.equals("DEPOSIT", ignoreCase = true)
+        if (isDeposit && !cfg.notifyDeposit) return
+        if (!isDeposit && !cfg.notifyWithdraw) return
+
+        val msg = TelegramNotifier.formatWalletAlert(
+            type = type,
+            amount = amount,
+            method = method,
+            userName = userName,
+            userEmail = userEmail,
+            accountNumber = accountNumber,
+            note = note
+        )
         viewModelScope.launch {
-            repository.adminResolveWalletRequest(requestId, nextStatus)
+            TelegramNotifier.sendMessage(cfg.botToken, cfg.chatId, msg)
+                .onFailure { err -> Log.w(TAG, "Telegram alert failed: ${err.message}") }
+        }
+    }
+
+    fun resolveWalletRequest(
+        requestId: String,
+        nextStatus: String,
+        adminNote: String = "",
+        onResult: (Boolean, String) -> Unit
+    ) {
+        viewModelScope.launch {
+            repository.adminResolveWalletRequest(requestId, nextStatus, adminNote)
                 .onSuccess { onResult(true, "Wallet request $nextStatus") }
                 .onFailure { err -> onResult(false, err.message ?: "Failed to resolve request") }
+        }
+    }
+
+    fun savePaymentMethod(
+        existingId: String?,
+        name: String,
+        accountHolderName: String,
+        accountNumber: String,
+        notes: String?,
+        depositEnabled: Boolean,
+        withdrawEnabled: Boolean,
+        existingCreatedAt: Timestamp?,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        viewModelScope.launch {
+            repository.savePaymentMethod(
+                existingId = existingId,
+                name = name,
+                accountHolderName = accountHolderName,
+                accountNumber = accountNumber,
+                notes = notes,
+                depositEnabled = depositEnabled,
+                withdrawEnabled = withdrawEnabled,
+                existingCreatedAt = existingCreatedAt
+            ).onSuccess {
+                onResult(true, if (existingId.isNullOrBlank()) "Payment method added!" else "Payment method updated!")
+            }.onFailure { err ->
+                onResult(false, err.message ?: "Failed to save payment method")
+            }
+        }
+    }
+
+    fun deletePaymentMethod(methodId: String, onResult: (Boolean, String) -> Unit) {
+        viewModelScope.launch {
+            repository.deletePaymentMethod(methodId)
+                .onSuccess { onResult(true, "Payment method deleted") }
+                .onFailure { err -> onResult(false, err.message ?: "Failed to delete payment method") }
+        }
+    }
+
+    fun saveTelegramConfig(
+        enabled: Boolean,
+        botToken: String,
+        chatId: String,
+        notifyDeposit: Boolean,
+        notifyWithdraw: Boolean,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        viewModelScope.launch {
+            repository.saveTelegramConfig(enabled, botToken, chatId, notifyDeposit, notifyWithdraw)
+                .onSuccess { onResult(true, "Telegram bot settings saved!") }
+                .onFailure { err -> onResult(false, err.message ?: "Failed to save Telegram settings") }
+        }
+    }
+
+    fun testTelegramAlert(
+        botToken: String,
+        chatId: String,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        viewModelScope.launch {
+            val text = "✅ NovaKeno Telegram Bot Connected!\nDeposit & Withdraw alerts are active."
+            TelegramNotifier.sendMessage(botToken, chatId, text)
+                .onSuccess { onResult(true, "Test message sent to your Telegram bot!") }
+                .onFailure { err -> onResult(false, "Telegram error: ${err.message ?: "Failed to send alert"}") }
         }
     }
 
@@ -678,6 +822,19 @@ class NovaKenoViewModel(
         viewModelScope.launch {
             repository.adminAdjustUserBalance(targetUid, currentBalance + delta)
                 .onFailure { setBanner(it.message ?: "Failed to adjust balance") }
+        }
+    }
+
+    fun adjustUserBalanceDelta(
+        targetUid: String,
+        delta: Long,
+        note: String,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        viewModelScope.launch {
+            repository.adminAdjustUserBalanceDelta(targetUid, delta, note)
+                .onSuccess { newBal -> onResult(true, "Balance updated: ${formatIqd(newBal)}") }
+                .onFailure { err -> onResult(false, err.message ?: "Failed to adjust balance") }
         }
     }
 

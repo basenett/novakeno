@@ -460,5 +460,23 @@ service cloud.firestore {
                        isValidBalanceLog(incoming());
       allow update, delete: if false;
     }
+
+    // 9. App Integration Settings (Telegram Bot Notifications for Deposit & Withdraw)
+    match /integration_settings/{docId} {
+      allow get: if docId == 'telegram' && isSignedIn();
+      allow list: if isAdmin();
+      allow create, update: if docId == 'telegram' &&
+                               isAdmin() &&
+                               incoming().keys().hasAll(['enabled', 'botToken', 'chatId', 'notifyDeposit', 'notifyWithdraw', 'updatedByUid', 'updatedAt']) &&
+                               incoming().keys().hasOnly(['enabled', 'botToken', 'chatId', 'notifyDeposit', 'notifyWithdraw', 'updatedByUid', 'updatedAt']) &&
+                               incoming().enabled is bool &&
+                               incoming().botToken is string && incoming().botToken.size() <= 140 &&
+                               incoming().chatId is string && incoming().chatId.size() <= 64 &&
+                               incoming().notifyDeposit is bool &&
+                               incoming().notifyWithdraw is bool &&
+                               incoming().updatedByUid is string && incoming().updatedByUid == request.auth.uid &&
+                               isValidTimestamp(incoming().updatedAt);
+      allow delete: if isAdmin();
+    }
   }
 }

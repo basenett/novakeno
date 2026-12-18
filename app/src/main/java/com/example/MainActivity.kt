@@ -23,6 +23,8 @@ import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -71,6 +73,7 @@ import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.KenoArenaScreen
 import com.example.ui.theme.AppleBlue
+import com.example.ui.theme.AppleCoral
 import com.example.ui.theme.MidnightSurface
 import com.example.ui.theme.NovaKenoTheme
 import com.example.ui.theme.ObsidianBg
@@ -230,6 +233,11 @@ private fun AuthenticatedNovaShell(
     val adminUsersState by viewModel.adminUsersState.collectAsStateWithLifecycle()
     val adminPromoCodesState by viewModel.adminPromoCodesState.collectAsStateWithLifecycle()
     val adminWalletRequestsState by viewModel.adminWalletRequestsState.collectAsStateWithLifecycle()
+    val adminBalanceLogsState by viewModel.adminBalanceLogsState.collectAsStateWithLifecycle()
+    val telegramConfig by viewModel.telegramConfigState.collectAsStateWithLifecycle()
+    val pendingAdminWalletCount = remember(adminWalletRequestsState) {
+        (adminWalletRequestsState as? com.example.model.UiState.Success)?.data?.count { it.status == "PENDING" } ?: 0
+    }
 
     var currentTab by remember { mutableStateOf(NovaTab.ARENA) }
 
@@ -267,14 +275,30 @@ private fun AuthenticatedNovaShell(
                 ) {
                     visibleTabs.forEach { tab ->
                         val selected = currentTab == tab
+                        val showAdminBadge = tab == NovaTab.ADMIN && pendingAdminWalletCount > 0
                         NavigationRailItem(
                             selected = selected,
                             onClick = { currentTab = tab },
                             icon = {
-                                Icon(
-                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                    contentDescription = tabLabel(tab)
-                                )
+                                BadgedBox(
+                                    badge = {
+                                        if (showAdminBadge) {
+                                            Badge(
+                                                containerColor = AppleCoral,
+                                                contentColor = Color.White
+                                            ) {
+                                                Text(
+                                                    text = if (pendingAdminWalletCount > 99) "99+" else pendingAdminWalletCount.toString()
+                                                )
+                                            }
+                                        }
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = tabLabel(tab)
+                                    )
+                                }
                             },
                             label = { Text(tabLabel(tab)) },
                             colors = NavigationRailItemDefaults.colors(
@@ -307,6 +331,8 @@ private fun AuthenticatedNovaShell(
                         adminUsersState = adminUsersState,
                         adminPromoCodesState = adminPromoCodesState,
                         adminWalletRequestsState = adminWalletRequestsState,
+                        adminBalanceLogsState = adminBalanceLogsState,
+                        telegramConfig = telegramConfig,
                         onSignOut = { signOutUser(credentialManager, scope) }
                     )
                 }
@@ -322,14 +348,30 @@ private fun AuthenticatedNovaShell(
                     ) {
                         visibleTabs.forEach { tab ->
                             val selected = currentTab == tab
+                            val showAdminBadge = tab == NovaTab.ADMIN && pendingAdminWalletCount > 0
                             NavigationBarItem(
                                 selected = selected,
                                 onClick = { currentTab = tab },
                                 icon = {
-                                    Icon(
-                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = tabLabel(tab)
-                                    )
+                                    BadgedBox(
+                                        badge = {
+                                            if (showAdminBadge) {
+                                                Badge(
+                                                    containerColor = AppleCoral,
+                                                    contentColor = Color.White
+                                                ) {
+                                                    Text(
+                                                        text = if (pendingAdminWalletCount > 99) "99+" else pendingAdminWalletCount.toString()
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                            contentDescription = tabLabel(tab)
+                                        )
+                                    }
                                 },
                                 label = { Text(tabLabel(tab)) },
                                 colors = NavigationBarItemDefaults.colors(
@@ -364,6 +406,8 @@ private fun AuthenticatedNovaShell(
                         adminUsersState = adminUsersState,
                         adminPromoCodesState = adminPromoCodesState,
                         adminWalletRequestsState = adminWalletRequestsState,
+                        adminBalanceLogsState = adminBalanceLogsState,
+                        telegramConfig = telegramConfig,
                         onSignOut = { signOutUser(credentialManager, scope) }
                     )
                 }
@@ -393,6 +437,8 @@ private fun TabContent(
     adminUsersState: com.example.model.UiState<List<com.example.model.UserProfile>>,
     adminPromoCodesState: com.example.model.UiState<List<com.example.model.PromoCode>>,
     adminWalletRequestsState: com.example.model.UiState<List<com.example.model.WalletRequest>>,
+    adminBalanceLogsState: com.example.model.UiState<List<com.example.model.BalanceLog>>,
+    telegramConfig: com.example.model.TelegramBotConfig,
     onSignOut: () -> Unit
 ) {
     when (currentTab) {
@@ -448,17 +494,24 @@ private fun TabContent(
             isAdmin = isAdmin,
             language = language,
             gameConfig = gameConfig,
+            telegramConfig = telegramConfig,
+            paymentMethods = paymentMethods,
             usersState = adminUsersState,
             promoCodesState = adminPromoCodesState,
             walletRequestsState = adminWalletRequestsState,
+            balanceLogsState = adminBalanceLogsState,
             onSaveConfig = viewModel::saveAdminConfig,
             onTriggerLiveDraw = viewModel::triggerInstantAdminDraw,
             onCreatePromo = viewModel::createPromoCode,
             onTogglePromo = viewModel::togglePromoCode,
             onDeletePromo = viewModel::deletePromoCode,
             onResolveWalletRequest = viewModel::resolveWalletRequest,
-            onGrantCoins = viewModel::grantCoinsToUser,
-            onToggleUserStatus = viewModel::toggleUserSuspension
+            onSavePaymentMethod = viewModel::savePaymentMethod,
+            onDeletePaymentMethod = viewModel::deletePaymentMethod,
+            onAdjustUserBalanceDelta = viewModel::adjustUserBalanceDelta,
+            onToggleUserStatus = viewModel::toggleUserSuspension,
+            onSaveTelegramConfig = viewModel::saveTelegramConfig,
+            onTestTelegramAlert = viewModel::testTelegramAlert
         )
     }
 }

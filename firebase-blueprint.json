@@ -180,6 +180,21 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "userName", "delta", "balanceBefore", "balanceAfter", "note", "adminUid", "adminEmail", "createdAt"]
+    },
+    "TelegramBotConfig": {
+      "title": "TelegramBotConfig",
+      "description": "Admin-configured Telegram Bot integration for instant Deposit and Withdraw notifications.",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "botToken": { "type": "string" },
+        "chatId": { "type": "string" },
+        "notifyDeposit": { "type": "boolean" },
+        "notifyWithdraw": { "type": "boolean" },
+        "updatedByUid": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["enabled", "botToken", "chatId", "notifyDeposit", "notifyWithdraw", "updatedByUid", "updatedAt"]
     }
   },
   "firestore": {
@@ -222,6 +237,10 @@
     "/balance_logs/{logId}": {
       "schema": { "$ref": "#/entities/BalanceLog" },
       "description": "Admin balance adjustment transaction log."
+    },
+    "/integration_settings/{docId}": {
+      "schema": { "$ref": "#/entities/TelegramBotConfig" },
+      "description": "Telegram Bot notification configuration."
     }
   }
 }

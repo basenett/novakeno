@@ -1,5 +1,6 @@
 package com.example.data
 
+import com.example.model.BalanceLog
 import com.example.model.BetType
 import com.example.model.GameConfig
 import com.example.model.KenoPayoutEngine
@@ -8,10 +9,12 @@ import com.example.model.KenoTicket
 import com.example.model.PaymentMethod
 import com.example.model.PromoCode
 import com.example.model.StagedTicketDraft
+import com.example.model.TelegramBotConfig
 import com.example.model.UserProfile
 import com.example.model.WalletRequest
 import com.example.model.WalletRequestType
 import com.google.firebase.Firebase
+import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
@@ -636,11 +639,171 @@ class NovaKenoRepository(
     suspend fun adminAdjustUserBalance(targetUid: String, newBalance: Long): Result<Unit> {
         val path = "users/$targetUid"
         return try {
-            requireUserId()
+            val adminUid = requireUserId()
+            val adminEmail = auth.currentUser?.email.orEmpty().take(120)
             val clamped = newBalance.coerceIn(0L, 1_000_000_000L)
-            db.collection("users").document(targetUid).update(
+            db.runTransaction { tx ->
+                val userRef = db.collection("users").document(targetUid)
+                val snap = tx.get(userRef)
+                check(snap.exists()) { "Player profile not found." }
+                val before = snap.getLong("balance") ?: 0L
+                val delta = clamped - before
+                val userName = (snap.getString("displayName") ?: "Player").take(60)
+                tx.update(
+                    userRef,
+                    mapOf(
+                        "balance" to clamped,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                if (delta != 0L) {
+                    val logRef = db.collection("balance_logs").document()
+                    tx.set(
+                        logRef,
+                        mapOf(
+                            "userId" to targetUid,
+                            "userName" to userName,
+                            "delta" to delta,
+                            "balanceBefore" to before,
+                            "balanceAfter" to clamped,
+                            "note" to "Admin adjustment",
+                            "adminUid" to adminUid,
+                            "adminEmail" to adminEmail,
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adminAdjustUserBalanceDelta(
+        targetUid: String,
+        delta: Long,
+        note: String
+    ): Result<Long> {
+        val path = "users/$targetUid"
+        return try {
+            val adminUid = requireUserId()
+            val adminEmail = auth.currentUser?.email.orEmpty().take(120)
+            require(delta != 0L && delta in -1_000_000_000L..1_000_000_000L) {
+                "Enter a non-zero IQD amount."
+            }
+            val cleanNote = note.trim().ifBlank { "Admin adjustment" }.take(240)
+            val afterBalance = db.runTransaction { tx ->
+                val userRef = db.collection("users").document(targetUid)
+                val snap = tx.get(userRef)
+                check(snap.exists()) { "Player profile not found." }
+                val before = (snap.getLong("balance") ?: 0L).coerceAtLeast(0L)
+                val after = (before + delta).coerceIn(0L, 1_000_000_000L)
+                val actualDelta = after - before
+                check(actualDelta != 0L) { "Balance is already at the limit." }
+                val userName = (snap.getString("displayName") ?: "Player").take(60)
+                tx.update(
+                    userRef,
+                    mapOf(
+                        "balance" to after,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                val logRef = db.collection("balance_logs").document()
+                tx.set(
+                    logRef,
+                    mapOf(
+                        "userId" to targetUid,
+                        "userName" to userName,
+                        "delta" to actualDelta,
+                        "balanceBefore" to before,
+                        "balanceAfter" to after,
+                        "note" to cleanNote,
+                        "adminUid" to adminUid,
+                        "adminEmail" to adminEmail,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                after
+            }.await()
+            Result.success(afterBalance)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeBalanceLogs(): Flow<List<BalanceLog>> = flow {
+        val uid = requireUserId()
+        val path = "balance_logs"
+        emitAll(
+            db.collection(path)
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(40)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(BalanceLog::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    logStreamErrorIfActive(error, OperationType.LIST, path, uid)
+                    emit(emptyList())
+                }
+        )
+    }
+
+    fun observeTelegramConfig(): Flow<TelegramBotConfig> = flow {
+        val uid = requireUserId()
+        val path = "integration_settings/telegram"
+        emitAll(
+            db.collection("integration_settings").document("telegram")
+                .snapshots()
+                .map { snap ->
+                    if (snap.exists()) {
+                        snap.toObject(TelegramBotConfig::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                            ?: TelegramBotConfig()
+                    } else TelegramBotConfig()
+                }
+                .catch { error ->
+                    val fsErr = extractFirestoreError(error)
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (fsErr?.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                        logStreamErrorIfActive(error, OperationType.GET, path, uid)
+                    }
+                    emit(TelegramBotConfig())
+                }
+        )
+    }
+
+    suspend fun saveTelegramConfig(
+        enabled: Boolean,
+        botToken: String,
+        chatId: String,
+        notifyDeposit: Boolean,
+        notifyWithdraw: Boolean
+    ): Result<Unit> {
+        val path = "integration_settings/telegram"
+        return try {
+            val uid = requireUserId()
+            val cleanToken = botToken.trim().take(140)
+            val cleanChatId = chatId.trim().take(64)
+            if (enabled) {
+                require(cleanToken.isNotEmpty() && cleanChatId.isNotEmpty()) {
+                    "Enter both Bot Token and Chat ID before enabling alerts."
+                }
+            }
+            db.collection("integration_settings").document("telegram").set(
                 mapOf(
-                    "balance" to clamped,
+                    "enabled" to enabled,
+                    "botToken" to cleanToken,
+                    "chatId" to cleanChatId,
+                    "notifyDeposit" to notifyDeposit,
+                    "notifyWithdraw" to notifyWithdraw,
+                    "updatedByUid" to uid,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -648,7 +811,69 @@ class NovaKenoRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, path)
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun savePaymentMethod(
+        existingId: String?,
+        name: String,
+        accountHolderName: String,
+        accountNumber: String,
+        notes: String?,
+        depositEnabled: Boolean,
+        withdrawEnabled: Boolean,
+        existingCreatedAt: Timestamp?
+    ): Result<Unit> {
+        val path = "payment_methods"
+        return try {
+            val uid = requireUserId()
+            val cleanName = name.trim().take(60)
+            val cleanHolder = accountHolderName.trim().take(80)
+            val cleanAccount = accountNumber.trim().take(80)
+            val cleanNotes = notes?.trim()?.takeIf { it.isNotEmpty() }?.take(300)
+            require(cleanName.isNotEmpty()) { "Payment method name is required." }
+            require(cleanAccount.isNotEmpty()) { "Account / wallet number is required." }
+
+            val docRef = if (existingId.isNullOrBlank()) {
+                db.collection(path).document()
+            } else {
+                db.collection(path).document(existingId)
+            }
+            val payload = mutableMapOf<String, Any>(
+                "name" to cleanName,
+                "accountHolderName" to cleanHolder,
+                "accountNumber" to cleanAccount,
+                "depositEnabled" to depositEnabled,
+                "withdrawEnabled" to withdrawEnabled,
+                "updatedByUid" to uid,
+                "createdAt" to (existingCreatedAt ?: FieldValue.serverTimestamp()),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (cleanNotes != null) {
+                payload["notes"] = cleanNotes
+            }
+            docRef.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deletePaymentMethod(methodId: String): Result<Unit> {
+        val path = "payment_methods/$methodId"
+        return try {
+            requireUserId()
+            db.collection("payment_methods").document(methodId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
         }
     }
@@ -848,11 +1073,17 @@ class NovaKenoRepository(
         }
     }
 
-    suspend fun adminResolveWalletRequest(requestId: String, nextStatus: String): Result<Unit> {
+    suspend fun adminResolveWalletRequest(
+        requestId: String,
+        nextStatus: String,
+        adminNote: String = ""
+    ): Result<Unit> {
         val path = "wallet_requests/$requestId"
         return try {
-            requireUserId()
+            val adminUid = requireUserId()
+            val adminEmail = auth.currentUser?.email.orEmpty().take(120)
             require(nextStatus in listOf("APPROVED", "REJECTED")) { "Invalid target status." }
+            val cleanAdminNote = adminNote.trim().take(240)
 
             db.runTransaction { tx ->
                 val reqRef = db.collection("wallet_requests").document(requestId)
@@ -864,21 +1095,44 @@ class NovaKenoRepository(
                 val reqType = reqSnap.getString("type") ?: ""
                 val reqUid = reqSnap.getString("userId") ?: ""
                 val reqAmount = reqSnap.getLong("amount") ?: 0L
+                val reqUserName = (reqSnap.getString("userName") ?: "Player").take(60)
 
                 val shouldCreditUser =
                     (reqType == WalletRequestType.DEPOSIT.id && nextStatus == "APPROVED") ||
                         (reqType == WalletRequestType.WITHDRAW.id && nextStatus == "REJECTED")
 
-                if (shouldCreditUser && reqUid.isNotBlank() && reqAmount > 0L) {
-                    val userRef = db.collection("users").document(reqUid)
-                    val userSnap = tx.get(userRef)
-                    if (userSnap.exists()) {
-                        val curBal = userSnap.getLong("balance") ?: 0L
-                        tx.update(
-                            userRef,
+                val userRef = if (reqUid.isNotBlank()) db.collection("users").document(reqUid) else null
+                val userSnap = if (shouldCreditUser && userRef != null && reqAmount > 0L) tx.get(userRef) else null
+
+                if (userSnap != null && userSnap.exists() && userRef != null) {
+                    val curBal = (userSnap.getLong("balance") ?: 0L).coerceAtLeast(0L)
+                    val nextBal = (curBal + reqAmount).coerceAtMost(1_000_000_000L)
+                    tx.update(
+                        userRef,
+                        mapOf(
+                            "balance" to nextBal,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    val logDelta = nextBal - curBal
+                    if (logDelta != 0L) {
+                        val logNote = if (reqType == WalletRequestType.DEPOSIT.id) {
+                            "Deposit approved${if (cleanAdminNote.isNotBlank()) ": $cleanAdminNote" else ""}"
+                        } else {
+                            "Withdraw rejected refund${if (cleanAdminNote.isNotBlank()) ": $cleanAdminNote" else ""}"
+                        }.take(240)
+                        tx.set(
+                            db.collection("balance_logs").document(),
                             mapOf(
-                                "balance" to (curBal + reqAmount).coerceAtMost(1_000_000_000L),
-                                "updatedAt" to FieldValue.serverTimestamp()
+                                "userId" to reqUid,
+                                "userName" to reqUserName,
+                                "delta" to logDelta,
+                                "balanceBefore" to curBal,
+                                "balanceAfter" to nextBal,
+                                "note" to logNote,
+                                "adminUid" to adminUid,
+                                "adminEmail" to adminEmail,
+                                "createdAt" to FieldValue.serverTimestamp()
                             )
                         )
                     }
@@ -888,6 +1142,8 @@ class NovaKenoRepository(
                     reqRef,
                     mapOf(
                         "status" to nextStatus,
+                        "adminNote" to cleanAdminNote,
+                        "processedByUid" to adminUid,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )

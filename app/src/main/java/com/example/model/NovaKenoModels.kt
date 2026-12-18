@@ -116,9 +116,15 @@ data class WalletRequest(
     val userEmail: String = "",
     val type: String = "DEPOSIT",
     val method: String = "ZainCash",
+    val methodId: String? = null,
     val amount: Long = 5000L,
+    val amountSent: Long? = null,
     val accountNumber: String = "",
+    val accountHolderName: String? = null,
+    val senderAccountName: String? = null,
     val note: String = "",
+    val adminNote: String? = null,
+    val processedByUid: String? = null,
     val status: String = "PENDING",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -129,12 +135,43 @@ data class WalletRequest(
 data class PaymentMethod(
     @DocumentId val id: String = "",
     val name: String = "",
+    val logoDataUrl: String? = null,
     val accountHolderName: String = "",
     val accountNumber: String = "",
+    val qrDataUrl: String? = null,
     val notes: String? = null,
     val depositEnabled: Boolean = true,
     val withdrawEnabled: Boolean = true,
+    val updatedByUid: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class BalanceLog(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val userName: String = "",
+    val delta: Long = 0L,
+    val balanceBefore: Long = 0L,
+    val balanceAfter: Long = 0L,
+    val note: String = "",
+    val adminUid: String = "",
+    val adminEmail: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class TelegramBotConfig(
+    @DocumentId val id: String = "telegram",
+    val enabled: Boolean = false,
+    val botToken: String = "",
+    val chatId: String = "",
+    val notifyDeposit: Boolean = true,
+    val notifyWithdraw: Boolean = true,
+    val updatedByUid: String = "",
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 

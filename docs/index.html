@@ -150,7 +150,10 @@
         <nav class="nav-tabs" id="main-nav-tabs">
           <button class="nav-tab active" data-nav="arena">Live Keno</button>
           <button class="nav-tab" data-nav="dashboard">Dashboard</button>
-          <button class="nav-tab hidden" id="nav-tab-admin" data-nav="admin">Admin Pro</button>
+          <button class="nav-tab hidden" id="nav-tab-admin" data-nav="admin">
+            <span id="nav-tab-admin-label">Admin Pro</span>
+            <span id="nav-tab-admin-badge" class="nav-badge hidden">0</span>
+          </button>
         </nav>
       </header>
 
@@ -496,143 +499,304 @@
 
       <!-- ADMIN PRO VIEW -->
       <main id="tab-admin" class="tab-content hidden">
-        <div class="glass-card">
-          <h2 id="admin-heading" class="panel-heading">Admin Pro Command</h2>
-          <p id="admin-subheading" class="panel-copy gold-label">Live Studio • Promo Codes • Payment Methods • User Management</p>
-
-          <div class="admin-form">
-            <label class="field-label"><span id="admin-lbl-duration">Round Cycle Duration (30s - 300s):</span> <span id="admin-dur-val">180s</span>
-              <input id="admin-duration-range" type="range" min="30" max="300" value="180" />
-            </label>
-            <label class="field-label"><span id="admin-lbl-boost">Pro Boost Multiplier</span>
-              <select id="admin-boost-select" class="keno-select">
-                <option value="1">1.0x</option><option value="1.05">1.05x</option>
-                <option value="1.1">1.10x</option><option value="1.15">1.15x</option>
-              </select>
-            </label>
-            <button id="btn-admin-save-config" class="apple-pill-btn primary">Save Live Settings</button>
+        <!-- Admin Header & Back Bar -->
+        <div class="glass-card admin-top-banner">
+          <div class="admin-header-row">
+            <button id="btn-admin-back-hub" class="admin-back-pill hidden" type="button">
+              <span aria-hidden="true">‹</span>
+              <span id="admin-back-label">Admin Pro</span>
+            </button>
+            <div class="admin-header-text">
+              <h2 id="admin-heading" class="panel-heading" style="margin:0;">Admin Pro Command</h2>
+              <p id="admin-subheading" class="panel-copy gold-label" style="margin:3px 0 0;">Live Studio • Wallet • Users • Telegram</p>
+            </div>
           </div>
         </div>
 
-        <!-- ADMIN REQUESTS PAGE (DEPOSIT & WITHDRAW) -->
-        <div class="glass-card">
-          <h3 id="admin-wallet-req-title" class="section-title" style="margin-bottom:10px;">Deposit &amp; Withdraw Requests</h3>
-          <div class="filter-bar">
-            <div class="filter-group" id="admin-req-status-filters">
-              <button type="button" class="filter-pill active" data-req-status="ALL">All</button>
-              <button type="button" class="filter-pill" data-req-status="PENDING">Pending</button>
-              <button type="button" class="filter-pill" data-req-status="APPROVED">Approved</button>
-              <button type="button" class="filter-pill" data-req-status="REJECTED">Rejected</button>
+        <!-- 2-COLUMN APPLE BENTO HUB -->
+        <section id="admin-hub-grid" class="admin-bento-hub" aria-label="Admin sections">
+          <!-- Row 1: Deposit | Withdraw -->
+          <button type="button" class="admin-bento-card tone-emerald" data-admin-page="deposit">
+            <div class="admin-bento-top">
+              <span class="admin-bento-icon" aria-hidden="true">↓</span>
+              <span id="badge-admin-deposit" class="admin-badge-pill hidden">0</span>
             </div>
-            <div class="filter-group" id="admin-req-type-filters">
-              <button type="button" class="filter-pill active" data-req-type="ALL">All</button>
-              <button type="button" class="filter-pill" data-req-type="DEPOSIT">Deposit</button>
-              <button type="button" class="filter-pill" data-req-type="WITHDRAW">Withdraw</button>
+            <div class="admin-bento-text">
+              <strong id="tile-title-deposit">Deposit</strong>
+              <small id="sub-admin-deposit">0 pending</small>
             </div>
-          </div>
-          <div id="admin-wallet-requests-list" class="ledger-list"></div>
-        </div>
+          </button>
 
-        <!-- ADMIN PAYMENT METHODS MANAGER -->
-        <div class="glass-card">
-          <div class="card-header-row" style="margin-bottom:10px;">
-            <h3 id="admin-pm-title" class="section-title">Payment Methods Manager</h3>
-            <button id="btn-admin-pm-reset" class="pill-chip gold" type="button">+ New Method</button>
-          </div>
-          <div class="admin-form">
-            <input id="admin-pm-id" type="hidden" value="" />
-            <div class="two-col-grid">
-              <label class="field-label"><span>Method Name</span>
-                <input id="admin-pm-name" type="text" maxlength="60" placeholder="FIB, ZainCash, AsiaHawala..." class="apple-input notranslate" translate="no" />
-              </label>
-              <label class="field-label"><span>Account Holder Name</span>
-                <input id="admin-pm-holder" type="text" maxlength="80" placeholder="Account owner name" class="apple-input notranslate" translate="no" />
-              </label>
+          <button type="button" class="admin-bento-card tone-coral" data-admin-page="withdraw">
+            <div class="admin-bento-top">
+              <span class="admin-bento-icon" aria-hidden="true">↑</span>
+              <span id="badge-admin-withdraw" class="admin-badge-pill hidden">0</span>
             </div>
-            <label class="field-label"><span>Account / Wallet Number</span>
-              <input id="admin-pm-account" type="text" maxlength="80" placeholder="0750 123 4567 / IBAN" class="apple-input notranslate" translate="no" />
-            </label>
-            <div class="two-col-grid">
-              <div class="field-label">
-                <span>Logo Upload</span>
-                <label class="upload-dropzone small" for="admin-pm-logo-file">
-                  <span>+ Logo</span>
-                  <input id="admin-pm-logo-file" type="file" accept="image/*" class="hidden-file-input" />
+            <div class="admin-bento-text">
+              <strong id="tile-title-withdraw">Withdraw</strong>
+              <small id="sub-admin-withdraw">0 pending</small>
+            </div>
+          </button>
+
+          <!-- Row 2: Payment Edit | Users -->
+          <button type="button" class="admin-bento-card tone-gold" data-admin-page="payments">
+            <div class="admin-bento-top">
+              <span class="admin-bento-icon" aria-hidden="true">❖</span>
+              <span id="badge-admin-payments" class="admin-badge-pill subtle hidden">0</span>
+            </div>
+            <div class="admin-bento-text">
+              <strong id="tile-title-payments">Payment Edit</strong>
+              <small id="sub-admin-payments">Methods &amp; QR</small>
+            </div>
+          </button>
+
+          <button type="button" class="admin-bento-card tone-blue" data-admin-page="users">
+            <div class="admin-bento-top">
+              <span class="admin-bento-icon" aria-hidden="true">◎</span>
+              <span id="badge-admin-users" class="admin-badge-pill subtle hidden">0</span>
+            </div>
+            <div class="admin-bento-text">
+              <strong id="tile-title-users">Users</strong>
+              <small id="sub-admin-users">0 accounts</small>
+            </div>
+          </button>
+
+          <!-- Row 3: Balance | Game Edit -->
+          <button type="button" class="admin-bento-card tone-mint" data-admin-page="balance">
+            <div class="admin-bento-top">
+              <span class="admin-bento-icon" aria-hidden="true">◈</span>
+            </div>
+            <div class="admin-bento-text">
+              <strong id="tile-title-balance">Balance</strong>
+              <small id="sub-admin-balance">Add / Reduce IQD</small>
+            </div>
+          </button>
+
+          <button type="button" class="admin-bento-card tone-indigo" data-admin-page="game">
+            <div class="admin-bento-top">
+              <span class="admin-bento-icon" aria-hidden="true">⚙</span>
+            </div>
+            <div class="admin-bento-text">
+              <strong id="tile-title-game">Game Edit</strong>
+              <small id="sub-admin-game">Timer &amp; Boost</small>
+            </div>
+          </button>
+
+          <!-- Row 4: Promo Codes | Telegram Bot -->
+          <button type="button" class="admin-bento-card tone-amber" data-admin-page="promos">
+            <div class="admin-bento-top">
+              <span class="admin-bento-icon" aria-hidden="true">★</span>
+            </div>
+            <div class="admin-bento-text">
+              <strong id="tile-title-promos">Promo Codes</strong>
+              <small id="sub-admin-promos">Bonus IQD</small>
+            </div>
+          </button>
+
+          <button type="button" class="admin-bento-card tone-sky" data-admin-page="telegram">
+            <div class="admin-bento-top">
+              <span class="admin-bento-icon" aria-hidden="true">✈</span>
+              <span id="badge-admin-telegram" class="admin-badge-pill status-off">OFF</span>
+            </div>
+            <div class="admin-bento-text">
+              <strong id="tile-title-telegram">Telegram Bot</strong>
+              <small id="sub-admin-telegram">Instant alerts</small>
+            </div>
+          </button>
+        </section>
+
+        <!-- SUBPAGE: DEPOSIT REQUESTS -->
+        <section id="admin-page-deposit" class="admin-subpage hidden">
+          <div class="glass-card">
+            <h3 id="admin-dep-page-title" class="section-title" style="margin-bottom:10px;">Deposit Requests</h3>
+            <div class="filter-group" id="admin-dep-status-filters" style="margin-bottom:10px;">
+              <button type="button" class="filter-pill active" data-dep-status="ALL">All</button>
+              <button type="button" class="filter-pill" data-dep-status="PENDING">Pending</button>
+              <button type="button" class="filter-pill" data-dep-status="APPROVED">Approved</button>
+              <button type="button" class="filter-pill" data-dep-status="REJECTED">Rejected</button>
+            </div>
+            <div id="admin-deposit-requests-list" class="ledger-list"></div>
+          </div>
+        </section>
+
+        <!-- SUBPAGE: WITHDRAW REQUESTS -->
+        <section id="admin-page-withdraw" class="admin-subpage hidden">
+          <div class="glass-card">
+            <h3 id="admin-wd-page-title" class="section-title" style="margin-bottom:10px;">Withdraw Requests</h3>
+            <div class="filter-group" id="admin-wd-status-filters" style="margin-bottom:10px;">
+              <button type="button" class="filter-pill active" data-wd-status="ALL">All</button>
+              <button type="button" class="filter-pill" data-wd-status="PENDING">Pending</button>
+              <button type="button" class="filter-pill" data-wd-status="APPROVED">Approved</button>
+              <button type="button" class="filter-pill" data-wd-status="REJECTED">Rejected</button>
+            </div>
+            <div id="admin-withdraw-requests-list" class="ledger-list"></div>
+          </div>
+        </section>
+
+        <!-- SUBPAGE: PAYMENT METHODS MANAGER -->
+        <section id="admin-page-payments" class="admin-subpage hidden">
+          <div class="glass-card">
+            <div class="card-header-row" style="margin-bottom:10px;">
+              <h3 id="admin-pm-title" class="section-title">Payment Methods Manager</h3>
+              <button id="btn-admin-pm-reset" class="pill-chip gold" type="button">+ New Method</button>
+            </div>
+            <div class="admin-form">
+              <input id="admin-pm-id" type="hidden" value="" />
+              <div class="two-col-grid">
+                <label class="field-label"><span>Method Name</span>
+                  <input id="admin-pm-name" type="text" maxlength="60" placeholder="FIB, ZainCash, AsiaHawala..." class="apple-input notranslate" translate="no" />
                 </label>
-                <div id="admin-pm-logo-preview" class="upload-preview-wrap hidden"></div>
-              </div>
-              <div class="field-label">
-                <span>QR Code (Optional)</span>
-                <label class="upload-dropzone small" for="admin-pm-qr-file">
-                  <span>+ QR Image</span>
-                  <input id="admin-pm-qr-file" type="file" accept="image/*" class="hidden-file-input" />
+                <label class="field-label"><span>Account Holder Name</span>
+                  <input id="admin-pm-holder" type="text" maxlength="80" placeholder="Account owner name" class="apple-input notranslate" translate="no" />
                 </label>
-                <div id="admin-pm-qr-preview" class="upload-preview-wrap hidden"></div>
               </div>
+              <label class="field-label"><span>Account / Wallet Number</span>
+                <input id="admin-pm-account" type="text" maxlength="80" placeholder="0750 123 4567 / IBAN" class="apple-input notranslate" translate="no" />
+              </label>
+              <div class="two-col-grid">
+                <div class="field-label">
+                  <span>Logo Upload</span>
+                  <label class="upload-dropzone small" for="admin-pm-logo-file">
+                    <span>+ Logo</span>
+                    <input id="admin-pm-logo-file" type="file" accept="image/*" class="hidden-file-input" />
+                  </label>
+                  <div id="admin-pm-logo-preview" class="upload-preview-wrap hidden"></div>
+                </div>
+                <div class="field-label">
+                  <span>QR Code (Optional)</span>
+                  <label class="upload-dropzone small" for="admin-pm-qr-file">
+                    <span>+ QR Image</span>
+                    <input id="admin-pm-qr-file" type="file" accept="image/*" class="hidden-file-input" />
+                  </label>
+                  <div id="admin-pm-qr-preview" class="upload-preview-wrap hidden"></div>
+                </div>
+              </div>
+              <label class="field-label"><span>Notes / Transfer Instructions</span>
+                <input id="admin-pm-notes" type="text" maxlength="300" placeholder="e.g. Send exact IQD & include receipt" class="apple-input" />
+              </label>
+              <div class="toggle-row">
+                <label class="check-pill"><input id="admin-pm-deposit-enabled" type="checkbox" checked /> <span>Deposit Enabled</span></label>
+                <label class="check-pill"><input id="admin-pm-withdraw-enabled" type="checkbox" checked /> <span>Withdraw Enabled</span></label>
+              </div>
+              <div id="admin-pm-feedback" class="promo-feedback hidden"></div>
+              <button id="btn-admin-save-pm" class="apple-pill-btn emerald" type="button">Save Payment Method</button>
             </div>
-            <label class="field-label"><span>Notes / Transfer Instructions</span>
-              <input id="admin-pm-notes" type="text" maxlength="300" placeholder="e.g. Send exact IQD & include receipt" class="apple-input" />
-            </label>
-            <div class="toggle-row">
-              <label class="check-pill"><input id="admin-pm-deposit-enabled" type="checkbox" checked /> <span>Deposit Enabled</span></label>
-              <label class="check-pill"><input id="admin-pm-withdraw-enabled" type="checkbox" checked /> <span>Withdraw Enabled</span></label>
-            </div>
-            <div id="admin-pm-feedback" class="promo-feedback hidden"></div>
-            <button id="btn-admin-save-pm" class="apple-pill-btn emerald" type="button">Save Payment Method</button>
+            <div id="admin-pm-list" class="ledger-list notranslate" style="margin-top:12px;" translate="no"></div>
           </div>
-          <div id="admin-pm-list" class="ledger-list notranslate" style="margin-top:12px;" translate="no"></div>
-        </div>
+        </section>
 
-        <!-- ADMIN USER MANAGEMENT -->
-        <div class="glass-card">
-          <h3 id="admin-players-title" class="section-title" style="margin-bottom:10px;">User Management</h3>
+        <!-- SUBPAGE: USERS MANAGEMENT -->
+        <section id="admin-page-users" class="admin-subpage hidden">
+          <div class="glass-card">
+            <h3 id="admin-players-title" class="section-title" style="margin-bottom:10px;">User Management</h3>
 
-          <!-- Create User Directly -->
-          <div class="admin-subcard">
-            <div class="section-subtitle" id="admin-create-user-title">Create User Directly (Instant Active Account)</div>
-            <div class="two-col-grid">
-              <label class="field-label"><span>Name / Username</span>
-                <input id="admin-cu-username" type="text" maxlength="40" placeholder="e.g. karwan77 or user@mail.com" class="apple-input" />
-              </label>
-              <label class="field-label"><span>Password (Min 6 chars)</span>
-                <input id="admin-cu-password" type="password" maxlength="64" placeholder="••••••••" class="apple-input" />
-              </label>
+            <!-- Create User Directly -->
+            <div class="admin-subcard">
+              <div class="section-subtitle" id="admin-create-user-title">Create User Directly (Instant Active Account)</div>
+              <div class="two-col-grid">
+                <label class="field-label"><span>Name / Username</span>
+                  <input id="admin-cu-username" type="text" maxlength="40" placeholder="e.g. karwan77 or user@mail.com" class="apple-input" />
+                </label>
+                <label class="field-label"><span>Password (Min 6 chars)</span>
+                  <input id="admin-cu-password" type="password" maxlength="64" placeholder="••••••••" class="apple-input" />
+                </label>
+              </div>
+              <div class="two-col-grid">
+                <label class="field-label"><span>Role</span>
+                  <select id="admin-cu-role" class="keno-select">
+                    <option value="player">Player</option>
+                    <option value="admin">Admin</option>
+                  </select>
+                </label>
+                <label class="field-label"><span>Starting Balance (IQD)</span>
+                  <input id="admin-cu-balance" type="number" min="0" max="1000000000" value="0" class="apple-input mono" />
+                </label>
+              </div>
+              <div id="admin-cu-feedback" class="promo-feedback hidden"></div>
+              <button id="btn-admin-create-user" class="apple-pill-btn primary small" type="button">Create User Account</button>
             </div>
-            <div class="two-col-grid">
-              <label class="field-label"><span>Role</span>
-                <select id="admin-cu-role" class="keno-select">
-                  <option value="player">Player</option>
-                  <option value="admin">Admin</option>
+
+            <div class="card-header-row" style="margin:12px 0 10px;gap:8px;">
+              <input id="admin-users-search" type="search" placeholder="Search users by name, username, or email..." class="apple-input" style="flex:1;" />
+            </div>
+            <div id="admin-users-list" class="ledger-list"></div>
+          </div>
+        </section>
+
+        <!-- SUBPAGE: BALANCE MANAGEMENT -->
+        <section id="admin-page-balance" class="admin-subpage hidden">
+          <div class="glass-card">
+            <div class="card-header-row" style="margin-bottom:10px;gap:8px;flex-wrap:wrap;">
+              <h3 id="admin-balance-page-title" class="section-title" style="margin:0;">Balance Manager</h3>
+              <button id="btn-admin-reset-all-balances" class="mini-action-btn coral" type="button">Reset All → 0 IQD</button>
+            </div>
+            <input id="admin-bal-users-search" type="search" placeholder="Search user to add or reduce IQD..." class="apple-input" style="margin-bottom:10px;" />
+            <div id="admin-bal-users-list" class="ledger-list"></div>
+            <div style="margin-top:14px;">
+              <h4 class="section-subtitle" id="admin-balance-logs-title">Recent Balance Logs</h4>
+              <div id="admin-balance-logs-list" class="ledger-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SUBPAGE: GAME EDIT -->
+        <section id="admin-page-game" class="admin-subpage hidden">
+          <div class="glass-card">
+            <h3 id="admin-game-page-title" class="section-title" style="margin-bottom:10px;">Live Game Settings</h3>
+            <div class="admin-form">
+              <label class="field-label"><span id="admin-lbl-duration">Round Cycle Duration (30s - 300s):</span> <span id="admin-dur-val">180s</span>
+                <input id="admin-duration-range" type="range" min="30" max="300" value="180" />
+              </label>
+              <label class="field-label"><span id="admin-lbl-boost">Pro Boost Multiplier</span>
+                <select id="admin-boost-select" class="keno-select">
+                  <option value="1">1.0x</option><option value="1.05">1.05x</option>
+                  <option value="1.1">1.10x</option><option value="1.15">1.15x</option>
                 </select>
               </label>
-              <label class="field-label"><span>Starting Balance (IQD)</span>
-                <input id="admin-cu-balance" type="number" min="0" max="1000000000" value="0" class="apple-input mono" />
-              </label>
+              <button id="btn-admin-save-config" class="apple-pill-btn primary">Save Live Settings</button>
             </div>
-            <div id="admin-cu-feedback" class="promo-feedback hidden"></div>
-            <button id="btn-admin-create-user" class="apple-pill-btn primary small" type="button">Create User Account</button>
           </div>
+        </section>
 
-          <div class="card-header-row" style="margin:12px 0 10px;gap:8px;">
-            <input id="admin-users-search" type="search" placeholder="Search users by name, username, or email..." class="apple-input" style="flex:1;" />
-            <button id="btn-admin-reset-all-balances" class="mini-action-btn coral" type="button">Reset All → 0 IQD</button>
+        <!-- SUBPAGE: PROMO CODES -->
+        <section id="admin-page-promos" class="admin-subpage hidden">
+          <div class="glass-card">
+            <h3 id="admin-promo-title" class="section-title" style="margin-bottom:10px;">Create IQD Promo Code</h3>
+            <div class="admin-form">
+              <input id="admin-promo-code" type="text" placeholder="NOVAPRO" class="apple-input uppercase" />
+              <input id="admin-promo-reward" type="number" min="1000" max="5000000" value="5000" class="apple-input" />
+              <button id="btn-admin-create-promo" class="apple-pill-btn gold">Publish Promo Code</button>
+            </div>
           </div>
-          <div id="admin-users-list" class="ledger-list"></div>
+        </section>
 
-          <div style="margin-top:14px;">
-            <h4 class="section-subtitle" id="admin-balance-logs-title">Recent Balance Logs</h4>
-            <div id="admin-balance-logs-list" class="ledger-list"></div>
+        <!-- SUBPAGE: TELEGRAM BOT ALERTS -->
+        <section id="admin-page-telegram" class="admin-subpage hidden">
+          <div class="glass-card">
+            <h3 id="admin-tg-title" class="section-title" style="margin-bottom:6px;">Telegram Bot Alerts</h3>
+            <p id="admin-tg-copy" class="panel-copy" style="margin-bottom:12px;">Receive instant notifications in your Telegram bot whenever a player submits a Deposit or Withdraw request.</p>
+            <div class="admin-form">
+              <label class="field-label">
+                <span id="admin-tg-token-lbl">Bot Token (@BotFather)</span>
+                <input id="admin-tg-token" type="password" maxlength="160" placeholder="123456789:ABCdefGHIjklMNO..." class="apple-input mono notranslate" translate="no" />
+              </label>
+              <label class="field-label">
+                <span id="admin-tg-chat-lbl">Admin Chat ID / Group ID</span>
+                <input id="admin-tg-chat-id" type="text" maxlength="60" placeholder="e.g. 123456789 or -100123456789" class="apple-input mono notranslate" translate="no" />
+              </label>
+              <div class="toggle-row">
+                <label class="check-pill"><input id="admin-tg-enabled" type="checkbox" /> <span id="admin-tg-enabled-lbl">Alerts Enabled</span></label>
+                <label class="check-pill"><input id="admin-tg-notify-deposit" type="checkbox" checked /> <span id="admin-tg-dep-lbl">Deposit Requests</span></label>
+                <label class="check-pill"><input id="admin-tg-notify-withdraw" type="checkbox" checked /> <span id="admin-tg-wd-lbl">Withdraw Requests</span></label>
+              </div>
+              <div id="admin-tg-feedback" class="promo-feedback hidden"></div>
+              <div class="two-col-grid">
+                <button id="btn-admin-save-tg" class="apple-pill-btn emerald" type="button">Save Telegram Bot</button>
+                <button id="btn-admin-test-tg" class="apple-pill-btn primary" type="button">Send Test Alert</button>
+              </div>
+            </div>
           </div>
-        </div>
-
-        <div class="glass-card">
-          <h3 id="admin-promo-title" class="section-title">Create IQD Promo Code</h3>
-          <div class="admin-form">
-            <input id="admin-promo-code" type="text" placeholder="NOVAPRO" class="apple-input uppercase" />
-            <input id="admin-promo-reward" type="number" min="1000" max="5000000" value="5000" class="apple-input" />
-            <button id="btn-admin-create-promo" class="apple-pill-btn gold">Publish Promo Code</button>
-          </div>
-        </div>
+        </section>
       </main>
     </section>
 

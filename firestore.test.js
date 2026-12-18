@@ -465,3 +465,34 @@ test("Deposit (>= 2,000 IQD), Withdraw (>= 10,000 IQD with immediate hold), Paym
     })
   );
 });
+
+test("Integration settings: admin configures Telegram bot and signed-in players can read", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const now = new Date(Date.now() - 1000);
+
+  const tgPayload = {
+    enabled: true,
+    botToken: "123456:ABC-DEF",
+    chatId: "-100998877",
+    notifyDeposit: true,
+    notifyWithdraw: true,
+    updatedByUid: ADMIN_UID,
+    updatedAt: now,
+  };
+
+  await assertFails(unauthDb.collection("integration_settings").doc("telegram").get());
+  await assertFails(
+    aliceDb.collection("integration_settings").doc("telegram").set({
+      ...tgPayload,
+      updatedByUid: ALICE_UID,
+    })
+  );
+  await assertSucceeds(adminDb.collection("integration_settings").doc("telegram").set(tgPayload));
+  await assertSucceeds(aliceDb.collection("integration_settings").doc("telegram").get());
+});
+

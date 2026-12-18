@@ -127,10 +127,21 @@ const state = {
   withdrawQrDataUrl: '',
   pmLogoDataUrl: '',
   pmQrDataUrl: '',
+  adminPage: 'hub',
+  adminDepStatusFilter: 'ALL',
+  adminWdStatusFilter: 'ALL',
+  adminBalSearch: '',
   adminReqStatusFilter: 'ALL',
   adminReqTypeFilter: 'ALL',
   adminUserSearch: '',
   balanceModalTargetUid: null,
+  telegramConfig: {
+    enabled: false,
+    botToken: '',
+    chatId: '',
+    notifyDeposit: true,
+    notifyWithdraw: true
+  },
   showTop3: false,
   zoomCam: false,
   activeSetsExpanded: false,
@@ -442,7 +453,35 @@ const I18N = {
     errHolderReq: 'Enter recipient account holder name.',
     copiedLabel: 'Copied!',
     copyBtn: 'Copy',
-    noMethodsAvailable: 'No payment methods enabled yet. Ask Admin to add one in Admin Pro.'
+    noMethodsAvailable: 'No payment methods enabled yet. Ask Admin to add one in Admin Pro.',
+    tileDeposit: 'Deposit',
+    tileWithdraw: 'Withdraw',
+    tilePayments: 'Payment Edit',
+    tileUsers: 'Users',
+    tileBalance: 'Balance',
+    tileGame: 'Game Edit',
+    tilePromos: 'Promo Codes',
+    tileTelegram: 'Telegram Bot',
+    subPayments: 'Methods & QR',
+    subBalance: 'Add / Reduce IQD',
+    subGame: 'Timer & Boost',
+    subPromos: 'Bonus IQD',
+    subTelegram: 'Instant alerts',
+    pendingWord: 'pending',
+    accountsWord: 'accounts',
+    adminDepPageTitle: 'Deposit Requests',
+    adminWdPageTitle: 'Withdraw Requests',
+    adminBalancePageTitle: 'Balance Manager',
+    adminGamePageTitle: 'Live Game Settings',
+    adminTgTitle: 'Telegram Bot Alerts',
+    adminTgCopy: 'Receive instant notifications in your Telegram bot whenever a player submits a Deposit or Withdraw request.',
+    adminTgTokenLbl: 'Bot Token (@BotFather)',
+    adminTgChatLbl: 'Admin Chat ID / Group ID',
+    adminTgEnabledLbl: 'Alerts Enabled',
+    adminTgDepLbl: 'Deposit Requests',
+    adminTgWdLbl: 'Withdraw Requests',
+    adminTgSaveBtn: 'Save Telegram Bot',
+    adminTgTestBtn: 'Send Test Alert'
   },
   ckb: {
     dir: 'rtl',
@@ -652,7 +691,35 @@ const I18N = {
     errHolderReq: 'ناوی خاوەن هەژماری وەرگر بنووسە.',
     copiedLabel: 'کۆپی کرا!',
     copyBtn: 'کۆپی',
-    noMethodsAvailable: 'هێشتا هیچ ڕێگایەکی پارەدان زیادنەکراوە.'
+    noMethodsAvailable: 'هێشتا هیچ ڕێگایەکی پارەدان زیادنەکراوە.',
+    tileDeposit: 'پارەدانان',
+    tileWithdraw: 'ڕاکێشان',
+    tilePayments: 'شێوازی پارەدان',
+    tileUsers: 'بەکارهێنەران',
+    tileBalance: 'باڵانس',
+    tileGame: 'ڕێکخستنی یاری',
+    tilePromos: 'پرۆمۆ کۆد',
+    tileTelegram: 'بۆتی تیلیگرام',
+    subPayments: 'ڕێگا و QR کۆد',
+    subBalance: 'زیادکردن / کەمکردن',
+    subGame: 'کات و لێکدان',
+    subPromos: 'دیاری دینار',
+    subTelegram: 'ئاگادارکردنەوەی خێرا',
+    pendingWord: 'چاوەڕوان',
+    accountsWord: 'هەژمار',
+    adminDepPageTitle: 'داواکاری پارەدانان',
+    adminWdPageTitle: 'داواکاری ڕاکێشان',
+    adminBalancePageTitle: 'بەڕێوەبردنی باڵانس',
+    adminGamePageTitle: 'ڕێکخستنی یاری ڕاستەوخۆ',
+    adminTgTitle: 'ئاگادارکردنەوەی بۆتی تیلیگرام',
+    adminTgCopy: 'هەر کاتێک یاریزانێک داواکاری پارەدانان یان ڕاکێشان بنێرێت، ڕاستەوخۆ بۆ بۆتی تیلیگرامەکەت دێت.',
+    adminTgTokenLbl: 'تۆکنی بۆت (@BotFather)',
+    adminTgChatLbl: 'ئایدی چاتی ئەدمین (Chat ID)',
+    adminTgEnabledLbl: 'ئاگادارکردنەوە چالاکە',
+    adminTgDepLbl: 'داواکاری پارەدانان',
+    adminTgWdLbl: 'داواکاری ڕاکێشان',
+    adminTgSaveBtn: 'پاشەکەوتکردنی تیلیگرام',
+    adminTgTestBtn: 'ناردنی نامەی تاقیکردنەوە'
   },
   kmr: {
     dir: 'rtl',
@@ -862,7 +929,35 @@ const I18N = {
     errHolderReq: 'ناڤێ خودانێ هەژمارێ بنڤیسە.',
     copiedLabel: 'هاتە کۆپیکرن!',
     copyBtn: 'کۆپی',
-    noMethodsAvailable: 'هێشتا چ ڕێکێن پارەدانێ نەهاتینە زێدەکرن.'
+    noMethodsAvailable: 'هێشتا چ ڕێکێن پارەدانێ نەهاتینە زێدەکرن.',
+    tileDeposit: 'پارەدانان',
+    tileWithdraw: 'ڕاکێشان',
+    tilePayments: 'ڕێکێن پارەدانێ',
+    tileUsers: 'بکارهێنەر',
+    tileBalance: 'باڵانس',
+    tileGame: 'ڕێکخستنا یاریێ',
+    tilePromos: 'پرۆمۆ کۆد',
+    tileTelegram: 'بۆتێ تیلیگرامێ',
+    subPayments: 'ڕێک و QR کۆد',
+    subBalance: 'زێدەکرن / کێمکرن',
+    subGame: 'دەم و زێدەکرن',
+    subPromos: 'دیاریا دیناری',
+    subTelegram: 'ئاگەهداریا ڕاستەوخۆ',
+    pendingWord: 'ل هێڤیێ',
+    accountsWord: 'هەژمار',
+    adminDepPageTitle: 'داخوازێن پارەدانانێ',
+    adminWdPageTitle: 'داخوازێن ڕاکێشانێ',
+    adminBalancePageTitle: 'ڕێڤەبرنا باڵانسی',
+    adminGamePageTitle: 'ڕێکخستنێن یاریا لایڤ',
+    adminTgTitle: 'ئاگەهداریا بۆتێ تیلیگرامێ',
+    adminTgCopy: 'هەر دەمێ یاریزانەک داخوازا پارەدانانێ یان ڕاکێشانێ بهنێریت، ڕاستەوخۆ دێ بۆ بۆتێ تە یێ تیلیگرامێ هێت.',
+    adminTgTokenLbl: 'تۆکنێ بۆتی (@BotFather)',
+    adminTgChatLbl: 'Chat ID یێ ئەدمینی',
+    adminTgEnabledLbl: 'ئاگەهداری کارایە',
+    adminTgDepLbl: 'داخوازێن پارەدانانێ',
+    adminTgWdLbl: 'داخوازێن ڕاکێشانێ',
+    adminTgSaveBtn: 'هەلگرتنا تیلیگرامێ',
+    adminTgTestBtn: 'هنارتنا تێستێ'
   },
   ar: {
     dir: 'rtl',
@@ -1072,7 +1167,35 @@ const I18N = {
     errHolderReq: 'أدخل اسم صاحب الحساب المستلم.',
     copiedLabel: 'تم النسخ!',
     copyBtn: 'نسخ',
-    noMethodsAvailable: 'لا توجد طرق دفع مفعّلة بعد.'
+    noMethodsAvailable: 'لا توجد طرق دفع مفعّلة بعد.',
+    tileDeposit: 'الإيداع',
+    tileWithdraw: 'السحب',
+    tilePayments: 'طرق الدفع',
+    tileUsers: 'المستخدمون',
+    tileBalance: 'الرصيد',
+    tileGame: 'إعدادات اللعبة',
+    tilePromos: 'رموز الترويج',
+    tileTelegram: 'بوت تيليجرام',
+    subPayments: 'الطرق و QR',
+    subBalance: 'إضافة / خصم د.ع',
+    subGame: 'الوقت والمضاعف',
+    subPromos: 'رصيد إضافي',
+    subTelegram: 'إشعارات فورية',
+    pendingWord: 'قيد الانتظار',
+    accountsWord: 'حساب',
+    adminDepPageTitle: 'طلبات الإيداع',
+    adminWdPageTitle: 'طلبات السحب',
+    adminBalancePageTitle: 'إدارة الأرصدة',
+    adminGamePageTitle: 'إعدادات اللعبة المباشرة',
+    adminTgTitle: 'إشعارات بوت تيليجرام',
+    adminTgCopy: 'استلم إشعارات فورية في بوت تيليجرام فور إرسال أي طلب إيداع أو سحب.',
+    adminTgTokenLbl: 'رمز البوت (Bot Token)',
+    adminTgChatLbl: 'معرف الدردشة (Chat ID)',
+    adminTgEnabledLbl: 'تفعيل الإشعارات',
+    adminTgDepLbl: 'طلبات الإيداع',
+    adminTgWdLbl: 'طلبات السحب',
+    adminTgSaveBtn: 'حفظ إعدادات تيليجرام',
+    adminTgTestBtn: 'إرسال رسالة تجريبية'
   }
 };
 
@@ -1179,10 +1302,11 @@ function applyLanguage(lang) {
 
   const navArena = document.querySelector('[data-nav="arena"]');
   const navDash = document.querySelector('[data-nav="dashboard"]');
-  const navAdmin = document.getElementById('nav-tab-admin');
+  const navAdminLabel = document.getElementById('nav-tab-admin-label');
   if (navArena) navArena.textContent = t.navArena;
   if (navDash) navDash.textContent = t.navDashboard;
-  if (navAdmin) navAdmin.textContent = t.navAdmin;
+  if (navAdminLabel) navAdminLabel.textContent = t.navAdmin;
+  setText('admin-back-label', t.navAdmin);
 
   // Arena, Studio, Grid & Slip localization
   setText('arena-bal-label', t.balancePrefix);
@@ -1278,16 +1402,41 @@ function applyLanguage(lang) {
   setText('withdraw-history-title', t.withdrawHistoryTitle);
   setText('btn-withdraw-back', t.backBtn);
 
-  // Admin Pro localization
+  // Admin Pro Bento localization
   setText('admin-heading', t.adminHeading);
   setText('admin-subheading', t.adminSubheading);
+  setText('tile-title-deposit', t.tileDeposit);
+  setText('tile-title-withdraw', t.tileWithdraw);
+  setText('tile-title-payments', t.tilePayments);
+  setText('tile-title-users', t.tileUsers);
+  setText('tile-title-balance', t.tileBalance);
+  setText('tile-title-game', t.tileGame);
+  setText('tile-title-promos', t.tilePromos);
+  setText('tile-title-telegram', t.tileTelegram);
+  setText('sub-admin-payments', t.subPayments);
+  setText('sub-admin-balance', t.subBalance);
+  setText('sub-admin-game', t.subGame);
+  setText('sub-admin-promos', t.subPromos);
+  setText('sub-admin-telegram', t.subTelegram);
+  setText('admin-dep-page-title', t.adminDepPageTitle);
+  setText('admin-wd-page-title', t.adminWdPageTitle);
+  setText('admin-balance-page-title', t.adminBalancePageTitle);
+  setText('admin-game-page-title', t.adminGamePageTitle);
   setText('admin-lbl-duration', t.adminDurLabel);
   setText('admin-lbl-boost', t.adminBoostLabel);
   setText('btn-admin-save-config', t.adminSaveBtn);
-  setText('admin-wallet-req-title', t.adminWalletReqTitle);
   setText('admin-promo-title', t.adminPromoTitle);
   setText('btn-admin-create-promo', t.adminPromoBtn);
   setText('admin-players-title', t.adminPlayersTitle);
+  setText('admin-tg-title', t.adminTgTitle);
+  setText('admin-tg-copy', t.adminTgCopy);
+  setText('admin-tg-token-lbl', t.adminTgTokenLbl);
+  setText('admin-tg-chat-lbl', t.adminTgChatLbl);
+  setText('admin-tg-enabled-lbl', t.adminTgEnabledLbl);
+  setText('admin-tg-dep-lbl', t.adminTgDepLbl);
+  setText('admin-tg-wd-lbl', t.adminTgWdLbl);
+  setText('btn-admin-save-tg', t.adminTgSaveBtn);
+  setText('btn-admin-test-tg', t.adminTgTestBtn);
 
   document.querySelectorAll('.ios-lang-option, .dash-lang-chip').forEach((opt) => {
     opt.classList.toggle('active', opt.dataset.lang === currentLang);
@@ -1298,9 +1447,11 @@ function applyLanguage(lang) {
 
   if (state.profile) {
     renderAll();
+    renderAdminHubBadges();
     renderAdminWalletRequests();
     renderAdminPaymentMethods();
     renderAdminUsers();
+    renderAdminBalancePage();
   }
 }
 
@@ -1729,13 +1880,16 @@ function attachAdminListeners() {
   state.adminUnsubs.push(
     onSnapshot(query(collection(db, 'users'), limit(120)), (snap) => {
       state.adminUsers = snap.docs.map((d) => d.data());
+      renderAdminHubBadges();
       renderAdminUsers();
+      renderAdminBalancePage();
     }, () => {})
   );
 
   state.adminUnsubs.push(
     onSnapshot(query(collection(db, 'wallet_requests'), orderBy('createdAt', 'desc'), limit(80)), (snap) => {
       state.adminWalletRequests = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      renderAdminHubBadges();
       renderAdminWalletRequests();
     }, () => {})
   );
@@ -1799,6 +1953,31 @@ function attachListeners(user) {
         state.paymentMethods = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
         renderPaymentMethodSelectors();
         renderAdminPaymentMethods();
+        renderAdminHubBadges();
+      },
+      () => {}
+    )
+  );
+
+  // Telegram Bot Alert Config (readable by signed-in users so instant alerts fire on Deposit/Withdraw)
+  state.unsubs.push(
+    onSnapshot(
+      doc(db, 'integration_settings', 'telegram'),
+      (snap) => {
+        if (snap.exists()) {
+          const d = snap.data() || {};
+          state.telegramConfig = {
+            enabled: Boolean(d.enabled),
+            botToken: String(d.botToken || ''),
+            chatId: String(d.chatId || ''),
+            notifyDeposit: d.notifyDeposit !== false,
+            notifyWithdraw: d.notifyWithdraw !== false
+          };
+        } else {
+          state.telegramConfig = { enabled: false, botToken: '', chatId: '', notifyDeposit: true, notifyWithdraw: true };
+        }
+        renderAdminTelegramForm();
+        renderAdminHubBadges();
       },
       () => {}
     )
@@ -2339,6 +2518,56 @@ function renderPaymentMethodSelectors() {
   renderSelectedDepositMethodDetails();
 }
 
+// --- TELEGRAM BOT ALERT DISPATCHER ---
+async function sendTelegramMessageDirect(botToken, chatId, text) {
+  const token = String(botToken || '').trim();
+  const chat = String(chatId || '').trim();
+  if (!token || !chat) throw new Error('Bot Token and Chat ID are required.');
+  const resp = await fetch(`https://api.telegram.org/bot${encodeURIComponent(token)}/sendMessage`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      chat_id: chat,
+      text,
+      disable_web_page_preview: true
+    })
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok || data.ok === false) {
+    throw new Error(data.description || `Telegram HTTP ${resp.status}`);
+  }
+  return data;
+}
+
+async function dispatchTelegramWalletAlert(reqInfo) {
+  const cfg = state.telegramConfig || {};
+  if (!cfg.enabled || !cfg.botToken || !cfg.chatId) return;
+  const isDeposit = reqInfo.type === 'DEPOSIT';
+  if (isDeposit && cfg.notifyDeposit === false) return;
+  if (!isDeposit && cfg.notifyWithdraw === false) return;
+
+  const lines = [
+    isDeposit ? '🟢 NEW DEPOSIT REQUEST' : '🔵 NEW WITHDRAW REQUEST',
+    `Platform: Web`,
+    `Amount: ${formatIqd(reqInfo.amount)}`,
+    reqInfo.amountSent && isDeposit ? `Amount Sent: ${formatIqd(reqInfo.amountSent)}` : '',
+    `Payment Method: ${reqInfo.method}`,
+    `Player: ${reqInfo.userName || 'Nova Player'}`,
+    reqInfo.userEmail ? `Email: ${reqInfo.userEmail}` : '',
+    reqInfo.senderAccountName ? `Sender Name: ${reqInfo.senderAccountName}` : '',
+    reqInfo.accountHolderName ? `Recipient Holder: ${reqInfo.accountHolderName}` : '',
+    `Account / Phone: ${reqInfo.accountNumber}`,
+    reqInfo.note ? `Note: ${reqInfo.note}` : '',
+    `Time: ${new Date().toLocaleString()}`
+  ].filter(Boolean);
+
+  try {
+    await sendTelegramMessageDirect(cfg.botToken, cfg.chatId, lines.join('\n'));
+  } catch (err) {
+    console.warn('Telegram alert delivery failed:', err?.message || err);
+  }
+}
+
 // --- DEPOSIT & WITHDRAW (DASHBOARD WALLET PAGES) ---
 async function submitDepositRequest() {
   const tr = I18N[currentLang] || I18N.en;
@@ -2381,6 +2610,8 @@ async function submitDepositRequest() {
   if (btn) btn.disabled = true;
   try {
     const reqRef = doc(collection(db, 'wallet_requests'));
+    const safeSender = senderName || (state.profile.displayName || 'Nova Player').slice(0, 80);
+    const safeSent = Math.max(0, Math.min(MAX_WALLET_IQD, amountSent || amt));
     await setDoc(reqRef, {
       userId: state.user.uid,
       userName: (state.profile.displayName || 'Nova Player').slice(0, 60),
@@ -2389,9 +2620,9 @@ async function submitDepositRequest() {
       methodId: pm.id,
       method: pm.name.slice(0, 60),
       amount: amt,
-      amountSent: Math.max(0, Math.min(MAX_WALLET_IQD, amountSent || amt)),
+      amountSent: safeSent,
       transferReference: null,
-      senderAccountName: senderName || (state.profile.displayName || 'Nova Player').slice(0, 80),
+      senderAccountName: safeSender,
       accountNumber: account,
       screenshotDataUrl: state.depositScreenshotDataUrl,
       note: '',
@@ -2400,6 +2631,16 @@ async function submitDepositRequest() {
       status: 'PENDING',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
+    });
+    dispatchTelegramWalletAlert({
+      type: 'DEPOSIT',
+      amount: amt,
+      amountSent: safeSent,
+      method: pm.name.slice(0, 60),
+      userName: state.profile.displayName || 'Nova Player',
+      userEmail: state.profile.email || state.user.email || '',
+      senderAccountName: safeSender,
+      accountNumber: account
     });
     const senderNameEl = document.getElementById('deposit-sender-name-input');
     if (senderNameEl) senderNameEl.value = '';
@@ -2493,6 +2734,16 @@ async function submitWithdrawRequest() {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp()
       });
+    });
+    dispatchTelegramWalletAlert({
+      type: 'WITHDRAW',
+      amount: amt,
+      method: pm.name.slice(0, 60),
+      userName: state.profile.displayName || 'Nova Player',
+      userEmail: state.profile.email || state.user.email || '',
+      accountHolderName: holder,
+      accountNumber: account,
+      note
     });
     document.getElementById('withdraw-holder-input').value = '';
     document.getElementById('withdraw-account-input').value = '';
@@ -3394,23 +3645,89 @@ function renderDashboard() {
   }
 }
 
-function renderAdminWalletRequests() {
-  const tr = I18N[currentLang] || I18N.en;
-  const el = document.getElementById('admin-wallet-requests-list');
-  if (!el) return;
-
-  const filtered = state.adminWalletRequests.filter((r) => {
-    const stOk = state.adminReqStatusFilter === 'ALL' || r.status === state.adminReqStatusFilter;
-    const tpOk = state.adminReqTypeFilter === 'ALL' || r.type === state.adminReqTypeFilter;
-    return stOk && tpOk;
+function switchAdminPage(page = 'hub') {
+  const valid = ['hub', 'deposit', 'withdraw', 'payments', 'users', 'balance', 'game', 'promos', 'telegram'];
+  state.adminPage = valid.includes(page) ? page : 'hub';
+  const hubEl = document.getElementById('admin-hub-grid');
+  const backBtn = document.getElementById('btn-admin-back-hub');
+  if (hubEl) hubEl.classList.toggle('hidden', state.adminPage !== 'hub');
+  if (backBtn) backBtn.classList.toggle('hidden', state.adminPage === 'hub');
+  valid.filter((p) => p !== 'hub').forEach((p) => {
+    document.getElementById(`admin-page-${p}`)?.classList.toggle('hidden', p !== state.adminPage);
   });
+  if (state.adminPage === 'game') {
+    const durInp = document.getElementById('admin-duration-range');
+    const durVal = document.getElementById('admin-dur-val');
+    const boostSel = document.getElementById('admin-boost-select');
+    if (durInp) durInp.value = String(state.config.roundDurationSeconds || 180);
+    if (durVal) durVal.textContent = `${state.config.roundDurationSeconds || 180}s`;
+    if (boostSel) boostSel.value = String(state.config.happyHourMultiplier || 1);
+  } else if (state.adminPage === 'telegram') {
+    renderAdminTelegramForm();
+  } else if (state.adminPage === 'balance') {
+    renderAdminBalancePage();
+  }
+}
 
-  if (filtered.length === 0) {
-    el.innerHTML = `<p class="panel-copy" style="margin:0;">${escapeHtml(tr.adminNoWalletReq)}</p>`;
+function renderAdminHubBadges() {
+  const tr = I18N[currentLang] || I18N.en;
+  const pendingDeposits = state.adminWalletRequests.filter((r) => r.type === 'DEPOSIT' && r.status === 'PENDING').length;
+  const pendingWithdraws = state.adminWalletRequests.filter((r) => r.type === 'WITHDRAW' && r.status === 'PENDING').length;
+  const totalPending = pendingDeposits + pendingWithdraws;
+
+  const navBadge = document.getElementById('nav-tab-admin-badge');
+  if (navBadge) {
+    navBadge.textContent = String(totalPending);
+    navBadge.classList.toggle('hidden', totalPending === 0);
+  }
+
+  const depBadge = document.getElementById('badge-admin-deposit');
+  if (depBadge) {
+    depBadge.textContent = String(pendingDeposits);
+    depBadge.classList.toggle('hidden', pendingDeposits === 0);
+  }
+  const depSub = document.getElementById('sub-admin-deposit');
+  if (depSub) depSub.textContent = `${pendingDeposits} ${tr.pendingWord || 'pending'}`;
+
+  const wdBadge = document.getElementById('badge-admin-withdraw');
+  if (wdBadge) {
+    wdBadge.textContent = String(pendingWithdraws);
+    wdBadge.classList.toggle('hidden', pendingWithdraws === 0);
+  }
+  const wdSub = document.getElementById('sub-admin-withdraw');
+  if (wdSub) wdSub.textContent = `${pendingWithdraws} ${tr.pendingWord || 'pending'}`;
+
+  const pmBadge = document.getElementById('badge-admin-payments');
+  if (pmBadge) {
+    pmBadge.textContent = String(state.paymentMethods.length);
+    pmBadge.classList.toggle('hidden', state.paymentMethods.length === 0);
+  }
+
+  const uBadge = document.getElementById('badge-admin-users');
+  if (uBadge) {
+    uBadge.textContent = String(state.adminUsers.length);
+    uBadge.classList.toggle('hidden', state.adminUsers.length === 0);
+  }
+  const uSub = document.getElementById('sub-admin-users');
+  if (uSub) uSub.textContent = `${state.adminUsers.length} ${tr.accountsWord || 'accounts'}`;
+
+  const tgBadge = document.getElementById('badge-admin-telegram');
+  if (tgBadge) {
+    const on = Boolean(state.telegramConfig?.enabled && state.telegramConfig?.botToken && state.telegramConfig?.chatId);
+    tgBadge.textContent = on ? 'ON' : 'OFF';
+    tgBadge.classList.toggle('status-on', on);
+    tgBadge.classList.toggle('status-off', !on);
+  }
+}
+
+function renderWalletQueueList(containerEl, list, tr) {
+  if (!containerEl) return;
+  if (!list.length) {
+    containerEl.innerHTML = `<p class="panel-copy" style="margin:0;">${escapeHtml(tr.adminNoWalletReq)}</p>`;
     return;
   }
 
-  el.innerHTML = filtered.map((r) => {
+  containerEl.innerHTML = list.map((r) => {
     const st = (r.status || 'PENDING').toLowerCase();
     const isPending = r.status === 'PENDING';
     const typeText = r.type === 'DEPOSIT' ? tr.typeDeposit : tr.typeWithdraw;
@@ -3448,16 +3765,28 @@ function renderAdminWalletRequests() {
     `;
   }).join('');
 
-  el.querySelectorAll('[data-lightbox-src]').forEach((img) => {
+  containerEl.querySelectorAll('[data-lightbox-src]').forEach((img) => {
     img.addEventListener('click', () => openImageLightbox(img.dataset.lightboxSrc, img.dataset.lightboxCap || ''));
   });
-  el.querySelectorAll('[data-resolve-req]').forEach((btn) => {
+  containerEl.querySelectorAll('[data-resolve-req]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const reqId = btn.dataset.resolveReq;
-      const noteInp = el.querySelector(`[data-admin-note-for="${CSS.escape(reqId)}"]`);
+      const noteInp = containerEl.querySelector(`[data-admin-note-for="${CSS.escape(reqId)}"]`);
       resolveAdminWalletRequest(reqId, btn.dataset.resolveStatus, noteInp?.value || '');
     });
   });
+}
+
+function renderAdminWalletRequests() {
+  const tr = I18N[currentLang] || I18N.en;
+  const depList = state.adminWalletRequests.filter(
+    (r) => r.type === 'DEPOSIT' && (state.adminDepStatusFilter === 'ALL' || r.status === state.adminDepStatusFilter)
+  );
+  const wdList = state.adminWalletRequests.filter(
+    (r) => r.type === 'WITHDRAW' && (state.adminWdStatusFilter === 'ALL' || r.status === state.adminWdStatusFilter)
+  );
+  renderWalletQueueList(document.getElementById('admin-deposit-requests-list'), depList, tr);
+  renderWalletQueueList(document.getElementById('admin-withdraw-requests-list'), wdList, tr);
 }
 
 function renderAdminPaymentMethods() {
@@ -3589,6 +3918,118 @@ function renderAdminBalanceLogs() {
   }).join('');
 }
 
+function renderAdminBalancePage() {
+  const listEl = document.getElementById('admin-bal-users-list');
+  if (!listEl) return;
+  const q = (state.adminBalSearch || '').trim().toLowerCase();
+  const filtered = state.adminUsers.filter((u) => {
+    if (!q) return true;
+    return (
+      String(u.displayName || '').toLowerCase().includes(q) ||
+      String(u.username || '').toLowerCase().includes(q) ||
+      String(u.email || '').toLowerCase().includes(q)
+    );
+  });
+  if (!filtered.length) {
+    listEl.innerHTML = '<p class="panel-copy" style="margin:0;">No matching users found.</p>';
+    return;
+  }
+  listEl.innerHTML = filtered.slice(0, 40).map((u) => `
+    <div class="ledger-card">
+      <div class="card-header-row">
+        <div>
+          <strong>${escapeHtml(u.displayName || 'Player')}</strong>
+          <div class="muted-small">${escapeHtml(u.email || u.username || '')}</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <strong class="gold-label mono">${formatIqd(u.balance)}</strong>
+          <button type="button" class="mini-action-btn emerald" data-bal-edit="${escapeHtml(u.userId)}">+ / −</button>
+        </div>
+      </div>
+    </div>
+  `).join('');
+  const byId = new Map(state.adminUsers.map((u) => [u.userId, u]));
+  listEl.querySelectorAll('[data-bal-edit]').forEach((b) => {
+    b.addEventListener('click', () => openBalanceModal(byId.get(b.dataset.balEdit)));
+  });
+}
+
+function renderAdminTelegramForm() {
+  const cfg = state.telegramConfig || {};
+  const tokenEl = document.getElementById('admin-tg-token');
+  const chatEl = document.getElementById('admin-tg-chat-id');
+  const enabledEl = document.getElementById('admin-tg-enabled');
+  const depEl = document.getElementById('admin-tg-notify-deposit');
+  const wdEl = document.getElementById('admin-tg-notify-withdraw');
+  if (tokenEl && document.activeElement !== tokenEl) tokenEl.value = cfg.botToken || '';
+  if (chatEl && document.activeElement !== chatEl) chatEl.value = cfg.chatId || '';
+  if (enabledEl) enabledEl.checked = Boolean(cfg.enabled);
+  if (depEl) depEl.checked = cfg.notifyDeposit !== false;
+  if (wdEl) wdEl.checked = cfg.notifyWithdraw !== false;
+}
+
+async function saveAdminTelegramSettings() {
+  if (!state.isAdmin || !state.user) return;
+  const fb = document.getElementById('admin-tg-feedback');
+  const showFb = (msg, ok) => {
+    if (!fb) return;
+    fb.textContent = msg;
+    fb.style.color = ok ? '#30d158' : '#ff453a';
+    fb.classList.remove('hidden');
+  };
+  const botToken = (document.getElementById('admin-tg-token')?.value || '').trim().slice(0, 160);
+  const chatId = (document.getElementById('admin-tg-chat-id')?.value || '').trim().slice(0, 60);
+  const enabled = Boolean(document.getElementById('admin-tg-enabled')?.checked);
+  const notifyDeposit = Boolean(document.getElementById('admin-tg-notify-deposit')?.checked);
+  const notifyWithdraw = Boolean(document.getElementById('admin-tg-notify-withdraw')?.checked);
+
+  if (enabled && (!botToken || !chatId)) {
+    showFb('Enter both Bot Token and Chat ID before enabling alerts.', false);
+    return;
+  }
+
+  try {
+    await setDoc(doc(db, 'integration_settings', 'telegram'), {
+      enabled,
+      botToken,
+      chatId,
+      notifyDeposit,
+      notifyWithdraw,
+      updatedByUid: state.user.uid,
+      updatedAt: serverTimestamp()
+    });
+    showFb('Telegram bot settings saved!', true);
+  } catch (err) {
+    showFb(err?.message || 'Failed to save Telegram settings', false);
+  }
+}
+
+async function testAdminTelegramBot() {
+  const fb = document.getElementById('admin-tg-feedback');
+  const showFb = (msg, ok) => {
+    if (!fb) return;
+    fb.textContent = msg;
+    fb.style.color = ok ? '#30d158' : '#ff453a';
+    fb.classList.remove('hidden');
+  };
+  const botToken = (document.getElementById('admin-tg-token')?.value || '').trim();
+  const chatId = (document.getElementById('admin-tg-chat-id')?.value || '').trim();
+  if (!botToken || !chatId) {
+    showFb('Enter Bot Token and Chat ID first.', false);
+    return;
+  }
+  try {
+    await sendTelegramMessageDirect(
+      botToken,
+      chatId,
+      `✅ NovaKeno Telegram Bot Connected!\nDeposit & Withdraw alerts are active.\nTime: ${new Date().toLocaleString()}`
+    );
+    showFb('Test message sent to your Telegram bot!', true);
+  } catch (err) {
+    showFb(`Telegram error: ${err?.message || 'Failed to send test alert'}`, false);
+  }
+}
+
 function switchDashboardPage(page) {
   state.dashPage = page;
   ['overview', 'deposit', 'withdraw'].forEach((p) => {
@@ -3683,18 +4124,23 @@ document.getElementById('admin-pm-qr-file')?.addEventListener('change', async (e
   }
 });
 
-// Admin Filters, Search, PM Manager, Balance Modal & Lightbox
-document.querySelectorAll('#admin-req-status-filters [data-req-status]').forEach((btn) => {
+// Admin Bento Hub Navigation, Filters, Search, PM Manager, Telegram & Balance Modal
+document.querySelectorAll('#admin-hub-grid [data-admin-page]').forEach((card) => {
+  card.addEventListener('click', () => switchAdminPage(card.dataset.adminPage));
+});
+document.getElementById('btn-admin-back-hub')?.addEventListener('click', () => switchAdminPage('hub'));
+
+document.querySelectorAll('#admin-dep-status-filters [data-dep-status]').forEach((btn) => {
   btn.addEventListener('click', () => {
-    state.adminReqStatusFilter = btn.dataset.reqStatus;
-    document.querySelectorAll('#admin-req-status-filters .filter-pill').forEach((b) => b.classList.toggle('active', b === btn));
+    state.adminDepStatusFilter = btn.dataset.depStatus;
+    document.querySelectorAll('#admin-dep-status-filters .filter-pill').forEach((b) => b.classList.toggle('active', b === btn));
     renderAdminWalletRequests();
   });
 });
-document.querySelectorAll('#admin-req-type-filters [data-req-type]').forEach((btn) => {
+document.querySelectorAll('#admin-wd-status-filters [data-wd-status]').forEach((btn) => {
   btn.addEventListener('click', () => {
-    state.adminReqTypeFilter = btn.dataset.reqType;
-    document.querySelectorAll('#admin-req-type-filters .filter-pill').forEach((b) => b.classList.toggle('active', b === btn));
+    state.adminWdStatusFilter = btn.dataset.wdStatus;
+    document.querySelectorAll('#admin-wd-status-filters .filter-pill').forEach((b) => b.classList.toggle('active', b === btn));
     renderAdminWalletRequests();
   });
 });
@@ -3702,10 +4148,16 @@ document.getElementById('admin-users-search')?.addEventListener('input', (e) => 
   state.adminUserSearch = e.target.value || '';
   renderAdminUsers();
 });
+document.getElementById('admin-bal-users-search')?.addEventListener('input', (e) => {
+  state.adminBalSearch = e.target.value || '';
+  renderAdminBalancePage();
+});
 document.getElementById('btn-admin-save-pm')?.addEventListener('click', saveAdminPaymentMethod);
 document.getElementById('btn-admin-pm-reset')?.addEventListener('click', resetAdminPaymentMethodForm);
 document.getElementById('btn-admin-create-user')?.addEventListener('click', createAdminUserDirectly);
 document.getElementById('btn-admin-reset-all-balances')?.addEventListener('click', resetAllUsersBalanceToZero);
+document.getElementById('btn-admin-save-tg')?.addEventListener('click', saveAdminTelegramSettings);
+document.getElementById('btn-admin-test-tg')?.addEventListener('click', testAdminTelegramBot);
 
 document.getElementById('btn-close-admin-bal')?.addEventListener('click', () => {
   document.getElementById('admin-balance-modal')?.classList.add('hidden');

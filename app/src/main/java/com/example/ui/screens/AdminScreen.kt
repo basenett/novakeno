@@ -1,27 +1,42 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ConfirmationNumber
+import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -41,15 +56,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.localization.AppLanguage
 import com.example.localization.NovaStrings
 import com.example.localization.stringsFor
+import com.example.model.BalanceLog
 import com.example.model.GameConfig
+import com.example.model.PaymentMethod
 import com.example.model.PromoCode
+import com.example.model.TelegramBotConfig
 import com.example.model.UiState
 import com.example.model.UserProfile
 import com.example.model.WalletRequest
@@ -57,22 +78,29 @@ import com.example.model.formatIqd
 import com.example.ui.components.AppleGlassCard
 import com.example.ui.components.ApplePillButton
 import com.example.ui.components.AppleSecondaryPillButton
-import com.example.ui.components.AppleSegmentedControl
+import com.example.ui.theme.AppleAmber
 import com.example.ui.theme.AppleBlue
 import com.example.ui.theme.AppleCoral
 import com.example.ui.theme.AppleCyan
 import com.example.ui.theme.AppleEmerald
 import com.example.ui.theme.AppleGold
+import com.example.ui.theme.AppleIndigo
 import com.example.ui.theme.ElevatedGlass
 import com.example.ui.theme.GlassBorder
 import com.example.ui.theme.JetBrainsMonoFamily
+import com.google.firebase.Timestamp
 import kotlin.math.roundToInt
 
-enum class AdminSection(val label: String) {
-    STUDIO("Studio"),
-    PROMOS("Promos"),
-    WALLET("Wallet"),
-    PLAYERS("Players")
+enum class AdminPage {
+    HUB,
+    DEPOSIT,
+    WITHDRAW,
+    PAYMENT_EDIT,
+    USERS,
+    BALANCE,
+    GAME_EDIT,
+    PROMOS,
+    TELEGRAM
 }
 
 @Composable
@@ -80,20 +108,27 @@ fun AdminScreen(
     isAdmin: Boolean,
     language: AppLanguage,
     gameConfig: GameConfig,
+    telegramConfig: TelegramBotConfig,
+    paymentMethods: List<PaymentMethod>,
     usersState: UiState<List<UserProfile>>,
     promoCodesState: UiState<List<PromoCode>>,
     walletRequestsState: UiState<List<WalletRequest>>,
+    balanceLogsState: UiState<List<BalanceLog>>,
     onSaveConfig: (Int, Double, Boolean, String, Boolean, (Boolean, String) -> Unit) -> Unit,
     onTriggerLiveDraw: ((Boolean, String) -> Unit) -> Unit,
     onCreatePromo: (String, Long, Long, (Boolean, String) -> Unit) -> Unit,
     onTogglePromo: (String, Boolean) -> Unit,
     onDeletePromo: (String) -> Unit,
-    onResolveWalletRequest: (String, String, (Boolean, String) -> Unit) -> Unit,
-    onGrantCoins: (String, Long, Long) -> Unit,
-    onToggleUserStatus: (String, String) -> Unit
+    onResolveWalletRequest: (String, String, String, (Boolean, String) -> Unit) -> Unit,
+    onSavePaymentMethod: (String?, String, String, String, String?, Boolean, Boolean, Timestamp?, (Boolean, String) -> Unit) -> Unit,
+    onDeletePaymentMethod: (String, (Boolean, String) -> Unit) -> Unit,
+    onAdjustUserBalanceDelta: (String, Long, String, (Boolean, String) -> Unit) -> Unit,
+    onToggleUserStatus: (String, String) -> Unit,
+    onSaveTelegramConfig: (Boolean, String, String, Boolean, Boolean, (Boolean, String) -> Unit) -> Unit,
+    onTestTelegramAlert: (String, String, (Boolean, String) -> Unit) -> Unit
 ) {
     val strings = remember(language) { stringsFor(language) }
-    var section by remember { mutableStateOf(AdminSection.STUDIO) }
+    var currentPage by remember { mutableStateOf(AdminPage.HUB) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
 
     if (!isAdmin) {
@@ -107,7 +142,7 @@ fun AdminScreen(
             AppleGlassCard(accentGlow = AppleCoral) {
                 Icon(
                     imageVector = Icons.Rounded.AdminPanelSettings,
-                    contentDescription = null,
+                    contentDescription = strings.adminRestrictedTitle,
                     tint = AppleCoral,
                     modifier = Modifier.size(36.dp)
                 )
@@ -128,57 +163,260 @@ fun AdminScreen(
         return
     }
 
+    // Intercept Android Back inside subpages to return to the 2-column Bento Hub first
+    BackHandler(enabled = currentPage != AdminPage.HUB) {
+        currentPage = AdminPage.HUB
+        statusMessage = null
+    }
+
+    val allRequests = (walletRequestsState as? UiState.Success)?.data.orEmpty()
+    val depositRequests = remember(allRequests) { allRequests.filter { it.type == "DEPOSIT" } }
+    val withdrawRequests = remember(allRequests) { allRequests.filter { it.type == "WITHDRAW" } }
+    val pendingDepositsCount = remember(depositRequests) { depositRequests.count { it.status == "PENDING" } }
+    val pendingWithdrawsCount = remember(withdrawRequests) { withdrawRequests.count { it.status == "PENDING" } }
+    val users = (usersState as? UiState.Success)?.data.orEmpty()
+    val promos = (promoCodesState as? UiState.Success)?.data.orEmpty()
+    val balanceLogs = (balanceLogsState as? UiState.Success)?.data.orEmpty()
+    val tgActive = telegramConfig.enabled && telegramConfig.botToken.isNotBlank() && telegramConfig.chatId.isNotBlank()
+
+    fun pageTitle(page: AdminPage): String = when (page) {
+        AdminPage.HUB -> strings.adminTitle
+        AdminPage.DEPOSIT -> strings.adminTileDeposit
+        AdminPage.WITHDRAW -> strings.adminTileWithdraw
+        AdminPage.PAYMENT_EDIT -> strings.adminTilePayments
+        AdminPage.USERS -> strings.adminTileUsers
+        AdminPage.BALANCE -> strings.adminTileBalance
+        AdminPage.GAME_EDIT -> strings.adminTileGame
+        AdminPage.PROMOS -> strings.adminTilePromos
+        AdminPage.TELEGRAM -> strings.adminTileTelegram
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item {
-            AppleGlassCard(accentGlow = AppleGold, contentPadding = 16.dp) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(
-                            text = strings.adminTitle,
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = strings.adminSubtitle,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = AppleGold
+        if (currentPage == AdminPage.HUB) {
+            item {
+                AppleGlassCard(accentGlow = AppleGold, contentPadding = 16.dp) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = strings.adminTitle,
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = strings.adminSubtitle,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = AppleGold
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.AdminPanelSettings,
+                            contentDescription = strings.adminTitle,
+                            tint = AppleGold,
+                            modifier = Modifier.size(32.dp)
                         )
                     }
-                    Icon(
-                        imageVector = Icons.Rounded.AdminPanelSettings,
-                        contentDescription = null,
-                        tint = AppleGold,
-                        modifier = Modifier.size(32.dp)
+                }
+            }
+
+            // Row 1: Deposit (left) | Withdraw (right)
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    AdminBentoTile(
+                        title = strings.adminTileDeposit,
+                        subtitle = "$pendingDepositsCount ${strings.pendingWord}",
+                        icon = Icons.Rounded.ArrowDownward,
+                        accentColor = AppleEmerald,
+                        badgeCount = pendingDepositsCount,
+                        tag = "admin_tile_deposit",
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            statusMessage = null
+                            currentPage = AdminPage.DEPOSIT
+                        }
+                    )
+                    AdminBentoTile(
+                        title = strings.adminTileWithdraw,
+                        subtitle = "$pendingWithdrawsCount ${strings.pendingWord}",
+                        icon = Icons.Rounded.ArrowUpward,
+                        accentColor = AppleAmber,
+                        badgeCount = pendingWithdrawsCount,
+                        tag = "admin_tile_withdraw",
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            statusMessage = null
+                            currentPage = AdminPage.WITHDRAW
+                        }
                     )
                 }
+            }
 
-                Spacer(Modifier.height(14.dp))
-                AppleSegmentedControl(
-                    items = AdminSection.entries,
-                    selectedItem = section,
-                    labelFor = { sec ->
-                        when (sec) {
-                            AdminSection.STUDIO -> strings.adminTabStudio
-                            AdminSection.PROMOS -> strings.adminTabPromos
-                            AdminSection.WALLET -> strings.adminTabWallet
-                            AdminSection.PLAYERS -> strings.adminTabPlayers
+            // Row 2: Payment Edit (left) | Users (right)
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    AdminBentoTile(
+                        title = strings.adminTilePayments,
+                        subtitle = "${paymentMethods.size} • ${strings.adminSubPayments}",
+                        icon = Icons.Rounded.CreditCard,
+                        accentColor = AppleCyan,
+                        tag = "admin_tile_payments",
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            statusMessage = null
+                            currentPage = AdminPage.PAYMENT_EDIT
                         }
-                    },
-                    onSelect = {
-                        section = it
-                        statusMessage = null
-                    },
-                    tagPrefix = "admin_section"
-                )
+                    )
+                    AdminBentoTile(
+                        title = strings.adminTileUsers,
+                        subtitle = "${users.size} ${strings.accountsWord}",
+                        icon = Icons.Rounded.Group,
+                        accentColor = AppleIndigo,
+                        tag = "admin_tile_users",
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            statusMessage = null
+                            currentPage = AdminPage.USERS
+                        }
+                    )
+                }
+            }
+
+            // Row 3: Balance (left) | Game Edit (right)
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    AdminBentoTile(
+                        title = strings.adminTileBalance,
+                        subtitle = strings.adminSubBalance,
+                        icon = Icons.Rounded.AccountBalanceWallet,
+                        accentColor = AppleEmerald,
+                        tag = "admin_tile_balance",
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            statusMessage = null
+                            currentPage = AdminPage.BALANCE
+                        }
+                    )
+                    AdminBentoTile(
+                        title = strings.adminTileGame,
+                        subtitle = strings.adminSubGame,
+                        icon = Icons.Rounded.Tune,
+                        accentColor = AppleBlue,
+                        tag = "admin_tile_game",
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            statusMessage = null
+                            currentPage = AdminPage.GAME_EDIT
+                        }
+                    )
+                }
+            }
+
+            // Row 4: Promo Codes (left) | Telegram Bot (right)
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    AdminBentoTile(
+                        title = strings.adminTilePromos,
+                        subtitle = "${promos.size} • ${strings.adminSubPromos}",
+                        icon = Icons.Rounded.ConfirmationNumber,
+                        accentColor = AppleGold,
+                        tag = "admin_tile_promos",
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            statusMessage = null
+                            currentPage = AdminPage.PROMOS
+                        }
+                    )
+                    AdminBentoTile(
+                        title = strings.adminTileTelegram,
+                        subtitle = strings.adminSubTelegram,
+                        icon = Icons.AutoMirrored.Rounded.Send,
+                        accentColor = AppleCyan,
+                        statusPill = if (tgActive) "ON" else "OFF",
+                        statusPillActive = tgActive,
+                        tag = "admin_tile_telegram",
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            statusMessage = null
+                            currentPage = AdminPage.TELEGRAM
+                        }
+                    )
+                }
+            }
+        } else {
+            // Subpage Apple Back Header Bar
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        onClick = {
+                            statusMessage = null
+                            currentPage = AdminPage.HUB
+                        },
+                        shape = RoundedCornerShape(50),
+                        color = ElevatedGlass,
+                        border = BorderStroke(1.dp, GlassBorder),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .heightIn(min = 48.dp)
+                            .testTag("admin_back_to_hub")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = strings.backLabel,
+                                tint = AppleBlue,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = strings.backLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = AppleBlue
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = pageTitle(currentPage),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    if (currentPage == AdminPage.DEPOSIT && pendingDepositsCount > 0) {
+                        NumericBadgePill(count = pendingDepositsCount, color = AppleCoral)
+                    } else if (currentPage == AdminPage.WITHDRAW && pendingWithdrawsCount > 0) {
+                        NumericBadgePill(count = pendingWithdrawsCount, color = AppleCoral)
+                    }
+                }
             }
         }
 
@@ -200,8 +438,173 @@ fun AdminScreen(
             }
         }
 
-        when (section) {
-            AdminSection.STUDIO -> {
+        when (currentPage) {
+            AdminPage.HUB -> Unit
+
+            AdminPage.DEPOSIT -> {
+                if (depositRequests.isEmpty()) {
+                    item {
+                        AppleGlassCard {
+                            Text(
+                                text = strings.noDepositQueue,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else {
+                    items(depositRequests, key = { it.id }) { req ->
+                        AdminWalletRequestCard(
+                            strings = strings,
+                            request = req,
+                            onApprove = { note ->
+                                onResolveWalletRequest(req.id, "APPROVED", note) { _, msg ->
+                                    statusMessage = msg
+                                }
+                            },
+                            onReject = { note ->
+                                onResolveWalletRequest(req.id, "REJECTED", note) { _, msg ->
+                                    statusMessage = msg
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+
+            AdminPage.WITHDRAW -> {
+                if (withdrawRequests.isEmpty()) {
+                    item {
+                        AppleGlassCard {
+                            Text(
+                                text = strings.noWithdrawQueue,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else {
+                    items(withdrawRequests, key = { it.id }) { req ->
+                        AdminWalletRequestCard(
+                            strings = strings,
+                            request = req,
+                            onApprove = { note ->
+                                onResolveWalletRequest(req.id, "APPROVED", note) { _, msg ->
+                                    statusMessage = msg
+                                }
+                            },
+                            onReject = { note ->
+                                onResolveWalletRequest(req.id, "REJECTED", note) { _, msg ->
+                                    statusMessage = msg
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+
+            AdminPage.PAYMENT_EDIT -> {
+                item {
+                    PaymentMethodsManagerCard(
+                        strings = strings,
+                        paymentMethods = paymentMethods,
+                        onSaveMethod = { existingId, name, holder, account, notes, depOn, wdOn, createdAt ->
+                            onSavePaymentMethod(
+                                existingId,
+                                name,
+                                holder,
+                                account,
+                                notes,
+                                depOn,
+                                wdOn,
+                                createdAt
+                            ) { _, msg ->
+                                statusMessage = msg
+                            }
+                        },
+                        onDeleteMethod = { id ->
+                            onDeletePaymentMethod(id) { _, msg ->
+                                statusMessage = msg
+                            }
+                        }
+                    )
+                }
+            }
+
+            AdminPage.USERS -> {
+                if (users.isEmpty()) {
+                    item {
+                        AppleGlassCard {
+                            Text(
+                                text = strings.noPlayersYet,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else {
+                    items(users, key = { it.id }) { user ->
+                        AdminUserRowCard(
+                            strings = strings,
+                            user = user,
+                            onToggleStatus = { onToggleUserStatus(user.userId, user.status) }
+                        )
+                    }
+                }
+            }
+
+            AdminPage.BALANCE -> {
+                if (users.isEmpty()) {
+                    item {
+                        AppleGlassCard {
+                            Text(
+                                text = strings.noPlayersYet,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else {
+                    items(users, key = { "bal_${it.id}" }) { user ->
+                        AdminBalanceUserCard(
+                            strings = strings,
+                            user = user,
+                            onAdjustDelta = { delta, note ->
+                                onAdjustUserBalanceDelta(user.userId, delta, note) { _, msg ->
+                                    statusMessage = msg
+                                }
+                            }
+                        )
+                    }
+                }
+
+                item {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = strings.adminBalLogsTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                if (balanceLogs.isEmpty()) {
+                    item {
+                        AppleGlassCard {
+                            Text(
+                                text = strings.noBalanceLogsYet,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else {
+                    items(balanceLogs, key = { it.id }) { log ->
+                        BalanceLogCard(log = log)
+                    }
+                }
+            }
+
+            AdminPage.GAME_EDIT -> {
                 item {
                     StudioConfigCard(
                         strings = strings,
@@ -220,7 +623,7 @@ fun AdminScreen(
                 }
             }
 
-            AdminSection.PROMOS -> {
+            AdminPage.PROMOS -> {
                 item {
                     PromoCreatorCard(
                         strings = strings,
@@ -232,7 +635,6 @@ fun AdminScreen(
                     )
                 }
 
-                val promos = (promoCodesState as? UiState.Success)?.data.orEmpty()
                 if (promos.isEmpty()) {
                     item {
                         AppleGlassCard {
@@ -255,59 +657,22 @@ fun AdminScreen(
                 }
             }
 
-            AdminSection.WALLET -> {
-                val requests = (walletRequestsState as? UiState.Success)?.data.orEmpty()
-                if (requests.isEmpty()) {
-                    item {
-                        AppleGlassCard {
-                            Text(
-                                text = strings.noWalletQueue,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                } else {
-                    items(requests, key = { it.id }) { req ->
-                        AdminWalletRequestCard(
-                            strings = strings,
-                            request = req,
-                            onApprove = {
-                                onResolveWalletRequest(req.id, "APPROVED") { _, msg ->
-                                    statusMessage = msg
-                                }
-                            },
-                            onReject = {
-                                onResolveWalletRequest(req.id, "REJECTED") { _, msg ->
-                                    statusMessage = msg
-                                }
+            AdminPage.TELEGRAM -> {
+                item {
+                    TelegramBotSettingsCard(
+                        strings = strings,
+                        telegramConfig = telegramConfig,
+                        onSave = { enabled, token, chatId, notifyDep, notifyWd ->
+                            onSaveTelegramConfig(enabled, token, chatId, notifyDep, notifyWd) { _, msg ->
+                                statusMessage = msg
                             }
-                        )
-                    }
-                }
-            }
-
-            AdminSection.PLAYERS -> {
-                val users = (usersState as? UiState.Success)?.data.orEmpty()
-                if (users.isEmpty()) {
-                    item {
-                        AppleGlassCard {
-                            Text(
-                                text = strings.noPlayersYet,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        },
+                        onTest = { token, chatId ->
+                            onTestTelegramAlert(token, chatId) { _, msg ->
+                                statusMessage = msg
+                            }
                         }
-                    }
-                } else {
-                    items(users, key = { it.id }) { user ->
-                        AdminUserRowCard(
-                            strings = strings,
-                            user = user,
-                            onGrant5000 = { onGrantCoins(user.userId, user.balance, 5000L) },
-                            onToggleStatus = { onToggleUserStatus(user.userId, user.status) }
-                        )
-                    }
+                    )
                 }
             }
         }
@@ -317,12 +682,120 @@ fun AdminScreen(
 }
 
 @Composable
+private fun AdminBentoTile(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    accentColor: Color,
+    tag: String,
+    modifier: Modifier = Modifier,
+    badgeCount: Int = 0,
+    statusPill: String? = null,
+    statusPillActive: Boolean = false,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(22.dp),
+        color = ElevatedGlass.copy(alpha = 0.92f),
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.28f)),
+        modifier = modifier
+            .heightIn(min = 118.dp)
+            .testTag(tag)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .background(accentColor.copy(alpha = 0.16f), RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = title,
+                        tint = accentColor,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                if (badgeCount > 0) {
+                    NumericBadgePill(count = badgeCount, color = AppleCoral)
+                } else if (!statusPill.isNullOrBlank()) {
+                    val pillColor = if (statusPillActive) AppleEmerald else MaterialTheme.colorScheme.onSurfaceVariant
+                    Surface(
+                        shape = CircleShape,
+                        color = pillColor.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, pillColor.copy(alpha = 0.6f))
+                    ) {
+                        Text(
+                            text = statusPill,
+                            fontFamily = JetBrainsMonoFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp,
+                            color = pillColor,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun NumericBadgePill(count: Int, color: Color) {
+    Surface(
+        shape = CircleShape,
+        color = color
+    ) {
+        Text(
+            text = if (count > 99) "99+" else count.toString(),
+            fontFamily = JetBrainsMonoFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 11.sp,
+            color = Color.White,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+        )
+    }
+}
+
+@Composable
 private fun AdminWalletRequestCard(
     strings: NovaStrings,
     request: WalletRequest,
-    onApprove: () -> Unit,
-    onReject: () -> Unit
+    onApprove: (String) -> Unit,
+    onReject: (String) -> Unit
 ) {
+    var adminNote by remember(request.id) { mutableStateOf("") }
     val statusColor = when (request.status) {
         "APPROVED" -> AppleEmerald
         "REJECTED" -> AppleCoral
@@ -351,11 +824,25 @@ private fun AdminWalletRequestCard(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (request.userEmail.isNotBlank()) {
+                    Text(
+                        text = request.userEmail,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 if (request.note.isNotBlank()) {
                     Text(
                         text = "${strings.notePrefix} ${request.note}",
                         style = MaterialTheme.typography.labelSmall,
                         color = AppleCyan
+                    )
+                }
+                if (!request.adminNote.isNullOrBlank()) {
+                    Text(
+                        text = request.adminNote,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = statusColor
                     )
                 }
             }
@@ -373,24 +860,499 @@ private fun AdminWalletRequestCard(
             }
         }
         if (request.status == "PENDING") {
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = adminNote,
+                onValueChange = { if (it.length <= 240) adminNote = it },
+                label = { Text(strings.notePrefix) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AppleSecondaryPillButton(
                     text = strings.approveBtn,
                     tag = "admin_wallet_approve_${request.id}",
                     tint = AppleEmerald,
-                    onClick = onApprove,
+                    onClick = { onApprove(adminNote) },
                     modifier = Modifier.weight(1f)
                 )
                 AppleSecondaryPillButton(
                     text = strings.rejectBtn,
                     tag = "admin_wallet_reject_${request.id}",
                     tint = AppleCoral,
-                    onClick = onReject,
+                    onClick = { onReject(adminNote) },
                     modifier = Modifier.weight(1f)
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun PaymentMethodsManagerCard(
+    strings: NovaStrings,
+    paymentMethods: List<PaymentMethod>,
+    onSaveMethod: (String?, String, String, String, String?, Boolean, Boolean, Timestamp?) -> Unit,
+    onDeleteMethod: (String) -> Unit
+) {
+    var editingMethod by remember { mutableStateOf<PaymentMethod?>(null) }
+    var name by remember { mutableStateOf("") }
+    var holder by remember { mutableStateOf("") }
+    var account by remember { mutableStateOf("") }
+    var notes by remember { mutableStateOf("") }
+    var depEnabled by remember { mutableStateOf(true) }
+    var wdEnabled by remember { mutableStateOf(true) }
+
+    fun resetForm() {
+        editingMethod = null
+        name = ""
+        holder = ""
+        account = ""
+        notes = ""
+        depEnabled = true
+        wdEnabled = true
+    }
+
+    fun startEdit(pm: PaymentMethod) {
+        editingMethod = pm
+        name = pm.name
+        holder = pm.accountHolderName
+        account = pm.accountNumber
+        notes = pm.notes.orEmpty()
+        depEnabled = pm.depositEnabled
+        wdEnabled = pm.withdrawEnabled
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        AppleGlassCard(accentGlow = AppleCyan) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = strings.adminPmTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                if (editingMethod != null) {
+                    AppleSecondaryPillButton(
+                        text = strings.adminPmNewBtn,
+                        icon = Icons.Rounded.Add,
+                        tag = "admin_pm_new_btn",
+                        tint = AppleGold,
+                        onClick = { resetForm() }
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = name,
+                onValueChange = { if (it.length <= 60) name = it },
+                label = { Text(strings.adminPmNameLabel) },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("admin_pm_name_input")
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = holder,
+                onValueChange = { if (it.length <= 80) holder = it },
+                label = { Text(strings.adminPmHolderLabel) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = account,
+                onValueChange = { if (it.length <= 80) account = it },
+                label = { Text(strings.adminPmAccountLabel) },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("admin_pm_account_input")
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = notes,
+                onValueChange = { if (it.length <= 300) notes = it },
+                label = { Text(strings.adminPmNotesLabel) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(strings.adminPmDepToggle, style = MaterialTheme.typography.bodyLarge)
+                Switch(checked = depEnabled, onCheckedChange = { depEnabled = it })
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(strings.adminPmWdToggle, style = MaterialTheme.typography.bodyLarge)
+                Switch(checked = wdEnabled, onCheckedChange = { wdEnabled = it })
+            }
+            Spacer(Modifier.height(12.dp))
+            ApplePillButton(
+                text = strings.adminPmSaveBtn,
+                icon = Icons.Rounded.Save,
+                tag = "admin_pm_save_button",
+                enabled = name.trim().isNotEmpty() && account.trim().isNotEmpty(),
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    val editing = editingMethod
+                    onSaveMethod(
+                        editing?.id,
+                        name,
+                        holder,
+                        account,
+                        notes.takeIf { it.isNotBlank() },
+                        depEnabled,
+                        wdEnabled,
+                        editing?.createdAt
+                    )
+                    resetForm()
+                }
+            )
+        }
+
+        if (paymentMethods.isEmpty()) {
+            AppleGlassCard {
+                Text(
+                    text = strings.adminPmEmpty,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            paymentMethods.forEach { pm ->
+                AppleGlassCard(contentPadding = 14.dp) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            // Payment method name intentionally stays raw & untranslated (e.g. FIB)
+                            Text(
+                                text = pm.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = AppleGold
+                            )
+                            Text(
+                                text = listOf(pm.accountHolderName, pm.accountNumber)
+                                    .filter { it.isNotBlank() }
+                                    .joinToString(" • "),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            val badges = buildList {
+                                if (pm.depositEnabled) add(strings.typeDeposit)
+                                if (pm.withdrawEnabled) add(strings.typeWithdraw)
+                            }.joinToString(" · ")
+                            if (badges.isNotBlank()) {
+                                Text(
+                                    text = badges,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = AppleCyan
+                                )
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = { startEdit(pm) },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("admin_pm_edit_${pm.id}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Edit,
+                                    contentDescription = "Edit ${pm.name}",
+                                    tint = AppleBlue
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    if (editingMethod?.id == pm.id) resetForm()
+                                    onDeleteMethod(pm.id)
+                                },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("admin_pm_delete_${pm.id}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Delete,
+                                    contentDescription = "Delete ${pm.name}",
+                                    tint = AppleCoral
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminBalanceUserCard(
+    strings: NovaStrings,
+    user: UserProfile,
+    onAdjustDelta: (Long, String) -> Unit
+) {
+    var amountInput by remember(user.userId) { mutableStateOf("5000") }
+    var noteInput by remember(user.userId) { mutableStateOf("") }
+
+    AppleGlassCard(accentGlow = AppleEmerald, contentPadding = 14.dp) {
+        Text(
+            text = user.displayName.ifBlank { "Player" },
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            text = user.email,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "${strings.balShortLabel}: ${formatIqd(user.balance)}",
+            fontFamily = JetBrainsMonoFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 14.sp,
+            color = AppleEmerald
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = amountInput,
+                onValueChange = { if (it.all { c -> c.isDigit() } && it.length <= 9) amountInput = it },
+                label = { Text(strings.adminBalAmountLabel) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("admin_bal_amt_${user.userId}")
+            )
+            OutlinedTextField(
+                value = noteInput,
+                onValueChange = { if (it.length <= 120) noteInput = it },
+                label = { Text(strings.adminBalNoteLabel) },
+                singleLine = true,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        val parsedAmt = amountInput.toLongOrNull() ?: 0L
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AppleSecondaryPillButton(
+                text = strings.adminBalAddBtn,
+                tag = "admin_bal_add_${user.userId}",
+                tint = AppleEmerald,
+                enabled = parsedAmt > 0L,
+                onClick = {
+                    if (parsedAmt > 0L) {
+                        onAdjustDelta(parsedAmt, noteInput.ifBlank { "Admin credit" })
+                        noteInput = ""
+                    }
+                },
+                modifier = Modifier.weight(1f)
+            )
+            AppleSecondaryPillButton(
+                text = strings.adminBalReduceBtn,
+                tag = "admin_bal_sub_${user.userId}",
+                tint = AppleCoral,
+                enabled = parsedAmt > 0L,
+                onClick = {
+                    if (parsedAmt > 0L) {
+                        onAdjustDelta(-parsedAmt, noteInput.ifBlank { "Admin deduction" })
+                        noteInput = ""
+                    }
+                },
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun BalanceLogCard(log: BalanceLog) {
+    val positive = log.delta >= 0L
+    val color = if (positive) AppleEmerald else AppleCoral
+    val deltaText = (if (positive) "+" else "") + formatIqd(log.delta)
+    AppleGlassCard(contentPadding = 12.dp) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = log.userName.ifBlank { log.userId },
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "${formatIqd(log.balanceBefore)} -> ${formatIqd(log.balanceAfter)}",
+                    fontFamily = JetBrainsMonoFamily,
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (log.note.isNotBlank()) {
+                    Text(
+                        text = log.note,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AppleCyan
+                    )
+                }
+            }
+            Text(
+                text = deltaText,
+                fontFamily = JetBrainsMonoFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp,
+                color = color
+            )
+        }
+    }
+}
+
+@Composable
+private fun TelegramBotSettingsCard(
+    strings: NovaStrings,
+    telegramConfig: TelegramBotConfig,
+    onSave: (Boolean, String, String, Boolean, Boolean) -> Unit,
+    onTest: (String, String) -> Unit
+) {
+    var enabled by remember(telegramConfig) { mutableStateOf(telegramConfig.enabled) }
+    var botToken by remember(telegramConfig) { mutableStateOf(telegramConfig.botToken) }
+    var chatId by remember(telegramConfig) { mutableStateOf(telegramConfig.chatId) }
+    var notifyDep by remember(telegramConfig) { mutableStateOf(telegramConfig.notifyDeposit) }
+    var notifyWd by remember(telegramConfig) { mutableStateOf(telegramConfig.notifyWithdraw) }
+
+    LaunchedEffect(telegramConfig) {
+        enabled = telegramConfig.enabled
+        botToken = telegramConfig.botToken
+        chatId = telegramConfig.chatId
+        notifyDep = telegramConfig.notifyDeposit
+        notifyWd = telegramConfig.notifyWithdraw
+    }
+
+    AppleGlassCard(accentGlow = AppleCyan) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .background(AppleCyan.copy(alpha = 0.16f), RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.Send,
+                    contentDescription = strings.adminTgTitle,
+                    tint = AppleCyan
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = strings.adminTgTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = strings.adminTgCopy,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(strings.adminTgEnabledLabel, style = MaterialTheme.typography.bodyLarge)
+            Switch(
+                checked = enabled,
+                onCheckedChange = { enabled = it },
+                modifier = Modifier.testTag("admin_tg_enabled_switch")
+            )
+        }
+
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(
+            value = botToken,
+            onValueChange = { if (it.length <= 140) botToken = it },
+            label = { Text(strings.adminTgTokenLabel) },
+            placeholder = { Text("123456789:AAH...") },
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("admin_tg_token_input")
+        )
+
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = chatId,
+            onValueChange = { if (it.length <= 64) chatId = it },
+            label = { Text(strings.adminTgChatLabel) },
+            placeholder = { Text("-1001234567890") },
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("admin_tg_chat_input")
+        )
+
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(strings.adminTgDepLabel, style = MaterialTheme.typography.bodyLarge)
+            Switch(checked = notifyDep, onCheckedChange = { notifyDep = it })
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(strings.adminTgWdLabel, style = MaterialTheme.typography.bodyLarge)
+            Switch(checked = notifyWd, onCheckedChange = { notifyWd = it })
+        }
+
+        Spacer(Modifier.height(14.dp))
+        ApplePillButton(
+            text = strings.adminTgSaveBtn,
+            icon = Icons.Rounded.Save,
+            tag = "admin_tg_save_button",
+            modifier = Modifier.fillMaxWidth(),
+            onClick = { onSave(enabled, botToken, chatId, notifyDep, notifyWd) }
+        )
+        Spacer(Modifier.height(8.dp))
+        AppleSecondaryPillButton(
+            text = strings.adminTgTestBtn,
+            icon = Icons.AutoMirrored.Rounded.Send,
+            tag = "admin_tg_test_button",
+            tint = AppleCyan,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = { onTest(botToken, chatId) }
+        )
     }
 }
 
@@ -630,7 +1592,6 @@ private fun PromoItemCard(
 private fun AdminUserRowCard(
     strings: NovaStrings,
     user: UserProfile,
-    onGrant5000: () -> Unit,
     onToggleStatus: () -> Unit
 ) {
     val active = user.status == "active"
@@ -639,48 +1600,32 @@ private fun AdminUserRowCard(
         accentGlow = if (active) AppleCyan else AppleCoral,
         contentPadding = 14.dp
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = user.displayName.ifBlank { "Player" },
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = user.email,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "${strings.balShortLabel}: ${formatIqd(user.balance)} • ${strings.gamesLabel}: ${user.gamesPlayed} • ${strings.statusLabel}: $statusText",
-                    fontFamily = JetBrainsMonoFamily,
-                    fontSize = 11.sp,
-                    color = if (active) AppleCyan else AppleCoral
-                )
-            }
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = user.displayName.ifBlank { "Player" },
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = user.email,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "${strings.balShortLabel}: ${formatIqd(user.balance)} • ${strings.gamesLabel}: ${user.gamesPlayed} • ${strings.statusLabel}: $statusText",
+                fontFamily = JetBrainsMonoFamily,
+                fontSize = 11.sp,
+                color = if (active) AppleCyan else AppleCoral
+            )
         }
         Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AppleSecondaryPillButton(
-                text = "+5,000 IQD",
-                icon = Icons.Rounded.Add,
-                tag = "grant_coins_${user.userId}",
-                tint = AppleEmerald,
-                onClick = onGrant5000,
-                modifier = Modifier.weight(1f)
-            )
-            AppleSecondaryPillButton(
-                text = if (active) strings.suspendBtn else strings.activateBtn,
-                tag = "toggle_status_${user.userId}",
-                tint = if (active) AppleCoral else AppleBlue,
-                onClick = onToggleStatus,
-                modifier = Modifier.weight(1f)
-            )
-        }
+        AppleSecondaryPillButton(
+            text = if (active) strings.suspendBtn else strings.activateBtn,
+            tag = "toggle_status_${user.userId}",
+            tint = if (active) AppleCoral else AppleBlue,
+            onClick = onToggleStatus,
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
