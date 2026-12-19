@@ -1156,18 +1156,28 @@ class NovaKenoViewModel(
         }
     }
 
+    fun endUserSupportChat(closedSystemMessage: String) {
+        _supportErrorState.value = null
+        viewModelScope.launch {
+            repository.userCloseSupportChat(
+                chatId = currentUserId,
+                closedSystemMessage = closedSystemMessage
+            ).onFailure { err ->
+                _supportErrorState.value = err.message ?: "Failed to end chat."
+            }
+        }
+    }
+
     fun adminReplySupportChat(
         chatId: String,
         text: String,
         onResult: (Boolean, String) -> Unit
     ) {
-        val profile = (userProfileState.value as? UiState.Success)?.data
-        val adminName = profile?.displayName?.ifBlank { "Support Agent" } ?: "Support Agent"
         viewModelScope.launch {
             repository.adminSendSupportReply(
                 chatId = chatId,
                 adminUid = currentUserId,
-                adminName = adminName,
+                adminName = "Support",
                 text = text
             ).onSuccess {
                 onResult(true, "Reply sent!")

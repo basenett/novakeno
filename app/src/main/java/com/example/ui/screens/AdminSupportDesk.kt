@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -8,11 +9,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -24,6 +28,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -47,6 +52,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.example.localization.NovaStrings
 import com.example.model.SupportChat
@@ -182,7 +189,7 @@ fun AdminSupportDeskSection(
             }
         }
 
-        // Active Thread Viewer + End Chat + Reply Composer
+        // Subtle prompt when no thread is open
         if (selectedChat == null) {
             AppleGlassCard {
                 Row(
@@ -206,165 +213,213 @@ fun AdminSupportDeskSection(
                     )
                 }
             }
-        } else {
-            val cid = selectedChat.chatId.ifBlank { selectedChat.id }
-            val isClosed = selectedChat.status == "CLOSED"
+        }
+    }
 
-            AppleGlassCard(
-                accentGlow = if (isClosed) AppleCyan else AppleEmerald,
-                contentPadding = 14.dp
+    // Full-Screen Active Thread Dialog (for Admin)
+    if (selectedChat != null) {
+        val cid = selectedChat.chatId.ifBlank { selectedChat.id }
+        val isClosed = selectedChat.status == "CLOSED"
+
+        BackHandler { onSelectChat("") }
+
+        Dialog(
+            onDismissRequest = { onSelectChat("") },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            Surface(
+                shape = RoundedCornerShape(0.dp),
+                color = MaterialTheme.colorScheme.background,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("admin_support_fullscreen_dialog")
             ) {
-                // Thread Header with User Avatar + End Chat
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .imePadding()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    // Thread Header: Avatar + Name + Compact End Chat + Close (X)
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        SupportUserAvatar(
-                            name = selectedChat.userName,
-                            avatarUrl = selectedChat.avatarUrl,
-                            sizeDp = 42
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = selectedChat.userName.ifBlank { "Nova Player" },
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${selectedChat.userEmail} • ${selectedChat.platform}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    if (!isClosed) {
-                        Surface(
-                            onClick = {
-                                onEndChat(cid, strings.supportChatClosedMsg) { _, msg ->
-                                    onStatusMessage(msg)
-                                }
-                            },
-                            shape = RoundedCornerShape(50),
-                            color = AppleCoral.copy(alpha = 0.16f),
-                            border = BorderStroke(1.dp, AppleCoral),
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("admin_support_end_chat_button")
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = strings.supportEndChatBtn,
-                                    tint = AppleCoral,
-                                    modifier = Modifier.size(16.dp)
+                            SupportUserAvatar(
+                                name = selectedChat.userName,
+                                avatarUrl = selectedChat.avatarUrl,
+                                sizeDp = 42
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = selectedChat.userName.ifBlank { "Nova Player" },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = strings.supportEndChatBtn,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = AppleCoral
+                                    text = "${selectedChat.userEmail} • ${selectedChat.platform}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
-                    } else {
-                        SupportStatusChip(label = strings.supportStatusClosed, color = AppleCyan)
-                    }
-                }
 
-                Spacer(Modifier.height(10.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (!isClosed) {
+                                Surface(
+                                    onClick = {
+                                        onEndChat(cid, strings.supportChatClosedMsg) { _, msg ->
+                                            onStatusMessage(msg)
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(50),
+                                    color = AppleCoral.copy(alpha = 0.16f),
+                                    border = BorderStroke(1.dp, AppleCoral),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("admin_support_end_chat_button")
+                                ) {
+                                    Text(
+                                        text = strings.supportEndChatBtn,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = AppleCoral,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+                                }
+                            } else {
+                                SupportStatusChip(label = strings.supportStatusClosed, color = AppleCyan)
+                            }
 
-                // Conversation Messages List
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.background.copy(alpha = 0.55f),
-                    border = BorderStroke(1.dp, GlassBorder),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 180.dp, max = 340.dp)
-                ) {
-                    LazyColumn(
-                        state = msgListState,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(
-                            items = selectedMessages,
-                            key = { it.id.ifBlank { "${it.senderUid}_${it.text.hashCode()}" } }
-                        ) { msg ->
-                            SupportMessageBubble(
-                                msg = msg,
-                                isViewerAdmin = true
-                            )
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(10.dp))
-
-                // Admin Reply Composer
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = replyDraft,
-                        onValueChange = { if (it.length <= 2000) replyDraft = it },
-                        placeholder = { Text(strings.supportAdminReplyPlaceholder) },
-                        singleLine = false,
-                        maxLines = 3,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("admin_support_reply_input")
-                    )
-
-                    Surface(
-                        onClick = {
-                            val text = replyDraft.trim()
-                            if (text.isNotEmpty()) {
-                                replyDraft = ""
-                                onSendReply(cid, text) { _, msg ->
-                                    onStatusMessage(msg)
+                            IconButton(
+                                onClick = { onSelectChat("") },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("admin_support_close_button")
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = strings.closeBtn,
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(20.dp)
+                                    )
                                 }
                             }
-                        },
-                        shape = CircleShape,
-                        color = if (replyDraft.trim().isNotEmpty()) AppleEmerald else ElevatedGlass,
-                        border = BorderStroke(
-                            1.dp,
-                            if (replyDraft.trim().isNotEmpty()) AppleEmerald else GlassBorder
-                        ),
+                        }
+                    }
+
+                    // Full-height Scrollable Messages List
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
+                        border = BorderStroke(1.dp, GlassBorder),
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .size(48.dp)
-                            .testTag("admin_support_send_button")
+                            .fillMaxWidth()
+                            .weight(1f)
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.Send,
-                                contentDescription = strings.supportSendBtn,
-                                tint = if (replyDraft.trim().isNotEmpty()) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
+                        LazyColumn(
+                            state = msgListState,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(
+                                items = selectedMessages,
+                                key = { it.id.ifBlank { "${it.senderUid}_${it.text.hashCode()}" } }
+                            ) { msg ->
+                                SupportMessageBubble(
+                                    msg = msg,
+                                    isViewerAdmin = true,
+                                    strings = strings
+                                )
+                            }
+                        }
+                    }
+
+                    // Admin Reply Composer (hidden when closed)
+                    if (!isClosed) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = replyDraft,
+                                onValueChange = { if (it.length <= 2000) replyDraft = it },
+                                placeholder = {
+                                    Text(
+                                        text = strings.supportAdminReplyPlaceholder,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                singleLine = false,
+                                maxLines = 3,
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("admin_support_reply_input")
                             )
+
+                            Surface(
+                                onClick = {
+                                    val text = replyDraft.trim()
+                                    if (text.isNotEmpty()) {
+                                        replyDraft = ""
+                                        onSendReply(cid, text) { _, msg ->
+                                            onStatusMessage(msg)
+                                        }
+                                    }
+                                },
+                                shape = CircleShape,
+                                color = if (replyDraft.trim().isNotEmpty()) AppleEmerald else ElevatedGlass,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (replyDraft.trim().isNotEmpty()) AppleEmerald else GlassBorder
+                                ),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(48.dp)
+                                    .testTag("admin_support_send_button")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.Send,
+                                        contentDescription = strings.supportSendBtn,
+                                        tint = if (replyDraft.trim().isNotEmpty()) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }

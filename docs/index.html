@@ -968,35 +968,11 @@
 
             <input id="admin-support-search" type="search" class="apple-input" placeholder="Search player name or email..." style="margin-bottom:10px;" />
 
-            <div class="admin-support-split">
+            <div class="admin-support-list-wrap">
               <div id="admin-support-user-list" class="support-user-list"></div>
-
-              <div class="support-thread-panel">
-                <div id="admin-support-thread-empty" class="panel-copy" style="text-align:center;margin:auto;padding:24px;">
-                  Select a user conversation to view messages and reply.
-                </div>
-
-                <div id="admin-support-thread-active" class="support-thread-active hidden">
-                  <div class="support-thread-header">
-                    <div class="support-thread-user">
-                      <img id="admin-support-active-avatar" src="" alt="" class="support-avatar hidden" />
-                      <div id="admin-support-active-initials" class="support-avatar-fallback">U</div>
-                      <div style="min-width:0;">
-                        <strong id="admin-support-active-name" style="display:block;font-size:14px;">Player</strong>
-                        <small id="admin-support-active-meta" class="muted-small"></small>
-                      </div>
-                    </div>
-                    <button id="btn-admin-end-chat" type="button" class="apple-pill-btn coral small">End Chat</button>
-                  </div>
-
-                  <div id="admin-support-messages" class="support-messages-box" style="flex:1;"></div>
-
-                  <div id="admin-support-reply-bar" class="support-composer">
-                    <input id="admin-support-reply-input" type="text" maxlength="2000" class="apple-input" placeholder="Write reply to player..." />
-                    <button id="btn-admin-send-support" type="button" class="apple-pill-btn primary small">Send</button>
-                  </div>
-                </div>
-              </div>
+              <p id="admin-support-thread-empty" class="panel-copy" style="text-align:center;margin:12px auto 0;padding:12px;">
+                Select a user conversation to view messages and reply.
+              </p>
             </div>
           </div>
         </section>
@@ -1206,9 +1182,9 @@
       </div>
     </div>
 
-    <!-- PLAYER CUSTOMER SUPPORT CHAT MODAL (AI ASSISTANT + LIVE ESCALATION) -->
-    <div id="support-chat-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="support-modal-title">
-      <div class="ios-sheet-dialog support-chat-dialog">
+    <!-- PLAYER CUSTOMER SUPPORT CHAT MODAL (FULL SCREEN) -->
+    <div id="support-chat-modal" class="modal-backdrop support-fullscreen-modal hidden" role="dialog" aria-modal="true" aria-labelledby="support-modal-title">
+      <div class="support-chat-dialog support-fullscreen-shell">
         <div class="support-modal-head">
           <div class="support-modal-brand">
             <div class="support-hero-icon-wrap small" aria-hidden="true">
@@ -1217,17 +1193,18 @@
                 <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"></path>
               </svg>
             </div>
-            <div>
-              <h3 id="support-modal-title" style="margin:0;font-size:15px;">NovaKeno Support</h3>
-              <div style="display:flex;gap:5px;margin-top:3px;flex-wrap:wrap;">
+            <div class="support-modal-brand-text">
+              <h3 id="support-modal-title">NovaKeno Support</h3>
+              <div class="support-head-pills">
                 <span id="support-mode-pill" class="admin-badge-pill subtle">AI ASSISTANT</span>
                 <span id="support-status-pill" class="admin-badge-pill subtle">OPEN</span>
               </div>
             </div>
           </div>
-          <div style="display:flex;align-items:center;gap:6px;">
-            <button id="btn-connect-live-support" type="button" class="apple-pill-btn emerald small">Live Agent</button>
-            <button id="btn-close-support-chat" class="close-btn" type="button" aria-label="Close support chat">✕</button>
+          <div class="support-head-actions">
+            <button id="btn-user-end-support" type="button" class="apple-pill-btn coral small support-inline-btn hidden">End Chat</button>
+            <button id="btn-connect-live-support" type="button" class="apple-pill-btn emerald small support-inline-btn">Live Agent</button>
+            <button id="btn-close-support-chat" class="close-btn support-close-icon-btn" type="button" aria-label="Close support chat">✕</button>
           </div>
         </div>
 
@@ -1238,8 +1215,35 @@
         <div id="support-typing-indicator" class="support-typing hidden">AI Assistant is replying…</div>
 
         <div class="support-composer">
-          <input id="support-chat-input" type="text" maxlength="2000" class="apple-input" placeholder="Ask about Keno, deposits, or type 'live agent'..." />
-          <button id="btn-send-support-msg" type="button" class="apple-pill-btn primary small">Send</button>
+          <input id="support-chat-input" type="text" maxlength="2000" dir="auto" class="apple-input" placeholder="Ask about Keno, deposits, or type 'live agent'..." />
+          <button id="btn-send-support-msg" type="button" class="apple-pill-btn primary support-send-btn">Send</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ADMIN FULL-SCREEN SUPPORT THREAD MODAL -->
+    <div id="admin-support-thread-modal" class="modal-backdrop support-fullscreen-modal hidden" role="dialog" aria-modal="true" aria-labelledby="admin-support-active-name">
+      <div id="admin-support-thread-active" class="support-chat-dialog support-fullscreen-shell">
+        <div class="support-modal-head support-thread-header">
+          <div class="support-thread-user">
+            <img id="admin-support-active-avatar" src="" alt="" class="support-avatar hidden" />
+            <div id="admin-support-active-initials" class="support-avatar-fallback">U</div>
+            <div class="support-modal-brand-text">
+              <strong id="admin-support-active-name">Player</strong>
+              <small id="admin-support-active-meta" class="muted-small"></small>
+            </div>
+          </div>
+          <div class="support-head-actions">
+            <button id="btn-admin-end-chat" type="button" class="apple-pill-btn coral small support-inline-btn">End Chat</button>
+            <button id="btn-admin-close-support-thread" class="close-btn support-close-icon-btn" type="button" aria-label="Close chat thread">✕</button>
+          </div>
+        </div>
+
+        <div id="admin-support-messages" class="support-messages-box"></div>
+
+        <div id="admin-support-reply-bar" class="support-composer">
+          <input id="admin-support-reply-input" type="text" maxlength="2000" dir="auto" class="apple-input" placeholder="Write reply to player..." />
+          <button id="btn-admin-send-support" type="button" class="apple-pill-btn primary support-send-btn">Send</button>
         </div>
       </div>
     </div>

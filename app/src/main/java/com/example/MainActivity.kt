@@ -719,6 +719,7 @@ private fun AuthenticatedNovaShell(
                 onDismissError = viewModel::clearSupportError,
                 onSendMessage = viewModel::sendSupportMessage,
                 onConnectLiveAgent = viewModel::requestLiveSupportAgent,
+                onEndChat = viewModel::endUserSupportChat,
                 onClose = { showSupportModal = false }
             )
         }

@@ -19,7 +19,7 @@ enum class AppLanguage(
     }
 }
 
-data class NovaStrings(
+data class AuthStrings(
     val headline: String,
     val subtitle: String,
     val continueWithGoogle: String,
@@ -43,7 +43,10 @@ data class NovaStrings(
     val privacySyncRule: String,
     val allRightsReserved: String,
     val done: String,
-    val signInCancelled: String,
+    val signInCancelled: String
+)
+
+data class DashboardStrings(
     val navArena: String,
     val navDashboard: String,
     val navAdmin: String,
@@ -58,7 +61,10 @@ data class NovaStrings(
     val dashBestMult: String,
     val dashNet: String,
     val dashWalletHistoryTitle: String,
-    val dashLedgerTitle: String,
+    val dashLedgerTitle: String
+)
+
+data class WalletStrings(
     val depositTitle: String,
     val depositCopy: String,
     val depositBalLabel: String,
@@ -75,10 +81,12 @@ data class NovaStrings(
     val withdrawNoteLabel: String,
     val withdrawSubmitBtn: String,
     val withdrawHistoryTitle: String,
-    val backLabel: String,
+    val backLabel: String
+)
+
+data class ArenaStudioStrings(
     val liveSyncBadge: String,
     val liveNowBadge: String,
-    // Arena & Studio
     val balanceLabel: String,
     val promoChip: String,
     val zoomCamLabel: String,
@@ -97,7 +105,10 @@ data class NovaStrings(
     val showAllSets: String,
     val hideSets: String,
     val winLabel: String,
-    val hitsLabel: String,
+    val hitsLabel: String
+)
+
+data class ArenaControlsStrings(
     val selectNumbersTitle: String,
     val slipLabel: String,
     val betTypeSystem: String,
@@ -119,7 +130,10 @@ data class NovaStrings(
     val allDrawnCol: String,
     val noneDrawnCol: String,
     val topHotNumbers: String,
-    val statsEmptyHint: String,
+    val statsEmptyHint: String
+)
+
+data class ArenaFeedStrings(
     val tabBetHistory: String,
     val tabLastResults: String,
     val tabLastWins: String,
@@ -129,8 +143,10 @@ data class NovaStrings(
     val pendingDraw: String,
     val payoutLabel: String,
     val waitingRounds: String,
-    val liveWord: String,
-    // Bet Slip & Promo Modals
+    val liveWord: String
+)
+
+data class BetSlipStrings(
     val betSlipTitle: String,
     val setsWord: String,
     val addSelectionBtn: String,
@@ -147,8 +163,10 @@ data class NovaStrings(
     val promoCodeLabel: String,
     val checkingLabel: String,
     val redeemBtn: String,
-    val closeBtn: String,
-    // Dashboard Extras
+    val closeBtn: String
+)
+
+data class DashboardStatsStrings(
     val proPlayerBadge: String,
     val adminProBadge: String,
     val loadingDashboard: String,
@@ -167,7 +185,10 @@ data class NovaStrings(
     val editNameTitle: String,
     val displayNameLabel: String,
     val savingLabel: String,
-    val saveLabel: String,
+    val saveLabel: String
+)
+
+data class WalletValidationStrings(
     val statusPending: String,
     val statusApproved: String,
     val statusRejected: String,
@@ -179,8 +200,10 @@ data class NovaStrings(
     val depositChooseMethod: String,
     val withdrawChooseMethod: String,
     val validationWithdrawInsufficient: String,
-    val validationWalletAccount: String,
-    // Admin Pro
+    val validationWalletAccount: String
+)
+
+data class AdminStudioStrings(
     val adminTitle: String,
     val adminSubtitle: String,
     val adminRestrictedTitle: String,
@@ -203,7 +226,10 @@ data class NovaStrings(
     val publishPromoBtn: String,
     val noPromosYet: String,
     val noPlayersYet: String,
-    val noWalletQueue: String,
+    val noWalletQueue: String
+)
+
+data class AdminActionsStrings(
     val approveBtn: String,
     val rejectBtn: String,
     val suspendBtn: String,
@@ -214,8 +240,10 @@ data class NovaStrings(
     val statusLabel: String,
     val notePrefix: String,
     val activeStatusLabel: String,
-    val suspendedStatusLabel: String,
-    // Admin Pro 2-Column Bento Hub & Subpages
+    val suspendedStatusLabel: String
+)
+
+data class AdminHubStrings(
     val adminTileDeposit: String,
     val adminTileWithdraw: String,
     val adminTilePayments: String,
@@ -232,7 +260,10 @@ data class NovaStrings(
     val pendingWord: String,
     val accountsWord: String,
     val noDepositQueue: String,
-    val noWithdrawQueue: String,
+    val noWithdrawQueue: String
+)
+
+data class AdminPaymentsStrings(
     val adminPmTitle: String,
     val adminPmNewBtn: String,
     val adminPmNameLabel: String,
@@ -248,7 +279,10 @@ data class NovaStrings(
     val adminBalAmountLabel: String,
     val adminBalNoteLabel: String,
     val adminBalLogsTitle: String,
-    val noBalanceLogsYet: String,
+    val noBalanceLogsYet: String
+)
+
+data class AdminTelegramStrings(
     val adminTgTitle: String,
     val adminTgCopy: String,
     val adminTgTokenLabel: String,
@@ -257,7 +291,10 @@ data class NovaStrings(
     val adminTgDepLabel: String,
     val adminTgWdLabel: String,
     val adminTgSaveBtn: String,
-    val adminTgTestBtn: String,
+    val adminTgTestBtn: String
+)
+
+data class NotificationStrings(
     val adminTileNotify: String,
     val adminSubNotify: String,
     val adminTileNotifLogs: String,
@@ -279,11 +316,17 @@ data class NovaStrings(
     val notifCatAd: String,
     val notifCatPromo: String,
     val notifCatAnnouncement: String,
-    val notifCatAlert: String,
+    val notifCatAlert: String
+)
+
+data class WalletProofStrings(
     val walletUploadScreenshotBtn: String,
     val walletUploadQrBtn: String,
     val walletProofReadyLabel: String,
-    val walletRemoveProofBtn: String,
+    val walletRemoveProofBtn: String
+)
+
+data class SupportDeskStrings(
     val dashSupportTitle: String,
     val dashSupportSub: String,
     val dashSupportCta: String,
@@ -298,7 +341,10 @@ data class NovaStrings(
     val supportNoOpenChats: String,
     val supportNoClosedChats: String,
     val supportSelectChatHint: String,
-    val supportAdminReplyPlaceholder: String,
+    val supportAdminReplyPlaceholder: String
+)
+
+data class SupportChatStrings(
     val supportModalTitle: String,
     val supportLiveAgentBtn: String,
     val supportModeAi: String,
@@ -310,11 +356,336 @@ data class NovaStrings(
     val supportAiTyping: String,
     val supportLiveConnectedMsg: String,
     val supportChatClosedMsg: String,
+    val supportUserClosedMsg: String,
+    val supportSenderSupport: String,
+    val supportSenderAi: String,
     val supportEmptyMessages: String
 )
 
+/**
+ * Localized UI strings grouped into small sub-objects so every constructor stays
+ * well under the Android ART/DEX argument-register limit (avoiding VerifyError).
+ */
+data class NovaStrings(
+    val auth: AuthStrings,
+    val dashboard: DashboardStrings,
+    val wallet: WalletStrings,
+    val arenaStudio: ArenaStudioStrings,
+    val arenaControls: ArenaControlsStrings,
+    val arenaFeed: ArenaFeedStrings,
+    val betSlip: BetSlipStrings,
+    val dashboardStats: DashboardStatsStrings,
+    val walletValidation: WalletValidationStrings,
+    val adminStudio: AdminStudioStrings,
+    val adminActions: AdminActionsStrings,
+    val adminHub: AdminHubStrings,
+    val adminPayments: AdminPaymentsStrings,
+    val adminTelegram: AdminTelegramStrings,
+    val notifications: NotificationStrings,
+    val walletProof: WalletProofStrings,
+    val supportDesk: SupportDeskStrings,
+    val supportChat: SupportChatStrings
+) {
+    val headline: String get() = auth.headline
+    val subtitle: String get() = auth.subtitle
+    val continueWithGoogle: String get() = auth.continueWithGoogle
+    val signingIn: String get() = auth.signingIn
+    val newHereBonus: String get() = auth.newHereBonus
+    val footerAgePrefix: String get() = auth.footerAgePrefix
+    val terms: String get() = auth.terms
+    val privacy: String get() = auth.privacy
+    val darkLabel: String get() = auth.darkLabel
+    val lightLabel: String get() = auth.lightLabel
+    val bonusTitle: String get() = auth.bonusTitle
+    val bonusCopy: String get() = auth.bonusCopy
+    val nicknameOptional: String get() = auth.nicknameOptional
+    val promoOptional: String get() = auth.promoOptional
+    val cancel: String get() = auth.cancel
+    val termsTitle: String get() = auth.termsTitle
+    val privacyTitle: String get() = auth.privacyTitle
+    val termsAgeRule: String get() = auth.termsAgeRule
+    val termsPlayRule: String get() = auth.termsPlayRule
+    val privacyIdentityRule: String get() = auth.privacyIdentityRule
+    val privacySyncRule: String get() = auth.privacySyncRule
+    val allRightsReserved: String get() = auth.allRightsReserved
+    val done: String get() = auth.done
+    val signInCancelled: String get() = auth.signInCancelled
+    val navArena: String get() = dashboard.navArena
+    val navDashboard: String get() = dashboard.navDashboard
+    val navAdmin: String get() = dashboard.navAdmin
+    val dashOverview: String get() = dashboard.dashOverview
+    val dashDeposit: String get() = dashboard.dashDeposit
+    val dashWithdraw: String get() = dashboard.dashWithdraw
+    val dashPrefsTitle: String get() = dashboard.dashPrefsTitle
+    val dashRedeemPromo: String get() = dashboard.dashRedeemPromo
+    val dashSignOut: String get() = dashboard.dashSignOut
+    val dashBalance: String get() = dashboard.dashBalance
+    val dashWinRate: String get() = dashboard.dashWinRate
+    val dashBestMult: String get() = dashboard.dashBestMult
+    val dashNet: String get() = dashboard.dashNet
+    val dashWalletHistoryTitle: String get() = dashboard.dashWalletHistoryTitle
+    val dashLedgerTitle: String get() = dashboard.dashLedgerTitle
+    val depositTitle: String get() = wallet.depositTitle
+    val depositCopy: String get() = wallet.depositCopy
+    val depositBalLabel: String get() = wallet.depositBalLabel
+    val depositAmtLabel: String get() = wallet.depositAmtLabel
+    val depositAcctLabel: String get() = wallet.depositAcctLabel
+    val depositNoteLabel: String get() = wallet.depositNoteLabel
+    val depositSubmitBtn: String get() = wallet.depositSubmitBtn
+    val depositHistoryTitle: String get() = wallet.depositHistoryTitle
+    val withdrawTitle: String get() = wallet.withdrawTitle
+    val withdrawCopy: String get() = wallet.withdrawCopy
+    val withdrawBalLabel: String get() = wallet.withdrawBalLabel
+    val withdrawAmtLabel: String get() = wallet.withdrawAmtLabel
+    val withdrawAcctLabel: String get() = wallet.withdrawAcctLabel
+    val withdrawNoteLabel: String get() = wallet.withdrawNoteLabel
+    val withdrawSubmitBtn: String get() = wallet.withdrawSubmitBtn
+    val withdrawHistoryTitle: String get() = wallet.withdrawHistoryTitle
+    val backLabel: String get() = wallet.backLabel
+    val liveSyncBadge: String get() = arenaStudio.liveSyncBadge
+    val liveNowBadge: String get() = arenaStudio.liveNowBadge
+    val balanceLabel: String get() = arenaStudio.balanceLabel
+    val promoChip: String get() = arenaStudio.promoChip
+    val zoomCamLabel: String get() = arenaStudio.zoomCamLabel
+    val liveDrawShort: String get() = arenaStudio.liveDrawShort
+    val placeBetsShort: String get() = arenaStudio.placeBetsShort
+    val placeYourBets: String get() = arenaStudio.placeYourBets
+    val drawingInProgress: String get() = arenaStudio.drawingInProgress
+    val currentLiveDrawTitle: String get() = arenaStudio.currentLiveDrawTitle
+    val lastGameResultTitle: String get() = arenaStudio.lastGameResultTitle
+    val totalLabel: String get() = arenaStudio.totalLabel
+    val lastGameWinningsTitle: String get() = arenaStudio.lastGameWinningsTitle
+    val top3Label: String get() = arenaStudio.top3Label
+    val noWinsYet: String get() = arenaStudio.noWinsYet
+    val myActiveSets: String get() = arenaStudio.myActiveSets
+    val autoSortedByLuck: String get() = arenaStudio.autoSortedByLuck
+    val showAllSets: String get() = arenaStudio.showAllSets
+    val hideSets: String get() = arenaStudio.hideSets
+    val winLabel: String get() = arenaStudio.winLabel
+    val hitsLabel: String get() = arenaStudio.hitsLabel
+    val selectNumbersTitle: String get() = arenaControls.selectNumbersTitle
+    val slipLabel: String get() = arenaControls.slipLabel
+    val betTypeSystem: String get() = arenaControls.betTypeSystem
+    val betTypeAllIn: String get() = arenaControls.betTypeAllIn
+    val betTypeNoneIn: String get() = arenaControls.betTypeNoneIn
+    val quickRandom: String get() = arenaControls.quickRandom
+    val quickCount: String get() = arenaControls.quickCount
+    val numbersUnit: String get() = arenaControls.numbersUnit
+    val quickPerimeter: String get() = arenaControls.quickPerimeter
+    val quickCenter: String get() = arenaControls.quickCenter
+    val clearBtn: String get() = arenaControls.clearBtn
+    val confirmBtn: String get() = arenaControls.confirmBtn
+    val betBtn: String get() = arenaControls.betBtn
+    val tabTable: String get() = arenaControls.tabTable
+    val tabOdds: String get() = arenaControls.tabOdds
+    val tabStats: String get() = arenaControls.tabStats
+    val oddsTableTitle: String get() = arenaControls.oddsTableTitle
+    val ballsCol: String get() = arenaControls.ballsCol
+    val allDrawnCol: String get() = arenaControls.allDrawnCol
+    val noneDrawnCol: String get() = arenaControls.noneDrawnCol
+    val topHotNumbers: String get() = arenaControls.topHotNumbers
+    val statsEmptyHint: String get() = arenaControls.statsEmptyHint
+    val tabBetHistory: String get() = arenaFeed.tabBetHistory
+    val tabLastResults: String get() = arenaFeed.tabLastResults
+    val tabLastWins: String get() = arenaFeed.tabLastWins
+    val noBetsYet: String get() = arenaFeed.noBetsYet
+    val anyOfPrefix: String get() = arenaFeed.anyOfPrefix
+    val selectedWord: String get() = arenaFeed.selectedWord
+    val pendingDraw: String get() = arenaFeed.pendingDraw
+    val payoutLabel: String get() = arenaFeed.payoutLabel
+    val waitingRounds: String get() = arenaFeed.waitingRounds
+    val liveWord: String get() = arenaFeed.liveWord
+    val betSlipTitle: String get() = betSlip.betSlipTitle
+    val setsWord: String get() = betSlip.setsWord
+    val addSelectionBtn: String get() = betSlip.addSelectionBtn
+    val acceptedOnRound: String get() = betSlip.acceptedOnRound
+    val maxShort: String get() = betSlip.maxShort
+    val oneClickBet: String get() = betSlip.oneClickBet
+    val stakeRangeHint: String get() = betSlip.stakeRangeHint
+    val totalStakeLabel: String get() = betSlip.totalStakeLabel
+    val maxWinLabel: String get() = betSlip.maxWinLabel
+    val placingBet: String get() = betSlip.placingBet
+    val placeBetBtn: String get() = betSlip.placeBetBtn
+    val promoRedeemTitle: String get() = betSlip.promoRedeemTitle
+    val promoRedeemCopy: String get() = betSlip.promoRedeemCopy
+    val promoCodeLabel: String get() = betSlip.promoCodeLabel
+    val checkingLabel: String get() = betSlip.checkingLabel
+    val redeemBtn: String get() = betSlip.redeemBtn
+    val closeBtn: String get() = betSlip.closeBtn
+    val proPlayerBadge: String get() = dashboardStats.proPlayerBadge
+    val adminProBadge: String get() = dashboardStats.adminProBadge
+    val loadingDashboard: String get() = dashboardStats.loadingDashboard
+    val filterAll: String get() = dashboardStats.filterAll
+    val filterWins: String get() = dashboardStats.filterWins
+    val filterMisses: String get() = dashboardStats.filterMisses
+    val sessionPerformance: String get() = dashboardStats.sessionPerformance
+    val recentTrajectoryPrefix: String get() = dashboardStats.recentTrajectoryPrefix
+    val recentTrajectorySuffix: String get() = dashboardStats.recentTrajectorySuffix
+    val liveSyncLabel: String get() = dashboardStats.liveSyncLabel
+    val profitChartEmpty: String get() = dashboardStats.profitChartEmpty
+    val noTicketsInFilter: String get() = dashboardStats.noTicketsInFilter
+    val noWalletHistory: String get() = dashboardStats.noWalletHistory
+    val noDepositHistory: String get() = dashboardStats.noDepositHistory
+    val noWithdrawHistory: String get() = dashboardStats.noWithdrawHistory
+    val editNameTitle: String get() = dashboardStats.editNameTitle
+    val displayNameLabel: String get() = dashboardStats.displayNameLabel
+    val savingLabel: String get() = dashboardStats.savingLabel
+    val saveLabel: String get() = dashboardStats.saveLabel
+    val statusPending: String get() = walletValidation.statusPending
+    val statusApproved: String get() = walletValidation.statusApproved
+    val statusRejected: String get() = walletValidation.statusRejected
+    val typeDeposit: String get() = walletValidation.typeDeposit
+    val typeWithdraw: String get() = walletValidation.typeWithdraw
+    val validationWalletRange: String get() = walletValidation.validationWalletRange
+    val validationDepositRange: String get() = walletValidation.validationDepositRange
+    val validationWithdrawRange: String get() = walletValidation.validationWithdrawRange
+    val depositChooseMethod: String get() = walletValidation.depositChooseMethod
+    val withdrawChooseMethod: String get() = walletValidation.withdrawChooseMethod
+    val validationWithdrawInsufficient: String get() = walletValidation.validationWithdrawInsufficient
+    val validationWalletAccount: String get() = walletValidation.validationWalletAccount
+    val adminTitle: String get() = adminStudio.adminTitle
+    val adminSubtitle: String get() = adminStudio.adminSubtitle
+    val adminRestrictedTitle: String get() = adminStudio.adminRestrictedTitle
+    val adminRestrictedCopy: String get() = adminStudio.adminRestrictedCopy
+    val adminTabStudio: String get() = adminStudio.adminTabStudio
+    val adminTabPromos: String get() = adminStudio.adminTabPromos
+    val adminTabWallet: String get() = adminStudio.adminTabWallet
+    val adminTabPlayers: String get() = adminStudio.adminTabPlayers
+    val triggerLiveDrawBtn: String get() = adminStudio.triggerLiveDrawBtn
+    val roundCycleDuration: String get() = adminStudio.roundCycleDuration
+    val proBoostMult: String get() = adminStudio.proBoostMult
+    val liveBannerTextLabel: String get() = adminStudio.liveBannerTextLabel
+    val autoCountdownLabel: String get() = adminStudio.autoCountdownLabel
+    val maintenanceModeLabel: String get() = adminStudio.maintenanceModeLabel
+    val saveLiveSettingsBtn: String get() = adminStudio.saveLiveSettingsBtn
+    val createPromoTitle: String get() = adminStudio.createPromoTitle
+    val promoCodeHint: String get() = adminStudio.promoCodeHint
+    val iqdRewardLabel: String get() = adminStudio.iqdRewardLabel
+    val maxUsesLabel: String get() = adminStudio.maxUsesLabel
+    val publishPromoBtn: String get() = adminStudio.publishPromoBtn
+    val noPromosYet: String get() = adminStudio.noPromosYet
+    val noPlayersYet: String get() = adminStudio.noPlayersYet
+    val noWalletQueue: String get() = adminStudio.noWalletQueue
+    val approveBtn: String get() = adminActions.approveBtn
+    val rejectBtn: String get() = adminActions.rejectBtn
+    val suspendBtn: String get() = adminActions.suspendBtn
+    val activateBtn: String get() = adminActions.activateBtn
+    val usedLabel: String get() = adminActions.usedLabel
+    val balShortLabel: String get() = adminActions.balShortLabel
+    val gamesLabel: String get() = adminActions.gamesLabel
+    val statusLabel: String get() = adminActions.statusLabel
+    val notePrefix: String get() = adminActions.notePrefix
+    val activeStatusLabel: String get() = adminActions.activeStatusLabel
+    val suspendedStatusLabel: String get() = adminActions.suspendedStatusLabel
+    val adminTileDeposit: String get() = adminHub.adminTileDeposit
+    val adminTileWithdraw: String get() = adminHub.adminTileWithdraw
+    val adminTilePayments: String get() = adminHub.adminTilePayments
+    val adminTileUsers: String get() = adminHub.adminTileUsers
+    val adminTileBalance: String get() = adminHub.adminTileBalance
+    val adminTileGame: String get() = adminHub.adminTileGame
+    val adminTilePromos: String get() = adminHub.adminTilePromos
+    val adminTileTelegram: String get() = adminHub.adminTileTelegram
+    val adminSubPayments: String get() = adminHub.adminSubPayments
+    val adminSubBalance: String get() = adminHub.adminSubBalance
+    val adminSubGame: String get() = adminHub.adminSubGame
+    val adminSubPromos: String get() = adminHub.adminSubPromos
+    val adminSubTelegram: String get() = adminHub.adminSubTelegram
+    val pendingWord: String get() = adminHub.pendingWord
+    val accountsWord: String get() = adminHub.accountsWord
+    val noDepositQueue: String get() = adminHub.noDepositQueue
+    val noWithdrawQueue: String get() = adminHub.noWithdrawQueue
+    val adminPmTitle: String get() = adminPayments.adminPmTitle
+    val adminPmNewBtn: String get() = adminPayments.adminPmNewBtn
+    val adminPmNameLabel: String get() = adminPayments.adminPmNameLabel
+    val adminPmHolderLabel: String get() = adminPayments.adminPmHolderLabel
+    val adminPmAccountLabel: String get() = adminPayments.adminPmAccountLabel
+    val adminPmNotesLabel: String get() = adminPayments.adminPmNotesLabel
+    val adminPmDepToggle: String get() = adminPayments.adminPmDepToggle
+    val adminPmWdToggle: String get() = adminPayments.adminPmWdToggle
+    val adminPmSaveBtn: String get() = adminPayments.adminPmSaveBtn
+    val adminPmEmpty: String get() = adminPayments.adminPmEmpty
+    val adminBalAddBtn: String get() = adminPayments.adminBalAddBtn
+    val adminBalReduceBtn: String get() = adminPayments.adminBalReduceBtn
+    val adminBalAmountLabel: String get() = adminPayments.adminBalAmountLabel
+    val adminBalNoteLabel: String get() = adminPayments.adminBalNoteLabel
+    val adminBalLogsTitle: String get() = adminPayments.adminBalLogsTitle
+    val noBalanceLogsYet: String get() = adminPayments.noBalanceLogsYet
+    val adminTgTitle: String get() = adminTelegram.adminTgTitle
+    val adminTgCopy: String get() = adminTelegram.adminTgCopy
+    val adminTgTokenLabel: String get() = adminTelegram.adminTgTokenLabel
+    val adminTgChatLabel: String get() = adminTelegram.adminTgChatLabel
+    val adminTgEnabledLabel: String get() = adminTelegram.adminTgEnabledLabel
+    val adminTgDepLabel: String get() = adminTelegram.adminTgDepLabel
+    val adminTgWdLabel: String get() = adminTelegram.adminTgWdLabel
+    val adminTgSaveBtn: String get() = adminTelegram.adminTgSaveBtn
+    val adminTgTestBtn: String get() = adminTelegram.adminTgTestBtn
+    val adminTileNotify: String get() = notifications.adminTileNotify
+    val adminSubNotify: String get() = notifications.adminSubNotify
+    val adminTileNotifLogs: String get() = notifications.adminTileNotifLogs
+    val adminSubNotifLogs: String get() = notifications.adminSubNotifLogs
+    val adminNotifPageTitle: String get() = notifications.adminNotifPageTitle
+    val adminNotifPageCopy: String get() = notifications.adminNotifPageCopy
+    val adminNotifTargetAll: String get() = notifications.adminNotifTargetAll
+    val adminNotifTargetUser: String get() = notifications.adminNotifTargetUser
+    val adminNotifSelectUser: String get() = notifications.adminNotifSelectUser
+    val adminNotifCategoryLabel: String get() = notifications.adminNotifCategoryLabel
+    val adminNotifBadgeLabel: String get() = notifications.adminNotifBadgeLabel
+    val adminNotifTitleLabel: String get() = notifications.adminNotifTitleLabel
+    val adminNotifBodyLabel: String get() = notifications.adminNotifBodyLabel
+    val adminNotifSendBtn: String get() = notifications.adminNotifSendBtn
+    val adminNotifLogsEmpty: String get() = notifications.adminNotifLogsEmpty
+    val notifInboxTitle: String get() = notifications.notifInboxTitle
+    val notifMarkAllRead: String get() = notifications.notifMarkAllRead
+    val notifEmpty: String get() = notifications.notifEmpty
+    val notifCatAd: String get() = notifications.notifCatAd
+    val notifCatPromo: String get() = notifications.notifCatPromo
+    val notifCatAnnouncement: String get() = notifications.notifCatAnnouncement
+    val notifCatAlert: String get() = notifications.notifCatAlert
+    val walletUploadScreenshotBtn: String get() = walletProof.walletUploadScreenshotBtn
+    val walletUploadQrBtn: String get() = walletProof.walletUploadQrBtn
+    val walletProofReadyLabel: String get() = walletProof.walletProofReadyLabel
+    val walletRemoveProofBtn: String get() = walletProof.walletRemoveProofBtn
+    val dashSupportTitle: String get() = supportDesk.dashSupportTitle
+    val dashSupportSub: String get() = supportDesk.dashSupportSub
+    val dashSupportCta: String get() = supportDesk.dashSupportCta
+    val adminTileSupportOpen: String get() = supportDesk.adminTileSupportOpen
+    val adminTileSupportClosed: String get() = supportDesk.adminTileSupportClosed
+    val adminSubSupportOpen: String get() = supportDesk.adminSubSupportOpen
+    val adminSubSupportClosed: String get() = supportDesk.adminSubSupportClosed
+    val adminSupportTitle: String get() = supportDesk.adminSupportTitle
+    val supportTabOpen: String get() = supportDesk.supportTabOpen
+    val supportTabClosed: String get() = supportDesk.supportTabClosed
+    val supportEndChatBtn: String get() = supportDesk.supportEndChatBtn
+    val supportNoOpenChats: String get() = supportDesk.supportNoOpenChats
+    val supportNoClosedChats: String get() = supportDesk.supportNoClosedChats
+    val supportSelectChatHint: String get() = supportDesk.supportSelectChatHint
+    val supportAdminReplyPlaceholder: String get() = supportDesk.supportAdminReplyPlaceholder
+    val supportModalTitle: String get() = supportChat.supportModalTitle
+    val supportLiveAgentBtn: String get() = supportChat.supportLiveAgentBtn
+    val supportModeAi: String get() = supportChat.supportModeAi
+    val supportModeLive: String get() = supportChat.supportModeLive
+    val supportStatusOpen: String get() = supportChat.supportStatusOpen
+    val supportStatusClosed: String get() = supportChat.supportStatusClosed
+    val supportInputPlaceholder: String get() = supportChat.supportInputPlaceholder
+    val supportSendBtn: String get() = supportChat.supportSendBtn
+    val supportAiTyping: String get() = supportChat.supportAiTyping
+    val supportLiveConnectedMsg: String get() = supportChat.supportLiveConnectedMsg
+    val supportChatClosedMsg: String get() = supportChat.supportChatClosedMsg
+    val supportUserClosedMsg: String get() = supportChat.supportUserClosedMsg
+    val supportSenderSupport: String get() = supportChat.supportSenderSupport
+    val supportSenderAi: String get() = supportChat.supportSenderAi
+    val supportEmptyMessages: String get() = supportChat.supportEmptyMessages
+}
+
 fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
-    AppLanguage.EN -> NovaStrings(
+    AppLanguage.EN -> englishStrings()
+    AppLanguage.SORANI -> soraniStrings()
+    AppLanguage.BADINI -> badiniStrings()
+    AppLanguage.ARABIC -> arabicStrings()
+}
+
+private fun englishStrings(): NovaStrings = NovaStrings(
+    auth = AuthStrings(
         headline = "Live Keno.\nEvery 3 minutes.",
         subtitle = "Pick your numbers and play live IQD draws.",
         continueWithGoogle = "Continue with Google",
@@ -338,7 +709,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         privacySyncRule = "Your profile, IQD balance, and ticket records are encrypted and synced in Cloud Firestore across Android and Web. Users under 18 are prohibited.",
         allRightsReserved = "© 2026 NovaKeno. All Rights Reserved.",
         done = "Done",
-        signInCancelled = "Sign-in was cancelled. Select an account to continue.",
+        signInCancelled = "Sign-in was cancelled. Select an account to continue."
+    ),
+    dashboard = DashboardStrings(
         navArena = "Live Keno",
         navDashboard = "Dashboard",
         navAdmin = "Admin Pro",
@@ -353,7 +726,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         dashBestMult = "Best Mult",
         dashNet = "Net P/L",
         dashWalletHistoryTitle = "Recent Deposit & Withdraw",
-        dashLedgerTitle = "Ticket Ledger",
+        dashLedgerTitle = "Ticket Ledger"
+    ),
+    wallet = WalletStrings(
         depositTitle = "Deposit IQD",
         depositCopy = "Select a payment method, enter the IQD amount (5,000 – 5,000,000 IQD), and submit your transfer details.",
         depositBalLabel = "Current Balance",
@@ -370,7 +745,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         withdrawNoteLabel = "Note (Optional)",
         withdrawSubmitBtn = "Request Withdrawal",
         withdrawHistoryTitle = "Withdrawal History",
-        backLabel = "Back",
+        backLabel = "Back"
+    ),
+    arenaStudio = ArenaStudioStrings(
         liveSyncBadge = "LIVE 3M SYNC",
         liveNowBadge = "LIVE NOW",
         balanceLabel = "BALANCE:",
@@ -391,7 +768,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         showAllSets = "Show All",
         hideSets = "Hide",
         winLabel = "WIN",
-        hitsLabel = "Hits",
+        hitsLabel = "Hits"
+    ),
+    arenaControls = ArenaControlsStrings(
         selectNumbersTitle = "SELECT NUMBERS",
         slipLabel = "SLIP",
         betTypeSystem = "SYSTEM BET",
@@ -413,7 +792,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         allDrawnCol = "ALL DRAWN",
         noneDrawnCol = "NONE DRAWN",
         topHotNumbers = "TOP HOT NUMBERS (LIVE ROUNDS)",
-        statsEmptyHint = "Play or wait for 1+ live round to populate frequency stats.",
+        statsEmptyHint = "Play or wait for 1+ live round to populate frequency stats."
+    ),
+    arenaFeed = ArenaFeedStrings(
         tabBetHistory = "BET HISTORY",
         tabLastResults = "LAST RESULTS",
         tabLastWins = "LAST WINS",
@@ -423,7 +804,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         pendingDraw = "PENDING DRAW",
         payoutLabel = "PAYOUT",
         waitingRounds = "Waiting for completed live rounds.",
-        liveWord = "LIVE",
+        liveWord = "LIVE"
+    ),
+    betSlip = BetSlipStrings(
         betSlipTitle = "BET SLIP",
         setsWord = "SETS",
         addSelectionBtn = "+ ADD SELECTION (BUY ANOTHER SET)",
@@ -440,7 +823,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         promoCodeLabel = "Promo Code",
         checkingLabel = "Checking...",
         redeemBtn = "Redeem",
-        closeBtn = "Close",
+        closeBtn = "Close"
+    ),
+    dashboardStats = DashboardStatsStrings(
         proPlayerBadge = "PRO PLAYER",
         adminProBadge = "ADMIN PRO",
         loadingDashboard = "Loading player dashboard…",
@@ -459,7 +844,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         editNameTitle = "Edit Player Name",
         displayNameLabel = "Display Name",
         savingLabel = "Saving...",
-        saveLabel = "Save",
+        saveLabel = "Save"
+    ),
+    walletValidation = WalletValidationStrings(
         statusPending = "PENDING",
         statusApproved = "APPROVED",
         statusRejected = "REJECTED",
@@ -471,7 +858,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         depositChooseMethod = "Choose Payment Method",
         withdrawChooseMethod = "Choose Payout Method",
         validationWithdrawInsufficient = "Insufficient balance (Available:",
-        validationWalletAccount = "Enter a valid phone / wallet number (min 4 characters).",
+        validationWalletAccount = "Enter a valid phone / wallet number (min 4 characters)."
+    ),
+    adminStudio = AdminStudioStrings(
         adminTitle = "Admin Pro Command",
         adminSubtitle = "Live Keno Engine • Promo Codes • Player Economy",
         adminRestrictedTitle = "Admin Pro Access Restricted",
@@ -494,7 +883,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         publishPromoBtn = "Publish Promo Code",
         noPromosYet = "No promo codes created yet. Publish one above (e.g. NOVAPRO).",
         noPlayersYet = "No registered players loaded yet.",
-        noWalletQueue = "No deposit or withdrawal requests yet.",
+        noWalletQueue = "No deposit or withdrawal requests yet."
+    ),
+    adminActions = AdminActionsStrings(
         approveBtn = "Approve",
         rejectBtn = "Reject",
         suspendBtn = "Suspend",
@@ -505,7 +896,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         statusLabel = "Status",
         notePrefix = "Note:",
         activeStatusLabel = "ACTIVE",
-        suspendedStatusLabel = "SUSPENDED",
+        suspendedStatusLabel = "SUSPENDED"
+    ),
+    adminHub = AdminHubStrings(
         adminTileDeposit = "Deposit",
         adminTileWithdraw = "Withdraw",
         adminTilePayments = "Payment Edit",
@@ -522,7 +915,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         pendingWord = "pending",
         accountsWord = "accounts",
         noDepositQueue = "No deposit requests yet.",
-        noWithdrawQueue = "No withdrawal requests yet.",
+        noWithdrawQueue = "No withdrawal requests yet."
+    ),
+    adminPayments = AdminPaymentsStrings(
         adminPmTitle = "Payment Methods Manager",
         adminPmNewBtn = "New Method",
         adminPmNameLabel = "Method Name (e.g. FIB, ZainCash)",
@@ -538,7 +933,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         adminBalAmountLabel = "Amount (IQD)",
         adminBalNoteLabel = "Reason / Note",
         adminBalLogsTitle = "Recent Balance Adjustments",
-        noBalanceLogsYet = "No balance adjustment logs yet.",
+        noBalanceLogsYet = "No balance adjustment logs yet."
+    ),
+    adminTelegram = AdminTelegramStrings(
         adminTgTitle = "Telegram Bot Alerts",
         adminTgCopy = "Every new Deposit or Withdraw request is pushed immediately to your Telegram Bot.",
         adminTgTokenLabel = "Telegram Bot Token",
@@ -547,7 +944,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         adminTgDepLabel = "Notify on Deposit Requests",
         adminTgWdLabel = "Notify on Withdraw Requests",
         adminTgSaveBtn = "Save Bot Settings",
-        adminTgTestBtn = "Send Test Alert",
+        adminTgTestBtn = "Send Test Alert"
+    ),
+    notifications = NotificationStrings(
         adminTileNotify = "Notify / Ad",
         adminSubNotify = "All or custom user",
         adminTileNotifLogs = "Sent Alerts",
@@ -569,11 +968,15 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         notifCatAd = "AD",
         notifCatPromo = "PROMO",
         notifCatAnnouncement = "NEWS",
-        notifCatAlert = "ALERT",
+        notifCatAlert = "ALERT"
+    ),
+    walletProof = WalletProofStrings(
         walletUploadScreenshotBtn = "+ Upload Screenshot (Optional)",
         walletUploadQrBtn = "+ Upload Screenshot / QR (Optional)",
         walletProofReadyLabel = "Screenshot Ready • Will also send to Telegram",
-        walletRemoveProofBtn = "Remove",
+        walletRemoveProofBtn = "Remove"
+    ),
+    supportDesk = SupportDeskStrings(
         dashSupportTitle = "Customer Support",
         dashSupportSub = "24/7 AI Assistant & Live Agent",
         dashSupportCta = "Chat Now",
@@ -588,7 +991,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         supportNoOpenChats = "No open support conversations.",
         supportNoClosedChats = "No closed support conversations yet.",
         supportSelectChatHint = "Select a user conversation to view messages and reply.",
-        supportAdminReplyPlaceholder = "Write reply to player...",
+        supportAdminReplyPlaceholder = "Write reply to player..."
+    ),
+    supportChat = SupportChatStrings(
         supportModalTitle = "NovaKeno Support",
         supportLiveAgentBtn = "Live Agent",
         supportModeAi = "AI ASSISTANT",
@@ -600,10 +1005,15 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         supportAiTyping = "AI Assistant is replying…",
         supportLiveConnectedMsg = "You are now connected with Agent Live Chat Support. Please ask your question.",
         supportChatClosedMsg = "This support chat has been ended by support. Send a message anytime to reopen.",
-        supportEmptyMessages = "Ask our AI Assistant anything about NovaKeno, or tap Live Agent to speak with our team."
+        supportUserClosedMsg = "This support chat has been ended. Send a message anytime to reopen.",
+        supportSenderSupport = "Support",
+        supportSenderAi = "AI Support",
+        supportEmptyMessages = "Ask our AI Support anything about NovaKeno, or tap Live Agent to speak with our team."
     )
+)
 
-    AppLanguage.SORANI -> NovaStrings(
+private fun soraniStrings(): NovaStrings = NovaStrings(
+    auth = AuthStrings(
         headline = "کینۆی ڕاستەوخۆ.\nهەر ٣ خولەک جارێک.",
         subtitle = "ژمارەکانت هەڵبژێرە و یاری ڕاکێشانی ڕاستەوخۆی دینار بکە.",
         continueWithGoogle = "بەردەوامبە لەگەڵ گووگڵ",
@@ -627,7 +1037,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         privacySyncRule = "پرۆفایل، باڵانسی دینار و تۆماری بلیتەکانت لە Cloud Firestore پارێزراون و لە نێوان ئەندرۆید و وێبدا هاوکات دەکرێن. خوار ١٨ ساڵ قەدەغەیە.",
         allRightsReserved = "© ٢٠٢٦ NovaKeno. هەموو مافەکان پارێزراون.",
         done = "تەواو",
-        signInCancelled = "چوونەژوورەوە هەڵوەشایەوە. هەژمارێک هەڵبژێرە بۆ بەردەوامبوون.",
+        signInCancelled = "چوونەژوورەوە هەڵوەشایەوە. هەژمارێک هەڵبژێرە بۆ بەردەوامبوون."
+    ),
+    dashboard = DashboardStrings(
         navArena = "کینۆی ڕاستەوخۆ",
         navDashboard = "داشبۆرد",
         navAdmin = "ئەدمین پرۆ",
@@ -642,7 +1054,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         dashBestMult = "باشترین زێدەبوون",
         dashNet = "قازانج / زیان",
         dashWalletHistoryTitle = "دوایین پارەدانان و ڕاکێشان",
-        dashLedgerTitle = "تۆماری بلیتەکان",
+        dashLedgerTitle = "تۆماری بلیتەکان"
+    ),
+    wallet = WalletStrings(
         depositTitle = "پارەدانان (دینار)",
         depositCopy = "ڕێگای پارەدان هەڵبژێرە، بڕی دینار بنووسە (٥,٠٠٠ – ٥,٠٠٠,٠٠٠ دینار) و زانیاریەکان بنێرە.",
         depositBalLabel = "باڵانسی ئێستا",
@@ -659,7 +1073,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         withdrawNoteLabel = "تێبینی (ئارەزوومەندانە)",
         withdrawSubmitBtn = "ناردنی داواکاری ڕاکێشان",
         withdrawHistoryTitle = "مێژووی ڕاکێشان",
-        backLabel = "گەڕانەوە",
+        backLabel = "گەڕانەوە"
+    ),
+    arenaStudio = ArenaStudioStrings(
         liveSyncBadge = "لایف ٣ خولەک",
         liveNowBadge = "لایف ئێستا",
         balanceLabel = "باڵانس:",
@@ -680,7 +1096,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         showAllSets = "پیشاندانی هەمووی",
         hideSets = "شاردنەوە",
         winLabel = "بردنەوە",
-        hitsLabel = "لێکچوو",
+        hitsLabel = "لێکچوو"
+    ),
+    arenaControls = ArenaControlsStrings(
         selectNumbersTitle = "ژمارەکان هەڵبژێرە",
         slipLabel = "بلیت",
         betTypeSystem = "گرەوی سیستەم",
@@ -702,7 +1120,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         allDrawnCol = "هەموو دەردەچن",
         noneDrawnCol = "هیچ دەرناچێت",
         topHotNumbers = "زۆرترین ژمارە گەرمەکان",
-        statsEmptyHint = "یاری بکە یان چاوەڕوانی ١+ گەڕ بکە بۆ بینینی ئامار.",
+        statsEmptyHint = "یاری بکە یان چاوەڕوانی ١+ گەڕ بکە بۆ بینینی ئامار."
+    ),
+    arenaFeed = ArenaFeedStrings(
         tabBetHistory = "مێژووی گرەو",
         tabLastResults = "دوا ئەنجامەکان",
         tabLastWins = "دوا بردنەوەکان",
@@ -712,7 +1132,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         pendingDraw = "چاوەڕوانی ڕاکێشان",
         payoutLabel = "قازانج",
         waitingRounds = "چاوەڕوانی تەواوبوونی گەڕە ڕاستەوخۆکان.",
-        liveWord = "لایف",
+        liveWord = "لایف"
+    ),
+    betSlip = BetSlipStrings(
         betSlipTitle = "بلیتەکان",
         setsWord = "سێت",
         addSelectionBtn = "+ هەڵبژاردنی تر زیاد بکە (کڕینی سێتی تر)",
@@ -729,7 +1151,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         promoCodeLabel = "کۆدی پرۆمۆ",
         checkingLabel = "دەپشکنرێت...",
         redeemBtn = "بەکارهێنان",
-        closeBtn = "داخستن",
+        closeBtn = "داخستن"
+    ),
+    dashboardStats = DashboardStatsStrings(
         proPlayerBadge = "یاریزانی پرۆ",
         adminProBadge = "ئەدمین پرۆ",
         loadingDashboard = "داشبۆرد بار دەکرێت...",
@@ -748,7 +1172,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         editNameTitle = "دەستکاریکردنی ناوی یاریزان",
         displayNameLabel = "ناوی پیشاندان",
         savingLabel = "پاشەکەوت دەکرێت...",
-        saveLabel = "پاشەکەوت",
+        saveLabel = "پاشەکەوت"
+    ),
+    walletValidation = WalletValidationStrings(
         statusPending = "چاوەڕوان",
         statusApproved = "پەسەندکراو",
         statusRejected = "ڕەتکراوە",
@@ -760,7 +1186,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         depositChooseMethod = "ڕێگای پارەدان هەڵبژێرە",
         withdrawChooseMethod = "ڕێگای وەرگرتن هەڵبژێرە",
         validationWithdrawInsufficient = "باڵانست بەش ناکات (بەردەست:",
-        validationWalletAccount = "ژمارەی مۆبایل یان جزدانێکی دروست بنووسە (کەمترین ٤ پیت/ژمارە).",
+        validationWalletAccount = "ژمارەی مۆبایل یان جزدانێکی دروست بنووسە (کەمترین ٤ پیت/ژمارە)."
+    ),
+    adminStudio = AdminStudioStrings(
         adminTitle = "فەرماندەیی ئەدمین پرۆ",
         adminSubtitle = "بزوێنەری لایف • کۆدی پرۆمۆ • ئابووری یاریزان",
         adminRestrictedTitle = "دەسەڵاتی ئەدمین پرۆ سنووردارە",
@@ -783,7 +1211,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         publishPromoBtn = "بڵاوکردنەوەی کۆدی پرۆمۆ",
         noPromosYet = "هێشتا هیچ کۆدێکی پرۆمۆ نییە.",
         noPlayersYet = "هێشتا هیچ یاریزانێک تۆمار نەکراوە.",
-        noWalletQueue = "هیچ داواکاری پارەدانان یان ڕاکێشان نییە.",
+        noWalletQueue = "هیچ داواکاری پارەدانان یان ڕاکێشان نییە."
+    ),
+    adminActions = AdminActionsStrings(
         approveBtn = "پەسەندکردن",
         rejectBtn = "ڕەتکردنەوە",
         suspendBtn = "ڕاگرتن",
@@ -794,7 +1224,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         statusLabel = "بار",
         notePrefix = "تێبینی:",
         activeStatusLabel = "چالاک",
-        suspendedStatusLabel = "ڕاگیراو",
+        suspendedStatusLabel = "ڕاگیراو"
+    ),
+    adminHub = AdminHubStrings(
         adminTileDeposit = "پارەدانان",
         adminTileWithdraw = "ڕاکێشان",
         adminTilePayments = "دەستکاری پەیمێنت",
@@ -811,7 +1243,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         pendingWord = "چاوەڕوان",
         accountsWord = "هەژمار",
         noDepositQueue = "هێشتا هیچ داواکاری پارەدانان نییە.",
-        noWithdrawQueue = "هێشتا هیچ داواکاری ڕاکێشان نییە.",
+        noWithdrawQueue = "هێشتا هیچ داواکاری ڕاکێشان نییە."
+    ),
+    adminPayments = AdminPaymentsStrings(
         adminPmTitle = "بەڕێوەبردنی ڕێگاکانی پارەدان",
         adminPmNewBtn = "ڕێگای نوێ",
         adminPmNameLabel = "ناوی پەیمێنت (FIB, ZainCash)",
@@ -827,7 +1261,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         adminBalAmountLabel = "بڕ (دینار)",
         adminBalNoteLabel = "هۆکار / تێبینی",
         adminBalLogsTitle = "تۆماری گۆڕانکارییەکانی باڵانس",
-        noBalanceLogsYet = "هێشتا هیچ گۆڕانکاری باڵانس تۆمار نەکراوە.",
+        noBalanceLogsYet = "هێشتا هیچ گۆڕانکاری باڵانس تۆمار نەکراوە."
+    ),
+    adminTelegram = AdminTelegramStrings(
         adminTgTitle = "ئاگادارکردنەوەی بۆتی تێلێگرام",
         adminTgCopy = "هەر کاتێک داواکاری پارەدانان یان ڕاکێشان بێت، راستەوخۆ بۆ بۆتی تێلێگرامت دەنێردرێت.",
         adminTgTokenLabel = "تۆکنی بۆتی تێلێگرام (Bot Token)",
@@ -836,7 +1272,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         adminTgDepLabel = "ئاگادارکردنەوە لە پارەدانان",
         adminTgWdLabel = "ئاگادارکردنەوە لە ڕاکێشان",
         adminTgSaveBtn = "پاشەکەوتکردنی بۆت",
-        adminTgTestBtn = "ناردنی تاقیکردنەوە",
+        adminTgTestBtn = "ناردنی تاقیکردنەوە"
+    ),
+    notifications = NotificationStrings(
         adminTileNotify = "ئاگاداری / ڕیکلام",
         adminSubNotify = "هەموو یان کەسێک",
         adminTileNotifLogs = "مێژووی نێردراو",
@@ -858,11 +1296,15 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         notifCatAd = "ڕیکلام",
         notifCatPromo = "پرۆمۆ",
         notifCatAnnouncement = "ئاگاداری",
-        notifCatAlert = "گرنگ",
+        notifCatAlert = "گرنگ"
+    ),
+    walletProof = WalletProofStrings(
         walletUploadScreenshotBtn = "+ بارکردنی وێنەی پسووڵە (ئارەزوومەندانە)",
         walletUploadQrBtn = "+ بارکردنی وێنە / QR (ئارەزوومەندانە)",
         walletProofReadyLabel = "وێنە ئامادەیە • بۆ تێلێگرامیش دەنێردرێت",
-        walletRemoveProofBtn = "لابردن",
+        walletRemoveProofBtn = "لابردن"
+    ),
+    supportDesk = SupportDeskStrings(
         dashSupportTitle = "پشتگیری بەکارهێنەران",
         dashSupportSub = "یاریدەدەری AI و چاتی ڕاستەوخۆی ٢٤/٧",
         dashSupportCta = "گفتوگۆ بکە",
@@ -877,7 +1319,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         supportNoOpenChats = "هیچ چاتێکی کراوە نییە.",
         supportNoClosedChats = "هیچ چاتێکی داخراو نییە.",
         supportSelectChatHint = "گفتوگۆی بەکارهێنەرێک هەڵبژێرە بۆ بینین و وەڵامدانەوە.",
-        supportAdminReplyPlaceholder = "وەڵام بۆ یاریزان بنووسە...",
+        supportAdminReplyPlaceholder = "وەڵام بۆ یاریزان بنووسە..."
+    ),
+    supportChat = SupportChatStrings(
         supportModalTitle = "پشتگیری NovaKeno",
         supportLiveAgentBtn = "چاتی ڕاستەوخۆ",
         supportModeAi = "یاریدەدەری AI",
@@ -889,10 +1333,15 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         supportAiTyping = "یاریدەدەری AI خەریکە وەڵام دەداتەوە…",
         supportLiveConnectedMsg = "ئێستا پەیوەندیت بە پشتگیری ڕاستەوخۆی ئەدمینەوە هەیە. تکایە پرسیارەکەت بنووسە.",
         supportChatClosedMsg = "ئەم چاتە لەلایەن تیمی پشتگیرییەوە داخرا. هەر کاتێک نامە بنێریت دووبارە دەکرێتەوە.",
-        supportEmptyMessages = "هەر پرسیارێکت دەربارەی NovaKeno هەیە لە یاریدەدەری AI بپرسە یان داوای چاتی ڕاستەوخۆ بکە."
+        supportUserClosedMsg = "ئەم چاتە کۆتایی هات. هەر کاتێک نامە بنێریت دووبارە دەکرێتەوە.",
+        supportSenderSupport = "سەپۆرت",
+        supportSenderAi = "ژیری دەستکردی کینۆ",
+        supportEmptyMessages = "هەر پرسیارێکت دەربارەی NovaKeno هەیە لە ژیری دەستکردی کینۆ بپرسە یان داوای چاتی ڕاستەوخۆ بکە."
     )
+)
 
-    AppLanguage.BADINI -> NovaStrings(
+private fun badiniStrings(): NovaStrings = NovaStrings(
+    auth = AuthStrings(
         headline = "کینۆیا لایڤ.\nهەر ٣ خولەکان.",
         subtitle = "ژمارێن خو هەلبژێرە و یاریا دیناری ب شێوەیێ لایڤ بکە.",
         continueWithGoogle = "دگەل گۆگڵ بەردەوام بە",
@@ -916,7 +1365,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         privacySyncRule = "پرۆفایل، پارێ دیناری و تۆمارا سێتێن تە د Cloud Firestore دا ب ئارامی دهێنە پاراستن ل سەر ئەندرۆید و وێبسایتی. ژ ١٨ سالیێ کێمتر قەدەغەیە.",
         allRightsReserved = "© ٢٠٢٦ NovaKeno. هەمی ماف پاراستینە.",
         done = "باشە",
-        signInCancelled = "چوونا ژوور هاتە ڕاوەستاندن. هەژمارەکی هەلبژێرە دا بەردەوام بی.",
+        signInCancelled = "چوونا ژوور هاتە ڕاوەستاندن. هەژمارەکی هەلبژێرە دا بەردەوام بی."
+    ),
+    dashboard = DashboardStrings(
         navArena = "کینۆیا لایڤ",
         navDashboard = "داشبۆرد",
         navAdmin = "ئەدمین پرۆ",
@@ -931,7 +1382,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         dashBestMult = "باشترین زێدەبوون",
         dashNet = "قازانج / زیان",
         dashWalletHistoryTitle = "دوایین پارەدانان و ڕاکێشان",
-        dashLedgerTitle = "تۆمارا سێتێن من",
+        dashLedgerTitle = "تۆمارا سێتێن من"
+    ),
+    wallet = WalletStrings(
         depositTitle = "پارەدانان (دینار)",
         depositCopy = "ڕێکا پارەدانێ هەلبژێرە، بڕێ دینار بنڤیسە (٥,٠٠٠ – ٥,٠٠٠,٠٠٠ دینار) و زانیاریان بنێرە.",
         depositBalLabel = "باڵانسێ نوکە",
@@ -948,7 +1401,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         withdrawNoteLabel = "تێبینی (ب دڵێ تە)",
         withdrawSubmitBtn = "ناردنا داخوازا ڕاکێشانێ",
         withdrawHistoryTitle = "تۆمارا ڕاکێشانێ",
-        backLabel = "زڤڕین",
+        backLabel = "زڤڕین"
+    ),
+    arenaStudio = ArenaStudioStrings(
         liveSyncBadge = "لایف ٣ خولەک",
         liveNowBadge = "لایف نوکە",
         balanceLabel = "باڵانس:",
@@ -969,7 +1424,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         showAllSets = "هەمیان نیشان بدە",
         hideSets = "ڤەشارتن",
         winLabel = "بردن",
-        hitsLabel = "لێکچوو",
+        hitsLabel = "لێکچوو"
+    ),
+    arenaControls = ArenaControlsStrings(
         selectNumbersTitle = "ژماران هەلبژێرە",
         slipLabel = "سڵیپ",
         betTypeSystem = "سیستەم بێت",
@@ -991,7 +1448,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         allDrawnCol = "هەمی دەرکەڤن",
         noneDrawnCol = "چ دەرنەکەڤن",
         topHotNumbers = "ژمارێن گەرم (گەڕێن لایڤ)",
-        statsEmptyHint = "یاریێ بکە یان چاڤەڕێی ١+ گەڕێ بە بۆ بینینا ئاماران.",
+        statsEmptyHint = "یاریێ بکە یان چاڤەڕێی ١+ گەڕێ بە بۆ بینینا ئاماران."
+    ),
+    arenaFeed = ArenaFeedStrings(
         tabBetHistory = "تۆمارا سێتان",
         tabLastResults = "ئەنجامێن بوری",
         tabLastWins = "بردنەوێن بوری",
@@ -1001,7 +1460,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         pendingDraw = "چاڤەڕێی ڕاکێشانێ",
         payoutLabel = "قازانج",
         waitingRounds = "چاڤەڕێی تەمامبوونا گەڕێن لایڤ.",
-        liveWord = "لایف",
+        liveWord = "لایف"
+    ),
+    betSlip = BetSlipStrings(
         betSlipTitle = "سڵیپا بەتێ",
         setsWord = "سێت",
         addSelectionBtn = "+ هەلبژارتنەکا دی زێدە بکە (سێتەکا دی بکرە)",
@@ -1018,7 +1479,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         promoCodeLabel = "کۆدێ پرۆمۆ",
         checkingLabel = "دهێتە پشکنین...",
         redeemBtn = "بکارئینان",
-        closeBtn = "گرتن",
+        closeBtn = "گرتن"
+    ),
+    dashboardStats = DashboardStatsStrings(
         proPlayerBadge = "یاریزانێ پرۆ",
         adminProBadge = "ئەدمین پرۆ",
         loadingDashboard = "داشبۆرد دهێتە بارکرن...",
@@ -1037,7 +1500,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         editNameTitle = "گوهرینا ناڤێ یاریزانی",
         displayNameLabel = "ناڤێ دیارکری",
         savingLabel = "دهێتە تۆمارکرن...",
-        saveLabel = "تۆمارکرن",
+        saveLabel = "تۆمارکرن"
+    ),
+    walletValidation = WalletValidationStrings(
         statusPending = "چاڤەڕێ",
         statusApproved = "پەسەندکری",
         statusRejected = "ڕەتکری",
@@ -1049,7 +1514,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         depositChooseMethod = "ڕێکا پارەدانێ هەلبژێرە",
         withdrawChooseMethod = "ڕێکا وەرگرتنێ هەلبژێرە",
         validationWithdrawInsufficient = "باڵانسێ تە بەس نینە (بەردەست:",
-        validationWalletAccount = "ژمارا مۆبایل یان جزدانەکێ دروست بنڤیسە (کێمترین ٤ پیت/ژمارە).",
+        validationWalletAccount = "ژمارا مۆبایل یان جزدانەکێ دروست بنڤیسە (کێمترین ٤ پیت/ژمارە)."
+    ),
+    adminStudio = AdminStudioStrings(
         adminTitle = "فەرمانا ئەدمین پرۆ",
         adminSubtitle = "مەکینا لایف • کۆدێن پرۆمۆ • ئابووریا یاریزانان",
         adminRestrictedTitle = "دەستەلاتا ئەدمین پرۆ سنووردارە",
@@ -1072,7 +1539,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         publishPromoBtn = "بەلاڤکرنا کۆدێ پرۆمۆ",
         noPromosYet = "هێشتا چ کۆدێن پرۆمۆ نینن.",
         noPlayersYet = "هێشتا چ یاریزان نەهاتینە دیتن.",
-        noWalletQueue = "چ داخوازێن پارەدانان یان ڕاکێشانێ نینن.",
+        noWalletQueue = "چ داخوازێن پارەدانان یان ڕاکێشانێ نینن."
+    ),
+    adminActions = AdminActionsStrings(
         approveBtn = "پەسەندکرن",
         rejectBtn = "ڕەتکرن",
         suspendBtn = "راوەستاندن",
@@ -1083,7 +1552,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         statusLabel = "دۆخ",
         notePrefix = "تێبینی:",
         activeStatusLabel = "ئەکتیڤ",
-        suspendedStatusLabel = "راوەستاندی",
+        suspendedStatusLabel = "راوەستاندی"
+    ),
+    adminHub = AdminHubStrings(
         adminTileDeposit = "پارەدانان",
         adminTileWithdraw = "ڕاکێشان",
         adminTilePayments = "دەستکاریا پەیمێنتان",
@@ -1100,7 +1571,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         pendingWord = "ل هیڤیێ",
         accountsWord = "حیساب",
         noDepositQueue = "هێشتا چ داخوازێن پارەدانانێ نینن.",
-        noWithdrawQueue = "هێشتا چ داخوازێن ڕاکێشانێ نینن.",
+        noWithdrawQueue = "هێشتا چ داخوازێن ڕاکێشانێ نینن."
+    ),
+    adminPayments = AdminPaymentsStrings(
         adminPmTitle = "رێڤەبرنا پەیمێنتان",
         adminPmNewBtn = "پەیمێنتێ نوی",
         adminPmNameLabel = "ناڤێ پەیمێنتی (FIB, ZainCash)",
@@ -1116,7 +1589,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         adminBalAmountLabel = "بڕ (دینار)",
         adminBalNoteLabel = "تێبینی / ئەگەر",
         adminBalLogsTitle = "تۆمارا گوهۆڕینێن بەلانسی",
-        noBalanceLogsYet = "هێشتا چ گوهۆڕینێن بەلانسی نینن.",
+        noBalanceLogsYet = "هێشتا چ گوهۆڕینێن بەلانسی نینن."
+    ),
+    adminTelegram = AdminTelegramStrings(
         adminTgTitle = "ئاگادارکرنا بۆتێ تیلیگرامی",
         adminTgCopy = "هەر گاڤا داخوازا دیپۆست یان وێدراو هات، راستەوخۆ دێ بو بۆتێ تە ل تیلیگرامی هێت.",
         adminTgTokenLabel = "تۆکنێ بۆتی (Bot Token)",
@@ -1125,7 +1600,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         adminTgDepLabel = "ئاگادارکرنا دیپۆستی",
         adminTgWdLabel = "ئاگادارکرنا وێدراوی",
         adminTgSaveBtn = "تۆمارکرنا بۆتی",
-        adminTgTestBtn = "تێستا بۆتی بنێرە",
+        adminTgTestBtn = "تێستا بۆتی بنێرە"
+    ),
+    notifications = NotificationStrings(
         adminTileNotify = "نوتیفیکەیشن / ڕیکلام",
         adminSubNotify = "هەمی یان کەسەک",
         adminTileNotifLogs = "نوتیفیکەیشنێن هنارتی",
@@ -1147,11 +1624,15 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         notifCatAd = "ڕیکلام",
         notifCatPromo = "پرۆمۆ",
         notifCatAnnouncement = "ئاگەهداری",
-        notifCatAlert = "گرنگ",
+        notifCatAlert = "گرنگ"
+    ),
+    walletProof = WalletProofStrings(
         walletUploadScreenshotBtn = "+ بارکرنا سکرینشۆتێ پسولێ (ب دلێ تە)",
         walletUploadQrBtn = "+ بارکرنا سکرینشۆت / QR (ب دلێ تە)",
         walletProofReadyLabel = "وێنە ئامادەیە • بو تیلیگرامی ژیک دێ چیت",
-        walletRemoveProofBtn = "لابرن",
+        walletRemoveProofBtn = "لابرن"
+    ),
+    supportDesk = SupportDeskStrings(
         dashSupportTitle = "سەپۆرت و پشتەڤانی",
         dashSupportSub = "یاریدەدەرێ AI و چاتێ لایڤ ٢٤/٧",
         dashSupportCta = "باخڤە",
@@ -1166,7 +1647,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         supportNoOpenChats = "چ چاتێن ڤەکری نینن.",
         supportNoClosedChats = "چ چاتێن گرتی نینن.",
         supportSelectChatHint = "چاتەکی هەلبژێرە دا بەرسڤا یوسەری بدەی.",
-        supportAdminReplyPlaceholder = "بەرسڤا یاریزانی بنڤیسە...",
+        supportAdminReplyPlaceholder = "بەرسڤا یاریزانی بنڤیسە..."
+    ),
+    supportChat = SupportChatStrings(
         supportModalTitle = "سەپۆرتا NovaKeno",
         supportLiveAgentBtn = "چاتێ لایڤ",
         supportModeAi = "یاریدەدەرێ AI",
@@ -1178,10 +1661,15 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         supportAiTyping = "یاریدەدەرێ AI بەرسڤ ددەت…",
         supportLiveConnectedMsg = "نوکە تو دگەل سەپۆرتا لایڤ یا ئەدمینی گرێدایی. هیڤیدارین پسیارا خو بنڤیسە.",
         supportChatClosedMsg = "ئەڤ چاتە ژ لایێ سەپۆرتێ هاتە گرتن. هەر دەمێ تە پەیام فرێکر دێ دیسان ڤەبیت.",
-        supportEmptyMessages = "پسیارێ ژ یاریدەدەرێ AI بکە دەربارەی NovaKeno یان داخازا چاتێ لایڤ بکە."
+        supportUserClosedMsg = "ئەڤ چاتە ب دوماهی هات. هەر دەمێ نامەیەکێ بهنێری دێ ڤەبیتەڤە.",
+        supportSenderSupport = "سەپۆرت",
+        supportSenderAi = "ژیریا دەسکردا کینویێ",
+        supportEmptyMessages = "پسیارێ ژ ژیریا دەسکردا کینویێ بکە دەربارەی NovaKeno یان داخازا چاتێ لایڤ بکە."
     )
+)
 
-    AppLanguage.ARABIC -> NovaStrings(
+private fun arabicStrings(): NovaStrings = NovaStrings(
+    auth = AuthStrings(
         headline = "كينو مباشر.\nكل ٣ دقائق.",
         subtitle = "اختر أرقامك والعب سحوبات الدينار المباشرة.",
         continueWithGoogle = "المتابعة باستخدام جوجل",
@@ -1205,7 +1693,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         privacySyncRule = "تتم مزامنة ملفك ورصيدك بالدينار وتذاكرك بأمان عبر Cloud Firestore على أندرويد والويب. يُحظر الاستخدام لمن هم دون ١٨ عاماً.",
         allRightsReserved = "© ٢٠٢٦ NovaKeno. جميع الحقوق محفوظة.",
         done = "تم",
-        signInCancelled = "تم إلغاء تسجيل الدخول. اختر حساباً للمتابعة.",
+        signInCancelled = "تم إلغاء تسجيل الدخول. اختر حساباً للمتابعة."
+    ),
+    dashboard = DashboardStrings(
         navArena = "كينو مباشر",
         navDashboard = "لوحة التحكم",
         navAdmin = "الإدارة",
@@ -1220,7 +1710,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         dashBestMult = "أعلى مضاعف",
         dashNet = "صافي الربح/الخسارة",
         dashWalletHistoryTitle = "أحدث عمليات الإيداع والسحب",
-        dashLedgerTitle = "سجل التذاكر",
+        dashLedgerTitle = "سجل التذاكر"
+    ),
+    wallet = WalletStrings(
         depositTitle = "إيداع دينار عراقي",
         depositCopy = "اختر طريقة الدفع، وأدخل المبلغ بالدينار (٥,٠٠٠ – ٥,٠٠٠,٠٠٠ د.ع)، وأرسل تفاصيل التحويل.",
         depositBalLabel = "الرصيد الحالي",
@@ -1237,7 +1729,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         withdrawNoteLabel = "ملاحظة (اختياري)",
         withdrawSubmitBtn = "إرسال طلب السحب",
         withdrawHistoryTitle = "سجل السحوبات",
-        backLabel = "رجوع",
+        backLabel = "رجوع"
+    ),
+    arenaStudio = ArenaStudioStrings(
         liveSyncBadge = "مباشر ٣د",
         liveNowBadge = "مباشر الآن",
         balanceLabel = "الرصيد:",
@@ -1258,7 +1752,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         showAllSets = "عرض الكل",
         hideSets = "إخفاء",
         winLabel = "ربح",
-        hitsLabel = "إصابات",
+        hitsLabel = "إصابات"
+    ),
+    arenaControls = ArenaControlsStrings(
         selectNumbersTitle = "اختر الأرقام",
         slipLabel = "القسيمة",
         betTypeSystem = "رهان النظام",
@@ -1280,7 +1776,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         allDrawnCol = "تُسحب كلها",
         noneDrawnCol = "لا يُسحب أيها",
         topHotNumbers = "الأرقام الأكثر سخونة (الجولات المباشرة)",
-        statsEmptyHint = "العب أو انتظر جولة مباشرة واحدة لعرض الإحصائيات.",
+        statsEmptyHint = "العب أو انتظر جولة مباشرة واحدة لعرض الإحصائيات."
+    ),
+    arenaFeed = ArenaFeedStrings(
         tabBetHistory = "سجل الرهانات",
         tabLastResults = "آخر النتائج",
         tabLastWins = "آخر الأرباح",
@@ -1290,7 +1788,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         pendingDraw = "بانتظار السحب",
         payoutLabel = "العائد",
         waitingRounds = "بانتظار اكتمال الجولات المباشرة.",
-        liveWord = "مباشر",
+        liveWord = "مباشر"
+    ),
+    betSlip = BetSlipStrings(
         betSlipTitle = "قسيمة الرهان",
         setsWord = "مجموعات",
         addSelectionBtn = "+ إضافة اختيار (شراء مجموعة أخرى)",
@@ -1307,7 +1807,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         promoCodeLabel = "رمز الترويج",
         checkingLabel = "جاري التحقق...",
         redeemBtn = "تفعيل",
-        closeBtn = "إغلاق",
+        closeBtn = "إغلاق"
+    ),
+    dashboardStats = DashboardStatsStrings(
         proPlayerBadge = "لاعب محترف",
         adminProBadge = "إدارة محترفة",
         loadingDashboard = "جاري تحميل لوحة التحكم...",
@@ -1326,7 +1828,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         editNameTitle = "تعديل اسم اللاعب",
         displayNameLabel = "الاسم المعروض",
         savingLabel = "جاري الحفظ...",
-        saveLabel = "حفظ",
+        saveLabel = "حفظ"
+    ),
+    walletValidation = WalletValidationStrings(
         statusPending = "قيد الانتظار",
         statusApproved = "مقبول",
         statusRejected = "مرفوض",
@@ -1338,7 +1842,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         depositChooseMethod = "اختر طريقة الدفع",
         withdrawChooseMethod = "اختر طريقة السحب",
         validationWithdrawInsufficient = "الرصيد غير كافٍ (المتاح:",
-        validationWalletAccount = "أدخل رقم هاتف أو محفظة صحيحاً (٤ أحرف على الأقل).",
+        validationWalletAccount = "أدخل رقم هاتف أو محفظة صحيحاً (٤ أحرف على الأقل)."
+    ),
+    adminStudio = AdminStudioStrings(
         adminTitle = "لوحة تحكم الإدارة",
         adminSubtitle = "محرك كينو المباشر • رموز الترويج • اقتصاد اللاعبين",
         adminRestrictedTitle = "الوصول للإدارة مقيد",
@@ -1361,7 +1867,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         publishPromoBtn = "نشر رمز الترويج",
         noPromosYet = "لم يتم إنشاء رموز ترويجية بعد.",
         noPlayersYet = "لا يوجد لاعبون مسجلون حالياً.",
-        noWalletQueue = "لا توجد طلبات إيداع أو سحب حالياً.",
+        noWalletQueue = "لا توجد طلبات إيداع أو سحب حالياً."
+    ),
+    adminActions = AdminActionsStrings(
         approveBtn = "موافقة",
         rejectBtn = "رفض",
         suspendBtn = "تعليق",
@@ -1372,7 +1880,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         statusLabel = "الحالة",
         notePrefix = "ملاحظة:",
         activeStatusLabel = "نشط",
-        suspendedStatusLabel = "موقوف",
+        suspendedStatusLabel = "موقوف"
+    ),
+    adminHub = AdminHubStrings(
         adminTileDeposit = "الإيداع",
         adminTileWithdraw = "السحب",
         adminTilePayments = "تعديل الدفع",
@@ -1389,7 +1899,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         pendingWord = "قيد الانتظار",
         accountsWord = "حسابات",
         noDepositQueue = "لا توجد طلبات إيداع بعد.",
-        noWithdrawQueue = "لا توجد طلبات سحب بعد.",
+        noWithdrawQueue = "لا توجد طلبات سحب بعد."
+    ),
+    adminPayments = AdminPaymentsStrings(
         adminPmTitle = "إدارة طرق الدفع",
         adminPmNewBtn = "طريقة جديدة",
         adminPmNameLabel = "اسم الطريقة (FIB, ZainCash)",
@@ -1405,7 +1917,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         adminBalAmountLabel = "المبلغ (د.ع)",
         adminBalNoteLabel = "السبب / ملاحظة",
         adminBalLogsTitle = "سجل تعديلات الأرصدة",
-        noBalanceLogsYet = "لا توجد تعديلات للأرصدة بعد.",
+        noBalanceLogsYet = "لا توجد تعديلات للأرصدة بعد."
+    ),
+    adminTelegram = AdminTelegramStrings(
         adminTgTitle = "تنبيهات بوت تيليجرام",
         adminTgCopy = "يتم إرسال أي طلب إيداع أو سحب جديد فوراً إلى بوت تيليجرام الخاص بك.",
         adminTgTokenLabel = "رمز البوت (Bot Token)",
@@ -1414,7 +1928,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         adminTgDepLabel = "التنبيه عند الإيداع",
         adminTgWdLabel = "التنبيه عند السحب",
         adminTgSaveBtn = "حفظ إعدادات البوت",
-        adminTgTestBtn = "إرسال رسالة تجريبية",
+        adminTgTestBtn = "إرسال رسالة تجريبية"
+    ),
+    notifications = NotificationStrings(
         adminTileNotify = "إشعار / إعلان",
         adminSubNotify = "للجميع أو لمستخدم",
         adminTileNotifLogs = "سجل الإشعارات",
@@ -1436,11 +1952,15 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         notifCatAd = "إعلان",
         notifCatPromo = "عرض",
         notifCatAnnouncement = "إشعار",
-        notifCatAlert = "تنبيه",
+        notifCatAlert = "تنبيه"
+    ),
+    walletProof = WalletProofStrings(
         walletUploadScreenshotBtn = "+ رفع لقطة شاشة التحويل (اختياري)",
         walletUploadQrBtn = "+ رفع صورة / رمز QR (اختياري)",
         walletProofReadyLabel = "الصورة جاهزة • سيتم إرسالها أيضاً إلى تيليجرام",
-        walletRemoveProofBtn = "إزالة",
+        walletRemoveProofBtn = "إزالة"
+    ),
+    supportDesk = SupportDeskStrings(
         dashSupportTitle = "دعم العملاء",
         dashSupportSub = "مساعد AI ودعم مباشر ٢٤/٧",
         dashSupportCta = "تحدث الآن",
@@ -1455,7 +1975,9 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         supportNoOpenChats = "لا توجد محادثات دعم مفتوحة.",
         supportNoClosedChats = "لا توجد محادثات دعم مغلقة بعد.",
         supportSelectChatHint = "اختر محادثة مستخدم لعرض الرسائل والرد عليها.",
-        supportAdminReplyPlaceholder = "اكتب رداً للاعب...",
+        supportAdminReplyPlaceholder = "اكتب رداً للاعب..."
+    ),
+    supportChat = SupportChatStrings(
         supportModalTitle = "دعم NovaKeno",
         supportLiveAgentBtn = "دعم مباشر",
         supportModeAi = "مساعد AI",
@@ -1467,9 +1989,12 @@ fun stringsFor(language: AppLanguage): NovaStrings = when (language) {
         supportAiTyping = "مساعد AI يكتب الرد…",
         supportLiveConnectedMsg = "تم توصيلك الآن بدعم المحادثة المباشرة مع الموظف. يرجى طرح سؤالك.",
         supportChatClosedMsg = "تم إنهاء هذه المحادثة من قبل الدعم. أرسل رسالة في أي وقت لإعادة فتحها.",
-        supportEmptyMessages = "اسأل مساعد AI أي شيء عن NovaKeno، أو اضغط على دعم مباشر للتحدث مع فريقنا."
+        supportUserClosedMsg = "تم إنهاء هذه المحادثة. أرسل رسالة في أي وقت لإعادة فتحها.",
+        supportSenderSupport = "الدعم",
+        supportSenderAi = "دعم كينو الذكي",
+        supportEmptyMessages = "اسأل دعم كينو الذكي أي شيء عن NovaKeno، أو اضغط على دعم مباشر للتحدث مع فريقنا."
     )
-}
+)
 
 object NovaPreferences {
     private const val PREFS_NAME = "novakeno_prefs"

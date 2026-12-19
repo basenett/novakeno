@@ -14,8 +14,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -59,6 +61,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.localization.AppLanguage
+import com.example.localization.NovaStrings
 import com.example.localization.stringsFor
 import com.example.model.SupportChat
 import com.example.model.SupportMessage
@@ -82,6 +85,7 @@ fun SupportChatModal(
     onDismissError: () -> Unit,
     onSendMessage: (String, String) -> Unit,
     onConnectLiveAgent: (String, String) -> Unit,
+    onEndChat: (String) -> Unit,
     onClose: () -> Unit
 ) {
     val strings = remember(language) { stringsFor(language) }
@@ -106,31 +110,22 @@ fun SupportChatModal(
             decorFitsSystemWindows = false
         )
     ) {
-        Box(
+        Surface(
+            shape = RoundedCornerShape(0.dp),
+            color = MaterialTheme.colorScheme.background,
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.65f))
-                .imePadding()
-                .padding(horizontal = 12.dp, vertical = 20.dp),
-            contentAlignment = Alignment.Center
+                .testTag("support_chat_modal")
         ) {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
-                tonalElevation = 10.dp,
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 560.dp)
-                    .heightIn(min = 420.dp, max = 720.dp)
-                    .testTag("support_chat_modal")
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
                     // Header
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -183,17 +178,52 @@ fun SupportChatModal(
                             }
                         }
 
-                        IconButton(
-                            onClick = onClose,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("support_close_button")
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = strings.closeBtn,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            if (chat != null && !isClosed) {
+                                Surface(
+                                    onClick = { onEndChat(strings.supportUserClosedMsg) },
+                                    shape = RoundedCornerShape(50),
+                                    color = AppleCoral.copy(alpha = 0.16f),
+                                    border = BorderStroke(1.dp, AppleCoral),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("support_user_end_chat_button")
+                                ) {
+                                    Text(
+                                        text = strings.supportEndChatBtn,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = AppleCoral,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+
+                            IconButton(
+                                onClick = onClose,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("support_close_button")
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = strings.closeBtn,
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -358,7 +388,8 @@ fun SupportChatModal(
                                 ) { msg ->
                                     SupportMessageBubble(
                                         msg = msg,
-                                        isViewerAdmin = false
+                                        isViewerAdmin = false,
+                                        strings = strings
                                     )
                                 }
                             }
@@ -441,7 +472,6 @@ fun SupportChatModal(
             }
         }
     }
-}
 
 @Composable
 fun SupportStatusChip(label: String, color: Color) {
@@ -463,7 +493,8 @@ fun SupportStatusChip(label: String, color: Color) {
 @Composable
 fun SupportMessageBubble(
     msg: SupportMessage,
-    isViewerAdmin: Boolean
+    isViewerAdmin: Boolean,
+    strings: NovaStrings? = null
 ) {
     val timeText = remember(msg.createdAt) {
         val ts = msg.createdAt?.toDate() ?: return@remember ""
@@ -508,8 +539,11 @@ fun SupportMessageBubble(
             }
             val textColor = if (isMine) Color.White else MaterialTheme.colorScheme.onSurface
             val senderLabel = when (msg.senderRole) {
-                "AI" -> "NovaKeno AI"
-                "ADMIN" -> msg.senderName.ifBlank { "Support Agent" }
+                "AI" -> strings?.supportSenderAi ?: "AI Support"
+                "ADMIN" -> {
+                    if (!isViewerAdmin) strings?.supportSenderSupport ?: "Support"
+                    else msg.senderName.ifBlank { strings?.supportSenderSupport ?: "Support" }
+                }
                 else -> msg.senderName.ifBlank { "Player" }
             }
 

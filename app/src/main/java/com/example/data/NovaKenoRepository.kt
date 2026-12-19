@@ -1695,6 +1695,45 @@ class NovaKenoRepository(
         }
     }
 
+    suspend fun userCloseSupportChat(
+        chatId: String,
+        closedSystemMessage: String
+    ): Result<Unit> {
+        val path = "support_chats/$chatId"
+        return try {
+            val uid = requireUserId()
+            val chatRef = db.collection("support_chats").document(chatId)
+            val cleanMsg = closedSystemMessage.trim().take(2000)
+            chatRef.collection("messages").document().set(
+                mapOf(
+                    "chatId" to chatId,
+                    "senderUid" to uid,
+                    "senderRole" to "SYSTEM",
+                    "senderName" to "Support",
+                    "text" to cleanMsg,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            chatRef.update(
+                mapOf(
+                    "status" to "CLOSED",
+                    "lastMessage" to cleanMsg.take(500),
+                    "lastSenderRole" to "SYSTEM",
+                    "unreadForUser" to 0L,
+                    "closedAt" to FieldValue.serverTimestamp(),
+                    "closedByUid" to uid,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
     private fun extractFirestoreError(error: Throwable): FirebaseFirestoreException? =
         generateSequence(error) { it.cause }
             .filterIsInstance<FirebaseFirestoreException>()

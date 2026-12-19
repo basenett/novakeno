@@ -546,7 +546,10 @@ const I18N = {
     supportAiTyping: 'AI Assistant is replying…',
     supportLiveConnectedMsg: 'You are now connected with Agent Live Chat Support. Please ask your question.',
     supportChatClosedMsg: 'This support chat has been ended by support. Send a message anytime to reopen.',
-    supportEmptyMessages: 'Ask our AI Assistant anything about NovaKeno, or tap Live Agent to speak with our team.',
+    supportUserClosedMsg: 'This support chat has been ended. Send a message anytime to reopen.',
+    supportSenderSupport: 'Support',
+    supportSenderAi: 'AI Support',
+    supportEmptyMessages: 'Ask our AI Support anything about NovaKeno, or tap Live Agent to speak with our team.',
     supportNoOpenChats: 'No open support conversations.',
     supportNoClosedChats: 'No closed support conversations yet.',
     supportSelectChatHint: 'Select a user conversation to view messages and reply.'
@@ -830,7 +833,10 @@ const I18N = {
     supportAiTyping: 'یاریدەدەری AI خەریکە وەڵام دەداتەوە…',
     supportLiveConnectedMsg: 'ئێستا پەیوەندیت بە پشتگیری ڕاستەوخۆی ئەدمینەوە هەیە. تکایە پرسیارەکەت بنووسە.',
     supportChatClosedMsg: 'ئەم چاتە لەلایەن تیمی پشتگیرییەوە داخرا. هەر کاتێک نامە بنێریت دووبارە دەکرێتەوە.',
-    supportEmptyMessages: 'هەر پرسیارێکت دەربارەی NovaKeno هەیە لە یاریدەدەری AI بپرسە یان داوای چاتی ڕاستەوخۆ بکە.',
+    supportUserClosedMsg: 'ئەم چاتە کۆتایی هات. هەر کاتێک نامە بنێریت دووبارە دەکرێتەوە.',
+    supportSenderSupport: 'سەپۆرت',
+    supportSenderAi: 'ژیری دەستکردی کینۆ',
+    supportEmptyMessages: 'هەر پرسیارێکت دەربارەی NovaKeno هەیە لە ژیری دەستکردی کینۆ بپرسە یان داوای چاتی ڕاستەوخۆ بکە.',
     supportNoOpenChats: 'هیچ چاتێکی کراوە نییە.',
     supportNoClosedChats: 'هیچ چاتێکی داخراو نییە.',
     supportSelectChatHint: 'گفتوگۆی بەکارهێنەرێک هەڵبژێرە بۆ بینین و وەڵامدانەوە.'
@@ -1114,7 +1120,10 @@ const I18N = {
     supportAiTyping: 'یاریدەدەرێ AI بەرسڤ ددەت…',
     supportLiveConnectedMsg: 'نوکە تۆ دگەل چاتێ لایڤ یێ سەپۆرتێ هاتیە گرێدان. تکایە پسیارا خو بکە.',
     supportChatClosedMsg: 'ئەڤ چاتە ژ لایێ سەپۆرتێ ڤە هاتە گرتن. هەر دەمێ نامەیەکێ بهنێری دێ ڤەبیتەڤە.',
-    supportEmptyMessages: 'پسیارا خو دەربارەی NovaKeno ژ یاریدەدەرێ AI بکە یان چاتێ لایڤ بخوازە.',
+    supportUserClosedMsg: 'ئەڤ چاتە ب دوماهی هات. هەر دەمێ نامەیەکێ بهنێری دێ ڤەبیتەڤە.',
+    supportSenderSupport: 'سەپۆرت',
+    supportSenderAi: 'ژیریا دەسکردا کینویێ',
+    supportEmptyMessages: 'پسیارا خو دەربارەی NovaKeno ژ ژیریا دەسکردا کینویێ بکە یان چاتێ لایڤ بخوازە.',
     supportNoOpenChats: 'چ چاتێن ڤەکری نینن.',
     supportNoClosedChats: 'چ چاتێن گرتی نینن.',
     supportSelectChatHint: 'چاتێ یوسەرەکی هەلبژێرە بۆ دیتن و بەرسڤدانێ.'
@@ -1398,7 +1407,10 @@ const I18N = {
     supportAiTyping: 'المساعد الذكي يكتب الرد…',
     supportLiveConnectedMsg: 'أنت الآن متصل بموظف الدعم المباشر. تفضل بطرح سؤالك.',
     supportChatClosedMsg: 'تم إنهاء هذه المحادثة من قبل فريق الدعم. أرسل رسالة في أي وقت لإعادة فتحها.',
-    supportEmptyMessages: 'اسأل المساعد الذكي أي سؤال حول NovaKeno أو اضغط دعم مباشر للتواصل مع فريقنا.',
+    supportUserClosedMsg: 'تم إنهاء هذه المحادثة. أرسل رسالة في أي وقت لإعادة فتحها.',
+    supportSenderSupport: 'الدعم',
+    supportSenderAi: 'دعم كينو الذكي',
+    supportEmptyMessages: 'اسأل دعم كينو الذكي أي سؤال حول NovaKeno أو اضغط دعم مباشر للتواصل مع فريقنا.',
     supportNoOpenChats: 'لا توجد محادثات دعم مفتوحة.',
     supportNoClosedChats: 'لا توجد محادثات مغلقة بعد.',
     supportSelectChatHint: 'اختر محادثة مستخدم لعرض الرسائل والرد.'
@@ -1668,6 +1680,7 @@ function applyLanguage(lang) {
   setText('tile-title-support-closed', t.tileSupportClosed || 'Closed Chats');
   setText('admin-support-title', t.adminSupportTitle || 'Customer Support Desk');
   setText('btn-admin-end-chat', t.supportEndChatBtn || 'End Chat');
+  setText('btn-user-end-support', t.supportEndChatBtn || 'End Chat');
   setText('support-modal-title', t.supportModalTitle || 'NovaKeno Support');
   setText('btn-connect-live-support', t.supportLiveAgentBtn || 'Live Agent');
   setText('btn-send-support-msg', t.supportSendBtn || 'Send');
@@ -4918,22 +4931,41 @@ async function dispatchTelegramSupportAlert(info) {
   }
 }
 
-function renderSupportMessagesInto(containerEl, messages, emptyText) {
+function syncSupportFullscreenBodyLock() {
+  const userOpen = !document.getElementById('support-chat-modal')?.classList.contains('hidden');
+  const adminOpen = !document.getElementById('admin-support-thread-modal')?.classList.contains('hidden');
+  document.body.classList.toggle('support-fullscreen-open', Boolean(userOpen || adminOpen));
+}
+
+function getSupportSenderLabel(m, isViewerAdmin) {
+  const tr = I18N[currentLang] || I18N.en;
+  const role = String(m.senderRole || 'USER').toUpperCase();
+  if (role === 'SYSTEM') return '';
+  if (role === 'AI') return tr.supportSenderAi || 'AI Support';
+  if (role === 'ADMIN') {
+    if (!isViewerAdmin) return tr.supportSenderSupport || 'Support';
+    return m.senderName || tr.supportSenderSupport || 'Support';
+  }
+  return m.senderName || m.senderRole || '';
+}
+
+function renderSupportMessagesInto(containerEl, messages, emptyText, isViewerAdmin = false) {
   if (!containerEl) return;
   if (!messages || !messages.length) {
-    containerEl.innerHTML = `<p class="panel-copy" style="margin:auto;text-align:center;padding:18px 8px;">${escapeHtml(emptyText)}</p>`;
+    containerEl.innerHTML = `<p class="panel-copy" dir="auto" style="margin:auto;text-align:center;padding:18px 8px;">${escapeHtml(emptyText)}</p>`;
     return;
   }
   containerEl.innerHTML = messages.map((m) => {
     const role = String(m.senderRole || 'USER').toLowerCase();
     const dt = formatDateTime(m.createdAt);
-    const senderLabel = role === 'system'
+    const displayName = getSupportSenderLabel(m, isViewerAdmin);
+    const senderLabel = !displayName
       ? ''
-      : `${escapeHtml(m.senderName || m.senderRole || '')}${dt ? ` • ${escapeHtml(dt)}` : ''}`;
+      : `${escapeHtml(displayName)}${dt ? ` • ${escapeHtml(dt)}` : ''}`;
     return `
       <div class="support-msg-row ${role}">
-        ${senderLabel ? `<span class="support-msg-sender">${senderLabel}</span>` : ''}
-        <div class="support-msg-bubble">${escapeHtml(m.text || '')}</div>
+        ${senderLabel ? `<span class="support-msg-sender" dir="auto">${senderLabel}</span>` : ''}
+        <div class="support-msg-bubble" dir="auto">${escapeHtml(m.text || '')}</div>
       </div>
     `;
   }).join('');
@@ -4953,6 +4985,7 @@ function renderUserSupportUi() {
   const modePill = document.getElementById('support-mode-pill');
   const statusPill = document.getElementById('support-status-pill');
   const liveBtn = document.getElementById('btn-connect-live-support');
+  const endUserBtn = document.getElementById('btn-user-end-support');
   const typingEl = document.getElementById('support-typing-indicator');
   const sendBtn = document.getElementById('btn-send-support-msg');
 
@@ -4969,6 +5002,9 @@ function renderUserSupportUi() {
   if (liveBtn) {
     liveBtn.classList.toggle('hidden', isLive && !isClosed);
   }
+  if (endUserBtn) {
+    endUserBtn.classList.toggle('hidden', !chat || isClosed);
+  }
   if (typingEl) {
     typingEl.classList.toggle('hidden', !state.supportAiBusy);
   }
@@ -4979,8 +5015,38 @@ function renderUserSupportUi() {
   renderSupportMessagesInto(
     document.getElementById('support-messages-list'),
     state.supportMessages,
-    tr.supportEmptyMessages || 'Ask our AI Assistant anything about NovaKeno, or tap Live Agent to speak with our team.'
+    tr.supportEmptyMessages || 'Ask our AI Support anything about NovaKeno, or tap Live Agent to speak with our team.',
+    false
   );
+}
+
+async function endUserSupportChat() {
+  if (!state.user || !state.supportChat || state.supportChat.status === 'CLOSED') return;
+  const tr = I18N[currentLang] || I18N.en;
+  const uid = state.user.uid;
+  const endText = tr.supportUserClosedMsg || 'This support chat has been ended. Send a message anytime to reopen.';
+  setSupportError('');
+  try {
+    await setDoc(doc(collection(db, 'support_chats', uid, 'messages')), {
+      chatId: uid,
+      senderUid: uid,
+      senderRole: 'SYSTEM',
+      senderName: 'Support',
+      text: endText,
+      createdAt: serverTimestamp()
+    });
+    await updateDoc(doc(db, 'support_chats', uid), {
+      status: 'CLOSED',
+      lastMessage: endText.slice(0, 200),
+      lastSenderRole: 'SYSTEM',
+      unreadForUser: 0,
+      closedAt: serverTimestamp(),
+      closedByUid: uid,
+      updatedAt: serverTimestamp()
+    });
+  } catch (err) {
+    setSupportError(err?.message || 'Could not end chat right now.');
+  }
 }
 
 async function ensureUserSupportDoc(initialText = '') {
@@ -5197,19 +5263,21 @@ function selectAdminSupportChat(chatId) {
 function renderAdminSupportThread() {
   const tr = I18N[currentLang] || I18N.en;
   const emptyEl = document.getElementById('admin-support-thread-empty');
-  const activeEl = document.getElementById('admin-support-thread-active');
+  const modalEl = document.getElementById('admin-support-thread-modal');
   const chat = state.adminSupportChats.find((c) => c.id === state.selectedAdminChatId);
   if (!chat) {
     if (emptyEl) {
       emptyEl.textContent = tr.supportSelectChatHint || 'Select a user conversation to view messages and reply.';
       emptyEl.classList.remove('hidden');
     }
-    activeEl?.classList.add('hidden');
+    modalEl?.classList.add('hidden');
+    syncSupportFullscreenBodyLock();
     return;
   }
 
   emptyEl?.classList.add('hidden');
-  activeEl?.classList.remove('hidden');
+  modalEl?.classList.remove('hidden');
+  syncSupportFullscreenBodyLock();
 
   const avatarImg = document.getElementById('admin-support-active-avatar');
   const avatarFb = document.getElementById('admin-support-active-initials');
@@ -5237,7 +5305,8 @@ function renderAdminSupportThread() {
   renderSupportMessagesInto(
     document.getElementById('admin-support-messages'),
     state.adminSupportMessages,
-    tr.supportSelectChatHint || 'No messages yet.'
+    tr.supportSelectChatHint || 'No messages yet.',
+    true
   );
 }
 
@@ -5289,7 +5358,7 @@ function renderAdminSupportInbox() {
               <strong>${escapeHtml(c.userName || 'Player')}</strong>
               ${unread > 0 ? `<span class="admin-badge-pill">${unread}</span>` : `<span class="muted-small">${escapeHtml(dt)}</span>`}
             </div>
-            <div class="support-user-preview">${escapeHtml(c.lastMessage || '')}</div>
+            <div class="support-user-preview" dir="auto">${escapeHtml(c.lastMessage || '')}</div>
             <div class="support-user-pills">
               <span class="status-pill ${c.mode === 'LIVE' ? 'approved' : 'active'}">${escapeHtml(c.mode || 'AI')}</span>
               <span class="status-pill player">${escapeHtml(c.platform || 'Web')}</span>
@@ -5316,7 +5385,7 @@ async function sendAdminSupportReply() {
 
   const chatId = state.selectedAdminChatId;
   const chat = state.adminSupportChats.find((c) => c.id === chatId);
-  const adminName = String(state.profile?.displayName || 'Support Agent').slice(0, 80);
+  const adminName = 'Support';
   try {
     await setDoc(doc(collection(db, 'support_chats', chatId, 'messages')), {
       chatId,
@@ -5533,14 +5602,14 @@ document.getElementById('btn-open-support-chat')?.addEventListener('click', () =
   setSupportError('');
   renderUserSupportUi();
   document.getElementById('support-chat-modal')?.classList.remove('hidden');
+  syncSupportFullscreenBodyLock();
   markSupportReadForUser();
 });
 document.getElementById('btn-close-support-chat')?.addEventListener('click', () => {
   document.getElementById('support-chat-modal')?.classList.add('hidden');
+  syncSupportFullscreenBodyLock();
 });
-document.getElementById('support-chat-modal')?.addEventListener('click', (e) => {
-  if (e.target.id === 'support-chat-modal') e.target.classList.add('hidden');
-});
+document.getElementById('btn-user-end-support')?.addEventListener('click', endUserSupportChat);
 document.getElementById('btn-connect-live-support')?.addEventListener('click', () => {
   escalateSupportToLive('Player tapped Live Agent button.');
 });
@@ -5567,6 +5636,9 @@ document.querySelectorAll('#admin-support-tabs [data-support-tab]').forEach((btn
 document.getElementById('admin-support-search')?.addEventListener('input', (e) => {
   state.adminSupportSearch = e.target.value || '';
   renderAdminSupportInbox();
+});
+document.getElementById('btn-admin-close-support-thread')?.addEventListener('click', () => {
+  selectAdminSupportChat('');
 });
 document.getElementById('btn-admin-end-chat')?.addEventListener('click', endAdminSupportChat);
 document.getElementById('btn-admin-send-support')?.addEventListener('click', sendAdminSupportReply);
