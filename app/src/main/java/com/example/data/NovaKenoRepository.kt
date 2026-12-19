@@ -10,6 +10,8 @@ import com.example.model.KenoTicket
 import com.example.model.PaymentMethod
 import com.example.model.PromoCode
 import com.example.model.StagedTicketDraft
+import com.example.model.SupportChat
+import com.example.model.SupportMessage
 import com.example.model.TelegramBotConfig
 import com.example.model.UserProfile
 import com.example.model.WalletRequest
@@ -1339,6 +1341,356 @@ class NovaKenoRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    // --- Customer Support Chat (AI Assistant + Live Admin Desk) ---
+
+    fun observeUserSupportChat(uid: String): Flow<SupportChat?> =
+        db.collection("support_chats").document(uid)
+            .snapshots()
+            .map { snap -> snap.toObject(SupportChat::class.java) }
+            .catch { error ->
+                logStreamErrorIfActive(error, OperationType.GET, "support_chats/$uid", uid)
+                emit(null)
+            }
+
+    fun observeSupportMessages(chatId: String): Flow<List<SupportMessage>> =
+        db.collection("support_chats").document(chatId)
+            .collection("messages")
+            .orderBy("createdAt", Query.Direction.ASCENDING)
+            .limit(100)
+            .snapshots()
+            .map { snap -> snap.documents.mapNotNull { it.toObject(SupportMessage::class.java) } }
+            .catch { error ->
+                logStreamErrorIfActive(
+                    error,
+                    OperationType.LIST,
+                    "support_chats/$chatId/messages",
+                    auth.currentUser?.uid.orEmpty()
+                )
+                emit(emptyList())
+            }
+
+    fun observeAllSupportChats(): Flow<List<SupportChat>> =
+        db.collection("support_chats")
+            .orderBy("updatedAt", Query.Direction.DESCENDING)
+            .limit(80)
+            .snapshots()
+            .map { snap -> snap.documents.mapNotNull { it.toObject(SupportChat::class.java) } }
+            .catch { error ->
+                logStreamErrorIfActive(
+                    error,
+                    OperationType.LIST,
+                    "support_chats",
+                    auth.currentUser?.uid.orEmpty()
+                )
+                emit(emptyList())
+            }
+
+    suspend fun sendUserSupportMessage(
+        chatId: String,
+        userName: String,
+        userEmail: String,
+        avatarUrl: String?,
+        text: String,
+        wasClosed: Boolean,
+        wasLive: Boolean
+    ): Result<Unit> {
+        val cleanText = text.trim().take(2000)
+        if (cleanText.isEmpty()) return Result.failure(IllegalArgumentException("Message cannot be empty."))
+        val path = "support_chats/$chatId"
+        return try {
+            val uid = requireUserId()
+            val safeName = userName.trim().ifBlank { "Nova Player" }.take(80)
+            val safeEmail = userEmail.trim().take(120)
+            val safeAvatar = avatarUrl?.trim()?.takeIf { it.isNotEmpty() }?.take(1024)
+            val chatRef = db.collection("support_chats").document(chatId)
+            val existing = chatRef.get().await()
+            val nextMode = if (wasClosed) "AI" else if (wasLive) "LIVE" else (existing.getString("mode") ?: "AI")
+            val nextAdminUnread = (existing.getLong("unreadForAdmin") ?: 0L) + 1L
+            val preview = cleanText.take(500)
+
+            val payload = hashMapOf<String, Any?>(
+                "chatId" to chatId,
+                "userId" to uid,
+                "userName" to safeName,
+                "userEmail" to safeEmail,
+                "avatarUrl" to safeAvatar,
+                "platform" to "Android",
+                "mode" to nextMode,
+                "status" to "OPEN",
+                "lastMessage" to preview,
+                "lastSenderRole" to "USER",
+                "unreadForAdmin" to nextAdminUnread,
+                "unreadForUser" to 0L,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (!existing.exists()) {
+                payload["createdAt"] = FieldValue.serverTimestamp()
+                chatRef.set(payload).await()
+            } else {
+                chatRef.update(payload).await()
+            }
+
+            chatRef.collection("messages").document().set(
+                mapOf(
+                    "chatId" to chatId,
+                    "senderUid" to uid,
+                    "senderRole" to "USER",
+                    "senderName" to safeName,
+                    "text" to cleanText,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun appendSupportMessage(
+        chatId: String,
+        senderUid: String,
+        senderRole: String,
+        senderName: String,
+        text: String,
+        updateLastMessage: Boolean = true,
+        incrementUserUnread: Boolean = false
+    ): Result<Unit> {
+        val cleanText = text.trim().take(2000)
+        if (cleanText.isEmpty()) return Result.success(Unit)
+        val path = "support_chats/$chatId/messages"
+        return try {
+            requireUserId()
+            val chatRef = db.collection("support_chats").document(chatId)
+            chatRef.collection("messages").document().set(
+                mapOf(
+                    "chatId" to chatId,
+                    "senderUid" to senderUid,
+                    "senderRole" to senderRole,
+                    "senderName" to senderName.trim().ifBlank { senderRole }.take(80),
+                    "text" to cleanText,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+
+            if (updateLastMessage) {
+                val updates = hashMapOf<String, Any>(
+                    "lastMessage" to cleanText.take(500),
+                    "lastSenderRole" to senderRole,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (incrementUserUnread) {
+                    updates["unreadForUser"] = FieldValue.increment(1L)
+                }
+                chatRef.update(updates).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Escalates a player's chat into LIVE support mode.
+     * Returns Result.success(true) only if it transitioned into LIVE/OPEN (so Telegram fires once).
+     */
+    suspend fun escalateSupportChatToLive(
+        chatId: String,
+        userName: String,
+        userEmail: String,
+        avatarUrl: String?,
+        connectedSystemMessage: String
+    ): Result<Boolean> {
+        val path = "support_chats/$chatId"
+        return try {
+            val uid = requireUserId()
+            val safeName = userName.trim().ifBlank { "Nova Player" }.take(80)
+            val safeEmail = userEmail.trim().take(120)
+            val safeAvatar = avatarUrl?.trim()?.takeIf { it.isNotEmpty() }?.take(1024)
+            val chatRef = db.collection("support_chats").document(chatId)
+            val existing = chatRef.get().await()
+            val alreadyLiveOpen = existing.exists() &&
+                existing.getString("mode") == "LIVE" &&
+                existing.getString("status") == "OPEN"
+
+            val preview = connectedSystemMessage.trim().take(500)
+            if (!existing.exists()) {
+                chatRef.set(
+                    hashMapOf(
+                        "chatId" to chatId,
+                        "userId" to uid,
+                        "userName" to safeName,
+                        "userEmail" to safeEmail,
+                        "avatarUrl" to safeAvatar,
+                        "platform" to "Android",
+                        "mode" to "LIVE",
+                        "status" to "OPEN",
+                        "lastMessage" to preview,
+                        "lastSenderRole" to "SYSTEM",
+                        "unreadForAdmin" to 1L,
+                        "unreadForUser" to 0L,
+                        "liveRequestedAt" to FieldValue.serverTimestamp(),
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                val updates = hashMapOf<String, Any?>(
+                    "userName" to safeName,
+                    "userEmail" to safeEmail,
+                    "avatarUrl" to safeAvatar,
+                    "platform" to "Android",
+                    "mode" to "LIVE",
+                    "status" to "OPEN",
+                    "unreadForAdmin" to ((existing.getLong("unreadForAdmin") ?: 0L) + if (alreadyLiveOpen) 0L else 1L),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (!alreadyLiveOpen) {
+                    updates["lastMessage"] = preview
+                    updates["lastSenderRole"] = "SYSTEM"
+                    updates["liveRequestedAt"] = FieldValue.serverTimestamp()
+                }
+                chatRef.update(updates).await()
+            }
+
+            if (!alreadyLiveOpen) {
+                chatRef.collection("messages").document().set(
+                    mapOf(
+                        "chatId" to chatId,
+                        "senderUid" to uid,
+                        "senderRole" to "SYSTEM",
+                        "senderName" to "NovaKeno Support",
+                        "text" to connectedSystemMessage.trim().take(2000),
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(!alreadyLiveOpen)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun markSupportReadForUser(chatId: String): Result<Unit> = try {
+        requireUserId()
+        val ref = db.collection("support_chats").document(chatId)
+        val snap = ref.get().await()
+        if (snap.exists() && (snap.getLong("unreadForUser") ?: 0L) > 0L) {
+            ref.update("unreadForUser", 0L).await()
+        }
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    suspend fun markSupportReadForAdmin(chatId: String): Result<Unit> = try {
+        requireUserId()
+        val ref = db.collection("support_chats").document(chatId)
+        val snap = ref.get().await()
+        if (snap.exists() && (snap.getLong("unreadForAdmin") ?: 0L) > 0L) {
+            ref.update("unreadForAdmin", 0L).await()
+        }
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    suspend fun adminSendSupportReply(
+        chatId: String,
+        adminUid: String,
+        adminName: String,
+        text: String
+    ): Result<Unit> {
+        val cleanText = text.trim().take(2000)
+        if (cleanText.isEmpty()) return Result.failure(IllegalArgumentException("Reply cannot be empty."))
+        val path = "support_chats/$chatId"
+        return try {
+            requireUserId()
+            val chatRef = db.collection("support_chats").document(chatId)
+            val snap = chatRef.get().await()
+            val nextUserUnread = (snap.getLong("unreadForUser") ?: 0L) + 1L
+            chatRef.collection("messages").document().set(
+                mapOf(
+                    "chatId" to chatId,
+                    "senderUid" to adminUid,
+                    "senderRole" to "ADMIN",
+                    "senderName" to adminName.trim().ifBlank { "Support Agent" }.take(80),
+                    "text" to cleanText,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            chatRef.update(
+                mapOf(
+                    "mode" to "LIVE",
+                    "status" to "OPEN",
+                    "lastMessage" to cleanText.take(500),
+                    "lastSenderRole" to "ADMIN",
+                    "unreadForAdmin" to 0L,
+                    "unreadForUser" to nextUserUnread,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adminCloseSupportChat(
+        chatId: String,
+        adminUid: String,
+        closedSystemMessage: String
+    ): Result<Unit> {
+        val path = "support_chats/$chatId"
+        return try {
+            requireUserId()
+            val chatRef = db.collection("support_chats").document(chatId)
+            val cleanMsg = closedSystemMessage.trim().take(2000)
+            chatRef.collection("messages").document().set(
+                mapOf(
+                    "chatId" to chatId,
+                    "senderUid" to adminUid,
+                    "senderRole" to "SYSTEM",
+                    "senderName" to "NovaKeno Support",
+                    "text" to cleanMsg,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            chatRef.update(
+                mapOf(
+                    "status" to "CLOSED",
+                    "lastMessage" to cleanMsg.take(500),
+                    "lastSenderRole" to "SYSTEM",
+                    "unreadForAdmin" to 0L,
+                    "closedAt" to FieldValue.serverTimestamp(),
+                    "closedByUid" to adminUid,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
     }

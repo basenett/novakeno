@@ -92,16 +92,20 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.auth.authStateFlow
 import com.example.auth.signOutUser
 import com.example.data.NovaKenoRepository
+import com.example.firebase.configureAppCheck
 import com.example.localization.AppLanguage
 import com.example.localization.NovaPreferences
 import com.example.localization.stringsFor
 import com.example.model.AppNotification
+import com.example.model.SupportChat
+import com.example.model.SupportMessage
 import com.example.notifications.NovaNotificationHelper
 import com.example.ui.screens.AdminScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.KenoArenaScreen
 import com.example.ui.screens.NotificationsInboxScreen
+import com.example.ui.screens.SupportChatModal
 import com.example.ui.theme.AppleBlue
 import com.example.ui.theme.AppleCoral
 import com.example.ui.theme.AppleEmerald
@@ -131,6 +135,7 @@ enum class NovaTab(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
         enableEdgeToEdge()
         setContent {
             AppContent()
@@ -289,10 +294,27 @@ private fun AuthenticatedNovaShell(
     val adminNotificationsState by viewModel.adminNotificationsState.collectAsStateWithLifecycle()
     val userNotifications by viewModel.userNotificationsState.collectAsStateWithLifecycle()
     val telegramConfig by viewModel.telegramConfigState.collectAsStateWithLifecycle()
+    val userSupportChat by viewModel.userSupportChatState.collectAsStateWithLifecycle()
+    val userSupportMessages by viewModel.userSupportMessagesState.collectAsStateWithLifecycle()
+    val adminSupportChatsState by viewModel.adminSupportChatsState.collectAsStateWithLifecycle()
+    val selectedAdminChatId by viewModel.selectedAdminChatId.collectAsStateWithLifecycle()
+    val selectedAdminSupportMessages by viewModel.selectedAdminSupportMessagesState.collectAsStateWithLifecycle()
+    val supportAiLoading by viewModel.supportAiLoadingState.collectAsStateWithLifecycle()
+    val supportError by viewModel.supportErrorState.collectAsStateWithLifecycle()
+
+    var showSupportModal by remember { mutableStateOf(false) }
 
     val pendingAdminWalletCount = remember(adminWalletRequestsState) {
         (adminWalletRequestsState as? com.example.model.UiState.Success)?.data?.count { it.status == "PENDING" } ?: 0
     }
+    val unreadAdminSupportCount = remember(adminSupportChatsState) {
+        (adminSupportChatsState as? com.example.model.UiState.Success)?.data
+            ?.filter { it.status != "CLOSED" }
+            ?.sumOf { it.unreadForAdmin.coerceAtLeast(0L) }
+            ?.toInt() ?: 0
+    }
+    val totalAdminBadgeCount = pendingAdminWalletCount + unreadAdminSupportCount
+    val userSupportUnreadCount = (userSupportChat?.unreadForUser ?: 0L).coerceAtLeast(0L).toInt()
 
     var readNotifIds by remember(user.uid) {
         mutableStateOf(NovaPreferences.getReadNotificationIds(context, user.uid))
@@ -371,8 +393,9 @@ private fun AuthenticatedNovaShell(
                     visibleTabs.forEach { tab ->
                         val selected = currentTab == tab
                         val badgeCount = when (tab) {
-                            NovaTab.ADMIN -> pendingAdminWalletCount
+                            NovaTab.ADMIN -> totalAdminBadgeCount
                             NovaTab.ALERTS -> unreadNotifCount
+                            NovaTab.DASHBOARD -> userSupportUnreadCount
                             else -> 0
                         }
                         NavigationRailItem(
@@ -432,6 +455,14 @@ private fun AuthenticatedNovaShell(
                         adminWalletRequestsState = adminWalletRequestsState,
                         adminBalanceLogsState = adminBalanceLogsState,
                         adminNotificationsState = adminNotificationsState,
+                        adminSupportChatsState = adminSupportChatsState,
+                        selectedAdminChatId = selectedAdminChatId,
+                        selectedAdminSupportMessages = selectedAdminSupportMessages,
+                        userSupportUnreadCount = userSupportUnreadCount,
+                        onOpenSupportChat = {
+                            viewModel.markUserSupportRead()
+                            showSupportModal = true
+                        },
                         userNotifications = userNotifications,
                         readNotifIds = readNotifIds,
                         onMarkNotifRead = { id ->
@@ -459,8 +490,9 @@ private fun AuthenticatedNovaShell(
                         visibleTabs.forEach { tab ->
                             val selected = currentTab == tab
                             val badgeCount = when (tab) {
-                                NovaTab.ADMIN -> pendingAdminWalletCount
+                                NovaTab.ADMIN -> totalAdminBadgeCount
                                 NovaTab.ALERTS -> unreadNotifCount
+                                NovaTab.DASHBOARD -> userSupportUnreadCount
                                 else -> 0
                             }
                             NavigationBarItem(
@@ -522,6 +554,14 @@ private fun AuthenticatedNovaShell(
                         adminWalletRequestsState = adminWalletRequestsState,
                         adminBalanceLogsState = adminBalanceLogsState,
                         adminNotificationsState = adminNotificationsState,
+                        adminSupportChatsState = adminSupportChatsState,
+                        selectedAdminChatId = selectedAdminChatId,
+                        selectedAdminSupportMessages = selectedAdminSupportMessages,
+                        userSupportUnreadCount = userSupportUnreadCount,
+                        onOpenSupportChat = {
+                            viewModel.markUserSupportRead()
+                            showSupportModal = true
+                        },
                         userNotifications = userNotifications,
                         readNotifIds = readNotifIds,
                         onMarkNotifRead = { id ->
@@ -614,6 +654,20 @@ private fun AuthenticatedNovaShell(
                 }
             }
         }
+
+        if (showSupportModal) {
+            SupportChatModal(
+                language = language,
+                chat = userSupportChat,
+                messages = userSupportMessages,
+                isAiTyping = supportAiLoading,
+                errorMessage = supportError,
+                onDismissError = viewModel::clearSupportError,
+                onSendMessage = viewModel::sendSupportMessage,
+                onConnectLiveAgent = viewModel::requestLiveSupportAgent,
+                onClose = { showSupportModal = false }
+            )
+        }
     }
 }
 
@@ -640,6 +694,11 @@ private fun TabContent(
     adminWalletRequestsState: com.example.model.UiState<List<com.example.model.WalletRequest>>,
     adminBalanceLogsState: com.example.model.UiState<List<com.example.model.BalanceLog>>,
     adminNotificationsState: com.example.model.UiState<List<AppNotification>>,
+    adminSupportChatsState: com.example.model.UiState<List<SupportChat>>,
+    selectedAdminChatId: String,
+    selectedAdminSupportMessages: List<SupportMessage>,
+    userSupportUnreadCount: Int,
+    onOpenSupportChat: () -> Unit,
     userNotifications: List<AppNotification>,
     readNotifIds: Set<String>,
     onMarkNotifRead: (String) -> Unit,
@@ -689,6 +748,8 @@ private fun TabContent(
             walletRequestsState = walletRequestsState,
             paymentMethods = paymentMethods,
             isAdmin = isAdmin,
+            supportUnreadCount = userSupportUnreadCount,
+            onOpenSupportChat = onOpenSupportChat,
             onSubmitDeposit = viewModel::submitDepositRequest,
             onSubmitWithdraw = viewModel::submitWithdrawRequest,
             onRedeemPromo = viewModel::redeemPromo,
@@ -715,6 +776,12 @@ private fun TabContent(
             walletRequestsState = adminWalletRequestsState,
             balanceLogsState = adminBalanceLogsState,
             notificationsState = adminNotificationsState,
+            supportChatsState = adminSupportChatsState,
+            selectedSupportChatId = selectedAdminChatId,
+            selectedSupportMessages = selectedAdminSupportMessages,
+            onSelectSupportChat = viewModel::selectAdminSupportChat,
+            onSendSupportReply = viewModel::adminReplySupportChat,
+            onEndSupportChat = viewModel::adminEndSupportChat,
             onSaveConfig = viewModel::saveAdminConfig,
             onTriggerLiveDraw = viewModel::triggerInstantAdminDraw,
             onCreatePromo = viewModel::createPromoCode,

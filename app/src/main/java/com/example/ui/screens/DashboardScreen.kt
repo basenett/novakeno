@@ -49,6 +49,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material.icons.rounded.Toll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -136,6 +137,8 @@ fun DashboardScreen(
     walletRequestsState: UiState<List<WalletRequest>>,
     paymentMethods: List<PaymentMethod>,
     isAdmin: Boolean,
+    supportUnreadCount: Int = 0,
+    onOpenSupportChat: () -> Unit = {},
     onSubmitDeposit: (String?, String, Long, String, String, String?, (Boolean, String) -> Unit) -> Unit,
     onSubmitWithdraw: (String?, String, Long, String, String, String?, (Boolean, String) -> Unit) -> Unit,
     onRedeemPromo: (String, (Boolean, String) -> Unit) -> Unit,
@@ -426,6 +429,93 @@ fun DashboardScreen(
                                         tint = AppleCoral,
                                         onClick = onSignOut,
                                         modifier = Modifier.weight(0.85f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Realistic Customer Support Card (AI Assistant + Live Agent)
+                item {
+                    Surface(
+                        onClick = onOpenSupportChat,
+                        shape = RoundedCornerShape(20.dp),
+                        color = AppleEmerald.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, AppleEmerald.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag("dashboard_open_support_button")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(AppleEmerald),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.SupportAgent,
+                                        contentDescription = strings.dashSupportTitle,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(25.dp)
+                                    )
+                                }
+                                Column {
+                                    Text(
+                                        text = strings.dashSupportTitle,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = strings.dashSupportSub,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (supportUnreadCount > 0) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = AppleCoral
+                                    ) {
+                                        Text(
+                                            text = if (supportUnreadCount > 99) "99+" else supportUnreadCount.toString(),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = AppleEmerald.copy(alpha = 0.22f)
+                                ) {
+                                    Text(
+                                        text = strings.dashSupportCta,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = AppleEmerald,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                     )
                                 }
                             }

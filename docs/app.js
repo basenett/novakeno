@@ -1,4 +1,4 @@
-import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js';
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
 import {
   getAuth,
   GoogleAuthProvider,
@@ -12,7 +12,7 @@ import {
   sendPasswordResetEmail,
   signOut,
   onAuthStateChanged
-} from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js';
+} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
 import {
   getFirestore,
   doc,
@@ -28,7 +28,12 @@ import {
   deleteDoc,
   runTransaction,
   serverTimestamp
-} from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js';
+} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
+import {
+  getAI,
+  getGenerativeModel,
+  GoogleAIBackend
+} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-ai.js';
 import { KenoStudioRenderer } from './keno-studio.js';
 import { KenoAudioEngine } from './audio.js';
 
@@ -155,6 +160,16 @@ const state = {
   activeNavTab: 'arena',
   pendingSignupName: null,
   pendingPromoCode: null,
+  supportChat: null,
+  supportMessages: [],
+  adminSupportChats: [],
+  selectedAdminChatId: '',
+  adminSupportMessages: [],
+  adminSupportTab: 'OPEN',
+  adminSupportSearch: '',
+  supportAiBusy: false,
+  supportThreadUnsub: null,
+  adminThreadUnsub: null,
   unsubs: [],
   adminUnsubs: []
 };
@@ -507,7 +522,34 @@ const I18N = {
     markAllReadBtn: 'Mark all read',
     notifEmpty: 'No notifications yet.',
     notifAllAudience: 'All Users',
-    notifSentSuccess: 'Notification sent successfully!'
+    notifSentSuccess: 'Notification sent successfully!',
+    dashSupportTitle: 'Customer Support',
+    dashSupportSub: 'AI Assistant & 24/7 Live Support',
+    dashSupportCta: 'Chat Now',
+    tileSupportOpen: 'Support Live',
+    tileSupportClosed: 'Closed Chats',
+    subSupportOpen: 'open chats',
+    subSupportClosed: 'ended history',
+    adminSupportTitle: 'Customer Support Desk',
+    supportTabOpenLabel: 'Open Chats',
+    supportTabClosedLabel: 'Closed Chats',
+    supportEndChatBtn: 'End Chat',
+    supportModalTitle: 'NovaKeno Support',
+    supportLiveAgentBtn: 'Live Agent',
+    supportModeAi: 'AI ASSISTANT',
+    supportModeLive: 'LIVE SUPPORT',
+    supportStatusOpen: 'OPEN',
+    supportStatusClosed: 'CLOSED',
+    supportInputPlaceholder: "Ask about Keno, deposits, or type 'live agent'...",
+    supportAdminReplyPlaceholder: 'Write reply to player...',
+    supportSendBtn: 'Send',
+    supportAiTyping: 'AI Assistant is replying…',
+    supportLiveConnectedMsg: 'You are now connected with Agent Live Chat Support. Please ask your question.',
+    supportChatClosedMsg: 'This support chat has been ended by support. Send a message anytime to reopen.',
+    supportEmptyMessages: 'Ask our AI Assistant anything about NovaKeno, or tap Live Agent to speak with our team.',
+    supportNoOpenChats: 'No open support conversations.',
+    supportNoClosedChats: 'No closed support conversations yet.',
+    supportSelectChatHint: 'Select a user conversation to view messages and reply.'
   },
   ckb: {
     dir: 'rtl',
@@ -764,7 +806,34 @@ const I18N = {
     markAllReadBtn: 'هەمووی خوێندرایەوە',
     notifEmpty: 'هێشتا هیچ ئاگادارکردنەوەیەک نییە.',
     notifAllAudience: 'هەموو بەکارهێنەران',
-    notifSentSuccess: 'ئاگادارکردنەوەکە بە سەرکەوتوویی نێردرا!'
+    notifSentSuccess: 'ئاگادارکردنەوەکە بە سەرکەوتوویی نێردرا!',
+    dashSupportTitle: 'پشتگیری کڕیار',
+    dashSupportSub: 'یاریدەدەری AI و چاتی ڕاستەوخۆ',
+    dashSupportCta: 'دەستپێبکە',
+    tileSupportOpen: 'پشتگیری ڕاستەوخۆ',
+    tileSupportClosed: 'چاتە داخراوەکان',
+    subSupportOpen: 'چاتی کراوە',
+    subSupportClosed: 'مێژووی داخراو',
+    adminSupportTitle: 'مێزی پشتگیری کڕیار',
+    supportTabOpenLabel: 'چاتە کراوەکان',
+    supportTabClosedLabel: 'چاتە داخراوەکان',
+    supportEndChatBtn: 'کۆتایی هێنان',
+    supportModalTitle: 'پشتگیری NovaKeno',
+    supportLiveAgentBtn: 'چاتی ڕاستەوخۆ',
+    supportModeAi: 'یاریدەدەری AI',
+    supportModeLive: 'پشتگیری ڕاستەوخۆ',
+    supportStatusOpen: 'کراوە',
+    supportStatusClosed: 'داخراو',
+    supportInputPlaceholder: 'پرسیار بکە یان بنووسە «چاتی ڕاستەوخۆ»...',
+    supportAdminReplyPlaceholder: 'وەڵام بۆ یاریزان بنووسە...',
+    supportSendBtn: 'ناردن',
+    supportAiTyping: 'یاریدەدەری AI خەریکە وەڵام دەداتەوە…',
+    supportLiveConnectedMsg: 'ئێستا پەیوەندیت بە پشتگیری ڕاستەوخۆی ئەدمینەوە هەیە. تکایە پرسیارەکەت بنووسە.',
+    supportChatClosedMsg: 'ئەم چاتە لەلایەن تیمی پشتگیرییەوە داخرا. هەر کاتێک نامە بنێریت دووبارە دەکرێتەوە.',
+    supportEmptyMessages: 'هەر پرسیارێکت دەربارەی NovaKeno هەیە لە یاریدەدەری AI بپرسە یان داوای چاتی ڕاستەوخۆ بکە.',
+    supportNoOpenChats: 'هیچ چاتێکی کراوە نییە.',
+    supportNoClosedChats: 'هیچ چاتێکی داخراو نییە.',
+    supportSelectChatHint: 'گفتوگۆی بەکارهێنەرێک هەڵبژێرە بۆ بینین و وەڵامدانەوە.'
   },
   kmr: {
     dir: 'rtl',
@@ -1021,7 +1090,34 @@ const I18N = {
     markAllReadBtn: 'هەمی خواند',
     notifEmpty: 'هێشتا چ نوتیفیکەیشن نینن.',
     notifAllAudience: 'هەمی یوسەر',
-    notifSentSuccess: 'نوتیفیکەیشن ب سەرکەفتی هاتە هنارتن!'
+    notifSentSuccess: 'نوتیفیکەیشن ب سەرکەفتی هاتە هنارتن!',
+    dashSupportTitle: 'پشتگیری و سەپۆرت',
+    dashSupportSub: 'یاریدەدەرێ AI و چاتێ لایڤ',
+    dashSupportCta: 'ئاخفتن',
+    tileSupportOpen: 'سەپۆرتا لایڤ',
+    tileSupportClosed: 'چاتێن گرتی',
+    subSupportOpen: 'چاتێن ڤەکری',
+    subSupportClosed: 'مێژوویا گرتی',
+    adminSupportTitle: 'مێزا پشتگیری و سەپۆرتێ',
+    supportTabOpenLabel: 'چاتێن ڤەکری',
+    supportTabClosedLabel: 'چاتێن گرتی',
+    supportEndChatBtn: 'گرتنا چاتی',
+    supportModalTitle: 'سەپۆرتا NovaKeno',
+    supportLiveAgentBtn: 'چاتێ لایڤ',
+    supportModeAi: 'یاریدەدەرێ AI',
+    supportModeLive: 'سەپۆرتا لایڤ',
+    supportStatusOpen: 'ڤەکری',
+    supportStatusClosed: 'گرتی',
+    supportInputPlaceholder: 'پسیار بکە یان بنڤیسە «چاتێ لایڤ»...',
+    supportAdminReplyPlaceholder: 'بەرسڤا یاریزانی بنڤیسە...',
+    supportSendBtn: 'هنارتن',
+    supportAiTyping: 'یاریدەدەرێ AI بەرسڤ ددەت…',
+    supportLiveConnectedMsg: 'نوکە تۆ دگەل چاتێ لایڤ یێ سەپۆرتێ هاتیە گرێدان. تکایە پسیارا خو بکە.',
+    supportChatClosedMsg: 'ئەڤ چاتە ژ لایێ سەپۆرتێ ڤە هاتە گرتن. هەر دەمێ نامەیەکێ بهنێری دێ ڤەبیتەڤە.',
+    supportEmptyMessages: 'پسیارا خو دەربارەی NovaKeno ژ یاریدەدەرێ AI بکە یان چاتێ لایڤ بخوازە.',
+    supportNoOpenChats: 'چ چاتێن ڤەکری نینن.',
+    supportNoClosedChats: 'چ چاتێن گرتی نینن.',
+    supportSelectChatHint: 'چاتێ یوسەرەکی هەلبژێرە بۆ دیتن و بەرسڤدانێ.'
   },
   ar: {
     dir: 'rtl',
@@ -1278,7 +1374,34 @@ const I18N = {
     markAllReadBtn: 'تحديد الكل كمقروء',
     notifEmpty: 'لا توجد إشعارات بعد.',
     notifAllAudience: 'جميع المستخدمين',
-    notifSentSuccess: 'تم إرسال الإشعار بنجاح!'
+    notifSentSuccess: 'تم إرسال الإشعار بنجاح!',
+    dashSupportTitle: 'الدعم الفني',
+    dashSupportSub: 'مساعد ذكي ودردشة مباشرة',
+    dashSupportCta: 'تحدث الآن',
+    tileSupportOpen: 'الدعم المباشر',
+    tileSupportClosed: 'المحادثات المغلقة',
+    subSupportOpen: 'محادثات مفتوحة',
+    subSupportClosed: 'السجل المغلق',
+    adminSupportTitle: 'مكتب دعم العملاء',
+    supportTabOpenLabel: 'المحادثات المفتوحة',
+    supportTabClosedLabel: 'المحادثات المغلقة',
+    supportEndChatBtn: 'إنهاء المحادثة',
+    supportModalTitle: 'دعم NovaKeno',
+    supportLiveAgentBtn: 'دعم مباشر',
+    supportModeAi: 'مساعد ذكي AI',
+    supportModeLive: 'دعم مباشر',
+    supportStatusOpen: 'مفتوحة',
+    supportStatusClosed: 'مغلقة',
+    supportInputPlaceholder: 'اسأل عن كينو أو الإيداع أو اكتب «دعم مباشر»...',
+    supportAdminReplyPlaceholder: 'اكتب ردك للاعب...',
+    supportSendBtn: 'إرسال',
+    supportAiTyping: 'المساعد الذكي يكتب الرد…',
+    supportLiveConnectedMsg: 'أنت الآن متصل بموظف الدعم المباشر. تفضل بطرح سؤالك.',
+    supportChatClosedMsg: 'تم إنهاء هذه المحادثة من قبل فريق الدعم. أرسل رسالة في أي وقت لإعادة فتحها.',
+    supportEmptyMessages: 'اسأل المساعد الذكي أي سؤال حول NovaKeno أو اضغط دعم مباشر للتواصل مع فريقنا.',
+    supportNoOpenChats: 'لا توجد محادثات دعم مفتوحة.',
+    supportNoClosedChats: 'لا توجد محادثات مغلقة بعد.',
+    supportSelectChatHint: 'اختر محادثة مستخدم لعرض الرسائل والرد.'
   }
 };
 
@@ -1537,6 +1660,34 @@ function applyLanguage(lang) {
   setText('notif-modal-title', t.notifModalTitle || 'Notifications');
   setText('btn-mark-all-notifs-read', t.markAllReadBtn || 'Mark all read');
 
+  // Support Chat localization
+  setText('dash-support-title', t.dashSupportTitle || 'Customer Support');
+  setText('dash-support-sub', t.dashSupportSub || 'AI Assistant & 24/7 Live Support');
+  setText('dash-support-cta', t.dashSupportCta || 'Chat Now');
+  setText('tile-title-support-open', t.tileSupportOpen || 'Support Live');
+  setText('tile-title-support-closed', t.tileSupportClosed || 'Closed Chats');
+  setText('admin-support-title', t.adminSupportTitle || 'Customer Support Desk');
+  setText('btn-admin-end-chat', t.supportEndChatBtn || 'End Chat');
+  setText('support-modal-title', t.supportModalTitle || 'NovaKeno Support');
+  setText('btn-connect-live-support', t.supportLiveAgentBtn || 'Live Agent');
+  setText('btn-send-support-msg', t.supportSendBtn || 'Send');
+  setText('btn-admin-send-support', t.supportSendBtn || 'Send');
+  setText('support-typing-indicator', t.supportAiTyping || 'AI Assistant is replying…');
+  const sInp = document.getElementById('support-chat-input');
+  if (sInp && t.supportInputPlaceholder) sInp.placeholder = t.supportInputPlaceholder;
+  const aSInp = document.getElementById('admin-support-reply-input');
+  if (aSInp && t.supportAdminReplyPlaceholder) aSInp.placeholder = t.supportAdminReplyPlaceholder;
+  const tabOpen = document.getElementById('tab-support-open');
+  if (tabOpen) {
+    const cOpen = state.adminSupportChats.filter((c) => c.status !== 'CLOSED').length;
+    tabOpen.innerHTML = `${escapeHtml(t.supportTabOpenLabel || 'Open Chats')} (<span id="count-support-open">${cOpen}</span>)`;
+  }
+  const tabClosed = document.getElementById('tab-support-closed');
+  if (tabClosed) {
+    const cClosed = state.adminSupportChats.filter((c) => c.status === 'CLOSED').length;
+    tabClosed.innerHTML = `${escapeHtml(t.supportTabClosedLabel || 'Closed Chats')} (<span id="count-support-closed">${cClosed}</span>)`;
+  }
+
   document.querySelectorAll('.ios-lang-option, .dash-lang-chip').forEach((opt) => {
     opt.classList.toggle('active', opt.dataset.lang === currentLang);
   });
@@ -1553,6 +1704,8 @@ function applyLanguage(lang) {
     renderAdminBalancePage();
     renderUserNotificationsUi();
     renderAdminNotificationsList();
+    renderUserSupportUi();
+    renderAdminSupportInbox();
   }
 }
 
@@ -1837,7 +1990,22 @@ onAuthStateChanged(auth, async (user) => {
     clearTimeout(state.notifToastTimer);
     state.notifToastTimer = null;
   }
+  if (typeof state.supportThreadUnsub === 'function') {
+    state.supportThreadUnsub();
+    state.supportThreadUnsub = null;
+  }
+  if (typeof state.adminThreadUnsub === 'function') {
+    state.adminThreadUnsub();
+    state.adminThreadUnsub = null;
+  }
+  state.supportChat = null;
+  state.supportMessages = [];
+  state.adminSupportChats = [];
+  state.selectedAdminChatId = '';
+  state.adminSupportMessages = [];
+  state.supportAiBusy = false;
   document.getElementById('app-live-notif-toast')?.classList.add('hidden');
+  document.getElementById('support-chat-modal')?.classList.add('hidden');
 
   const isFreshSignIn = authInitializedForAd && Boolean(user) && user.uid !== prevAuthUidForAd;
   authInitializedForAd = true;
@@ -2021,6 +2189,15 @@ function attachAdminListeners() {
       renderAdminNotificationsList();
     }, () => {})
   );
+
+  // Customer Support Inbox (single-field ordering avoids composite index)
+  state.adminUnsubs.push(
+    onSnapshot(query(collection(db, 'support_chats'), orderBy('updatedAt', 'desc'), limit(80)), (snap) => {
+      state.adminSupportChats = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      renderAdminHubBadges();
+      renderAdminSupportInbox();
+    }, () => {})
+  );
 }
 
 function attachListeners(user) {
@@ -2164,6 +2341,25 @@ function attachListeners(user) {
         const wasSynced = state.notificationsSyncedAll;
         state.notificationsSyncedAll = true;
         mergeAndNotifyUserAlerts(wasSynced);
+      },
+      () => {}
+    )
+  );
+
+  // Player's personal Support Chat thread (/support_chats/{uid})
+  state.unsubs.push(
+    onSnapshot(doc(db, 'support_chats', user.uid), (snap) => {
+      state.supportChat = snap.exists() ? { id: snap.id, ...snap.data() } : null;
+      renderUserSupportUi();
+    }, () => {})
+  );
+
+  state.unsubs.push(
+    onSnapshot(
+      query(collection(db, 'support_chats', user.uid, 'messages'), orderBy('createdAt', 'asc'), limit(100)),
+      (snap) => {
+        state.supportMessages = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        renderUserSupportUi();
       },
       () => {}
     )
@@ -3891,15 +4087,18 @@ function renderDashboard() {
 }
 
 function switchAdminPage(page = 'hub') {
-  const valid = ['hub', 'deposit', 'withdraw', 'payments', 'users', 'balance', 'game', 'promos', 'telegram', 'notify', 'notif-logs'];
+  const valid = ['hub', 'deposit', 'withdraw', 'payments', 'users', 'balance', 'game', 'promos', 'telegram', 'notify', 'notif-logs', 'support-open', 'support-closed'];
   state.adminPage = valid.includes(page) ? page : 'hub';
   const hubEl = document.getElementById('admin-hub-grid');
   const backBtn = document.getElementById('btn-admin-back-hub');
   if (hubEl) hubEl.classList.toggle('hidden', state.adminPage !== 'hub');
   if (backBtn) backBtn.classList.toggle('hidden', state.adminPage === 'hub');
-  valid.filter((p) => p !== 'hub').forEach((p) => {
+  const isSupportPage = state.adminPage === 'support-open' || state.adminPage === 'support-closed';
+  ['deposit', 'withdraw', 'payments', 'users', 'balance', 'game', 'promos', 'telegram', 'notify', 'notif-logs'].forEach((p) => {
     document.getElementById(`admin-page-${p}`)?.classList.toggle('hidden', p !== state.adminPage);
   });
+  document.getElementById('admin-page-support')?.classList.toggle('hidden', !isSupportPage);
+
   if (state.adminPage === 'game') {
     const durInp = document.getElementById('admin-duration-range');
     const durVal = document.getElementById('admin-dur-val');
@@ -3915,6 +4114,9 @@ function switchAdminPage(page = 'hub') {
     renderAdminNotificationUserSelect();
   } else if (state.adminPage === 'notif-logs') {
     renderAdminNotificationsList();
+  } else if (isSupportPage) {
+    state.adminSupportTab = state.adminPage === 'support-closed' ? 'CLOSED' : 'OPEN';
+    renderAdminSupportInbox();
   }
 }
 
@@ -3922,7 +4124,12 @@ function renderAdminHubBadges() {
   const tr = I18N[currentLang] || I18N.en;
   const pendingDeposits = state.adminWalletRequests.filter((r) => r.type === 'DEPOSIT' && r.status === 'PENDING').length;
   const pendingWithdraws = state.adminWalletRequests.filter((r) => r.type === 'WITHDRAW' && r.status === 'PENDING').length;
-  const totalPending = pendingDeposits + pendingWithdraws;
+  const openChatsCount = state.adminSupportChats.filter((c) => c.status !== 'CLOSED').length;
+  const closedChatsCount = state.adminSupportChats.filter((c) => c.status === 'CLOSED').length;
+  const unreadSupportCount = state.adminSupportChats
+    .filter((c) => c.status !== 'CLOSED')
+    .reduce((sum, c) => sum + Math.max(0, Number(c.unreadForAdmin || 0)), 0);
+  const totalPending = pendingDeposits + pendingWithdraws + unreadSupportCount;
 
   const navBadge = document.getElementById('nav-tab-admin-badge');
   if (navBadge) {
@@ -3973,6 +4180,23 @@ function renderAdminHubBadges() {
     nBadge.textContent = String(state.adminNotifications.length);
     nBadge.classList.toggle('hidden', state.adminNotifications.length === 0);
   }
+
+  const sOpenBadge = document.getElementById('badge-admin-support-open');
+  if (sOpenBadge) {
+    const showVal = unreadSupportCount > 0 ? unreadSupportCount : openChatsCount;
+    sOpenBadge.textContent = String(showVal);
+    sOpenBadge.classList.toggle('hidden', showVal === 0);
+  }
+  const sOpenSub = document.getElementById('sub-admin-support-open');
+  if (sOpenSub) sOpenSub.textContent = `${openChatsCount} ${tr.subSupportOpen || 'open chats'}`;
+
+  const sClosedBadge = document.getElementById('badge-admin-support-closed');
+  if (sClosedBadge) {
+    sClosedBadge.textContent = String(closedChatsCount);
+    sClosedBadge.classList.toggle('hidden', closedChatsCount === 0);
+  }
+  const sClosedSub = document.getElementById('sub-admin-support-closed');
+  if (sClosedSub) sClosedSub.textContent = `${closedChatsCount} ${tr.subSupportClosed || 'ended history'}`;
 }
 
 function renderWalletQueueList(containerEl, list, tr) {
@@ -4546,6 +4770,606 @@ async function deleteAdminNotification(id) {
   }
 }
 
+// --- CUSTOMER SUPPORT CHAT (AI ASSISTANT + LIVE AGENT ESCALATION + TELEGRAM + ADMIN DESK) ---
+const SUPPORT_ESCALATE_MARKER = '[ESCALATE_LIVE]';
+const SUPPORT_SYSTEM_INSTRUCTION = `You are NovaKeno AI Support Assistant — a friendly, concise, accurate first-tier helper inside the NovaKeno Android app and website.
+Reply in the exact language the user writes in (English, Kurdish Sorani, Kurdish Badini, or Arabic). Keep replies short, helpful, and easy to read (2-5 short lines).
+Everything you know about NovaKeno:
+- Live Keno Studio: 80-ball synchronized draws every 3 minutes (admin-adjustable 30s–300s). 20 balls drawn per round with realistic studio sound/music (mutable via sound icon).
+- Bet Modes: SYSTEM BET (pick 1–10 numbers, hits pay according to calibrated odds table ~78%-84% RTP), ALL TO BE DRAWN (ALL_IN, all selected must hit), ALL NOT TO BE DRAWN (NONE_IN, 0 hits win).
+- Limits: Stake 1,000 IQD to 250,000 IQD per set. Max payout per ticket 25,000,000 IQD. Pro Boost multiplier up to 1.15x.
+- Deposits: Min 2,000 IQD, Max 5,000,000 IQD. Dashboard → Deposit → pick amount & admin-configured payment method (e.g. FIB, ZainCash, AsiaHawala) → transfer → upload receipt screenshot (required) → Submit. Admin approves and balance updates immediately.
+- Withdrawals: Min 10,000 IQD, Max 5,000,000 IQD. Dashboard → Withdraw → pick payout method, enter account holder name & wallet/phone number (optional QR image) → Submit. Funds are held immediately and refunded automatically if rejected.
+- Promo Codes: Tap PROMO in Arena or Dashboard to redeem bonus IQD codes once per user.
+- Languages & Theme: Supports English, Kurdish Sorani (سۆرانی), Kurdish Badini (بادینی), and Arabic (عربي) plus Dark / Light mode in Dashboard.
+- Notifications: Bell icon shows real-time Deposit/Withdraw status updates, promos, and admin ads.
+- Web App Shortcut: Installable on iPhone Safari (Share → Add to Home Screen) and Samsung/Android Chrome (Menu → Install app / Add to Home screen). No APK download button is needed on the website.
+- Age & Responsible Play: Strictly 18+.
+- IMPORTANT ESCALATION RULE: You are an AI Assistant, NOT a live human agent. If the user explicitly asks to talk to a human, admin, agent, or live chat support, OR reports a missing deposit/withdrawal dispute or account ban/password issue requiring manual admin review, briefly acknowledge them and end your message with the exact marker ${SUPPORT_ESCALATE_MARKER}. Never invent fake balances, fake transaction IDs, or claim to have modified their account.`;
+
+const LIVE_AGENT_KEYWORDS = [
+  'live chat', 'live agent', 'live support', 'human', 'real person', 'admin', 'staff', 'operator',
+  'چاتی لایڤ', 'چاتی ڕاستەوخۆ', 'پشتگیری ڕاستەوخۆ', 'سەپۆرتا لایڤ', 'ئەدمین', 'ئادمین', 'کەسێک', 'مڕاجع',
+  'دعم مباشر', 'دردشة مباشرة', 'موظف', 'ادمن', 'أدمن', 'انسان', 'إنسان'
+];
+
+let webAiClient = null;
+let webAiPrimaryModel = null;
+let webAiFallbackModel = null;
+
+function getWebAiModels() {
+  if (!webAiClient) {
+    webAiClient = getAI(app, { backend: new GoogleAIBackend() });
+  }
+  if (!webAiPrimaryModel) {
+    webAiPrimaryModel = getGenerativeModel(webAiClient, {
+      model: 'gemini-4-hydrogen',
+      systemInstruction: SUPPORT_SYSTEM_INSTRUCTION,
+      generationConfig: {
+        temperature: 0.4,
+        maxOutputTokens: 600,
+        thinkingConfig: { thinkingLevel: 'LOW' }
+      }
+    });
+  }
+  if (!webAiFallbackModel) {
+    webAiFallbackModel = getGenerativeModel(webAiClient, {
+      model: 'gemini-3.5-flash-lite',
+      systemInstruction: SUPPORT_SYSTEM_INSTRUCTION,
+      generationConfig: {
+        temperature: 0.4,
+        maxOutputTokens: 600,
+        thinkingConfig: { thinkingLevel: 'MINIMAL' }
+      }
+    });
+  }
+  return { primary: webAiPrimaryModel, fallback: webAiFallbackModel };
+}
+
+function isUserRequestingLiveAgent(text) {
+  const lower = String(text || '').toLowerCase();
+  return LIVE_AGENT_KEYWORDS.some((kw) => lower.includes(kw));
+}
+
+function isTransientWebAiError(err) {
+  const msg = String(err?.message || '').toLowerCase();
+  if (msg.includes('app check') || /\b(400|401|403)\b/.test(msg)) return false;
+  return (
+    err?.name === 'AbortError' ||
+    /\b(429|503|504)\b/.test(msg) ||
+    msg.includes('timeout') ||
+    msg.includes('quota') ||
+    msg.includes('unavailable') ||
+    msg.includes('overloaded') ||
+    msg.includes('rate limit')
+  );
+}
+
+async function runModelWithTimeout(model, history, userText, timeoutMs) {
+  const chat = model.startChat({ history });
+  let timerId = null;
+  const timeoutPromise = new Promise((_, reject) => {
+    timerId = setTimeout(() => {
+      const e = new Error('AI response timed out');
+      e.name = 'AbortError';
+      reject(e);
+    }, timeoutMs);
+  });
+  try {
+    const result = await Promise.race([chat.sendMessage(userText), timeoutPromise]);
+    return String(result?.response?.text?.() || '').trim();
+  } finally {
+    if (timerId) clearTimeout(timerId);
+  }
+}
+
+async function askNovaAiWeb(priorMessages, userText) {
+  const history = (priorMessages || [])
+    .filter((m) => m.senderRole === 'USER' || m.senderRole === 'AI')
+    .slice(-12)
+    .map((m) => ({
+      role: m.senderRole === 'USER' ? 'user' : 'model',
+      parts: [{ text: String(m.text || '').slice(0, 1200) }]
+    }));
+  const { primary, fallback } = getWebAiModels();
+  try {
+    return await runModelWithTimeout(primary, history, userText, 25000);
+  } catch (err) {
+    if (!isTransientWebAiError(err)) throw err;
+    console.warn('Primary AI model failed transiently, falling back:', err?.message || err);
+    return await runModelWithTimeout(fallback, history, userText, 35000);
+  }
+}
+
+function getInitials(name) {
+  const parts = String(name || 'P').trim().split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return String(parts[0] || 'P').slice(0, 2).toUpperCase();
+}
+
+function setSupportError(msg) {
+  const el = document.getElementById('support-chat-error');
+  if (!el) return;
+  if (!msg) {
+    el.textContent = '';
+    el.classList.add('hidden');
+  } else {
+    el.textContent = msg;
+    el.classList.remove('hidden');
+  }
+}
+
+async function dispatchTelegramSupportAlert(info) {
+  const cfg = state.telegramConfig || {};
+  if (!cfg.enabled || !cfg.botToken || !cfg.chatId) return;
+  const lines = [
+    '💬 NEW LIVE SUPPORT CHAT',
+    `Platform: ${info.platform || 'Web'}`,
+    `Player: ${info.userName || 'Nova Player'}`,
+    info.userEmail ? `Email: ${info.userEmail}` : '',
+    info.userId ? `UID: ${info.userId}` : '',
+    info.question ? `Message: ${String(info.question).slice(0, 350)}` : '',
+    `Time: ${new Date().toLocaleString()}`
+  ].filter(Boolean);
+  try {
+    await sendTelegramMessageDirect(cfg.botToken, cfg.chatId, lines.join('\n'));
+  } catch (err) {
+    console.warn('Telegram support alert failed:', err?.message || err);
+  }
+}
+
+function renderSupportMessagesInto(containerEl, messages, emptyText) {
+  if (!containerEl) return;
+  if (!messages || !messages.length) {
+    containerEl.innerHTML = `<p class="panel-copy" style="margin:auto;text-align:center;padding:18px 8px;">${escapeHtml(emptyText)}</p>`;
+    return;
+  }
+  containerEl.innerHTML = messages.map((m) => {
+    const role = String(m.senderRole || 'USER').toLowerCase();
+    const dt = formatDateTime(m.createdAt);
+    const senderLabel = role === 'system'
+      ? ''
+      : `${escapeHtml(m.senderName || m.senderRole || '')}${dt ? ` • ${escapeHtml(dt)}` : ''}`;
+    return `
+      <div class="support-msg-row ${role}">
+        ${senderLabel ? `<span class="support-msg-sender">${senderLabel}</span>` : ''}
+        <div class="support-msg-bubble">${escapeHtml(m.text || '')}</div>
+      </div>
+    `;
+  }).join('');
+  containerEl.scrollTop = containerEl.scrollHeight;
+}
+
+function renderUserSupportUi() {
+  const tr = I18N[currentLang] || I18N.en;
+  const chat = state.supportChat;
+  const unread = Math.max(0, Number(chat?.unreadForUser || 0));
+  const dashBadge = document.getElementById('dash-support-unread-badge');
+  if (dashBadge) {
+    dashBadge.textContent = unread > 99 ? '99+' : String(unread);
+    dashBadge.classList.toggle('hidden', unread === 0);
+  }
+
+  const modePill = document.getElementById('support-mode-pill');
+  const statusPill = document.getElementById('support-status-pill');
+  const liveBtn = document.getElementById('btn-connect-live-support');
+  const typingEl = document.getElementById('support-typing-indicator');
+  const sendBtn = document.getElementById('btn-send-support-msg');
+
+  const isLive = chat?.mode === 'LIVE';
+  const isClosed = chat?.status === 'CLOSED';
+  if (modePill) {
+    modePill.textContent = isLive ? (tr.supportModeLive || 'LIVE SUPPORT') : (tr.supportModeAi || 'AI ASSISTANT');
+    modePill.className = `status-pill ${isLive ? 'approved' : 'active'}`;
+  }
+  if (statusPill) {
+    statusPill.textContent = isClosed ? (tr.supportStatusClosed || 'CLOSED') : (tr.supportStatusOpen || 'OPEN');
+    statusPill.className = `status-pill ${isClosed ? 'rejected' : 'player'}`;
+  }
+  if (liveBtn) {
+    liveBtn.classList.toggle('hidden', isLive && !isClosed);
+  }
+  if (typingEl) {
+    typingEl.classList.toggle('hidden', !state.supportAiBusy);
+  }
+  if (sendBtn) {
+    sendBtn.disabled = state.supportAiBusy;
+  }
+
+  renderSupportMessagesInto(
+    document.getElementById('support-messages-list'),
+    state.supportMessages,
+    tr.supportEmptyMessages || 'Ask our AI Assistant anything about NovaKeno, or tap Live Agent to speak with our team.'
+  );
+}
+
+async function ensureUserSupportDoc(initialText = '') {
+  if (!state.user) return null;
+  const uid = state.user.uid;
+  const ref = doc(db, 'support_chats', uid);
+  const existing = state.supportChat;
+  const displayName = String(state.profile?.displayName || state.user.displayName || 'Nova Player').slice(0, 80);
+  const email = String(state.profile?.email || state.user.email || '').slice(0, 120);
+  const avatarUrl = state.profile?.avatarUrl || state.user.photoURL || null;
+
+  if (!existing) {
+    const payload = {
+      chatId: uid,
+      userId: uid,
+      userName: displayName,
+      userEmail: email,
+      avatarUrl: avatarUrl ? String(avatarUrl).slice(0, 500) : null,
+      platform: 'Web',
+      mode: 'AI',
+      status: 'OPEN',
+      lastMessage: String(initialText || '').slice(0, 200),
+      lastSenderRole: 'USER',
+      unreadForAdmin: 0,
+      unreadForUser: 0,
+      liveRequestedAt: null,
+      closedAt: null,
+      closedByUid: null,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    };
+    await setDoc(ref, payload);
+    state.supportChat = payload;
+  }
+  return ref;
+}
+
+async function markSupportReadForUser() {
+  if (!state.user || !state.supportChat || Number(state.supportChat.unreadForUser || 0) === 0) return;
+  try {
+    await updateDoc(doc(db, 'support_chats', state.user.uid), {
+      unreadForUser: 0,
+      updatedAt: serverTimestamp()
+    });
+  } catch (_) {}
+}
+
+async function escalateSupportToLive(reasonText = '') {
+  if (!state.user) return;
+  const tr = I18N[currentLang] || I18N.en;
+  setSupportError('');
+  const uid = state.user.uid;
+  const wasAlreadyLiveOpen = state.supportChat?.mode === 'LIVE' && state.supportChat?.status === 'OPEN';
+  const ref = await ensureUserSupportDoc(reasonText);
+  if (!ref) return;
+
+  const connectedText = tr.supportLiveConnectedMsg || 'You are now connected with Agent Live Chat Support. Please ask your question.';
+  await updateDoc(ref, {
+    userName: String(state.profile?.displayName || state.user.displayName || 'Nova Player').slice(0, 80),
+    userEmail: String(state.profile?.email || state.user.email || '').slice(0, 120),
+    avatarUrl: (state.profile?.avatarUrl || state.user.photoURL) ? String(state.profile?.avatarUrl || state.user.photoURL).slice(0, 500) : null,
+    platform: 'Web',
+    mode: 'LIVE',
+    status: 'OPEN',
+    lastMessage: connectedText.slice(0, 200),
+    lastSenderRole: 'SYSTEM',
+    unreadForAdmin: Math.max(1, Number(state.supportChat?.unreadForAdmin || 0) + 1),
+    unreadForUser: 0,
+    liveRequestedAt: serverTimestamp(),
+    closedAt: null,
+    closedByUid: null,
+    updatedAt: serverTimestamp()
+  });
+
+  if (!wasAlreadyLiveOpen) {
+    await setDoc(doc(collection(db, 'support_chats', uid, 'messages')), {
+      chatId: uid,
+      senderUid: uid,
+      senderRole: 'SYSTEM',
+      senderName: 'NovaKeno Support',
+      text: connectedText,
+      createdAt: serverTimestamp()
+    });
+    dispatchTelegramSupportAlert({
+      platform: 'Web',
+      userName: state.profile?.displayName || state.user.displayName || 'Nova Player',
+      userEmail: state.profile?.email || state.user.email || '',
+      userId: uid,
+      question: reasonText || 'Player requested Live Chat Support.'
+    });
+  }
+}
+
+async function sendUserSupportMessage(forcedText = '') {
+  if (!state.user) return;
+  const inputEl = document.getElementById('support-chat-input');
+  const raw = (forcedText || inputEl?.value || '').trim().slice(0, 1500);
+  if (!raw) return;
+  if (!forcedText && inputEl) inputEl.value = '';
+  setSupportError('');
+
+  const uid = state.user.uid;
+  const tr = I18N[currentLang] || I18N.en;
+  const priorMessages = [...(state.supportMessages || [])];
+  const wasClosed = state.supportChat?.status === 'CLOSED';
+  const wasLive = state.supportChat?.mode === 'LIVE' && !wasClosed;
+  const wantsLive = isUserRequestingLiveAgent(raw);
+  const displayName = String(state.profile?.displayName || state.user.displayName || 'Nova Player').slice(0, 80);
+
+  try {
+    const ref = await ensureUserSupportDoc(raw);
+    const nextUnreadAdmin = Math.max(0, Number(state.supportChat?.unreadForAdmin || 0)) + 1;
+    await updateDoc(ref, {
+      userName: displayName,
+      userEmail: String(state.profile?.email || state.user.email || '').slice(0, 120),
+      avatarUrl: (state.profile?.avatarUrl || state.user.photoURL) ? String(state.profile?.avatarUrl || state.user.photoURL).slice(0, 500) : null,
+      platform: 'Web',
+      mode: wasClosed ? 'AI' : (wasLive ? 'LIVE' : 'AI'),
+      status: 'OPEN',
+      lastMessage: raw.slice(0, 200),
+      lastSenderRole: 'USER',
+      unreadForAdmin: nextUnreadAdmin,
+      unreadForUser: 0,
+      closedAt: null,
+      closedByUid: null,
+      updatedAt: serverTimestamp()
+    });
+
+    await setDoc(doc(collection(db, 'support_chats', uid, 'messages')), {
+      chatId: uid,
+      senderUid: uid,
+      senderRole: 'USER',
+      senderName: displayName,
+      text: raw,
+      createdAt: serverTimestamp()
+    });
+
+    if (wasLive) {
+      return;
+    }
+    if (wantsLive) {
+      await escalateSupportToLive(raw);
+      return;
+    }
+
+    // Call Firebase AI Logic Assistant
+    state.supportAiBusy = true;
+    renderUserSupportUi();
+    try {
+      const rawReply = await askNovaAiWeb(priorMessages, raw);
+      const shouldEscalate = rawReply.includes(SUPPORT_ESCALATE_MARKER);
+      const cleanReply = rawReply.replaceAll(SUPPORT_ESCALATE_MARKER, '').trim();
+      if (cleanReply) {
+        await setDoc(doc(collection(db, 'support_chats', uid, 'messages')), {
+          chatId: uid,
+          senderUid: uid,
+          senderRole: 'AI',
+          senderName: 'NovaKeno AI',
+          text: cleanReply.slice(0, 1800),
+          createdAt: serverTimestamp()
+        });
+        await updateDoc(ref, {
+          lastMessage: cleanReply.slice(0, 200),
+          lastSenderRole: 'AI',
+          updatedAt: serverTimestamp()
+        });
+      }
+      if (shouldEscalate) {
+        await escalateSupportToLive(raw);
+      }
+    } catch (aiErr) {
+      setSupportError(aiErr?.message || 'AI Assistant could not respond right now. Tap Live Agent for human support.');
+    } finally {
+      state.supportAiBusy = false;
+      renderUserSupportUi();
+    }
+  } catch (err) {
+    state.supportAiBusy = false;
+    setSupportError(err?.message || 'Could not send support message.');
+    renderUserSupportUi();
+  }
+}
+
+function selectAdminSupportChat(chatId) {
+  state.selectedAdminChatId = chatId || '';
+  if (typeof state.adminThreadUnsub === 'function') {
+    state.adminThreadUnsub();
+    state.adminThreadUnsub = null;
+  }
+  state.adminSupportMessages = [];
+  if (!state.selectedAdminChatId) {
+    renderAdminSupportInbox();
+    return;
+  }
+
+  const chat = state.adminSupportChats.find((c) => c.id === state.selectedAdminChatId);
+  if (chat && Number(chat.unreadForAdmin || 0) > 0) {
+    updateDoc(doc(db, 'support_chats', chat.id), {
+      unreadForAdmin: 0
+    }).catch(() => {});
+  }
+
+  state.adminThreadUnsub = onSnapshot(
+    query(collection(db, 'support_chats', state.selectedAdminChatId, 'messages'), orderBy('createdAt', 'asc'), limit(120)),
+    (snap) => {
+      state.adminSupportMessages = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      renderAdminSupportThread();
+    },
+    () => {}
+  );
+  renderAdminSupportInbox();
+}
+
+function renderAdminSupportThread() {
+  const tr = I18N[currentLang] || I18N.en;
+  const emptyEl = document.getElementById('admin-support-thread-empty');
+  const activeEl = document.getElementById('admin-support-thread-active');
+  const chat = state.adminSupportChats.find((c) => c.id === state.selectedAdminChatId);
+  if (!chat) {
+    if (emptyEl) {
+      emptyEl.textContent = tr.supportSelectChatHint || 'Select a user conversation to view messages and reply.';
+      emptyEl.classList.remove('hidden');
+    }
+    activeEl?.classList.add('hidden');
+    return;
+  }
+
+  emptyEl?.classList.add('hidden');
+  activeEl?.classList.remove('hidden');
+
+  const avatarImg = document.getElementById('admin-support-active-avatar');
+  const avatarFb = document.getElementById('admin-support-active-initials');
+  if (chat.avatarUrl) {
+    if (avatarImg) { avatarImg.src = chat.avatarUrl; avatarImg.classList.remove('hidden'); }
+    avatarFb?.classList.add('hidden');
+  } else {
+    avatarImg?.classList.add('hidden');
+    if (avatarFb) { avatarFb.textContent = getInitials(chat.userName); avatarFb.classList.remove('hidden'); }
+  }
+
+  const nameEl = document.getElementById('admin-support-active-name');
+  if (nameEl) nameEl.textContent = chat.userName || 'Player';
+  const metaEl = document.getElementById('admin-support-active-meta');
+  if (metaEl) {
+    metaEl.textContent = `${chat.userEmail || ''} • ${chat.platform || 'Web'} • ${chat.mode || 'AI'} • ${chat.status || 'OPEN'}`;
+  }
+
+  const endBtn = document.getElementById('btn-admin-end-chat');
+  if (endBtn) endBtn.classList.toggle('hidden', chat.status === 'CLOSED');
+
+  const replyBar = document.getElementById('admin-support-reply-bar');
+  if (replyBar) replyBar.classList.toggle('hidden', chat.status === 'CLOSED');
+
+  renderSupportMessagesInto(
+    document.getElementById('admin-support-messages'),
+    state.adminSupportMessages,
+    tr.supportSelectChatHint || 'No messages yet.'
+  );
+}
+
+function renderAdminSupportInbox() {
+  const tr = I18N[currentLang] || I18N.en;
+  const openChats = state.adminSupportChats.filter((c) => c.status !== 'CLOSED');
+  const closedChats = state.adminSupportChats.filter((c) => c.status === 'CLOSED');
+
+  const cOpenEl = document.getElementById('count-support-open');
+  if (cOpenEl) cOpenEl.textContent = String(openChats.length);
+  const cClosedEl = document.getElementById('count-support-closed');
+  if (cClosedEl) cClosedEl.textContent = String(closedChats.length);
+
+  document.querySelectorAll('#admin-support-tabs [data-support-tab]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.supportTab === state.adminSupportTab);
+  });
+
+  const q = (state.adminSupportSearch || '').trim().toLowerCase();
+  const activePool = state.adminSupportTab === 'CLOSED' ? closedChats : openChats;
+  const filtered = activePool.filter((c) => {
+    if (!q) return true;
+    return (
+      String(c.userName || '').toLowerCase().includes(q) ||
+      String(c.userEmail || '').toLowerCase().includes(q) ||
+      String(c.lastMessage || '').toLowerCase().includes(q)
+    );
+  });
+
+  const listEl = document.getElementById('admin-support-user-list');
+  if (!listEl) return;
+  if (!filtered.length) {
+    const emptyText = state.adminSupportTab === 'CLOSED'
+      ? (tr.supportNoClosedChats || 'No closed support conversations yet.')
+      : (tr.supportNoOpenChats || 'No open support conversations.');
+    listEl.innerHTML = `<p class="panel-copy" style="margin:6px 0;">${escapeHtml(emptyText)}</p>`;
+  } else {
+    listEl.innerHTML = filtered.map((c) => {
+      const isSelected = c.id === state.selectedAdminChatId;
+      const unread = Math.max(0, Number(c.unreadForAdmin || 0));
+      const dt = formatDateTime(c.updatedAt);
+      const avatarHtml = c.avatarUrl
+        ? `<img src="${escapeHtml(c.avatarUrl)}" alt="${escapeHtml(c.userName || 'Player')}" class="support-avatar" />`
+        : `<span class="support-avatar-fallback">${escapeHtml(getInitials(c.userName))}</span>`;
+      return `
+        <button type="button" class="support-user-row ${isSelected ? 'active' : ''} ${unread > 0 ? 'unread' : ''}" data-select-chat="${escapeHtml(c.id)}">
+          ${avatarHtml}
+          <div class="support-user-info">
+            <div class="support-user-top">
+              <strong>${escapeHtml(c.userName || 'Player')}</strong>
+              ${unread > 0 ? `<span class="admin-badge-pill">${unread}</span>` : `<span class="muted-small">${escapeHtml(dt)}</span>`}
+            </div>
+            <div class="support-user-preview">${escapeHtml(c.lastMessage || '')}</div>
+            <div class="support-user-pills">
+              <span class="status-pill ${c.mode === 'LIVE' ? 'approved' : 'active'}">${escapeHtml(c.mode || 'AI')}</span>
+              <span class="status-pill player">${escapeHtml(c.platform || 'Web')}</span>
+            </div>
+          </div>
+        </button>
+      `;
+    }).join('');
+
+    listEl.querySelectorAll('[data-select-chat]').forEach((btn) => {
+      btn.addEventListener('click', () => selectAdminSupportChat(btn.dataset.selectChat));
+    });
+  }
+
+  renderAdminSupportThread();
+}
+
+async function sendAdminSupportReply() {
+  if (!state.isAdmin || !state.user || !state.selectedAdminChatId) return;
+  const inp = document.getElementById('admin-support-reply-input');
+  const text = (inp?.value || '').trim().slice(0, 1500);
+  if (!text) return;
+  inp.value = '';
+
+  const chatId = state.selectedAdminChatId;
+  const chat = state.adminSupportChats.find((c) => c.id === chatId);
+  const adminName = String(state.profile?.displayName || 'Support Agent').slice(0, 80);
+  try {
+    await setDoc(doc(collection(db, 'support_chats', chatId, 'messages')), {
+      chatId,
+      senderUid: state.user.uid,
+      senderRole: 'ADMIN',
+      senderName: adminName,
+      text,
+      createdAt: serverTimestamp()
+    });
+    await updateDoc(doc(db, 'support_chats', chatId), {
+      mode: 'LIVE',
+      status: 'OPEN',
+      lastMessage: text.slice(0, 200),
+      lastSenderRole: 'ADMIN',
+      unreadForAdmin: 0,
+      unreadForUser: Math.max(1, Number(chat?.unreadForUser || 0) + 1),
+      updatedAt: serverTimestamp()
+    });
+  } catch (err) {
+    setBanner(err?.message || 'Failed to send reply');
+  }
+}
+
+async function endAdminSupportChat() {
+  if (!state.isAdmin || !state.user || !state.selectedAdminChatId) return;
+  const tr = I18N[currentLang] || I18N.en;
+  const chatId = state.selectedAdminChatId;
+  const endText = tr.supportChatClosedMsg || 'This support chat has been ended by support. Send a message anytime to reopen.';
+  try {
+    await setDoc(doc(collection(db, 'support_chats', chatId, 'messages')), {
+      chatId,
+      senderUid: state.user.uid,
+      senderRole: 'SYSTEM',
+      senderName: 'NovaKeno Support',
+      text: endText,
+      createdAt: serverTimestamp()
+    });
+    await updateDoc(doc(db, 'support_chats', chatId), {
+      status: 'CLOSED',
+      lastMessage: endText.slice(0, 200),
+      lastSenderRole: 'SYSTEM',
+      unreadForAdmin: 0,
+      closedAt: serverTimestamp(),
+      closedByUid: state.user.uid,
+      updatedAt: serverTimestamp()
+    });
+    state.adminSupportTab = 'CLOSED';
+    renderAdminSupportInbox();
+  } catch (err) {
+    setBanner(err?.message || 'Failed to end chat');
+  }
+}
+
 function switchDashboardPage(page) {
   state.dashPage = page;
   ['overview', 'deposit', 'withdraw'].forEach((p) => {
@@ -4702,6 +5526,55 @@ document.getElementById('btn-mark-all-notifs-read')?.addEventListener('click', (
 });
 document.getElementById('btn-dismiss-live-notif')?.addEventListener('click', () => {
   document.getElementById('app-live-notif-toast')?.classList.add('hidden');
+});
+
+// Customer Support Chat Event Wiring
+document.getElementById('btn-open-support-chat')?.addEventListener('click', () => {
+  setSupportError('');
+  renderUserSupportUi();
+  document.getElementById('support-chat-modal')?.classList.remove('hidden');
+  markSupportReadForUser();
+});
+document.getElementById('btn-close-support-chat')?.addEventListener('click', () => {
+  document.getElementById('support-chat-modal')?.classList.add('hidden');
+});
+document.getElementById('support-chat-modal')?.addEventListener('click', (e) => {
+  if (e.target.id === 'support-chat-modal') e.target.classList.add('hidden');
+});
+document.getElementById('btn-connect-live-support')?.addEventListener('click', () => {
+  escalateSupportToLive('Player tapped Live Agent button.');
+});
+document.getElementById('btn-send-support-msg')?.addEventListener('click', () => sendUserSupportMessage());
+document.getElementById('support-chat-input')?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    sendUserSupportMessage();
+  }
+});
+document.querySelectorAll('#support-quick-chips [data-support-prompt]').forEach((btn) => {
+  btn.addEventListener('click', () => sendUserSupportMessage(btn.dataset.supportPrompt));
+});
+document.querySelectorAll('#support-quick-chips [data-support-action="live"]').forEach((btn) => {
+  btn.addEventListener('click', () => escalateSupportToLive('Player tapped Talk to Live Support chip.'));
+});
+
+document.querySelectorAll('#admin-support-tabs [data-support-tab]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    state.adminSupportTab = btn.dataset.supportTab === 'CLOSED' ? 'CLOSED' : 'OPEN';
+    renderAdminSupportInbox();
+  });
+});
+document.getElementById('admin-support-search')?.addEventListener('input', (e) => {
+  state.adminSupportSearch = e.target.value || '';
+  renderAdminSupportInbox();
+});
+document.getElementById('btn-admin-end-chat')?.addEventListener('click', endAdminSupportChat);
+document.getElementById('btn-admin-send-support')?.addEventListener('click', sendAdminSupportReply);
+document.getElementById('admin-support-reply-input')?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    sendAdminSupportReply();
+  }
 });
 
 document.getElementById('btn-close-admin-bal')?.addEventListener('click', () => {

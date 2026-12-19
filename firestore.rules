@@ -212,6 +212,35 @@ service cloud.firestore {
              isValidTimestamp(data.createdAt);
     }
 
+    function isValidSupportChat(data, chatId) {
+      return data.chatId is string && data.chatId == chatId &&
+             data.userId is string && data.userId == chatId &&
+             data.userName is string && data.userName.size() <= 80 &&
+             data.userEmail is string && data.userEmail.size() <= 120 &&
+             (!('avatarUrl' in data) || data.avatarUrl == null || (data.avatarUrl is string && data.avatarUrl.size() <= 1024)) &&
+             data.platform in ['Android', 'Web'] &&
+             data.mode in ['AI', 'LIVE'] &&
+             data.status in ['OPEN', 'CLOSED'] &&
+             data.lastMessage is string && data.lastMessage.size() <= 500 &&
+             data.lastSenderRole in ['USER', 'AI', 'ADMIN', 'SYSTEM'] &&
+             data.unreadForAdmin is int && data.unreadForAdmin >= 0 && data.unreadForAdmin <= 10000 &&
+             data.unreadForUser is int && data.unreadForUser >= 0 && data.unreadForUser <= 10000 &&
+             (!('liveRequestedAt' in data) || data.liveRequestedAt == null || isValidTimestamp(data.liveRequestedAt)) &&
+             (!('closedAt' in data) || data.closedAt == null || isValidTimestamp(data.closedAt)) &&
+             (!('closedByUid' in data) || data.closedByUid == null || (data.closedByUid is string && data.closedByUid.size() <= 128)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSupportMessage(data, chatId) {
+      return data.chatId is string && data.chatId == chatId &&
+             data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+             data.senderRole in ['USER', 'AI', 'ADMIN', 'SYSTEM'] &&
+             data.senderName is string && data.senderName.size() <= 80 &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 2000 &&
+             isValidTimestamp(data.createdAt);
+    }
+
     // 1. User Profiles & IQD Virtual Wallet
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
@@ -512,6 +541,45 @@ service cloud.firestore {
                        isValidAppNotification(incoming());
       allow update: if false;
       allow delete: if isValidId(notifId) && isAdmin();
+    }
+
+    // 11. Customer Support Chats (AI Assistant + Live Admin Desk)
+    match /support_chats/{chatId} {
+      allow get: if isValidId(chatId) && isSignedIn() && (isOwner(chatId) || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if isValidId(chatId) &&
+                       isSignedIn() &&
+                       (isOwner(chatId) || isAdmin()) &&
+                       incoming().keys().hasAll(['chatId', 'userId', 'userName', 'userEmail', 'platform', 'mode', 'status', 'lastMessage', 'lastSenderRole', 'unreadForAdmin', 'unreadForUser', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['chatId', 'userId', 'userName', 'userEmail', 'avatarUrl', 'platform', 'mode', 'status', 'lastMessage', 'lastSenderRole', 'unreadForAdmin', 'unreadForUser', 'liveRequestedAt', 'closedAt', 'closedByUid', 'createdAt', 'updatedAt']) &&
+                       isValidSupportChat(incoming(), chatId);
+
+      allow update: if isValidId(chatId) &&
+                       isSignedIn() &&
+                       (isOwner(chatId) || isAdmin()) &&
+                       isValidSupportChat(incoming(), chatId) &&
+                       incoming().chatId == existing().chatId &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (isAdmin() ||
+                        incoming().diff(existing()).affectedKeys().hasOnly(['userName', 'userEmail', 'avatarUrl', 'platform', 'mode', 'status', 'lastMessage', 'lastSenderRole', 'unreadForAdmin', 'unreadForUser', 'liveRequestedAt', 'closedAt', 'closedByUid', 'updatedAt']));
+
+      allow delete: if isValidId(chatId) && isAdmin();
+
+      match /messages/{messageId} {
+        allow get, list: if isValidId(chatId) && isSignedIn() && (isOwner(chatId) || isAdmin());
+        allow create: if isValidId(chatId) &&
+                         isValidId(messageId) &&
+                         isSignedIn() &&
+                         (isOwner(chatId) || isAdmin()) &&
+                         incoming().keys().hasAll(['chatId', 'senderUid', 'senderRole', 'senderName', 'text', 'createdAt']) &&
+                         incoming().keys().hasOnly(['chatId', 'senderUid', 'senderRole', 'senderName', 'text', 'createdAt']) &&
+                         isValidSupportMessage(incoming(), chatId) &&
+                         (isAdmin() || (incoming().senderRole in ['USER', 'AI', 'SYSTEM']));
+        allow update: if false;
+        allow delete: if isValidId(chatId) && isAdmin();
+      }
     }
   }
 }

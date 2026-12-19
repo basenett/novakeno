@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -81,6 +82,8 @@ import com.example.model.BalanceLog
 import com.example.model.GameConfig
 import com.example.model.PaymentMethod
 import com.example.model.PromoCode
+import com.example.model.SupportChat
+import com.example.model.SupportMessage
 import com.example.model.TelegramBotConfig
 import com.example.model.UiState
 import com.example.model.UserProfile
@@ -113,7 +116,9 @@ enum class AdminPage {
     PROMOS,
     TELEGRAM,
     NOTIFY,
-    NOTIF_LOGS
+    NOTIF_LOGS,
+    SUPPORT_OPEN,
+    SUPPORT_CLOSED
 }
 
 @Composable
@@ -128,6 +133,12 @@ fun AdminScreen(
     walletRequestsState: UiState<List<WalletRequest>>,
     balanceLogsState: UiState<List<BalanceLog>>,
     notificationsState: UiState<List<AppNotification>>,
+    supportChatsState: UiState<List<SupportChat>> = UiState.Success(emptyList()),
+    selectedSupportChatId: String = "",
+    selectedSupportMessages: List<SupportMessage> = emptyList(),
+    onSelectSupportChat: (String) -> Unit = {},
+    onSendSupportReply: (String, String, (Boolean, String) -> Unit) -> Unit = { _, _, _ -> },
+    onEndSupportChat: (String, String, (Boolean, String) -> Unit) -> Unit = { _, _, _ -> },
     onSaveConfig: (Int, Double, Boolean, String, Boolean, (Boolean, String) -> Unit) -> Unit,
     onTriggerLiveDraw: ((Boolean, String) -> Unit) -> Unit,
     onCreatePromo: (String, Long, Long, (Boolean, String) -> Unit) -> Unit,
@@ -194,6 +205,12 @@ fun AdminScreen(
     val promos = (promoCodesState as? UiState.Success)?.data.orEmpty()
     val balanceLogs = (balanceLogsState as? UiState.Success)?.data.orEmpty()
     val adminNotifications = (notificationsState as? UiState.Success)?.data.orEmpty()
+    val allSupportChats = (supportChatsState as? UiState.Success)?.data.orEmpty()
+    val openSupportCount = remember(allSupportChats) { allSupportChats.count { it.status != "CLOSED" } }
+    val unreadOpenSupportCount = remember(allSupportChats) {
+        allSupportChats.filter { it.status != "CLOSED" }.sumOf { it.unreadForAdmin.coerceAtLeast(0L) }.toInt()
+    }
+    val closedSupportCount = remember(allSupportChats) { allSupportChats.count { it.status == "CLOSED" } }
     val tgActive = telegramConfig.enabled && telegramConfig.botToken.isNotBlank() && telegramConfig.chatId.isNotBlank()
 
     fun pageTitle(page: AdminPage): String = when (page) {
@@ -208,6 +225,7 @@ fun AdminScreen(
         AdminPage.TELEGRAM -> strings.adminTileTelegram
         AdminPage.NOTIFY -> strings.adminTileNotify
         AdminPage.NOTIF_LOGS -> strings.adminTileNotifLogs
+        AdminPage.SUPPORT_OPEN, AdminPage.SUPPORT_CLOSED -> strings.adminSupportTitle
     }
 
     LazyColumn(
@@ -411,6 +429,41 @@ fun AdminScreen(
                         onClick = {
                             statusMessage = null
                             currentPage = AdminPage.NOTIF_LOGS
+                        }
+                    )
+                }
+            }
+
+            // Row 6: Support Live (Open) | Closed Chats
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    AdminBentoTile(
+                        title = strings.adminTileSupportOpen,
+                        subtitle = "$openSupportCount ${strings.supportStatusOpen}",
+                        icon = Icons.Rounded.SupportAgent,
+                        accentColor = AppleEmerald,
+                        badgeCount = if (unreadOpenSupportCount > 0) unreadOpenSupportCount else openSupportCount,
+                        tag = "admin_tile_support_open",
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            statusMessage = null
+                            currentPage = AdminPage.SUPPORT_OPEN
+                        }
+                    )
+                    AdminBentoTile(
+                        title = strings.adminTileSupportClosed,
+                        subtitle = "$closedSupportCount ${strings.supportStatusClosed}",
+                        icon = Icons.Rounded.SupportAgent,
+                        accentColor = AppleCyan,
+                        badgeCount = closedSupportCount,
+                        tag = "admin_tile_support_closed",
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            statusMessage = null
+                            currentPage = AdminPage.SUPPORT_CLOSED
                         }
                     )
                 }
@@ -766,6 +819,25 @@ fun AdminScreen(
                             }
                         )
                     }
+                }
+            }
+
+            AdminPage.SUPPORT_OPEN, AdminPage.SUPPORT_CLOSED -> {
+                item {
+                    AdminSupportDeskSection(
+                        strings = strings,
+                        chats = allSupportChats,
+                        activeTabStatus = if (currentPage == AdminPage.SUPPORT_CLOSED) "CLOSED" else "OPEN",
+                        selectedChatId = selectedSupportChatId,
+                        selectedMessages = selectedSupportMessages,
+                        onTabChange = { tab ->
+                            currentPage = if (tab == "CLOSED") AdminPage.SUPPORT_CLOSED else AdminPage.SUPPORT_OPEN
+                        },
+                        onSelectChat = onSelectSupportChat,
+                        onSendReply = onSendSupportReply,
+                        onEndChat = onEndSupportChat,
+                        onStatusMessage = { msg -> statusMessage = msg }
+                    )
                 }
             }
         }

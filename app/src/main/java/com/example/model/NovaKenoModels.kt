@@ -197,6 +197,41 @@ data class AppNotification(
     @ServerTimestamp val createdAt: Timestamp? = null
 )
 
+@Keep
+@IgnoreExtraProperties
+data class SupportChat(
+    @DocumentId val id: String = "",
+    val chatId: String = "",
+    val userId: String = "",
+    val userName: String = "",
+    val userEmail: String = "",
+    val avatarUrl: String? = null,
+    val platform: String = "Android",
+    val mode: String = "AI",
+    val status: String = "OPEN",
+    val lastMessage: String = "",
+    val lastSenderRole: String = "USER",
+    val unreadForAdmin: Long = 0L,
+    val unreadForUser: Long = 0L,
+    val liveRequestedAt: Timestamp? = null,
+    val closedAt: Timestamp? = null,
+    val closedByUid: String? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class SupportMessage(
+    @DocumentId val id: String = "",
+    val chatId: String = "",
+    val senderUid: String = "",
+    val senderRole: String = "USER",
+    val senderName: String = "",
+    val text: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
 enum class WalletMethod(val id: String, val displayName: String) {
     ZAINCASH("ZainCash", "ZainCash"),
     ASIAHAWALA("AsiaHawala", "AsiaHawala"),

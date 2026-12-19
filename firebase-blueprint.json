@@ -217,6 +217,45 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["targetType", "targetUid", "targetName", "category", "title", "body", "senderUid", "createdAt"]
+    },
+    "SupportChat": {
+      "title": "SupportChat",
+      "description": "Customer support chat thread per user supporting AI Assistant tier and live admin escalation.",
+      "type": "object",
+      "properties": {
+        "chatId": { "type": "string" },
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "avatarUrl": { "type": "string" },
+        "platform": { "type": "string", "enum": ["Android", "Web"] },
+        "mode": { "type": "string", "enum": ["AI", "LIVE"] },
+        "status": { "type": "string", "enum": ["OPEN", "CLOSED"] },
+        "lastMessage": { "type": "string" },
+        "lastSenderRole": { "type": "string", "enum": ["USER", "AI", "ADMIN", "SYSTEM"] },
+        "unreadForAdmin": { "type": "integer" },
+        "unreadForUser": { "type": "integer" },
+        "liveRequestedAt": { "type": "string", "format": "date-time" },
+        "closedAt": { "type": "string", "format": "date-time" },
+        "closedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["chatId", "userId", "userName", "userEmail", "platform", "mode", "status", "lastMessage", "lastSenderRole", "unreadForAdmin", "unreadForUser", "createdAt", "updatedAt"]
+    },
+    "SupportMessage": {
+      "title": "SupportMessage",
+      "description": "Individual message inside a user's customer support chat thread.",
+      "type": "object",
+      "properties": {
+        "chatId": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "senderRole": { "type": "string", "enum": ["USER", "AI", "ADMIN", "SYSTEM"] },
+        "senderName": { "type": "string" },
+        "text": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["chatId", "senderUid", "senderRole", "senderName", "text", "createdAt"]
     }
   },
   "firestore": {
@@ -267,6 +306,14 @@
     "/notifications/{notifId}": {
       "schema": { "$ref": "#/entities/AppNotification" },
       "description": "User-targeted and broadcast notifications/ads."
+    },
+    "/support_chats/{chatId}": {
+      "schema": { "$ref": "#/entities/SupportChat" },
+      "description": "Per-user customer support chat thread metadata (chatId == userId)."
+    },
+    "/support_chats/{chatId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/SupportMessage" },
+      "description": "Messages belonging to a user's customer support chat thread."
     }
   }
 }

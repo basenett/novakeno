@@ -3,6 +3,7 @@ package com.example.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.ai.NovaSupportAiAgent
 import com.example.data.NovaKenoRepository
 import com.example.model.AppNotification
 import com.example.model.BalanceLog
@@ -15,6 +16,8 @@ import com.example.model.LiveTicketLuck
 import com.example.model.PaymentMethod
 import com.example.model.PromoCode
 import com.example.model.StagedTicketDraft
+import com.example.model.SupportChat
+import com.example.model.SupportMessage
 import com.example.model.TelegramBotConfig
 import com.example.model.UiState
 import com.example.model.UserProfile
@@ -23,6 +26,9 @@ import com.example.model.formatIqd
 import com.example.network.TelegramNotifier
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FirebaseFirestoreException
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArraySet
 import kotlinx.coroutines.CancellationException
@@ -197,6 +203,66 @@ class NovaKenoViewModel(
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
             initialValue = UiState.Loading
         )
+
+    // --- Customer Support Chat Flows ---
+
+    val userSupportChatState: StateFlow<SupportChat?> =
+        repository.observeUserSupportChat(currentUserId)
+            .catch { error ->
+                if (error is CancellationException) throw error
+                emit(null)
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = null
+            )
+
+    val userSupportMessagesState: StateFlow<List<SupportMessage>> =
+        repository.observeSupportMessages(currentUserId)
+            .catch { error ->
+                if (error is CancellationException) throw error
+                emit(emptyList())
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = emptyList()
+            )
+
+    val adminSupportChatsState: StateFlow<UiState<List<SupportChat>>> =
+        isAdmin.flatMapLatest { admin ->
+            if (admin) repository.observeAllSupportChats().toUiStateFlow("Failed to load support chats")
+            else flowOf(UiState.Success(emptyList()))
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = UiState.Loading
+        )
+
+    private val _selectedAdminChatId = MutableStateFlow("")
+    val selectedAdminChatId: StateFlow<String> = _selectedAdminChatId.asStateFlow()
+
+    val selectedAdminSupportMessagesState: StateFlow<List<SupportMessage>> =
+        combine(isAdmin, _selectedAdminChatId) { admin, chatId ->
+            if (admin && chatId.isNotBlank()) chatId else ""
+        }.flatMapLatest { chatId ->
+            if (chatId.isBlank()) flowOf(emptyList())
+            else repository.observeSupportMessages(chatId).catch { error ->
+                if (error is CancellationException) throw error
+                emit(emptyList())
+            }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = emptyList()
+        )
+
+    private val _supportAiLoadingState = MutableStateFlow(false)
+    val supportAiLoadingState: StateFlow<Boolean> = _supportAiLoadingState.asStateFlow()
+
+    private val _supportErrorState = MutableStateFlow<String?>(null)
+    val supportErrorState: StateFlow<String?> = _supportErrorState.asStateFlow()
 
     private val _arenaState = MutableStateFlow(ArenaUiState())
     val arenaState: StateFlow<ArenaUiState> = _arenaState.asStateFlow()
@@ -913,6 +979,219 @@ class NovaKenoViewModel(
             repository.deleteNotification(notifId)
                 .onSuccess { onResult(true, "Notification deleted") }
                 .onFailure { err -> onResult(false, err.message ?: "Failed to delete notification") }
+        }
+    }
+
+    // --- Customer Support Actions (Player AI + Live Escalation + Admin Desk) ---
+
+    fun clearSupportError() {
+        _supportErrorState.value = null
+    }
+
+    fun markUserSupportRead() {
+        viewModelScope.launch {
+            repository.markSupportReadForUser(currentUserId)
+        }
+    }
+
+    fun sendSupportMessage(text: String, liveConnectedMessage: String) {
+        val cleanText = text.trim()
+        if (cleanText.isEmpty()) return
+        val profile = (userProfileState.value as? UiState.Success)?.data
+        val userName = profile?.displayName?.ifBlank { initialDisplayName } ?: initialDisplayName
+        val userEmailVal = profile?.email?.ifBlank { userEmail } ?: userEmail
+        val userAvatar = profile?.avatarUrl ?: avatarUrl
+        val currentChat = userSupportChatState.value
+        val wasClosed = currentChat?.status == "CLOSED"
+        val wasLive = currentChat?.mode == "LIVE" && !wasClosed
+        val priorMessages = userSupportMessagesState.value
+
+        _supportErrorState.value = null
+        viewModelScope.launch {
+            val sendRes = repository.sendUserSupportMessage(
+                chatId = currentUserId,
+                userName = userName,
+                userEmail = userEmailVal,
+                avatarUrl = userAvatar,
+                text = cleanText,
+                wasClosed = wasClosed,
+                wasLive = wasLive
+            )
+            sendRes.onFailure { err ->
+                _supportErrorState.value = err.message ?: "Failed to send message."
+                return@launch
+            }
+
+            if (wasLive) {
+                // Already connected with Live Admin Desk; do not overwrite with AI response
+                return@launch
+            }
+
+            if (NovaSupportAiAgent.isUserRequestingLiveAgent(cleanText)) {
+                escalateSupportInternal(
+                    userName = userName,
+                    userEmailVal = userEmailVal,
+                    userAvatar = userAvatar,
+                    reasonMessage = cleanText,
+                    liveConnectedMessage = liveConnectedMessage
+                )
+                return@launch
+            }
+
+            // Tier 1: Firebase AI Logic automatic reply
+            _supportAiLoadingState.value = true
+            try {
+                val aiRes = NovaSupportAiAgent.reply(
+                    history = priorMessages,
+                    userText = cleanText
+                )
+                repository.appendSupportMessage(
+                    chatId = currentUserId,
+                    senderUid = "novakeno_ai",
+                    senderRole = "AI",
+                    senderName = "NovaKeno AI",
+                    text = aiRes.replyText,
+                    updateLastMessage = true,
+                    incrementUserUnread = false
+                ).onFailure { err ->
+                    _supportErrorState.value = err.message ?: "Failed to save AI reply."
+                }
+                if (aiRes.escalateToLive) {
+                    escalateSupportInternal(
+                        userName = userName,
+                        userEmailVal = userEmailVal,
+                        userAvatar = userAvatar,
+                        reasonMessage = cleanText,
+                        liveConnectedMessage = liveConnectedMessage
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Support AI Assistant error", e)
+                _supportErrorState.value = e.localizedMessage
+                    ?: "AI Assistant unavailable. Tap Live Agent to reach support."
+            } finally {
+                _supportAiLoadingState.value = false
+            }
+        }
+    }
+
+    fun requestLiveSupportAgent(reasonMessage: String, liveConnectedMessage: String) {
+        val profile = (userProfileState.value as? UiState.Success)?.data
+        val userName = profile?.displayName?.ifBlank { initialDisplayName } ?: initialDisplayName
+        val userEmailVal = profile?.email?.ifBlank { userEmail } ?: userEmail
+        val userAvatar = profile?.avatarUrl ?: avatarUrl
+        _supportErrorState.value = null
+
+        viewModelScope.launch {
+            escalateSupportInternal(
+                userName = userName,
+                userEmailVal = userEmailVal,
+                userAvatar = userAvatar,
+                reasonMessage = reasonMessage,
+                liveConnectedMessage = liveConnectedMessage
+            )
+        }
+    }
+
+    private suspend fun escalateSupportInternal(
+        userName: String,
+        userEmailVal: String,
+        userAvatar: String?,
+        reasonMessage: String,
+        liveConnectedMessage: String
+    ) {
+        val res = repository.escalateSupportChatToLive(
+            chatId = currentUserId,
+            userName = userName,
+            userEmail = userEmailVal,
+            avatarUrl = userAvatar,
+            connectedSystemMessage = liveConnectedMessage
+        )
+        res.onSuccess { transitioned ->
+            if (transitioned) {
+                dispatchTelegramSupportAlert(
+                    userName = userName,
+                    userEmailVal = userEmailVal,
+                    userId = currentUserId,
+                    messageText = reasonMessage
+                )
+            }
+        }.onFailure { err ->
+            _supportErrorState.value = err.message ?: "Failed to connect live support."
+        }
+    }
+
+    private fun dispatchTelegramSupportAlert(
+        userName: String,
+        userEmailVal: String,
+        userId: String,
+        messageText: String
+    ) {
+        val cfg = telegramConfigState.value
+        if (!cfg.enabled || cfg.botToken.isBlank() || cfg.chatId.isBlank()) return
+        val timeText = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
+        val alert = buildList {
+            add("🎧 NEW LIVE SUPPORT CHAT")
+            add("Platform: Android App")
+            add("Player: ${userName.ifBlank { "Nova Player" }}")
+            if (userEmailVal.isNotBlank()) add("Email: $userEmailVal")
+            add("UID: $userId")
+            if (messageText.isNotBlank()) add("Message: ${messageText.take(400)}")
+            add("Time: $timeText")
+        }.joinToString("\n")
+        viewModelScope.launch {
+            TelegramNotifier.sendMessage(cfg.botToken, cfg.chatId, alert)
+                .onFailure { err -> Log.w(TAG, "Telegram support alert failed: ${err.message}") }
+        }
+    }
+
+    fun selectAdminSupportChat(chatId: String) {
+        _selectedAdminChatId.value = chatId
+        if (chatId.isNotBlank()) {
+            viewModelScope.launch {
+                repository.markSupportReadForAdmin(chatId)
+            }
+        }
+    }
+
+    fun adminReplySupportChat(
+        chatId: String,
+        text: String,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        val profile = (userProfileState.value as? UiState.Success)?.data
+        val adminName = profile?.displayName?.ifBlank { "Support Agent" } ?: "Support Agent"
+        viewModelScope.launch {
+            repository.adminSendSupportReply(
+                chatId = chatId,
+                adminUid = currentUserId,
+                adminName = adminName,
+                text = text
+            ).onSuccess {
+                onResult(true, "Reply sent!")
+            }.onFailure { err ->
+                onResult(false, err.message ?: "Failed to send reply")
+            }
+        }
+    }
+
+    fun adminEndSupportChat(
+        chatId: String,
+        closedSystemMessage: String,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        viewModelScope.launch {
+            repository.adminCloseSupportChat(
+                chatId = chatId,
+                adminUid = currentUserId,
+                closedSystemMessage = closedSystemMessage
+            ).onSuccess {
+                onResult(true, "Chat ended and moved to Closed Chats.")
+            }.onFailure { err ->
+                onResult(false, err.message ?: "Failed to close chat")
+            }
         }
     }
 

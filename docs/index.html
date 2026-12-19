@@ -338,6 +338,27 @@
             </div>
           </div>
 
+          <!-- Realistic Customer Support Button Card -->
+          <button id="btn-open-support-chat" class="support-hero-btn" type="button" aria-label="Open Customer Support">
+            <div class="support-hero-left">
+              <div class="support-hero-icon-wrap" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 18v-6a9 9 0 0 1 18 0v6"></path>
+                  <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"></path>
+                  <path d="M18 19v1a3 3 0 0 1-3 3h-2"></path>
+                </svg>
+              </div>
+              <div class="support-hero-copy">
+                <strong id="dash-support-title">Customer Support</strong>
+                <small id="dash-support-sub">24/7 AI Assistant &amp; Live Support</small>
+              </div>
+            </div>
+            <div class="support-hero-right">
+              <span id="dash-support-unread-badge" class="admin-badge-pill hidden">0</span>
+              <span id="dash-support-cta" class="support-hero-pill">Chat Now</span>
+            </div>
+          </button>
+
           <!-- Language & Appearance Switcher inside Dashboard -->
           <div class="glass-card">
             <div class="card-header-row" style="margin-bottom: 10px;">
@@ -629,6 +650,29 @@
               <small id="sub-admin-notif-logs">Broadcast history</small>
             </div>
           </button>
+
+          <!-- Row 6: Support Live (Open) | Closed Chats -->
+          <button type="button" class="admin-bento-card tone-emerald" data-admin-page="support-open">
+            <div class="admin-bento-top">
+              <span class="admin-bento-icon" aria-hidden="true">🎧</span>
+              <span id="badge-admin-support-open" class="admin-badge-pill hidden">0</span>
+            </div>
+            <div class="admin-bento-text">
+              <strong id="tile-title-support-open">Support Live</strong>
+              <small id="sub-admin-support-open">0 open</small>
+            </div>
+          </button>
+
+          <button type="button" class="admin-bento-card tone-sky" data-admin-page="support-closed">
+            <div class="admin-bento-top">
+              <span class="admin-bento-icon" aria-hidden="true">🗂</span>
+              <span id="badge-admin-support-closed" class="admin-badge-pill subtle hidden">0</span>
+            </div>
+            <div class="admin-bento-text">
+              <strong id="tile-title-support-closed">Closed Chats</strong>
+              <small id="sub-admin-support-closed">0 closed</small>
+            </div>
+          </button>
         </section>
 
         <!-- SUBPAGE: DEPOSIT REQUESTS -->
@@ -882,6 +926,52 @@
             <div id="admin-notif-logs-list" class="ledger-list"></div>
           </div>
         </section>
+
+        <!-- SUBPAGE: CUSTOMER SUPPORT DESK (OPEN vs CLOSED CHATS) -->
+        <section id="admin-page-support" class="admin-subpage hidden">
+          <div class="glass-card">
+            <div class="card-header-row" style="margin-bottom:10px;gap:8px;flex-wrap:wrap;">
+              <h3 id="admin-support-title" class="section-title" style="margin:0;">Customer Support Desk</h3>
+              <div id="admin-support-tabs" class="filter-group">
+                <button id="tab-support-open" type="button" class="filter-pill active" data-support-tab="OPEN">Open Chats (<span id="count-support-open">0</span>)</button>
+                <button id="tab-support-closed" type="button" class="filter-pill" data-support-tab="CLOSED">Closed Chats (<span id="count-support-closed">0</span>)</button>
+              </div>
+            </div>
+
+            <input id="admin-support-search" type="search" class="apple-input" placeholder="Search player name or email..." style="margin-bottom:10px;" />
+
+            <div class="admin-support-split">
+              <div id="admin-support-user-list" class="support-user-list"></div>
+
+              <div class="support-thread-panel">
+                <div id="admin-support-thread-empty" class="panel-copy" style="text-align:center;margin:auto;padding:24px;">
+                  Select a user conversation to view messages and reply.
+                </div>
+
+                <div id="admin-support-thread-active" class="support-thread-active hidden">
+                  <div class="support-thread-header">
+                    <div class="support-thread-user">
+                      <img id="admin-support-active-avatar" src="" alt="" class="support-avatar hidden" />
+                      <div id="admin-support-active-initials" class="support-avatar-fallback">U</div>
+                      <div style="min-width:0;">
+                        <strong id="admin-support-active-name" style="display:block;font-size:14px;">Player</strong>
+                        <small id="admin-support-active-meta" class="muted-small"></small>
+                      </div>
+                    </div>
+                    <button id="btn-admin-end-chat" type="button" class="apple-pill-btn coral small">End Chat</button>
+                  </div>
+
+                  <div id="admin-support-messages" class="support-messages-box" style="flex:1;"></div>
+
+                  <div id="admin-support-reply-bar" class="support-composer">
+                    <input id="admin-support-reply-input" type="text" maxlength="2000" class="apple-input" placeholder="Write reply to player..." />
+                    <button id="btn-admin-send-support" type="button" class="apple-pill-btn primary small">Send</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
       </main>
     </section>
 
@@ -1085,6 +1175,44 @@
           <button id="btn-dismiss-live-notif" class="close-btn" type="button" aria-label="Dismiss notification">✕</button>
         </div>
         <p id="live-notif-body" class="live-notif-body"></p>
+      </div>
+    </div>
+
+    <!-- PLAYER CUSTOMER SUPPORT CHAT MODAL (AI ASSISTANT + LIVE ESCALATION) -->
+    <div id="support-chat-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="support-modal-title">
+      <div class="ios-sheet-dialog support-chat-dialog">
+        <div class="support-modal-head">
+          <div class="support-modal-brand">
+            <div class="support-hero-icon-wrap small" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 18v-6a9 9 0 0 1 18 0v6"></path>
+                <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"></path>
+              </svg>
+            </div>
+            <div>
+              <h3 id="support-modal-title" style="margin:0;font-size:15px;">NovaKeno Support</h3>
+              <div style="display:flex;gap:5px;margin-top:3px;flex-wrap:wrap;">
+                <span id="support-mode-pill" class="admin-badge-pill subtle">AI ASSISTANT</span>
+                <span id="support-status-pill" class="admin-badge-pill subtle">OPEN</span>
+              </div>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <button id="btn-connect-live-support" type="button" class="apple-pill-btn emerald small">Live Agent</button>
+            <button id="btn-close-support-chat" class="close-btn" type="button" aria-label="Close support chat">✕</button>
+          </div>
+        </div>
+
+        <div id="support-chat-error" class="ios-error-pill hidden" role="alert"></div>
+
+        <div id="support-messages-list" class="support-messages-box"></div>
+
+        <div id="support-typing-indicator" class="support-typing hidden">AI Assistant is replying…</div>
+
+        <div class="support-composer">
+          <input id="support-chat-input" type="text" maxlength="2000" class="apple-input" placeholder="Ask about Keno, deposits, or type 'live agent'..." />
+          <button id="btn-send-support-msg" type="button" class="apple-pill-btn primary small">Send</button>
+        </div>
       </div>
     </div>
   </div>
