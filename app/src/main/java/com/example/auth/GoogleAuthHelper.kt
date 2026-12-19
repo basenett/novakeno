@@ -9,6 +9,9 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -61,6 +64,29 @@ private fun resolveDefaultWebClientId(context: Context): String? {
         .getOrNull()
         ?.trim()
         ?.takeIf { it.isNotEmpty() }
+}
+
+private fun formatAuthExceptionDetails(e: Throwable): String {
+    val parts = mutableListOf<String>()
+    val className = e::class.java.simpleName.ifBlank { "Exception" }
+    parts += className
+    if (e is GetCredentialException) {
+        parts += "type=${e.type}"
+    }
+    val apiEx = generateSequence(e) { it.cause }
+        .filterIsInstance<ApiException>()
+        .firstOrNull()
+    if (apiEx != null) {
+        val codeName = runCatching { CommonStatusCodes.getStatusCodeString(apiEx.statusCode) }
+            .getOrNull()
+        val codeLabel = if (!codeName.isNullOrBlank()) "${apiEx.statusCode} ($codeName)" else "${apiEx.statusCode}"
+        parts += "statusCode=$codeLabel"
+    }
+    val msg = (e.message ?: e.cause?.message)?.trim()
+    if (!msg.isNullOrBlank()) {
+        parts += msg
+    }
+    return parts.joinToString(" | ")
 }
 
 fun attemptAutoSignIn(
@@ -122,7 +148,7 @@ fun onGoogleSignInClicked(
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
     scope: CoroutineScope,
-    onAuthCancelled: () -> Unit = {}
+    onAuthCancelled: (String?) -> Unit = {}
 ) {
     val cm = credentialManager ?: run {
         onAuthError("Google Credential Manager is unavailable on this device.")
@@ -140,6 +166,7 @@ fun onGoogleSignInClicked(
         onAuthError("Google Sign-In configuration missing: default_web_client_id not found")
         return
     }
+    Log.d("Auth", "Starting Google Sign-In pkg=${context.packageName} serverClientId=$clientId")
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
     val request = GetCredentialRequest.Builder()
         .addCredentialOption(signInOption)
@@ -155,13 +182,19 @@ fun onGoogleSignInClicked(
                 onAuthError("Unexpected credential type")
             }
         } catch (e: GetCredentialCancellationException) {
-            Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
-            onAuthCancelled()
+            val detail = formatAuthExceptionDetails(e)
+            Log.w("Auth", "Google Sign-In cancelled: $detail", e)
+            onAuthCancelled(detail)
+        } catch (e: GetCredentialException) {
+            val detail = formatAuthExceptionDetails(e)
+            Log.e("Auth", "Google Sign-In GetCredentialException: $detail", e)
+            onAuthError(detail)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Sign in failed")
+            val detail = formatAuthExceptionDetails(e)
+            Log.e("Auth", "Google Sign-In failed: $detail", e)
+            onAuthError(detail)
         }
     }
 }
