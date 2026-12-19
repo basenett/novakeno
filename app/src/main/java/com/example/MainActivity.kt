@@ -150,8 +150,14 @@ class MainActivity : ComponentActivity() {
         } catch (t: Throwable) {
             Log.e("MainActivity", "enableEdgeToEdge failed", t)
         }
-        setContent {
-            AppContent()
+        try {
+            setContent {
+                AppContent()
+            }
+        } catch (t: Throwable) {
+            Log.e("MainActivity", "Fatal UI startup error", t)
+            CrashReportActivity.launch(this, android.util.Log.getStackTraceString(t))
+            finish()
         }
     }
 }
@@ -262,7 +268,9 @@ private fun AuthenticatedNovaShell(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) {
+        runCatching { CredentialManager.create(context) }.getOrNull()
+    }
     val strings = remember(language) { stringsFor(language) }
     fun tabLabel(tab: NovaTab): String = when (tab) {
         NovaTab.ARENA -> strings.navArena
@@ -851,6 +859,14 @@ private fun FirebaseConfigMissingScreen(
     isDarkMode: Boolean,
     onRetry: () -> Unit
 ) {
+    val context = LocalContext.current
+    val missingJson = remember(context) { !NovaKenoApp.hasGoogleServicesResources(context) }
+    val detailMessage = if (missingJson) {
+        "Firebase configuration (google-services.json) is missing in this APK build. Add google-services.json to app/ and rebuild to enable sign-in and live sync."
+    } else {
+        NovaKenoApp.getLastInitError()
+            ?: "Firebase failed to initialize. Check network/Play Services and tap Retry."
+    }
     val bgBrush = if (isDarkMode) {
         Brush.verticalGradient(listOf(Color(0xFF0E1422), ObsidianBg, Color(0xFF090B10)))
     } else {
@@ -884,7 +900,7 @@ private fun FirebaseConfigMissingScreen(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Firebase configuration (google-services.json) is missing in this APK build. Add google-services.json to app/ and rebuild to enable sign-in and live sync.",
+                    text = detailMessage,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

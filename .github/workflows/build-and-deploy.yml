@@ -63,6 +63,29 @@ jobs:
         with:
           gradle-home-cache-cleanup: true
 
+      - name: Verify or Restore app/google-services.json
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ ! -f app/google-services.json ]; then
+            if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+              printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+              echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret."
+            elif [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+              printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > app/google-services.json
+              echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret."
+            else
+              echo "::error::app/google-services.json is missing! Commit app/google-services.json to GitHub OR add secret GOOGLE_SERVICES_JSON (or GOOGLE_SERVICES_JSON_BASE64) in repo Settings -> Secrets and variables -> Actions."
+              exit 1
+            fi
+          fi
+          grep -q '"com.aistudio.kenopro.xkmzqr"' app/google-services.json || {
+            echo "::error::app/google-services.json does not contain package_name com.aistudio.kenopro.xkmzqr"
+            exit 1
+          }
+          echo "OK: app/google-services.json verified for com.aistudio.kenopro.xkmzqr"
+
       - name: Build Android app-debug.apk
         env:
           GRADLE_OPTS: "-Xmx512m -Djava.awt.headless=true -Dfile.encoding=UTF-8"
