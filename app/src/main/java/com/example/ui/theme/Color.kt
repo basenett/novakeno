@@ -2,12 +2,12 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Apple Cupertino Pro Dark Palette — Obsidian Glass & Luminous Accents
-val ObsidianBg = Color(0xFF07090F)
-val MidnightSurface = Color(0xFF10141F)
-val ElevatedGlass = Color(0xFF181E2E)
-val CardGlassHighlight = Color(0xFF222A3F)
-val GlassBorder = Color(0xFF2B354D)
+// Glass Premium 2027 Dark Palette — Obsidian Glass & Luminous Accents
+val ObsidianBg = Color(0xFF0B0D12)
+val MidnightSurface = Color(0xFF131722)
+val ElevatedGlass = Color(0xFF1B2130)
+val CardGlassHighlight = Color(0xFF252D42)
+val GlassBorder = Color(0xFF313B52)
 
 val AppleBlue = Color(0xFF0A84FF)
 val AppleBlueSoft = Color(0xFF38A1FF)

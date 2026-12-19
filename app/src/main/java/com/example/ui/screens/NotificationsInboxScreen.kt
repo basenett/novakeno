@@ -109,7 +109,7 @@ fun NotificationsInboxScreen(
                                     fontFamily = JetBrainsMonoFamily,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = AppleCoral
+                                    color = AppleBlue
                                 )
                             }
                         }
@@ -210,11 +210,15 @@ private fun NotificationItemCard(
 
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
-        color = if (!isRead) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+        shape = RoundedCornerShape(24.dp),
+        color = if (!isRead) {
+            AppleBlue.copy(alpha = 0.10f)
+        } else {
+            MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
+        },
         border = BorderStroke(
             width = if (!isRead) 1.5.dp else 1.dp,
-            color = if (!isRead) accentColor.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+            color = if (!isRead) AppleBlue.copy(alpha = 0.52f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.38f)
         ),
         modifier = Modifier
             .fillMaxWidth()
@@ -265,9 +269,9 @@ private fun NotificationItemCard(
                     if (!isRead) {
                         Box(
                             modifier = Modifier
-                                .size(8.dp)
+                                .size(9.dp)
                                 .clip(CircleShape)
-                                .background(AppleCoral)
+                                .background(AppleBlue)
                         )
                     }
                 }

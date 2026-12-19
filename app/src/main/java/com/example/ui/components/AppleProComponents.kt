@@ -77,24 +77,24 @@ fun AppleGlassCard(
     val outlineColor = MaterialTheme.colorScheme.outline
     val borderBrush = Brush.linearGradient(
         colors = listOf(
-            (accentGlow ?: outlineColor).copy(alpha = 0.28f),
-            outlineColor.copy(alpha = 0.55f),
-            outlineColor.copy(alpha = 0.14f)
+            Color.White.copy(alpha = 0.18f),
+            (accentGlow ?: outlineColor).copy(alpha = 0.46f),
+            outlineColor.copy(alpha = 0.18f)
         )
     )
     Surface(
         modifier = modifier.border(1.dp, borderBrush, RoundedCornerShape(24.dp)),
         shape = RoundedCornerShape(24.dp),
-        color = surfaceColor,
-        tonalElevation = 4.dp
+        color = surfaceColor.copy(alpha = 0.80f),
+        tonalElevation = 6.dp
     ) {
         Column(
             modifier = Modifier
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            variantColor.copy(alpha = 0.38f),
-                            surfaceColor
+                            variantColor.copy(alpha = 0.44f),
+                            surfaceColor.copy(alpha = 0.72f)
                         )
                     )
                 )

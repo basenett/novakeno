@@ -71,6 +71,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -296,6 +297,85 @@ fun DashboardScreen(
             }
 
             DashboardPage.OVERVIEW -> {
+                // Hero Balance Card — Gold-Blue Gradient (Glass Premium 2027)
+                item {
+                    val balanceText = formatIqd(profile?.balance ?: 0L)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(28.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(
+                                        Color(0xFF132247),
+                                        Color(0xFF0F1B38),
+                                        Color(0xFF3C2A0F)
+                                    )
+                                )
+                            )
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(
+                                        AppleBlue.copy(alpha = 0.34f),
+                                        Color.Transparent
+                                    )
+                                )
+                            )
+                            .testTag("dashboard_hero_balance_card")
+                    ) {
+                        Surface(
+                            color = Color.Transparent,
+                            shape = RoundedCornerShape(28.dp),
+                            border = BorderStroke(
+                                width = 1.dp,
+                                brush = Brush.linearGradient(
+                                    colors = listOf(
+                                        AppleGold.copy(alpha = 0.56f),
+                                        AppleBlue.copy(alpha = 0.45f),
+                                        Color.White.copy(alpha = 0.14f)
+                                    )
+                                )
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 22.dp, vertical = 22.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = strings.dashBalance.uppercase(Locale.getDefault()),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = AppleGold.copy(alpha = 0.90f),
+                                        letterSpacing = 1.sp
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Rounded.AccountBalanceWallet,
+                                        contentDescription = strings.dashBalance,
+                                        tint = AppleGold,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Text(
+                                    text = balanceText,
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 34.sp,
+                                    lineHeight = 40.sp,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // Profile & Sync Header
                 item {
                     AppleGlassCard(accentGlow = AppleBlue) {
@@ -386,39 +466,40 @@ fun DashboardScreen(
                                     }
                                 }
 
-                                Spacer(Modifier.height(12.dp))
+                                Spacer(Modifier.height(14.dp))
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    AppleSecondaryPillButton(
+                                    ApplePillButton(
                                         text = "+ ${strings.dashDeposit}",
                                         icon = Icons.Rounded.ArrowDownward,
                                         tag = "dashboard_open_deposit_button",
-                                        tint = AppleEmerald,
+                                        gradientColors = listOf(Color(0xFF16A34A), AppleEmerald),
                                         onClick = { currentPage = DashboardPage.DEPOSIT },
                                         modifier = Modifier.weight(1f)
                                     )
-                                    AppleSecondaryPillButton(
+                                    ApplePillButton(
                                         text = strings.dashWithdraw,
                                         icon = Icons.Rounded.ArrowUpward,
                                         tag = "dashboard_open_withdraw_button",
-                                        tint = AppleBlue,
+                                        gradientColors = listOf(AppleBlue, Color(0xFF2563EB)),
                                         onClick = { currentPage = DashboardPage.WITHDRAW },
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
 
-                                Spacer(Modifier.height(8.dp))
+                                Spacer(Modifier.height(10.dp))
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    AppleSecondaryPillButton(
+                                    ApplePillButton(
                                         text = strings.dashRedeemPromo,
                                         icon = Icons.Rounded.ConfirmationNumber,
                                         tag = "dashboard_promo_button",
-                                        tint = AppleGold,
+                                        gradientColors = listOf(Color(0xFFD97706), AppleGold),
+                                        contentColor = Color(0xFF1C1304),
                                         onClick = { showPromoDialog = true },
                                         modifier = Modifier.weight(1f)
                                     )

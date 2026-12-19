@@ -861,17 +861,17 @@ private fun AdminBentoTile(
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(22.dp),
-        color = ElevatedGlass.copy(alpha = 0.92f),
-        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.28f)),
+        shape = RoundedCornerShape(24.dp),
+        color = ElevatedGlass.copy(alpha = 0.72f),
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.34f)),
         modifier = modifier
-            .heightIn(min = 118.dp)
+            .heightIn(min = 120.dp)
             .testTag(tag)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(16.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
@@ -881,8 +881,8 @@ private fun AdminBentoTile(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
-                        .background(accentColor.copy(alpha = 0.16f), RoundedCornerShape(12.dp)),
+                        .size(44.dp)
+                        .background(accentColor.copy(alpha = 0.16f), RoundedCornerShape(14.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(

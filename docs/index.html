@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>NovaKeno • Pro Live Keno Studio</title>
-  <meta name="theme-color" content="#0B1026" />
+  <meta name="theme-color" content="#0B0D12" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -15,7 +15,7 @@
   <link rel="shortcut icon" href="./assets/app_icon_192.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700;800&family=Noto+Sans+Arabic:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body class="auth-active">
@@ -155,7 +155,10 @@
             <span id="nav-tab-admin-badge" class="nav-badge hidden">0</span>
           </button>
           <button class="nav-bell-btn" id="btn-open-notifications" type="button" aria-label="Notifications">
-            <span aria-hidden="true">🔔</span>
+            <svg class="nav-svg-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path>
+              <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path>
+            </svg>
             <span id="nav-notif-badge" class="nav-badge hidden">0</span>
           </button>
         </nav>
@@ -543,7 +546,9 @@
           <!-- Row 1: Deposit | Withdraw -->
           <button type="button" class="admin-bento-card tone-emerald" data-admin-page="deposit">
             <div class="admin-bento-top">
-              <span class="admin-bento-icon" aria-hidden="true">↓</span>
+              <span class="admin-bento-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"></path><path d="m19 12-7 7-7-7"></path></svg>
+              </span>
               <span id="badge-admin-deposit" class="admin-badge-pill hidden">0</span>
             </div>
             <div class="admin-bento-text">
@@ -554,7 +559,9 @@
 
           <button type="button" class="admin-bento-card tone-coral" data-admin-page="withdraw">
             <div class="admin-bento-top">
-              <span class="admin-bento-icon" aria-hidden="true">↑</span>
+              <span class="admin-bento-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"></path><path d="m5 12 7-7 7 7"></path></svg>
+              </span>
               <span id="badge-admin-withdraw" class="admin-badge-pill hidden">0</span>
             </div>
             <div class="admin-bento-text">
@@ -566,7 +573,9 @@
           <!-- Row 2: Payment Edit | Users -->
           <button type="button" class="admin-bento-card tone-gold" data-admin-page="payments">
             <div class="admin-bento-top">
-              <span class="admin-bento-icon" aria-hidden="true">❖</span>
+              <span class="admin-bento-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="5" rx="2"></rect><line x1="2" x2="22" y1="10" y2="10"></line></svg>
+              </span>
               <span id="badge-admin-payments" class="admin-badge-pill subtle hidden">0</span>
             </div>
             <div class="admin-bento-text">
@@ -577,7 +586,9 @@
 
           <button type="button" class="admin-bento-card tone-blue" data-admin-page="users">
             <div class="admin-bento-top">
-              <span class="admin-bento-icon" aria-hidden="true">◎</span>
+              <span class="admin-bento-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+              </span>
               <span id="badge-admin-users" class="admin-badge-pill subtle hidden">0</span>
             </div>
             <div class="admin-bento-text">
@@ -589,7 +600,9 @@
           <!-- Row 3: Balance | Game Edit -->
           <button type="button" class="admin-bento-card tone-mint" data-admin-page="balance">
             <div class="admin-bento-top">
-              <span class="admin-bento-icon" aria-hidden="true">◈</span>
+              <span class="admin-bento-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"></path><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"></path></svg>
+              </span>
             </div>
             <div class="admin-bento-text">
               <strong id="tile-title-balance">Balance</strong>
@@ -599,7 +612,9 @@
 
           <button type="button" class="admin-bento-card tone-indigo" data-admin-page="game">
             <div class="admin-bento-top">
-              <span class="admin-bento-icon" aria-hidden="true">⚙</span>
+              <span class="admin-bento-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+              </span>
             </div>
             <div class="admin-bento-text">
               <strong id="tile-title-game">Game Edit</strong>
@@ -610,7 +625,9 @@
           <!-- Row 4: Promo Codes | Telegram Bot -->
           <button type="button" class="admin-bento-card tone-amber" data-admin-page="promos">
             <div class="admin-bento-top">
-              <span class="admin-bento-icon" aria-hidden="true">★</span>
+              <span class="admin-bento-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
+              </span>
             </div>
             <div class="admin-bento-text">
               <strong id="tile-title-promos">Promo Codes</strong>
@@ -620,7 +637,9 @@
 
           <button type="button" class="admin-bento-card tone-sky" data-admin-page="telegram">
             <div class="admin-bento-top">
-              <span class="admin-bento-icon" aria-hidden="true">✈</span>
+              <span class="admin-bento-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"></path><path d="M22 2 11 13"></path></svg>
+              </span>
               <span id="badge-admin-telegram" class="admin-badge-pill status-off">OFF</span>
             </div>
             <div class="admin-bento-text">
@@ -632,7 +651,9 @@
           <!-- Row 5: Send Notification / Ad | Sent Alerts -->
           <button type="button" class="admin-bento-card tone-coral" data-admin-page="notify">
             <div class="admin-bento-top">
-              <span class="admin-bento-icon" aria-hidden="true">📣</span>
+              <span class="admin-bento-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 11 18-5v12L3 14v-3z"></path><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"></path></svg>
+              </span>
             </div>
             <div class="admin-bento-text">
               <strong id="tile-title-notify">Notify / Ad</strong>
@@ -642,7 +663,9 @@
 
           <button type="button" class="admin-bento-card tone-gold" data-admin-page="notif-logs">
             <div class="admin-bento-top">
-              <span class="admin-bento-icon" aria-hidden="true">🔔</span>
+              <span class="admin-bento-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path></svg>
+              </span>
               <span id="badge-admin-notif-logs" class="admin-badge-pill subtle hidden">0</span>
             </div>
             <div class="admin-bento-text">
@@ -654,7 +677,9 @@
           <!-- Row 6: Support Live (Open) | Closed Chats -->
           <button type="button" class="admin-bento-card tone-emerald" data-admin-page="support-open">
             <div class="admin-bento-top">
-              <span class="admin-bento-icon" aria-hidden="true">🎧</span>
+              <span class="admin-bento-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"></path><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"></path></svg>
+              </span>
               <span id="badge-admin-support-open" class="admin-badge-pill hidden">0</span>
             </div>
             <div class="admin-bento-text">
@@ -665,7 +690,9 @@
 
           <button type="button" class="admin-bento-card tone-sky" data-admin-page="support-closed">
             <div class="admin-bento-top">
-              <span class="admin-bento-icon" aria-hidden="true">🗂</span>
+              <span class="admin-bento-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="5" x="2" y="3" rx="1"></rect><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"></path><path d="M10 12h4"></path></svg>
+              </span>
               <span id="badge-admin-support-closed" class="admin-badge-pill subtle hidden">0</span>
             </div>
             <div class="admin-bento-text">

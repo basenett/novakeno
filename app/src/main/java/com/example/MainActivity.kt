@@ -367,7 +367,11 @@ private fun AuthenticatedNovaShell(
     }
 
     val shellBgModifier = if (isDarkMode) {
-        Modifier.background(Brush.verticalGradient(colors = listOf(Color(0xFF0A1120), ObsidianBg)))
+        Modifier.background(
+            Brush.verticalGradient(
+                colors = listOf(Color(0xFF0E1422), ObsidianBg, Color(0xFF090B10))
+            )
+        )
     } else {
         Modifier.background(MaterialTheme.colorScheme.background)
     }
@@ -387,7 +391,7 @@ private fun AuthenticatedNovaShell(
                     .windowInsetsPadding(WindowInsets.statusBars)
             ) {
                 NavigationRail(
-                    containerColor = navSurface,
+                    containerColor = navSurface.copy(alpha = 0.88f),
                     modifier = Modifier.fillMaxHeight()
                 ) {
                     visibleTabs.forEach { tab ->
@@ -484,8 +488,8 @@ private fun AuthenticatedNovaShell(
                 contentWindowInsets = WindowInsets.statusBars,
                 bottomBar = {
                     NavigationBar(
-                        containerColor = navSurface.copy(alpha = 0.96f),
-                        tonalElevation = 8.dp
+                        containerColor = navSurface.copy(alpha = 0.86f),
+                        tonalElevation = 10.dp
                     ) {
                         visibleTabs.forEach { tab ->
                             val selected = currentTab == tab
