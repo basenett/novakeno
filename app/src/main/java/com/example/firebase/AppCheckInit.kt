@@ -18,8 +18,9 @@ private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
 
 fun configureAppCheck(context: Context, intent: Intent?) {
     try {
-        if (FirebaseApp.getApps(context).isEmpty()) {
-            FirebaseApp.initializeApp(context)
+        if (!com.example.NovaKenoApp.ensureFirebaseInitialized(context)) {
+            Log.w(TAG, "Skipping Firebase App Check setup because FirebaseApp is not initialized.")
+            return
         }
 
         if (BuildConfig.DEBUG) {

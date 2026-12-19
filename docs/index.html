@@ -147,22 +147,23 @@
           <img src="./assets/novakeno-logo.jpg" alt="" class="nav-logo-img" />
           <span class="nav-brand-name">NovaKeno</span>
         </div>
-        <nav class="nav-tabs" id="main-nav-tabs">
-          <button class="nav-tab active" data-nav="arena">Live Keno</button>
-          <button class="nav-tab" data-nav="dashboard">Dashboard</button>
-          <button class="nav-tab hidden" id="nav-tab-admin" data-nav="admin">
-            <span id="nav-tab-admin-label">Admin Pro</span>
-            <span id="nav-tab-admin-badge" class="nav-badge hidden">0</span>
-          </button>
-          <button class="nav-bell-btn" id="btn-open-notifications" type="button" aria-label="Notifications">
-            <svg class="nav-svg-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path>
-              <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path>
-            </svg>
-            <span id="nav-notif-badge" class="nav-badge hidden">0</span>
-          </button>
-        </nav>
+        <button class="nav-bell-btn" id="btn-open-notifications" type="button" aria-label="Notifications">
+          <svg class="nav-svg-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path>
+            <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path>
+          </svg>
+          <span id="nav-notif-badge" class="nav-badge hidden">0</span>
+        </button>
       </header>
+
+      <nav class="nav-tabs" id="main-nav-tabs" aria-label="Primary navigation">
+        <button class="nav-tab active" data-nav="arena">Live Keno</button>
+        <button class="nav-tab" data-nav="dashboard">Dashboard</button>
+        <button class="nav-tab hidden" id="nav-tab-admin" data-nav="admin">
+          <span id="nav-tab-admin-label">Admin Pro</span>
+          <span id="nav-tab-admin-badge" class="nav-badge hidden">0</span>
+        </button>
+      </nav>
 
       <!-- ARENA VIEW -->
       <main id="tab-arena" class="tab-content">

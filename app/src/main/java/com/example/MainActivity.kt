@@ -5,6 +5,7 @@ import android.app.Application
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -114,11 +115,11 @@ import com.example.ui.theme.MidnightSurface
 import com.example.ui.theme.NovaKenoTheme
 import com.example.ui.theme.ObsidianBg
 import com.example.viewmodel.NovaKenoViewModel
-import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
-import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
 
 enum class NovaTab(
     val labelRes: Int,
@@ -135,8 +136,20 @@ enum class NovaTab(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        configureAppCheck(this, intent)
-        enableEdgeToEdge()
+        try {
+            if (NovaKenoApp.ensureFirebaseInitialized(this)) {
+                configureAppCheck(this, intent)
+            } else {
+                Log.w("MainActivity", "Firebase not initialized onCreate; continuing to safe UI.")
+            }
+        } catch (t: Throwable) {
+            Log.e("MainActivity", "Startup Firebase/AppCheck setup failed", t)
+        }
+        try {
+            enableEdgeToEdge()
+        } catch (t: Throwable) {
+            Log.e("MainActivity", "enableEdgeToEdge failed", t)
+        }
         setContent {
             AppContent()
         }
@@ -147,28 +160,49 @@ class MainActivity : ComponentActivity() {
 fun AppContent() {
     val context = LocalContext.current
     val view = LocalView.current
-    val auth = Firebase.auth
-    val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+    var retryInitTick by remember { mutableStateOf(0) }
+    val auth: FirebaseAuth? = remember(context, retryInitTick) {
+        NovaKenoApp.getAuthOrNull(context)
+    }
+    val authFlow = remember(auth) {
+        auth?.authStateFlow() ?: flowOf(null)
+    }
+    val initialUser = remember(auth) {
+        runCatching { auth?.currentUser }.getOrNull()
+    }
+    val currentUser by authFlow.collectAsStateWithLifecycle(initialValue = initialUser)
 
-    var selectedLanguage by remember { mutableStateOf(NovaPreferences.loadLanguage(context)) }
-    var isDarkMode by remember { mutableStateOf(NovaPreferences.loadDarkMode(context)) }
+    var selectedLanguage by remember { mutableStateOf(runCatching { NovaPreferences.loadLanguage(context) }.getOrDefault(AppLanguage.EN)) }
+    var isDarkMode by remember { mutableStateOf(runCatching { NovaPreferences.loadDarkMode(context) }.getOrDefault(true)) }
     var pendingSignupName by remember { mutableStateOf<String?>(null) }
     var pendingPromoCode by remember { mutableStateOf<String?>(null) }
 
     val user = currentUser
     SideEffect {
-        val window = (context as? android.app.Activity)?.window
-        if (window != null) {
-            val useLightStatusIcons = !isDarkMode
-            WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = useLightStatusIcons
-            WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = useLightStatusIcons
+        runCatching {
+            val window = (context as? android.app.Activity)?.window
+            if (window != null) {
+                val useLightStatusIcons = !isDarkMode
+                WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = useLightStatusIcons
+                WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = useLightStatusIcons
+            }
         }
     }
 
     val layoutDirection = if (selectedLanguage.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
     NovaKenoTheme(darkTheme = isDarkMode) {
         CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
-            if (user == null) {
+            if (auth == null) {
+                FirebaseConfigMissingScreen(
+                    isDarkMode = isDarkMode,
+                    onRetry = {
+                        if (NovaKenoApp.ensureFirebaseInitialized(context)) {
+                            configureAppCheck(context, (context as? android.app.Activity)?.intent)
+                        }
+                        retryInitTick++
+                    }
+                )
+            } else if (user == null) {
                 AuthScreen(
                     language = selectedLanguage,
                     isDarkMode = isDarkMode,
@@ -244,8 +278,15 @@ private fun AuthenticatedNovaShell(
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
+                val dbResId = app.resources.getIdentifier("firestore_database_id", "string", app.packageName)
+                val databaseId = if (dbResId != 0) runCatching { app.getString(dbResId) }.getOrNull().orEmpty() else ""
+                val db = runCatching {
+                    if (databaseId.isNotBlank()) FirebaseFirestore.getInstance(databaseId)
+                    else FirebaseFirestore.getInstance()
+                }.getOrElse { err ->
+                    Log.e("MainActivity", "Falling back to default Firestore instance", err)
+                    FirebaseFirestore.getInstance()
+                }
                 val repo = NovaKenoRepository(db)
                 NovaKenoViewModel(
                     repository = repo,
@@ -266,7 +307,8 @@ private fun AuthenticatedNovaShell(
     ) { _ -> }
 
     LaunchedEffect(user.uid) {
-        NovaNotificationHelper.ensureChannel(context)
+        runCatching { NovaNotificationHelper.ensureChannel(context) }
+            .onFailure { Log.e("MainActivity", "ensureChannel failed", it) }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
                 context,
@@ -803,3 +845,60 @@ private fun TabContent(
         )
     }
 }
+
+@Composable
+private fun FirebaseConfigMissingScreen(
+    isDarkMode: Boolean,
+    onRetry: () -> Unit
+) {
+    val bgBrush = if (isDarkMode) {
+        Brush.verticalGradient(listOf(Color(0xFF0E1422), ObsidianBg, Color(0xFF090B10)))
+    } else {
+        Brush.verticalGradient(listOf(Color(0xFFEEF3FF), Color(0xFFF7F1FF)))
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(bgBrush)
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+            border = BorderStroke(1.dp, AppleGold.copy(alpha = 0.45f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("firebase_config_missing_card")
+        ) {
+            Column(
+                modifier = Modifier.padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = "NovaKeno",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "Firebase configuration (google-services.json) is missing in this APK build. Add google-services.json to app/ and rebuild to enable sign-in and live sync.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                androidx.compose.material3.Button(
+                    onClick = onRetry,
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("firebase_retry_button")
+                ) {
+                    Text(text = "Retry")
+                }
+            }
+        }
+    }
+}
+
