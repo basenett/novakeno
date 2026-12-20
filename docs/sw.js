@@ -1,4 +1,4 @@
-const CACHE_NAME = 'novakeno-pwa-v2';
+const CACHE_NAME = 'novakeno-pwa-v5';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

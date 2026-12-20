@@ -1,6 +1,9 @@
 package com.example.ui.components
 
+import android.content.Context
 import android.graphics.BitmapFactory
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -38,11 +41,15 @@ import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.ZoomIn
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -106,20 +113,50 @@ private data class BallShadePalette(
     val deep: Color
 )
 
+private val RUBY_STUDIO_PALETTE = BallShadePalette(
+    highlight = Color(0xFFFF6670),
+    base = Color(0xFFC41428),
+    deep = Color(0xFF4A040C)
+)
+
+private val RUBY_SPOTLIGHT_PALETTE = BallShadePalette(
+    highlight = Color(0xFFFF5F6A),
+    base = Color(0xFFDC1626),
+    deep = Color(0xFF6B040F)
+)
+
+private enum class StudioStreamQuality(val label: String, val badge: String) {
+    OFF("Off", "OFF"),
+    AUTO("Auto", "AUTO"),
+    UHD_4K("4K HD", "4K"),
+    HD_720("720p", "720P"),
+    SD_480("480p", "480P"),
+    LD_360("360p", "360P")
+}
+
+private fun detectAutoStudioQuality(context: Context): StudioStreamQuality {
+    return runCatching {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return@runCatching StudioStreamQuality.HD_720
+        val network = cm.activeNetwork ?: return@runCatching StudioStreamQuality.LD_360
+        val caps = cm.getNetworkCapabilities(network) ?: return@runCatching StudioStreamQuality.LD_360
+        val downKbps = caps.linkDownstreamBandwidthKbps
+        when {
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> StudioStreamQuality.UHD_4K
+            downKbps >= 10_000 -> StudioStreamQuality.UHD_4K
+            downKbps >= 3_000 -> StudioStreamQuality.HD_720
+            downKbps >= 1_000 -> StudioStreamQuality.SD_480
+            else -> StudioStreamQuality.LD_360
+        }
+    }.getOrDefault(StudioStreamQuality.HD_720)
+}
+
 /**
- * 100% IMG_0311 Multi-Color Glossy 3D Keno Ball Palette matched to the 8 rows (1..80).
+ * Glossy ruby-crimson ball palette matching the uploaded live studio videos.
+ * (The 80-number picker grid keeps its classic 8-row colors!)
  */
 private fun paletteForKenoNumber(number: Int): BallShadePalette {
-    return when (((number - 1).coerceIn(0, 79)) / 10) {
-        0 -> BallShadePalette(Color(0xFF6AFF6A), Color(0xFF1CA81C), Color(0xFF074207)) // 1..10 Green (Ball 2)
-        1 -> BallShadePalette(Color(0xFFD2FF66), Color(0xFF8AD614), Color(0xFF396104)) // 11..20 Lime (Ball 9)
-        2 -> BallShadePalette(Color(0xFF70F5FF), Color(0xFF00B8D4), Color(0xFF004F5E)) // 21..30 Cyan (Ball 4)
-        3 -> BallShadePalette(Color(0xFF7596FF), Color(0xFF1B3AD6), Color(0xFF081459)) // 31..40 Royal Blue (Ball 6)
-        4 -> BallShadePalette(Color(0xFFFFF275), Color(0xFFE0BA14), Color(0xFF665104)) // 41..50 Yellow (Ball 3)
-        5 -> BallShadePalette(Color(0xFFFFB066), Color(0xFFF56A00), Color(0xFF6B2A00)) // 51..60 Orange (Ball 7)
-        6 -> BallShadePalette(Color(0xFFFF666B), Color(0xFFD6181F), Color(0xFF5D0508)) // 61..70 Crimson Red (Ball 1)
-        else -> BallShadePalette(Color(0xFFFF75CE), Color(0xFFD81B8A), Color(0xFF5E0639)) // 71..80 Magenta (Ball 5)
-    }
+    return RUBY_STUDIO_PALETTE
 }
 
 // Pixel-calibrated S-tube centerline matching docs/keno-studio.js & keno_studio_real_bg.jpg (1206x636)
@@ -273,7 +310,12 @@ fun KenoLiveStudioStage(
     var overlayPage by remember { mutableIntStateOf(0) } // 0 = 20-ball results, 1 = Top 3 winnings
     var manualZoomPip by remember { mutableStateOf(false) }
     var isFullscreen by remember { mutableStateOf(false) }
-    val showZoomedPip = isDrawing || manualZoomPip
+    var qualityMode by remember { mutableStateOf(StudioStreamQuality.AUTO) }
+    var showQualityMenu by remember { mutableStateOf(false) }
+    val resolvedQuality = remember(qualityMode, context) {
+        if (qualityMode == StudioStreamQuality.AUTO) detectAutoStudioQuality(context) else qualityMode
+    }
+    val showZoomedPip = resolvedQuality != StudioStreamQuality.OFF && (isDrawing || manualZoomPip)
 
     // Strict tube-first reveal: a ball only enters the spotlight & bottom 20-ball tray
     // AFTER exiting the crystal globe and landing at the end of the S-tube (>= 0.91).
@@ -396,6 +438,7 @@ fun KenoLiveStudioStage(
                     travelProgress = travelProgress.value,
                     totalLabel = strings.totalLabel,
                     includeTopFade = true,
+                    quality = resolvedQuality,
                     cache = canvasCache
                 )
             }
@@ -552,8 +595,53 @@ fun KenoLiveStudioStage(
                             modifier = Modifier.size(18.dp)
                         )
                     }
+                    Box {
+                        IconButton(
+                            onClick = { showQualityMenu = true },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("toggle_studio_quality_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = "Video Quality",
+                                tint = StudioBrassGold,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showQualityMenu,
+                            onDismissRequest = { showQualityMenu = false },
+                            modifier = Modifier.background(Color(0xFF10131A))
+                        ) {
+                            StudioStreamQuality.entries.forEach { preset ->
+                                val selected = qualityMode == preset
+                                val label = if (preset == StudioStreamQuality.AUTO) {
+                                    "Auto (${resolvedQuality.badge})"
+                                } else preset.label
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = label,
+                                            color = if (selected) Color(0xFF111216) else Color.White,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp
+                                        )
+                                    },
+                                    onClick = {
+                                        qualityMode = preset
+                                        showQualityMenu = false
+                                    },
+                                    modifier = Modifier.background(if (selected) Color(0xFFE5B63C) else Color.Transparent)
+                                )
+                            }
+                        }
+                    }
                     IconButton(
-                        onClick = { isFullscreen = !isFullscreen },
+                        onClick = {
+                            showQualityMenu = false
+                            isFullscreen = !isFullscreen
+                        },
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .testTag("toggle_studio_fullscreen_button")
@@ -822,6 +910,7 @@ fun KenoLiveStudioStage(
                                 travelProgress = travelProgress.value,
                                 totalLabel = strings.totalLabel,
                                 includeTopFade = false,
+                                quality = resolvedQuality,
                                 cache = canvasCache
                             )
                         }
@@ -860,8 +949,51 @@ fun KenoLiveStudioStage(
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
+                                Box {
+                                    IconButton(
+                                        onClick = { showQualityMenu = true },
+                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Settings,
+                                            contentDescription = "Video Quality",
+                                            tint = StudioBrassGold,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    DropdownMenu(
+                                        expanded = showQualityMenu,
+                                        onDismissRequest = { showQualityMenu = false },
+                                        modifier = Modifier.background(Color(0xFF10131A))
+                                    ) {
+                                        StudioStreamQuality.entries.forEach { preset ->
+                                            val selected = qualityMode == preset
+                                            val label = if (preset == StudioStreamQuality.AUTO) {
+                                                "Auto (${resolvedQuality.badge})"
+                                            } else preset.label
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        text = label,
+                                                        color = if (selected) Color(0xFF111216) else Color.White,
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 12.sp
+                                                    )
+                                                },
+                                                onClick = {
+                                                    qualityMode = preset
+                                                    showQualityMenu = false
+                                                },
+                                                modifier = Modifier.background(if (selected) Color(0xFFE5B63C) else Color.Transparent)
+                                            )
+                                        }
+                                    }
+                                }
                                 IconButton(
-                                    onClick = { isFullscreen = false },
+                                    onClick = {
+                                        showQualityMenu = false
+                                        isFullscreen = false
+                                    },
                                     modifier = Modifier.minimumInteractiveComponentSize()
                                 ) {
                                     Icon(
@@ -913,10 +1045,21 @@ private fun DrawScope.drawStudioScene(
     travelProgress: Float,
     totalLabel: String,
     includeTopFade: Boolean,
+    quality: StudioStreamQuality,
     cache: StudioCanvasCache
 ) {
     val w = size.width
     val h = size.height
+    val imgQuality = if (quality == StudioStreamQuality.UHD_4K || quality == StudioStreamQuality.HD_720) {
+        FilterQuality.High
+    } else FilterQuality.Low
+
+    // Subtle 1.13x broadcast zoom-in framing centered on the crystal globe + S-tube (matches uploaded videos!)
+    val nativeCanvas = drawContext.canvas.nativeCanvas
+    nativeCanvas.save()
+    nativeCanvas.translate(w * 0.5f, h * 0.5f)
+    nativeCanvas.scale(1.13f, 1.13f)
+    nativeCanvas.translate(-0.42f * w, -0.41f * h)
 
     // A. Real Photographic Lodge Studio + Crystal Globe + Brass Base + S-Tube
     drawImage(
@@ -924,23 +1067,15 @@ private fun DrawScope.drawStudioScene(
         srcOffset = IntOffset.Zero,
         srcSize = IntSize(studioBitmap.width, studioBitmap.height),
         dstOffset = IntOffset.Zero,
-        dstSize = IntSize(w.roundToInt(), h.roundToInt())
+        dstSize = IntSize(w.roundToInt(), h.roundToInt()),
+        filterQuality = imgQuality
     )
 
-    // Live colorful twinkling bulbs on studio Christmas trees & garlands
-    drawChristmasLights(w = w, h = h, airPhase = airPhase)
-
-    if (includeTopFade) {
-        drawRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(Color(0xFF0B0E14).copy(alpha = 0.92f), Color.Transparent)
-            ),
-            topLeft = Offset.Zero,
-            size = Size(w, h * 0.11f)
-        )
+    if (quality != StudioStreamQuality.OFF && quality != StudioStreamQuality.LD_360) {
+        drawChristmasLights(w = w, h = h, airPhase = airPhase)
     }
 
-    // Mask baked-in static corner icons of keno_studio_real_bg.jpg so only our 3 real controls appear
+    // Mask baked-in static corner icons of keno_studio_real_bg.jpg so only our sleek dock appears
     drawRoundRect(
         color = Color(0xFF0C0F15),
         topLeft = Offset(w * 0.822f, h * 0.828f),
@@ -997,17 +1132,50 @@ private fun DrawScope.drawStudioScene(
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    Color(0xFFF3EFE8).copy(alpha = 0.26f),
-                    Color(0xFFCED5DD).copy(alpha = 0.14f),
-                    Color(0xFF141820).copy(alpha = 0.22f)
+                    Color(0xFFF6F3EE).copy(alpha = 0.28f),
+                    Color(0xFFD4DAE0).copy(alpha = 0.15f),
+                    Color(0xFF141820).copy(alpha = 0.26f)
                 ),
-                center = Offset(globeCx - globeR * 0.25f, globeCy - globeR * 0.25f),
+                center = Offset(globeCx - globeR * 0.22f, globeCy - globeR * 0.24f),
                 radius = globeR * 1.15f
             ),
             radius = globeR,
             center = Offset(globeCx, globeCy)
         )
     }
+
+    // Metallic dark-bronze & warm brushed-gold crystal globe bezel (exact video look!)
+    drawCircle(
+        color = Color(0xFF120C08).copy(alpha = 0.88f),
+        radius = globeR * 1.032f,
+        center = Offset(globeCx, globeCy),
+        style = Stroke(width = globeR * 0.058f)
+    )
+    drawCircle(
+        brush = Brush.linearGradient(
+            colors = listOf(Color(0xFF5F4F3C), Color(0xFF241C15), Color(0xFF8A7251), Color(0xFF201812))
+        ),
+        radius = globeR * 1.022f,
+        center = Offset(globeCx, globeCy),
+        style = Stroke(width = globeR * 0.036f)
+    )
+    drawCircle(
+        brush = Brush.linearGradient(
+            colors = listOf(Color(0xFFF3DBA0), Color(0xFFC99C42), Color(0xFFF0D28B), Color(0xFF9D742B))
+        ),
+        radius = globeR * 1.004f,
+        center = Offset(globeCx, globeCy),
+        style = Stroke(width = (globeR * 0.015f).coerceAtLeast(1.5f))
+    )
+    drawArc(
+        color = Color.White.copy(alpha = 0.42f),
+        startAngle = 195f,
+        sweepAngle = 72f,
+        useCenter = false,
+        topLeft = Offset(globeCx - globeR * 0.89f, globeCy - globeR * 0.89f),
+        size = Size(globeR * 1.78f, globeR * 1.78f),
+        style = Stroke(width = (globeR * 0.022f).coerceAtLeast(1.5f), cap = StrokeCap.Round)
+    )
 
     // C. Smooth Bezier S-Tube Stacking + DstIn Glass Mask (identical to docs/keno-studio.js!)
     val polyline = buildArcPolyline(w, h)
@@ -1083,12 +1251,35 @@ private fun DrawScope.drawStudioScene(
     )
     drawContext.canvas.nativeCanvas.restoreToCount(wideCheckpoint)
 
-    // Subtle glass-wall specular sheen over active tube
-    if (wideBallPositions.isNotEmpty() || flyingPos != null) {
-        drawPath(
-            path = wideTubePath,
-            color = Color(0xFFEBF4FF).copy(alpha = 0.11f),
-            style = Stroke(width = tubeMaskWidth * 0.92f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    // Warm brushed-gold S-tube trim rails & frosted glass sheen (matching uploaded videos)
+    drawPath(
+        path = wideTubePath,
+        color = Color(0xFF20160E).copy(alpha = 0.28f),
+        style = Stroke(width = tubeMaskWidth * 1.18f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    )
+    drawPath(
+        path = wideTubePath,
+        color = Color(0xFFE0BC6C).copy(alpha = 0.36f),
+        style = Stroke(width = tubeMaskWidth * 1.07f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    )
+    drawPath(
+        path = wideTubePath,
+        color = Color(0xFFF4F8FF).copy(alpha = if (wideBallPositions.isNotEmpty() || flyingPos != null) 0.20f else 0.14f),
+        style = Stroke(width = tubeMaskWidth * 0.92f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    )
+
+    // Exit 1.13x broadcast zoom before drawing screen-space top veil & PiP inset
+    nativeCanvas.restore()
+
+    if (includeTopFade) {
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(Color(0xFF0A0D13).copy(alpha = 0.42f), Color.Transparent),
+                startY = 0f,
+                endY = h * 0.18f
+            ),
+            topLeft = Offset.Zero,
+            size = Size(w, h * 0.18f)
         )
     }
 
@@ -1121,7 +1312,8 @@ private fun DrawScope.drawStudioScene(
                 srcOffset = IntOffset(srcX, srcY),
                 srcSize = IntSize(srcW, srcH),
                 dstOffset = IntOffset(pipLeft.roundToInt(), pipTop.roundToInt()),
-                dstSize = IntSize(pipWidth.roundToInt(), pipHeight.roundToInt())
+                dstSize = IntSize(pipWidth.roundToInt(), pipHeight.roundToInt()),
+                filterQuality = imgQuality
             )
 
             val scaleX = pipWidth / ((cropRightN - cropLeftN) * w)
@@ -1196,13 +1388,21 @@ private fun DrawScope.drawStudioScene(
             )
             drawContext.canvas.nativeCanvas.restoreToCount(pipCheckpoint)
 
-            if (wideBallPositions.isNotEmpty() || flyingPos != null) {
-                drawPath(
-                    path = pipTubePath,
-                    color = Color(0xFFEBF4FF).copy(alpha = 0.11f),
-                    style = Stroke(width = tubeMaskWidth * avgScale * 0.92f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                )
-            }
+            drawPath(
+                path = pipTubePath,
+                color = Color(0xFF20160E).copy(alpha = 0.28f),
+                style = Stroke(width = tubeMaskWidth * avgScale * 1.18f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+            drawPath(
+                path = pipTubePath,
+                color = Color(0xFFE0BC6C).copy(alpha = 0.36f),
+                style = Stroke(width = tubeMaskWidth * avgScale * 1.07f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+            drawPath(
+                path = pipTubePath,
+                color = Color(0xFFF4F8FF).copy(alpha = if (wideBallPositions.isNotEmpty() || flyingPos != null) 0.20f else 0.14f),
+                style = Stroke(width = tubeMaskWidth * avgScale * 0.92f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
 
             // Spotlight badge & running TOTAL strictly use settledBalls (tube-first, matching bottom tray!)
             val spotBall = settledBalls.lastOrNull()
@@ -1239,11 +1439,15 @@ private fun DrawScope.drawStudioScene(
         }
 
         drawRoundRect(
-            color = StudioBrassGold,
+            brush = Brush.linearGradient(
+                colors = listOf(Color(0xFF8D6622), Color(0xFFF0D28B), Color(0xFFC99C42), Color(0xFFF3DBA0)),
+                start = Offset(pipLeft, pipTop),
+                end = Offset(pipLeft + pipWidth, pipTop + pipHeight)
+            ),
             topLeft = Offset(pipLeft, pipTop),
             size = Size(pipWidth, pipHeight),
             cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
-            style = Stroke(width = 2.dp.toPx())
+            style = Stroke(width = 2.2.dp.toPx())
         )
     }
 }
@@ -1291,7 +1495,7 @@ private fun DrawScope.drawRealisticMultiFaceKenoBall(
     glassDepthAlpha: Float = 1.0f,
     cache: StudioCanvasCache
 ) {
-    val pal = paletteForKenoNumber(number)
+    val pal = if (isSpotlight) RUBY_SPOTLIGHT_PALETTE else paletteForKenoNumber(number)
 
     val sphereClip = cache.sphereClipPath.apply {
         reset()

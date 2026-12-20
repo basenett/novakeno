@@ -18,7 +18,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700;800&family=Noto+Sans+Arabic:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
   <link rel="preload" as="image" href="./assets/novakeno-logo.jpg" />
   <link rel="preload" as="image" href="./assets/studio_bg.jpg" />
-  <link rel="stylesheet" href="./styles.css" />
+  <link rel="preload" as="audio" href="./assets/keno_music.mp3?v=5" />
+  <link rel="stylesheet" href="./styles.css?v=5" />
 </head>
 <body class="auth-active">
   <div id="app-root">
@@ -213,6 +214,23 @@
                   <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
                 </svg>
               </button>
+              <div class="studio-quality-wrap">
+                <button id="btn-toggle-quality" class="studio-dock-btn" type="button" title="Video Quality" aria-label="Video Quality" aria-haspopup="menu" aria-expanded="false">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="3"></circle>
+                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                  </svg>
+                  <span id="studio-quality-badge" class="studio-quality-badge">AUTO</span>
+                </button>
+                <div id="studio-quality-menu" class="studio-quality-menu hidden" role="menu" aria-label="Studio Quality">
+                  <button type="button" class="studio-quality-option" data-quality="off" role="menuitem">Off</button>
+                  <button type="button" class="studio-quality-option active" data-quality="auto" role="menuitem">Auto</button>
+                  <button type="button" class="studio-quality-option" data-quality="4k" role="menuitem">4K HD</button>
+                  <button type="button" class="studio-quality-option" data-quality="720p" role="menuitem">720p</button>
+                  <button type="button" class="studio-quality-option" data-quality="480p" role="menuitem">480p</button>
+                  <button type="button" class="studio-quality-option" data-quality="360p" role="menuitem">360p</button>
+                </div>
+              </div>
               <button id="btn-toggle-fullscreen" class="studio-dock-btn" type="button" title="Fullscreen Live Game" aria-label="Fullscreen Live Game" aria-pressed="false">
                 <svg class="icon-fs-enter" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <polyline points="15 3 21 3 21 9"></polyline>
@@ -1328,6 +1346,6 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js"></script>
+  <script type="module" src="./app.js?v=5"></script>
 </body>
 </html>

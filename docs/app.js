@@ -34,8 +34,8 @@ import {
   getGenerativeModel,
   GoogleAIBackend
 } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-ai.js';
-import { KenoStudioRenderer } from './keno-studio.js';
-import { KenoAudioEngine } from './audio.js';
+import { KenoStudioRenderer } from './keno-studio.js?v=5';
+import { KenoAudioEngine } from './audio.js?v=5';
 
 // Shared Firebase Project & Named Firestore Database (synced 1:1 with NovaKeno Android!)
 const FIREBASE_CONFIG = {
@@ -6105,6 +6105,56 @@ document.getElementById('btn-toggle-active-sets')?.addEventListener('click', () 
   state.activeSetsExpanded = !state.activeSetsExpanded;
   renderStudioAndActiveSets();
 });
+
+const STUDIO_QUALITY_KEY = 'novakeno_studio_quality';
+function updateStudioQualityUi(mode, resolved) {
+  const badge = document.getElementById('studio-quality-badge');
+  if (badge) {
+    badge.textContent = mode === 'auto'
+      ? String(resolved || 'auto').toUpperCase()
+      : (mode === 'off' ? 'OFF' : String(mode).toUpperCase());
+  }
+  document.querySelectorAll('.studio-quality-option').forEach((opt) => {
+    opt.classList.toggle('active', opt.dataset.quality === mode);
+  });
+}
+function applyStudioQuality(mode) {
+  if (!studioRenderer) return;
+  const info = studioRenderer.setQuality(mode);
+  try { localStorage.setItem(STUDIO_QUALITY_KEY, info.mode); } catch (_) {}
+  updateStudioQualityUi(info.mode, info.resolved);
+}
+const qualityBtn = document.getElementById('btn-toggle-quality');
+const qualityMenu = document.getElementById('studio-quality-menu');
+qualityBtn?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const willOpen = qualityMenu?.classList.contains('hidden');
+  qualityMenu?.classList.toggle('hidden', !willOpen);
+  qualityBtn.setAttribute('aria-expanded', String(Boolean(willOpen)));
+  if (studioRenderer) {
+    const info = studioRenderer.getQualityInfo();
+    updateStudioQualityUi(info.mode, info.resolved);
+  }
+});
+document.querySelectorAll('.studio-quality-option').forEach((opt) => {
+  opt.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const q = opt.dataset.quality || 'auto';
+    applyStudioQuality(q);
+    qualityMenu?.classList.add('hidden');
+    qualityBtn?.setAttribute('aria-expanded', 'false');
+  });
+});
+document.addEventListener('click', () => {
+  qualityMenu?.classList.add('hidden');
+  qualityBtn?.setAttribute('aria-expanded', 'false');
+});
+try {
+  const savedQuality = localStorage.getItem(STUDIO_QUALITY_KEY) || 'auto';
+  window.setTimeout(() => {
+    if (studioRenderer) applyStudioQuality(savedQuality);
+  }, 150);
+} catch (_) {}
 
 document.getElementById('btn-toggle-zoom')?.addEventListener('click', () => {
   state.zoomCam = !state.zoomCam;

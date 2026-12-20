@@ -4,9 +4,11 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.media.MediaPlayer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
+import com.example.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -22,19 +24,23 @@ import kotlin.math.tanh
 import kotlin.random.Random
 
 /**
- * 100% original copyright-free upbeat 108 BPM game-show lounge music + continuous crystal drum air-blower
- * + pre-cached zero-lag realistic acrylic ball SFX + natural English female voice announcer (numbers 1..80).
- *
- * All PCM buffers are pre-synthesized once on a background thread so low-end phones never stutter during live draws.
+ * NovaKeno Studio Audio Engine (Android):
+ * - Real hardware-decoded looping 116 BPM copyright-free luxury deep-house lounge MP3 (R.raw.keno_music)
+ * - Continuous crystal drum / air-blower & tumbling acrylic balls AudioTrack during active draws
+ * - Pre-cached zero-lag realistic acrylic ball SFX
+ * - English-only natural female TextToSpeech announcer (numbers 1..80) with smooth automatic sidechain ducking
  */
 class KenoAudioEngine {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private var musicTrack: AudioTrack? = null
+    private var musicPlayer: MediaPlayer? = null
     private var drumTrack: AudioTrack? = null
     private var initJob: Job? = null
     private var duckFallbackJob: Job? = null
 
     private var tts: TextToSpeech? = null
+
+    @Volatile
+    private var appContextRef: Context? = null
 
     @Volatile
     private var ttsReady: Boolean = false
@@ -57,7 +63,6 @@ class KenoAudioEngine {
     @Volatile
     private var lastAnnouncedKey: String? = null
 
-    // Pre-cached SFX PCM buffers (computed once -> zero per-ball CPU spike!)
     @Volatile
     private var launchPcm: ShortArray? = null
 
@@ -71,31 +76,60 @@ class KenoAudioEngine {
     private var revealPcmScale: Array<ShortArray>? = null
 
     fun initAnnouncer(context: Context) {
-        if (isReleased || tts != null) return
+        if (isReleased) return
         val appContext = context.applicationContext
-        runCatching {
-            tts = TextToSpeech(appContext) { status ->
-                if (isReleased) return@TextToSpeech
-                if (status == TextToSpeech.SUCCESS) {
-                    configureBestFemaleEnglishVoice(tts)
-                    tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                        override fun onStart(utteranceId: String?) {
-                            duckForSpeech(true)
-                        }
+        appContextRef = appContext
 
-                        override fun onDone(utteranceId: String?) {
-                            duckForSpeech(false)
-                        }
-
-                        @Deprecated("Deprecated in Java")
-                        override fun onError(utteranceId: String?) {
-                            duckForSpeech(false)
-                        }
-                    })
-                    ttsReady = true
+        // Initialize real looping MP3 music player immediately
+        if (musicPlayer == null) {
+            runCatching {
+                val player = MediaPlayer.create(appContext, R.raw.keno_music)
+                if (player != null) {
+                    player.setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build()
+                    )
+                    player.isLooping = true
+                    player.setVolume(BASE_MUSIC_VOLUME, BASE_MUSIC_VOLUME)
+                    musicPlayer = player
+                    if (isActive && !isMuted && !isReleased) {
+                        player.start()
+                    }
                 }
             }
         }
+
+        // Initialize English-only natural female TTS announcer
+        if (tts == null) {
+            runCatching {
+                tts = TextToSpeech(appContext) { status ->
+                    if (isReleased) return@TextToSpeech
+                    if (status == TextToSpeech.SUCCESS) {
+                        configureBestFemaleEnglishVoice(tts)
+                        tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                            override fun onStart(utteranceId: String?) {
+                                duckForSpeech(true)
+                            }
+
+                            override fun onDone(utteranceId: String?) {
+                                duckForSpeech(false)
+                            }
+
+                            @Deprecated("Deprecated in Java")
+                            override fun onError(utteranceId: String?) {
+                                duckForSpeech(false)
+                            }
+                        })
+                        ttsReady = true
+                    }
+                }
+            }
+        }
+
+        // Kick off drum & SFX PCM pre-caching if already active
+        syncPlayback()
     }
 
     private fun configureBestFemaleEnglishVoice(engine: TextToSpeech?) {
@@ -124,13 +158,12 @@ class KenoAudioEngine {
                 else if (loc.country.equals("GB", ignoreCase = true)) score += 26
                 else score += 12
 
-                // Prefer high-quality OFFLINE voices so weak internet never delays number announcements
                 if (!voice.isNetworkConnectionRequired) score += 28
                 score += (voice.quality / 25)
 
                 if (name.contains("neural") || name.contains("natural") || name.contains("enhanced")) score += 24
-                if (femaleTokens.any { name.contains(it) }) score += 36
-                if (maleTokens.any { name.contains(it) }) score -= 50
+                if (femaleTokens.any { name.contains(it) }) score += 38
+                if (maleTokens.any { name.contains(it) }) score -= 55
 
                 if (score > bestScore) {
                     bestScore = score
@@ -143,8 +176,8 @@ class KenoAudioEngine {
             } else {
                 engine.language = Locale.US
             }
-            engine.setPitch(1.06f)
-            engine.setSpeechRate(0.94f)
+            engine.setPitch(1.03f)
+            engine.setSpeechRate(0.96f)
         }
     }
 
@@ -187,9 +220,9 @@ class KenoAudioEngine {
     }
 
     private fun applyVolumes() {
-        val mVol = if (isSpeechDucking) DUCK_MUSIC_VOLUME else BASE_MUSIC_VOLUME
+        val mVol = if (isMuted || !isActive) 0f else if (isSpeechDucking) DUCK_MUSIC_VOLUME else BASE_MUSIC_VOLUME
         val dVol = if (isSpeechDucking) DUCK_DRUM_VOLUME else BASE_DRUM_VOLUME
-        runCatching { musicTrack?.setVolume(mVol) }
+        runCatching { musicPlayer?.setVolume(mVol, mVol) }
         runCatching { drumTrack?.setVolume(dVol) }
     }
 
@@ -198,10 +231,6 @@ class KenoAudioEngine {
         runCatching { tts?.stop() }
     }
 
-    /**
-     * Announces each drawn ball number (1..80) in a clear, pleasant English female voice.
-     * Automatically ducks music and crystal drum roar while speaking.
-     */
     fun announceBallNumber(number: Int, roundKey: String = "") {
         if (isReleased || !isActive || isMuted || !ttsReady) return
         if (number !in 1..80) return
@@ -241,31 +270,34 @@ class KenoAudioEngine {
     private fun syncPlayback() {
         if (isReleased) return
         val shouldPlay = isActive && !isMuted
+
+        // 1. Hardware-decoded luxury deep-house MP3 loop
+        runCatching {
+            musicPlayer?.let { player ->
+                if (shouldPlay) {
+                    applyVolumes()
+                    if (!player.isPlaying) {
+                        player.start()
+                    }
+                } else {
+                    if (player.isPlaying) {
+                        player.pause()
+                    }
+                }
+            }
+        }
+
+        // 2. Crystal drum loop + pre-cached SFX
         if (!shouldPlay) {
             runCatching {
-                musicTrack?.let { if (it.playState == AudioTrack.PLAYSTATE_PLAYING) it.pause() }
                 drumTrack?.let { if (it.playState == AudioTrack.PLAYSTATE_PLAYING) it.pause() }
             }
             return
         }
 
-        val existingMusic = musicTrack
-        if (existingMusic != null) {
-            runCatching {
-                if (existingMusic.state == AudioTrack.STATE_INITIALIZED &&
-                    existingMusic.playState != AudioTrack.PLAYSTATE_PLAYING
-                ) {
-                    applyVolumes()
-                    existingMusic.play()
-                }
-            }
-            syncDrumPlayback()
-            return
-        }
-
-        if (initJob?.isActive == true) return
+        syncDrumPlayback()
+        if (drumTrack != null || initJob?.isActive == true) return
         initJob = scope.launch {
-            // Pre-cache all lightweight SFX buffers first so ball sounds respond instantaneously
             launchPcm = synthesizeBallLaunchPcm()
             clackPcm = synthesizeBallClackPcm()
             revealPcmScale = Array(6) { idx -> synthesizeBallRevealPcm(idx + 1) }
@@ -276,16 +308,6 @@ class KenoAudioEngine {
             if (isReleased) return@launch
             drumTrack = createLoopingTrack(drumPcm, BASE_DRUM_VOLUME)
             syncDrumPlayback()
-
-            val musicPcm = synthesizeUpbeatLoungeLoopPcm()
-            if (isReleased) return@launch
-            musicTrack = createLoopingTrack(musicPcm, BASE_MUSIC_VOLUME)
-            if (isActive && !isMuted && !isReleased) {
-                runCatching {
-                    applyVolumes()
-                    musicTrack?.play()
-                }
-            }
         }
     }
 
@@ -318,18 +340,12 @@ class KenoAudioEngine {
         }.getOrNull()
     }
 
-    /**
-     * 1) Pneumatic suction WHOOSH + hollow pop as ball lifts out of the crystal drum into the riser tube.
-     */
     fun playBallLaunch() {
         if (isReleased || !isActive || isMuted) return
         val pcm = launchPcm ?: return
         scope.launch { playOneShotPcm(pcm, 270L) }
     }
 
-    /**
-     * 2) Crisp acrylic tube drop bounce + bright ascending reveal chime as ball enters the S-tube curve.
-     */
     fun playBallReveal(ballOrder: Int) {
         if (isReleased || !isActive || isMuted) return
         val scale = revealPcmScale ?: return
@@ -337,9 +353,6 @@ class KenoAudioEngine {
         scope.launch { playOneShotPcm(pcm, 310L) }
     }
 
-    /**
-     * 3) Realistic acrylic ball-on-ball clack as ball lands/settles into the bottom rail stack.
-     */
     fun playBallClack() {
         if (isReleased || !isActive || isMuted) return
         val pcm = clackPcm ?: return
@@ -392,15 +405,16 @@ class KenoAudioEngine {
         }
         tts = null
         runCatching {
-            musicTrack?.stop()
-            musicTrack?.release()
+            musicPlayer?.stop()
+            musicPlayer?.release()
         }
-        musicTrack = null
+        musicPlayer = null
         runCatching {
             drumTrack?.stop()
             drumTrack?.release()
         }
         drumTrack = null
+        appContextRef = null
         scope.cancel()
     }
 
@@ -441,7 +455,7 @@ class KenoAudioEngine {
             val dingT = (t - 0.02).coerceAtLeast(0.0)
             val ding = if (t >= 0.02) {
                 val env = exp(-dingT * 10.8) * (1.0 - exp(-dingT * 190.0))
-                (sin(2.0 * PI * dingFreq * dingT) + 0.30 * sin(4.0 * PI * dingFreq * dingT)) * env * 0.48
+                (sin(2.0 * PI * dingFreq * dingT) + 0.30 * sin(4.0 * PI * dingFreq * dingT)) * env * 0.44
             } else 0.0
 
             val sample = tanh((click1 + click2 + ding) * 1.22) * 0.96
@@ -491,26 +505,16 @@ class KenoAudioEngine {
         return (sin(2.0 * PI * pitchDrop * dt) + 0.45 * sin(2.0 * PI * (freq * 0.42) * dt)) * env
     }
 
-    /**
-     * Seamless 2.8s crystal globe air-blower hum + swirling air rush + randomized tumbling acrylic ball ticks.
-     */
     private fun synthesizeCrystalDrumLoopPcm(): ShortArray {
         val durationSec = 2.8
         val totalSamples = (SAMPLE_RATE * durationSec).toInt()
         val pcm = ShortArray(totalSamples)
         val rng = Random(8080)
 
-        // Pre-plan tumbling ball click events inside the crystal globe loop
-        val clickTimes = mutableListOf<Triple<Double, Double, Double>>() // time, freq, amp
+        val clickTimes = mutableListOf<Triple<Double, Double, Double>>()
         var ct = 0.04
         while (ct < durationSec - 0.08) {
-            clickTimes.add(
-                Triple(
-                    ct,
-                    980.0 + rng.nextDouble() * 680.0,
-                    0.18 + rng.nextDouble() * 0.22
-                )
-            )
+            clickTimes.add(Triple(ct, 980.0 + rng.nextDouble() * 680.0, 0.18 + rng.nextDouble() * 0.22))
             ct += 0.065 + rng.nextDouble() * 0.115
         }
 
@@ -528,12 +532,10 @@ class KenoAudioEngine {
             b2 = 0.935 * b2 + white * 0.056
             val pink = b0 + b1 + b2 + white * 0.10
 
-            // Breathing air current inside spinning glass globe
             val lfo = 0.65 + 0.35 * sin(2.0 * PI * (1.0 / durationSec) * 3.0 * t)
             rushLp += (0.09 + 0.06 * lfo) * (pink - rushLp)
             val blower = rushLp * 0.58 * lfo + b0 * 0.42
 
-            // Tumbling acrylic ball knocks against the glass drum
             while (startIdx < clickTimes.size && t - clickTimes[startIdx].first > 0.065) {
                 startIdx++
             }
@@ -557,120 +559,11 @@ class KenoAudioEngine {
         return pcm
     }
 
-    private fun synthesizeUpbeatLoungeLoopPcm(): ShortArray {
-        // 8-bar upbeat 108 BPM modern game-show lounge groove (exact seamless loop)
-        val eighthSec = 60.0 / 108.0 / 2.0
-        val barSec = eighthSec * 8.0
-        val totalBars = 8
-        val totalDuration = barSec * totalBars
-        val totalSamples = (SAMPLE_RATE * totalDuration).toInt()
-
-        data class GrooveBar(
-            val bass: Double,
-            val fifth: Double,
-            val chord: DoubleArray,
-            val melody: DoubleArray
-        )
-
-        val bars = arrayOf(
-            GrooveBar(174.61, 130.81, doubleArrayOf(349.23, 440.00, 523.25, 659.25), doubleArrayOf(698.46, 0.0, 880.00, 783.99, 659.25, 0.0, 523.25, 659.25)), // Fmaj9
-            GrooveBar(164.81, 123.47, doubleArrayOf(329.63, 392.00, 493.88, 587.33), doubleArrayOf(783.99, 0.0, 659.25, 587.33, 493.88, 0.0, 587.33, 659.25)), // Em7
-            GrooveBar(146.83, 110.00, doubleArrayOf(293.66, 349.23, 440.00, 523.25), doubleArrayOf(659.25, 0.0, 587.33, 523.25, 440.00, 0.0, 523.25, 587.33)), // Dm9
-            GrooveBar(130.81, 98.00,  doubleArrayOf(261.63, 329.63, 392.00, 493.88), doubleArrayOf(783.99, 0.0, 659.25, 523.25, 587.33, 0.0, 659.25, 783.99)), // Cmaj9
-            GrooveBar(116.54, 174.61, doubleArrayOf(233.08, 293.66, 349.23, 440.00), doubleArrayOf(698.46, 0.0, 659.25, 587.33, 523.25, 0.0, 440.00, 523.25)), // Bbmaj7
-            GrooveBar(110.00, 164.81, doubleArrayOf(261.63, 329.63, 392.00, 493.88), doubleArrayOf(659.25, 0.0, 783.99, 659.25, 523.25, 0.0, 493.88, 523.25)), // Am7
-            GrooveBar(98.00,  146.83, doubleArrayOf(293.66, 349.23, 440.00, 466.16), doubleArrayOf(587.33, 0.0, 698.46, 659.25, 587.33, 0.0, 523.25, 587.33)), // Gm9
-            GrooveBar(130.81, 196.00, doubleArrayOf(261.63, 329.63, 440.00, 466.16), doubleArrayOf(659.25, 783.99, 880.00, 0.0, 783.99, 659.25, 587.33, 523.25))  // C13
-        )
-
-        val rng = Random(4242)
-        val pcm = ShortArray(totalSamples)
-        for (i in 0 until totalSamples) {
-            val t = i.toDouble() / SAMPLE_RATE
-            val barIdx = (t / barSec).toInt().coerceIn(0, totalBars - 1)
-            val barT = t - barIdx * barSec
-            val eighthIdx = (barT / eighthSec).toInt().coerceIn(0, 7)
-            val eighthT = barT - eighthIdx * eighthSec
-            val bar = bars[barIdx]
-
-            // 0. Lush Warm Lounge Pad
-            val padEnv = (barT / 0.14).coerceAtMost(1.0) * (1.0 - ((barT - (barSec - 0.14)) / 0.14).coerceIn(0.0, 1.0))
-            var padMix = 0.0
-            for (ci in 0..2) {
-                padMix += sin(PI * bar.chord[ci] * barT)
-            }
-            padMix *= padEnv * 0.042
-
-            // 1. Bright Electric-Piano Rhodes chords
-            val chordLocalT = if (eighthIdx < 3) barT else barT - 3.0 * eighthSec
-            val chordAttack = (chordLocalT / 0.018).coerceAtMost(1.0)
-            val chordDecay = if (eighthIdx < 3) exp(-chordLocalT * 1.55) else exp(-chordLocalT * 1.2)
-            val chordLvl = if (eighthIdx < 3) 0.105 else 0.082
-            var epMix = 0.0
-            for (f in bar.chord) {
-                epMix += sin(2.0 * PI * f * barT) + 0.25 * sin(4.0 * PI * f * barT)
-            }
-            epMix *= chordAttack * chordDecay * chordLvl
-
-            // 2. Bouncy funky bassline
-            val bassFreq = when (eighthIdx) {
-                0, 1 -> bar.bass
-                3 -> bar.fifth
-                4, 5 -> bar.bass
-                6 -> bar.bass * 2.0
-                else -> 0.0
-            }
-            val bassMix = if (bassFreq > 0.0) {
-                val bLocal = when (eighthIdx) {
-                    0, 1 -> barT
-                    3 -> eighthT
-                    4, 5 -> barT - 4.0 * eighthSec
-                    else -> eighthT
-                }
-                val bEnv = (bLocal / 0.010).coerceAtMost(1.0) * exp(-bLocal * 4.0)
-                (sin(2.0 * PI * bassFreq * bLocal) + 0.28 * sin(4.0 * PI * bassFreq * bLocal)) * bEnv * 0.31
-            } else 0.0
-
-            // 3. Sparkling celesta/bell melody hook
-            val melFreq = bar.melody[eighthIdx]
-            val melMix = if (melFreq > 0.0) {
-                val mEnv = (eighthT / 0.007).coerceAtMost(1.0) * exp(-eighthT * 6.4)
-                (sin(2.0 * PI * melFreq * eighthT) + 0.26 * sin(4.0 * PI * melFreq * eighthT)) * mEnv * 0.25
-            } else 0.0
-
-            // 4. Punchy kick on beats 1 & 3
-            val kickMix = if (eighthIdx == 0 || eighthIdx == 4) {
-                val kFreq = 50.0 + 82.0 * exp(-eighthT * 28.0)
-                val kEnv = exp(-eighthT * 17.0)
-                sin(2.0 * PI * kFreq * eighthT) * kEnv * 0.34
-            } else 0.0
-
-            // 5. Snappy rimshot on 2 & 4 + crisp shaker groove
-            val rimMix = if (eighthIdx == 2 || eighthIdx == 6) {
-                val rEnv = exp(-eighthT * 68.0)
-                (rng.nextDouble() * 2.0 - 1.0) * rEnv * 0.075 + sin(2.0 * PI * 1920.0 * eighthT) * rEnv * 0.04
-            } else 0.0
-            val shakerEnv = exp(-eighthT * 52.0)
-            val shakerLvl = if (eighthIdx % 2 == 0) 0.042 else 0.022
-            val shakerMix = (rng.nextDouble() * 2.0 - 1.0) * shakerEnv * shakerLvl
-
-            val edgeFade = when {
-                t < 0.035 -> t / 0.035
-                t > totalDuration - 0.035 -> (totalDuration - t) / 0.035
-                else -> 1.0
-            }.coerceIn(0.0, 1.0)
-
-            val combined = tanh((padMix + epMix + bassMix + melMix + kickMix + rimMix + shakerMix) * 1.55) * 0.94 * edgeFade
-            pcm[i] = (combined * Short.MAX_VALUE).toInt().toShort()
-        }
-        return pcm
-    }
-
     companion object {
         private const val SAMPLE_RATE = 22050
-        private const val BASE_MUSIC_VOLUME = 1.0f
-        private const val DUCK_MUSIC_VOLUME = 0.36f
+        private const val BASE_MUSIC_VOLUME = 0.94f
+        private const val DUCK_MUSIC_VOLUME = 0.30f
         private const val BASE_DRUM_VOLUME = 0.88f
-        private const val DUCK_DRUM_VOLUME = 0.30f
+        private const val DUCK_DRUM_VOLUME = 0.28f
     }
 }

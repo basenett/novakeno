@@ -1,25 +1,15 @@
 /**
- * NovaKeno Original Copyright-Free Broadcast Keno Audio & English Female Voice Announcer (Web Audio API + SpeechSynthesis)
- * - 100% original copyright-free 108 BPM game-show lounge soundtrack (zero external MP3 downloads, instant on weak internet)
- * - Loud, warm broadcast mix with gentle master compressor + stereo-style shimmer echo
- * - Continuous crystal drum / air-blower & tumbling acrylic balls sound during active draws
- * - Automatic sidechain ducking when the English female announcer calls out each ball number (1..80)
+ * NovaKeno Studio Broadcast Audio Engine (GitHub Pages + iOS Safari + Android Chrome)
+ * - Plays 100% original copyright-free 116 BPM luxury deep-house lounge MP3 via real <audio loop playsinline>
+ *   so music ALWAYS works loudly on GitHub Pages and iPhone Safari (even with the physical Silent switch ON via audioSession='playback')
+ * - Multi-event gesture unlock (touchstart, touchend, pointerdown, click, keydown) eliminates silent autoplay blocks
+ * - Continuous crystal drum / air-blower & tumbling acrylic balls roar (Web Audio) during active draws
  * - Synced realistic pneumatic launch, glass-tube drop bounce, and acrylic ball-on-ball clack SFX
+ * - English-only natural female voice announcer (numbers 1..80) with smooth automatic sidechain ducking
  */
 
 const MUTE_STORAGE_KEY = 'novakeno_muted';
-
-// Warm uplifting 8-bar modern game-show lounge progression (108 BPM)
-const CHORD_PROGRESSION = [
-  { bass: 174.61, fifth: 130.81, chord: [349.23, 440.00, 523.25, 659.25], melody: [698.46, 0, 880.00, 783.99, 659.25, 0, 523.25, 659.25] }, // Fmaj9
-  { bass: 164.81, fifth: 123.47, chord: [329.63, 392.00, 493.88, 587.33], melody: [783.99, 0, 659.25, 587.33, 493.88, 0, 587.33, 659.25] }, // Em7
-  { bass: 146.83, fifth: 110.00, chord: [293.66, 349.23, 440.00, 523.25], melody: [659.25, 0, 587.33, 523.25, 440.00, 0, 523.25, 587.33] }, // Dm9
-  { bass: 130.81, fifth: 98.00,  chord: [261.63, 329.63, 392.00, 493.88], melody: [783.99, 0, 659.25, 523.25, 587.33, 0, 659.25, 783.99] }, // Cmaj9
-  { bass: 116.54, fifth: 174.61, chord: [233.08, 293.66, 349.23, 440.00], melody: [698.46, 0, 659.25, 587.33, 523.25, 0, 440.00, 523.25] }, // Bbmaj7
-  { bass: 110.00, fifth: 164.81, chord: [261.63, 329.63, 392.00, 493.88], melody: [659.25, 0, 783.99, 659.25, 523.25, 0, 493.88, 523.25] }, // Am7
-  { bass: 98.00,  fifth: 146.83, chord: [293.66, 349.23, 440.00, 466.16], melody: [587.33, 0, 698.46, 659.25, 587.33, 0, 523.25, 587.33] }, // Gm9
-  { bass: 130.81, fifth: 196.00, chord: [261.63, 329.63, 440.00, 466.16], melody: [659.25, 783.99, 880.00, 0, 783.99, 659.25, 587.33, 523.25] }  // C13
-];
+const MUSIC_MP3_SRC = './assets/keno_music.mp3?v=5';
 
 const FEMALE_VOICE_HINTS = [
   'ava', 'zoe', 'samantha', 'karen', 'moira', 'tessa', 'allison', 'nicky', 'victoria',
@@ -39,14 +29,20 @@ export class KenoAudioEngine {
     this.ctx = null;
     this.masterGain = null;
     this.compressor = null;
-    this.musicGain = null;
     this.drumGain = null;
     this.sfxGain = null;
-    this.echoSend = null;
     this.noiseBuffer = null;
     this.drumNoiseBuffer = null;
     this.drumNodes = null;
     this.drumTumbleTimer = null;
+
+    // Real HTML5 <audio> element for bulletproof iPhone Safari / GitHub Pages music playback
+    this.musicEl = null;
+    this.musicDuckTimer = null;
+    this.baseMusicVol = 0.92;
+    this.duckMusicVol = 0.28;
+    this.targetMusicVol = this.baseMusicVol;
+    this.musicFadeTimer = null;
 
     this.arenaActive = false;
     this.isDrawingActive = false;
@@ -54,13 +50,8 @@ export class KenoAudioEngine {
     this.duckFallbackTimer = null;
     this.unlocked = false;
     this.ttsUnlocked = false;
-    this.stepIndex = 0;
-    this.nextStepTime = 0;
-    this.schedulerId = null;
 
-    this.baseMusicGain = 0.48;
-    this.duckMusicGain = 0.17;
-    this.baseDrumGain = 0.56;
+    this.baseDrumGain = 0.54;
     this.duckDrumGain = 0.22;
 
     this.selectedVoice = null;
@@ -74,11 +65,15 @@ export class KenoAudioEngine {
       }
     })();
 
+    // Configure iOS 17+ audio session so sound plays even if iPhone Silent/Ring switch is ON
+    this.enablePlaybackAudioSession();
+
     const unlockHandler = () => {
       this.unlock();
     };
-    window.addEventListener('pointerdown', unlockHandler, { passive: true });
-    window.addEventListener('keydown', unlockHandler, { passive: true });
+    ['touchstart', 'touchend', 'pointerdown', 'click', 'keydown'].forEach((evtName) => {
+      window.addEventListener(evtName, unlockHandler, { passive: true, capture: true });
+    });
     document.addEventListener('visibilitychange', () => this.syncPlayback());
 
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -90,6 +85,42 @@ export class KenoAudioEngine {
         window.speechSynthesis.addEventListener?.('voiceschanged', refreshVoices);
       } catch (_) {}
     }
+
+    // Pre-mount audio element once DOM is ready for fast caching even on weak internet
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', () => this.ensureMusicElement(), { once: true });
+    } else {
+      this.ensureMusicElement();
+    }
+  }
+
+  enablePlaybackAudioSession() {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.audioSession) {
+        navigator.audioSession.type = 'playback';
+      }
+    } catch (_) {}
+  }
+
+  ensureMusicElement() {
+    if (this.musicEl) return this.musicEl;
+    if (typeof document === 'undefined') return null;
+
+    let el = document.getElementById('novakeno-bg-music');
+    if (!el) {
+      el = document.createElement('audio');
+      el.id = 'novakeno-bg-music';
+      el.src = MUSIC_MP3_SRC;
+      el.loop = true;
+      el.preload = 'auto';
+      el.setAttribute('playsinline', '');
+      el.setAttribute('webkit-playsinline', '');
+      el.style.display = 'none';
+      (document.body || document.documentElement).appendChild(el);
+    }
+    el.volume = this.isMuted ? 0 : this.baseMusicVol;
+    this.musicEl = el;
+    return el;
   }
 
   pickBestFemaleEnglishVoice() {
@@ -102,37 +133,33 @@ export class KenoAudioEngine {
 
     for (const voice of voices) {
       const lang = String(voice.lang || '').toLowerCase();
+      // Strictly English only (avoids robotic Kurdish/Arabic device voices)
       if (!lang.startsWith('en')) continue;
 
       const name = String(voice.name || '').toLowerCase();
       let score = 0;
 
-      // Locale preference
       if (lang === 'en-us') score += 28;
       else if (lang === 'en-gb') score += 24;
       else if (lang === 'en-au' || lang === 'en-ie') score += 16;
       else score += 10;
 
-      // Quality & naturalness hints
-      if (name.includes('natural')) score += 42;
-      if (name.includes('neural')) score += 38;
-      if (name.includes('enhanced') || name.includes('premium')) score += 32;
-      if (name.includes('google uk english female')) score += 36;
+      if (name.includes('natural')) score += 45;
+      if (name.includes('neural')) score += 40;
+      if (name.includes('enhanced') || name.includes('premium')) score += 36;
+      if (name.includes('google uk english female')) score += 38;
       if (name.includes('google us english')) score += 26;
-
-      // Prefer local voices on equal quality for 0ms latency on weak internet
       if (voice.localService) score += 8;
 
-      // Female vs male heuristics
       for (const hint of FEMALE_VOICE_HINTS) {
         if (name.includes(hint)) {
-          score += 34;
+          score += 36;
           break;
         }
       }
       for (const hint of MALE_VOICE_HINTS) {
         if (name.includes(hint)) {
-          score -= 55;
+          score -= 60;
           break;
         }
       }
@@ -153,57 +180,33 @@ export class KenoAudioEngine {
 
     this.ctx = new AudioCtx();
 
-    // Broadcast-style loudness compressor + subtle makeup gain
+    // Broadcast-style loudness compressor + makeup gain for drum roar & crisp acrylic ball SFX
     this.compressor = this.ctx.createDynamicsCompressor();
     this.compressor.threshold.value = -12;
     this.compressor.knee.value = 12;
-    this.compressor.ratio.value = 5;
+    this.compressor.ratio.value = 4.5;
     this.compressor.attack.value = 0.004;
     this.compressor.release.value = 0.12;
 
     const makeupGain = this.ctx.createGain();
-    makeupGain.gain.value = 1.24;
+    makeupGain.gain.value = 1.28;
 
     this.masterGain = this.ctx.createGain();
     this.masterGain.gain.value = this.isMuted ? 0 : 1.0;
-
-    this.musicGain = this.ctx.createGain();
-    this.musicGain.gain.value = this.baseMusicGain;
 
     this.drumGain = this.ctx.createGain();
     this.drumGain.gain.value = 0.0001;
 
     this.sfxGain = this.ctx.createGain();
-    this.sfxGain.gain.value = 0.92;
+    this.sfxGain.gain.value = 0.96;
 
-    // Warm shimmer echo send for broadcast studio width
-    const echoDelay = this.ctx.createDelay(0.5);
-    echoDelay.delayTime.value = 0.24;
-    const echoFilter = this.ctx.createBiquadFilter();
-    echoFilter.type = 'lowpass';
-    echoFilter.frequency.value = 2500;
-    const echoFeedback = this.ctx.createGain();
-    echoFeedback.gain.value = 0.24;
-    const echoWet = this.ctx.createGain();
-    echoWet.gain.value = 0.18;
-
-    this.echoSend = this.ctx.createGain();
-    this.echoSend.gain.value = 1.0;
-    this.echoSend.connect(echoDelay);
-    echoDelay.connect(echoFilter);
-    echoFilter.connect(echoFeedback);
-    echoFeedback.connect(echoDelay);
-    echoFilter.connect(echoWet);
-    echoWet.connect(this.musicGain);
-
-    this.musicGain.connect(this.compressor);
     this.drumGain.connect(this.compressor);
     this.sfxGain.connect(this.compressor);
     this.compressor.connect(makeupGain);
     makeupGain.connect(this.masterGain);
     this.masterGain.connect(this.ctx.destination);
 
-    // Pre-generate short noise buffer for percussion & pneumatic pops
+    // Pre-generate noise buffer for pneumatic suction pops
     const nLen = Math.floor(this.ctx.sampleRate * 0.45);
     this.noiseBuffer = this.ctx.createBuffer(1, nLen, this.ctx.sampleRate);
     const data = this.noiseBuffer.getChannelData(0);
@@ -211,7 +214,7 @@ export class KenoAudioEngine {
       data[i] = Math.random() * 2 - 1;
     }
 
-    // Pre-generate long seamless pink-ish noise buffer for the crystal drum air-blower roar
+    // Long seamless pink-ish noise buffer for continuous crystal globe air-blower roar
     const dLen = Math.floor(this.ctx.sampleRate * 2.5);
     this.drumNoiseBuffer = this.ctx.createBuffer(1, dLen, this.ctx.sampleRate);
     const dData = this.drumNoiseBuffer.getChannelData(0);
@@ -221,7 +224,7 @@ export class KenoAudioEngine {
       b0 = 0.997 * b0 + white * 0.029;
       b1 = 0.985 * b1 + white * 0.032;
       b2 = 0.950 * b2 + white * 0.048;
-      dData[i] = Math.max(-1, Math.min(1, (b0 + b1 + b2 + white * 0.12) * 1.45));
+      dData[i] = Math.max(-1, Math.min(1, (b0 + b1 + b2 + white * 0.12) * 1.48));
     }
 
     return this.ctx;
@@ -241,13 +244,19 @@ export class KenoAudioEngine {
   }
 
   unlock() {
+    this.enablePlaybackAudioSession();
     const ctx = this.ensureContext();
-    if (!ctx) return;
-    if (ctx.state === 'suspended' && this.arenaActive && !this.isMuted && !document.hidden) {
+    if (ctx && ctx.state === 'suspended' && this.shouldPlayMusic()) {
       ctx.resume().catch(() => {});
     }
     this.unlocked = true;
     this.unlockTts();
+
+    const el = this.ensureMusicElement();
+    if (el && this.shouldPlayMusic() && el.paused) {
+      el.volume = this.isSpeechDucking ? this.duckMusicVol : this.baseMusicVol;
+      el.play().catch(() => {});
+    }
     this.syncPlayback();
   }
 
@@ -294,19 +303,45 @@ export class KenoAudioEngine {
     return this.arenaActive && !this.isMuted && !document.hidden;
   }
 
+  fadeMusicElementTo(targetVol) {
+    this.targetMusicVol = Math.max(0, Math.min(1, targetVol));
+    const el = this.musicEl;
+    if (!el) return;
+    if (this.musicFadeTimer) {
+      clearInterval(this.musicFadeTimer);
+      this.musicFadeTimer = null;
+    }
+    const startVol = el.volume;
+    const diff = this.targetMusicVol - startVol;
+    if (Math.abs(diff) < 0.02) {
+      try { el.volume = this.targetMusicVol; } catch (_) {}
+      return;
+    }
+    let step = 0;
+    const steps = 6;
+    this.musicFadeTimer = window.setInterval(() => {
+      step++;
+      const next = startVol + (diff * step) / steps;
+      try { el.volume = Math.max(0, Math.min(1, next)); } catch (_) {}
+      if (step >= steps) {
+        clearInterval(this.musicFadeTimer);
+        this.musicFadeTimer = null;
+      }
+    }, 28);
+  }
+
   applyMixTargets() {
+    const musicTarget = !this.shouldPlayMusic()
+      ? 0
+      : (this.isSpeechDucking ? this.duckMusicVol : this.baseMusicVol);
+    this.fadeMusicElementTo(musicTarget);
+
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
-    const musicTarget = this.isSpeechDucking ? this.duckMusicGain : this.baseMusicGain;
     const drumTarget = (this.isDrawingActive && this.shouldPlayMusic())
       ? (this.isSpeechDucking ? this.duckDrumGain : this.baseDrumGain)
       : 0.0001;
-
     try {
-      if (this.musicGain) {
-        this.musicGain.gain.cancelScheduledValues(now);
-        this.musicGain.gain.setTargetAtTime(musicTarget, now, this.isSpeechDucking ? 0.04 : 0.14);
-      }
       if (this.drumGain) {
         this.drumGain.gain.cancelScheduledValues(now);
         this.drumGain.gain.setTargetAtTime(drumTarget, now, this.isDrawingActive ? 0.14 : 0.22);
@@ -321,7 +356,6 @@ export class KenoAudioEngine {
       this.duckFallbackTimer = null;
     }
     if (this.isSpeechDucking) {
-      // Safety timer ensures music/drum never stay ducked if a mobile browser drops onend
       this.duckFallbackTimer = window.setTimeout(() => {
         this.isSpeechDucking = false;
         this.applyMixTargets();
@@ -333,15 +367,13 @@ export class KenoAudioEngine {
   stopSpeech() {
     this.duckForSpeech(false);
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch (_) {}
+      try { window.speechSynthesis.cancel(); } catch (_) {}
     }
   }
 
   /**
-   * Realistic pleasant English female voice calling out each drawn ball number (1..80).
-   * Automatically ducks music + crystal drum air-blower while speaking.
+   * Calls out each drawn ball number (1..80) in the cleanest natural English female voice available.
+   * Automatically ducks the deep-house music MP3 and crystal drum air-blower while speaking.
    */
   announceBallNumber(num, roundKey = '') {
     const n = Number(num);
@@ -364,8 +396,8 @@ export class KenoAudioEngine {
       if (this.selectedVoice) {
         utterance.voice = this.selectedVoice;
       }
-      utterance.rate = 0.94;
-      utterance.pitch = 1.06;
+      utterance.rate = 0.96;
+      utterance.pitch = 1.03;
       utterance.volume = 1.0;
 
       utterance.onstart = () => this.duckForSpeech(true);
@@ -383,7 +415,6 @@ export class KenoAudioEngine {
     if (this.drumNodes || !this.ctx || !this.drumNoiseBuffer || !this.drumGain) return;
     const now = this.ctx.currentTime;
 
-    // Continuous crystal globe air-blower hum + rushing air
     const src = this.ctx.createBufferSource();
     src.buffer = this.drumNoiseBuffer;
     src.loop = true;
@@ -403,7 +434,6 @@ export class KenoAudioEngine {
     const rushGain = this.ctx.createGain();
     rushGain.gain.setValueAtTime(0.32, now);
 
-    // Subtle LFO makes the spinning air current breathe naturally
     const lfo = this.ctx.createOscillator();
     lfo.type = 'sine';
     lfo.frequency.setValueAtTime(0.92, now);
@@ -481,8 +511,22 @@ export class KenoAudioEngine {
 
   syncPlayback() {
     const active = this.shouldPlayMusic();
-    if (!this.ctx || !this.masterGain) return;
 
+    // 1. Real MP3 <audio> background music (works loudly on GitHub Pages + iOS Safari!)
+    const el = this.ensureMusicElement();
+    if (el) {
+      if (active) {
+        this.applyMixTargets();
+        if (el.paused) {
+          el.play().catch(() => {});
+        }
+      } else {
+        try { el.pause(); } catch (_) {}
+      }
+    }
+
+    // 2. Web Audio engine for continuous crystal drum roar + zero-lag acrylic ball SFX
+    if (!this.ctx || !this.masterGain) return;
     const now = this.ctx.currentTime;
     try {
       this.masterGain.gain.cancelScheduledValues(now);
@@ -493,250 +537,14 @@ export class KenoAudioEngine {
       if (this.ctx.state === 'suspended' && this.unlocked) {
         this.ctx.resume().catch(() => {});
       }
-      if (!this.schedulerId && this.unlocked) {
-        this.nextStepTime = Math.max(this.ctx.currentTime + 0.05, this.nextStepTime || 0);
-        this.schedulerId = window.setInterval(() => this.scheduleLoop(), 90);
-      }
       this.applyMixTargets();
       this.syncDrumLoop();
     } else {
-      if (this.schedulerId) {
-        clearInterval(this.schedulerId);
-        this.schedulerId = null;
-      }
       this.stopDrumNodes();
       if (this.ctx.state === 'running') {
         this.ctx.suspend().catch(() => {});
       }
     }
-  }
-
-  scheduleLoop() {
-    if (!this.ctx || this.ctx.state !== 'running' || !this.shouldPlayMusic()) return;
-    const eighthSec = 60 / 108 / 2; // 108 BPM upbeat modern game-show lounge groove
-    const horizon = this.ctx.currentTime + 0.25;
-
-    while (this.nextStepTime < horizon) {
-      this.scheduleStep(this.stepIndex, this.nextStepTime, eighthSec);
-      const swing = this.stepIndex % 2 === 0 ? 1.04 : 0.96;
-      this.nextStepTime += eighthSec * swing;
-      this.stepIndex = (this.stepIndex + 1) % (CHORD_PROGRESSION.length * 8);
-    }
-  }
-
-  scheduleStep(step, when, eighthLen) {
-    const bar = Math.floor(step / 8);
-    const beatInBar = step % 8;
-    const chord = CHORD_PROGRESSION[bar % CHORD_PROGRESSION.length];
-
-    // 0. Silky Warm Lounge Pad (once per bar for lush studio fullness)
-    if (beatInBar === 0) {
-      this.playPadChord(chord.chord.slice(0, 3), when, eighthLen * 7.8, 0.048);
-    }
-
-    // 1. Brighter Electric-Piano Rhodes Chords
-    if (beatInBar === 0 || beatInBar === 3) {
-      const dur = beatInBar === 0 ? eighthLen * 3.1 : eighthLen * 4.4;
-      const lvl = beatInBar === 0 ? 0.155 : 0.105;
-      chord.chord.forEach((freq, idx) => {
-        this.playEpianoTone(freq, when + idx * 0.011, dur, lvl);
-      });
-    } else if (beatInBar === 6 && bar % 2 === 1) {
-      chord.chord.slice(1).forEach((freq, idx) => {
-        this.playEpianoTone(freq, when + idx * 0.008, eighthLen * 1.8, 0.085);
-      });
-    }
-
-    // 2. Bouncy Funky Bass Groove
-    if (beatInBar === 0) {
-      this.playBassTone(chord.bass, when, eighthLen * 1.9, 0.42);
-    } else if (beatInBar === 3) {
-      this.playBassTone(chord.fifth, when, eighthLen * 1.5, 0.30);
-    } else if (beatInBar === 4) {
-      this.playBassTone(chord.bass, when, eighthLen * 1.8, 0.36);
-    } else if (beatInBar === 6) {
-      this.playBassTone(chord.bass * 2, when, eighthLen * 0.95, 0.22);
-    }
-
-    // 3. Sparkling Game-Show Celesta / Marimba Lead Melody
-    const melFreq = chord.melody[beatInBar];
-    if (melFreq > 0) {
-      this.playBellTone(melFreq, when, eighthLen * 1.55, 0.19);
-    }
-
-    // 4. Punchy Warm Kick, Snappy Rimshot & Crisp Shaker
-    if (beatInBar === 0 || beatInBar === 4) {
-      this.playSoftKick(when, 0.40);
-    }
-    this.playShaker(when, beatInBar % 2 === 0 ? 0.068 : 0.036);
-    if (beatInBar === 2 || beatInBar === 6) {
-      this.playRimClick(when, 0.085);
-    }
-  }
-
-  playPadChord(freqs, when, duration, peakGain) {
-    if (!this.ctx || !this.musicGain) return;
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(920, when);
-
-    const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0.0001, when);
-    gain.gain.linearRampToValueAtTime(peakGain, when + 0.22);
-    gain.gain.setValueAtTime(peakGain * 0.85, when + Math.max(0.25, duration - 0.28));
-    gain.gain.exponentialRampToValueAtTime(0.0001, when + duration);
-
-    filter.connect(gain);
-    gain.connect(this.musicGain);
-
-    freqs.forEach((f) => {
-      const osc = this.ctx.createOscillator();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(f * 0.5, when);
-      osc.connect(filter);
-      osc.start(when);
-      osc.stop(when + duration + 0.05);
-    });
-  }
-
-  playEpianoTone(freq, when, duration, peakGain) {
-    if (!this.ctx || !this.musicGain) return;
-    const osc = this.ctx.createOscillator();
-    const harm = this.ctx.createOscillator();
-    const filter = this.ctx.createBiquadFilter();
-    const gain = this.ctx.createGain();
-
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(freq, when);
-    harm.type = 'triangle';
-    harm.frequency.setValueAtTime(freq * 2, when);
-
-    const hGain = this.ctx.createGain();
-    hGain.gain.setValueAtTime(0.22, when);
-    hGain.gain.exponentialRampToValueAtTime(0.01, when + Math.min(0.42, duration));
-
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(2400, when);
-    filter.frequency.exponentialRampToValueAtTime(900, when + duration);
-
-    gain.gain.setValueAtTime(0.0001, when);
-    gain.gain.linearRampToValueAtTime(peakGain, when + 0.016);
-    gain.gain.exponentialRampToValueAtTime(0.0001, when + Math.max(0.08, duration));
-
-    osc.connect(filter);
-    harm.connect(hGain);
-    hGain.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.musicGain);
-    if (this.echoSend) gain.connect(this.echoSend);
-
-    osc.start(when);
-    harm.start(when);
-    osc.stop(when + duration + 0.04);
-    harm.stop(when + duration + 0.04);
-  }
-
-  playBassTone(freq, when, duration, peakGain) {
-    if (!this.ctx || !this.musicGain) return;
-    const osc = this.ctx.createOscillator();
-    const filter = this.ctx.createBiquadFilter();
-    const gain = this.ctx.createGain();
-
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(freq, when);
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(520, when);
-    filter.frequency.exponentialRampToValueAtTime(210, when + duration);
-
-    gain.gain.setValueAtTime(0.0001, when);
-    gain.gain.linearRampToValueAtTime(peakGain, when + 0.012);
-    gain.gain.exponentialRampToValueAtTime(0.0001, when + duration);
-
-    osc.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.musicGain);
-    osc.start(when);
-    osc.stop(when + duration + 0.03);
-  }
-
-  playBellTone(freq, when, duration, peakGain) {
-    if (!this.ctx || !this.musicGain) return;
-    const osc = this.ctx.createOscillator();
-    const over = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    const overGain = this.ctx.createGain();
-
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(freq, when);
-    over.type = 'sine';
-    over.frequency.setValueAtTime(freq * 2, when);
-    overGain.gain.setValueAtTime(peakGain * 0.25, when);
-    overGain.gain.exponentialRampToValueAtTime(0.0001, when + duration * 0.55);
-
-    gain.gain.setValueAtTime(0.0001, when);
-    gain.gain.linearRampToValueAtTime(peakGain, when + 0.009);
-    gain.gain.exponentialRampToValueAtTime(0.0001, when + duration);
-
-    osc.connect(gain);
-    over.connect(overGain);
-    overGain.connect(this.musicGain);
-    gain.connect(this.musicGain);
-    if (this.echoSend) gain.connect(this.echoSend);
-
-    osc.start(when);
-    over.start(when);
-    osc.stop(when + duration + 0.04);
-    over.stop(when + duration * 0.6 + 0.03);
-  }
-
-  playSoftKick(when, level) {
-    if (!this.ctx || !this.musicGain) return;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(132, when);
-    osc.frequency.exponentialRampToValueAtTime(48, when + 0.11);
-    gain.gain.setValueAtTime(level, when);
-    gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.16);
-    osc.connect(gain);
-    gain.connect(this.musicGain);
-    osc.start(when);
-    osc.stop(when + 0.18);
-  }
-
-  playRimClick(when, level) {
-    if (!this.ctx || !this.musicGain || !this.noiseBuffer) return;
-    const src = this.ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(2000, when);
-    filter.Q.setValueAtTime(3.2, when);
-    const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(level, when);
-    gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.045);
-    src.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.musicGain);
-    src.start(when);
-    src.stop(when + 0.05);
-  }
-
-  playShaker(when, level) {
-    if (!this.ctx || !this.musicGain || !this.noiseBuffer) return;
-    const src = this.ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'highpass';
-    filter.frequency.setValueAtTime(5800, when);
-    const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(level, when);
-    gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.042);
-    src.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.musicGain);
-    src.start(when);
-    src.stop(when + 0.05);
   }
 
   playTone(freq, when, duration, type, peakGain, dest) {
@@ -754,9 +562,6 @@ export class KenoAudioEngine {
     osc.stop(when + duration + 0.03);
   }
 
-  /**
-   * 1) Pneumatic suction WHOOSH + hollow pop as ball lifts out of crystal globe into riser tube.
-   */
   playBallLaunch() {
     if (!this.shouldPlayMusic()) return;
     const ctx = this.ensureContext();
@@ -796,35 +601,29 @@ export class KenoAudioEngine {
     popOsc.stop(now + 0.16);
   }
 
-  /**
-   * 2) Crisp hollow acrylic tube drop + gentle crystal reveal chime as ball enters the S-tube curve.
-   */
   playBallReveal(ballOrder = 1) {
     if (!this.shouldPlayMusic()) return;
     const ctx = this.ensureContext();
     if (!ctx || ctx.state !== 'running') return;
     const now = ctx.currentTime;
 
-    this.playAcrylicClick(now, 1180, 0.36);
-    this.playAcrylicClick(now + 0.065, 1460, 0.22);
+    this.playAcrylicClick(now, 1180, 0.38);
+    this.playAcrylicClick(now + 0.065, 1460, 0.24);
 
     const scale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
     const dingFreq = scale[(Math.max(1, ballOrder) - 1) % scale.length];
-    this.playTone(dingFreq, now + 0.02, 0.30, 'triangle', 0.32, this.sfxGain);
+    this.playTone(dingFreq, now + 0.02, 0.30, 'triangle', 0.30, this.sfxGain);
   }
 
-  /**
-   * 3) Realistic acrylic ball-on-ball clack as ball lands/settles into the bottom rail stack.
-   */
   playBallClack() {
     if (!this.shouldPlayMusic()) return;
     const ctx = this.ensureContext();
     if (!ctx || ctx.state !== 'running') return;
     const now = ctx.currentTime;
     const jitter = 0.94 + Math.random() * 0.14;
-    this.playAcrylicClick(now, 960 * jitter, 0.52);
-    this.playAcrylicClick(now + 0.046, 1280 * jitter, 0.30);
-    this.playAcrylicClick(now + 0.088, 1520 * jitter, 0.16);
+    this.playAcrylicClick(now, 960 * jitter, 0.54);
+    this.playAcrylicClick(now + 0.046, 1280 * jitter, 0.32);
+    this.playAcrylicClick(now + 0.088, 1520 * jitter, 0.18);
   }
 
   playAcrylicClick(when, freq, level) {
@@ -860,7 +659,7 @@ export class KenoAudioEngine {
     const now = ctx.currentTime;
     const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
     notes.forEach((freq, idx) => {
-      this.playTone(freq, now + idx * 0.075, 0.45, 'triangle', 0.38, this.sfxGain);
+      this.playTone(freq, now + idx * 0.075, 0.45, 'triangle', 0.36, this.sfxGain);
     });
   }
 }

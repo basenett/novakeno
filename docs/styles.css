@@ -1049,6 +1049,71 @@ body.light-mode .install-toast-close {
   color: rgba(255, 255, 255, 0.48);
 }
 
+.studio-quality-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.studio-quality-badge {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  font-size: 7px;
+  font-weight: 800;
+  line-height: 1;
+  padding: 1px 3px;
+  border-radius: 4px;
+  background: rgba(212, 168, 71, 0.92);
+  color: #111;
+  letter-spacing: 0.2px;
+  pointer-events: none;
+}
+
+.studio-quality-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  min-width: 96px;
+  padding: 4px;
+  border-radius: 10px;
+  background: rgba(14, 16, 22, 0.96);
+  border: 1px solid rgba(212, 168, 71, 0.48);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.65);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 40;
+  backdrop-filter: blur(10px);
+}
+
+.studio-quality-menu.hidden {
+  display: none;
+}
+
+.studio-quality-option {
+  width: 100%;
+  border: none;
+  border-radius: 7px;
+  padding: 7px 10px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.studio-quality-option:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.studio-quality-option.active {
+  background: #e5b63c;
+  color: #111216;
+}
+
 /* Fullscreen Live Studio mode (works on desktop Chrome + iPhone Safari fallback) */
 .studio-stage-wrapper.studio-fullscreen-active,
 .studio-stage-wrapper:fullscreen {
