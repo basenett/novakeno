@@ -836,10 +836,11 @@ class NovaKenoRepository(
             val uid = requireUserId()
             val cleanName = name.trim().take(60)
             val cleanHolder = accountHolderName.trim().take(80)
-            val cleanAccount = accountNumber.trim().take(80)
+            val rawAccount = accountNumber.trim().take(80)
+            val cleanAccount = if (rawAccount.isEmpty() && !depositEnabled) "-" else rawAccount
             val cleanNotes = notes?.trim()?.takeIf { it.isNotEmpty() }?.take(300)
             require(cleanName.isNotEmpty()) { "Payment method name is required." }
-            require(cleanAccount.isNotEmpty()) { "Account / wallet number is required." }
+            require(cleanAccount.isNotEmpty()) { "Account / wallet number is required for deposit methods." }
 
             val docRef = if (existingId.isNullOrBlank()) {
                 db.collection(path).document()
@@ -859,7 +860,7 @@ class NovaKenoRepository(
             if (cleanNotes != null) {
                 payload["notes"] = cleanNotes
             }
-            docRef.set(payload).await()
+            docRef.set(payload, com.google.firebase.firestore.SetOptions.merge()).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

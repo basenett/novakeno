@@ -653,8 +653,8 @@ const I18N = {
     privacy: 'نهێنی',
     bonusTitle: 'دروستکردنی هەژمار',
     bonusCopy: 'هەژمارە نوێیەکان بە 0 دینار دەستپێدەکەن. دەتوانیت نازناو یان پرۆمۆ کۆد بنووسیت.',
-    nicknamePlaceholder: 'نازناو (ئارەزوومەندانە)',
-    promoPlaceholder: 'کۆدی پرۆمۆ (ئارەزوومەندانە)',
+    nicknamePlaceholder: 'نازناو (گەر هەبیت)',
+    promoPlaceholder: 'کۆدی پرۆمۆ (گەر هەبیت)',
     termsTitle: 'مەرج و ڕێساکان',
     privacyTitle: 'سیاسەتی نهێنی',
     termsBodyHtml: `
@@ -772,7 +772,7 @@ const I18N = {
     depositAcctLabel: 'ژمارەی مۆبایل / جزدانەکەت',
     depositShotLabel: 'وێنەی پسوڵەی ناردن (پێویستە)',
     depositShotBtnText: '+ بارکردنی وێنەی پسوڵە',
-    depositNoteLabel: 'تێبینی (ئارەزوومەندانە)',
+    depositNoteLabel: 'تێبینی (گەر هەبیت)',
     depositNotePlaceholder: 'تێبینی زیاتر',
     depositSubmitBtn: 'ناردنی داواکاری پارەدانان',
     depositHistoryTitle: 'مێژووی پارەدانان',
@@ -784,10 +784,10 @@ const I18N = {
     withdrawHolderLabel: 'ناوی خاوەن هەژماری وەرگر',
     withdrawHolderPlaceholder: 'ناوی تەواو لەسەر جزدان / بانک',
     withdrawAcctLabel: 'ژمارەی مۆبایل / جزدانی وەرگر',
-    withdrawQrLabel: 'وێنەی QR کۆدەکەت (ئارەزوومەندانە)',
+    withdrawQrLabel: 'وێنەی QR کۆدەکەت (گەر هەبیت)',
     withdrawQrBtnText: '+ بارکردنی QR کۆدەکەت',
-    withdrawNoteLabel: 'تێبینی (ئارەزوومەندانە)',
-    withdrawNotePlaceholder: 'تێبینی (ئارەزوومەندانە)',
+    withdrawNoteLabel: 'تێبینی (گەر هەبیت)',
+    withdrawNotePlaceholder: 'تێبینی (گەر هەبیت)',
     withdrawSubmitBtn: 'ناردنی داواکاری ڕاکێشان',
     withdrawHistoryTitle: 'مێژووی ڕاکێشان',
     backBtn: '→ گەڕانەوە',
@@ -891,7 +891,7 @@ const I18N = {
     adminNotifTargetLbl: 'ئاراستەکراو',
     adminNotifCatLbl: 'جۆر / پۆلێن',
     adminNotifUserLbl: 'بەکارهێنەر هەڵبژێرە',
-    adminNotifBadgeLbl: 'ناونیشانی بچووک (ئارەزوومەندانە)',
+    adminNotifBadgeLbl: 'ناونیشانی بچووک (گەر هەبیت)',
     adminNotifTitleLbl: 'سەردێڕی ئاگاداری',
     adminNotifBodyLbl: 'دەقی پەیام / ڕیکلام',
     adminNotifSendBtn: 'ناردنی ئاگاداری ئێستا',
@@ -964,8 +964,8 @@ const I18N = {
     privacy: 'نهێنی',
     bonusTitle: 'دروستکرنا هەژمارێ',
     bonusCopy: 'هەژمارێن نوی ب 0 دیناران دەستپێدکەن. دشێی ناسناڤ یان پرۆمۆ کۆد بنڤیسی.',
-    nicknamePlaceholder: 'نازناڤ (ب دڵێ تە)',
-    promoPlaceholder: 'کۆدێ پرۆمۆ (ب دڵێ تە)',
+    nicknamePlaceholder: 'نازناڤ (گەر هەبیت)',
+    promoPlaceholder: 'کۆدێ پرۆمۆ (گەر هەبیت)',
     termsTitle: 'مەرج و یاسا',
     privacyTitle: 'پاراستنا نهێنیان',
     termsBodyHtml: `
@@ -1083,7 +1083,7 @@ const I18N = {
     depositAcctLabel: 'ژمارا مۆبایل / جزدانێ تە',
     depositShotLabel: 'وێنێ پسۆلا هنارتنێ (پێدڤییە)',
     depositShotBtnText: '+ بارکرنا وێنێ پسۆلێ',
-    depositNoteLabel: 'تێبینی (ب دڵێ تە)',
+    depositNoteLabel: 'تێبینی (گەر هەبیت)',
     depositNotePlaceholder: 'تێبینییا زێدە',
     depositSubmitBtn: 'ناردنا داخوازا پارەدانانێ',
     depositHistoryTitle: 'تۆمارا پارەدانانێ',
@@ -1095,10 +1095,10 @@ const I18N = {
     withdrawHolderLabel: 'ناڤێ خودانێ هەژمارا وەرگری',
     withdrawHolderPlaceholder: 'ناڤێ تەمام ل سەر جزدانێ / بانکی',
     withdrawAcctLabel: 'ژمارا مۆبایل / جزدانێ وەرگری',
-    withdrawQrLabel: 'وێنێ QR کۆدێ تە (ب دڵێ تە)',
+    withdrawQrLabel: 'وێنێ QR کۆدێ تە (گەر هەبیت)',
     withdrawQrBtnText: '+ بارکرنا QR کۆدێ تە',
-    withdrawNoteLabel: 'تێبینی (ب دڵێ تە)',
-    withdrawNotePlaceholder: 'تێبینی (ب دڵێ تە)',
+    withdrawNoteLabel: 'تێبینی (گەر هەبیت)',
+    withdrawNotePlaceholder: 'تێبینی (گەر هەبیت)',
     withdrawSubmitBtn: 'ناردنا داخوازا ڕاکێشانێ',
     withdrawHistoryTitle: 'تۆمارا ڕاکێشانێ',
     backBtn: '→ زڤڕین',
@@ -1202,7 +1202,7 @@ const I18N = {
     adminNotifTargetLbl: 'ئاراستەکرن',
     adminNotifCatLbl: 'جور / پۆل',
     adminNotifUserLbl: 'یوسەرەکی هەلبژێرە',
-    adminNotifBadgeLbl: 'تاگ / نیشان (ب دلێ تە)',
+    adminNotifBadgeLbl: 'تاگ / نیشان (گەر هەبیت)',
     adminNotifTitleLbl: 'سەردێڕێ نوتیفیکەیشنێ',
     adminNotifBodyLbl: 'ناڤەڕۆکا پەیامێ / ڕیکلامێ',
     adminNotifSendBtn: 'نۆکە بهنێرە',
@@ -2991,10 +2991,11 @@ function renderSelectedDepositMethodDetails() {
       </div>
       ${pm.qrDataUrl ? `<img src="${escapeHtml(pm.qrDataUrl)}" alt="Payment QR" class="upload-thumb" data-lightbox-src="${escapeHtml(pm.qrDataUrl)}" data-lightbox-cap="${escapeHtml(pm.name)} QR" />` : ''}
     </div>
+    ${pm.accountNumber && pm.accountNumber.trim() !== '-' ? `
     <div class="pm-account-box">
       <strong class="mono notranslate" translate="no">${escapeHtml(pm.accountNumber)}</strong>
       <button type="button" class="copy-mini-btn" id="btn-copy-pm-acct">${escapeHtml(tr.copyBtn || 'Copy')}</button>
-    </div>
+    </div>` : ''}
     ${pm.notes ? `<div class="muted-small">${escapeHtml(pm.notes)}</div>` : ''}
   `;
 
@@ -3500,7 +3501,7 @@ function editAdminPaymentMethod(pm) {
   document.getElementById('admin-pm-id').value = pm.id;
   document.getElementById('admin-pm-name').value = pm.name || '';
   document.getElementById('admin-pm-holder').value = pm.accountHolderName || '';
-  document.getElementById('admin-pm-account').value = pm.accountNumber || '';
+  document.getElementById('admin-pm-account').value = pm.accountNumber && pm.accountNumber.trim() !== '-' ? pm.accountNumber : '';
   document.getElementById('admin-pm-notes').value = pm.notes || '';
   document.getElementById('admin-pm-deposit-enabled').checked = pm.depositEnabled !== false;
   document.getElementById('admin-pm-withdraw-enabled').checked = pm.withdrawEnabled !== false;
@@ -3524,13 +3525,18 @@ async function saveAdminPaymentMethod() {
   const existingId = (document.getElementById('admin-pm-id')?.value || '').trim();
   const name = (document.getElementById('admin-pm-name')?.value || '').trim().slice(0, 60);
   const holder = (document.getElementById('admin-pm-holder')?.value || '').trim().slice(0, 80);
-  const account = (document.getElementById('admin-pm-account')?.value || '').trim().slice(0, 80);
+  const rawAccount = (document.getElementById('admin-pm-account')?.value || '').trim().slice(0, 80);
   const notes = (document.getElementById('admin-pm-notes')?.value || '').trim().slice(0, 300);
   const depositEnabled = Boolean(document.getElementById('admin-pm-deposit-enabled')?.checked);
   const withdrawEnabled = Boolean(document.getElementById('admin-pm-withdraw-enabled')?.checked);
+  const account = rawAccount || (!depositEnabled ? '-' : '');
 
-  if (name.length < 1 || account.length < 1) {
-    showFb('Method name and account number are required.', false);
+  if (name.length < 1) {
+    showFb('Method name is required.', false);
+    return;
+  }
+  if (depositEnabled && account.length < 1) {
+    showFb('Account number is required for deposit methods.', false);
     return;
   }
 
@@ -3554,6 +3560,28 @@ async function saveAdminPaymentMethod() {
     showFb(`Payment method "${name}" saved!`, true);
   } catch (err) {
     showFb(err?.message || 'Failed to save payment method', false);
+  }
+}
+
+async function toggleAdminPaymentMethodFlag(pm, field) {
+  if (!state.isAdmin || !state.user || !pm) return;
+  const nextVal = !(pm[field] !== false);
+  try {
+    await setDoc(doc(db, 'payment_methods', pm.id), {
+      name: pm.name,
+      logoDataUrl: pm.logoDataUrl || null,
+      accountHolderName: pm.accountHolderName || '',
+      accountNumber: pm.accountNumber && pm.accountNumber.trim() ? pm.accountNumber : '-',
+      qrDataUrl: pm.qrDataUrl || null,
+      notes: pm.notes || null,
+      depositEnabled: field === 'depositEnabled' ? nextVal : pm.depositEnabled !== false,
+      withdrawEnabled: field === 'withdrawEnabled' ? nextVal : pm.withdrawEnabled !== false,
+      updatedByUid: state.user.uid,
+      createdAt: pm.createdAt || serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+  } catch (err) {
+    setBanner(err?.message || 'Failed to update payment method');
   }
 }
 
@@ -4482,8 +4510,18 @@ function renderAdminPaymentMethods() {
     listEl.innerHTML = '<p class="panel-copy" style="margin:0;">No payment methods configured yet.</p>';
     return;
   }
-  listEl.innerHTML = state.paymentMethods.map((pm) => {
+  const depCount = state.paymentMethods.filter((m) => m.depositEnabled !== false).length;
+  const wdCount = state.paymentMethods.filter((m) => m.withdrawEnabled !== false).length;
+  const summaryHtml = `
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+      <span class="status-pill active">Deposit: ${depCount}</span>
+      <span class="status-pill active">Withdraw: ${wdCount}</span>
+    </div>
+  `;
+  listEl.innerHTML = summaryHtml + state.paymentMethods.map((pm) => {
     const letter = escapeHtml((pm.name || 'P').charAt(0).toUpperCase());
+    const cleanAcct = pm.accountNumber && pm.accountNumber.trim() !== '-' ? pm.accountNumber.trim() : '';
+    const subParts = [pm.accountHolderName || '', cleanAcct].filter(Boolean);
     return `
       <div class="ledger-card">
         <div class="pm-detail-head">
@@ -4491,15 +4529,15 @@ function renderAdminPaymentMethods() {
             ${pm.logoDataUrl ? `<img src="${escapeHtml(pm.logoDataUrl)}" alt="${escapeHtml(pm.name)}" class="method-logo-img" />` : `<span class="method-logo-fallback notranslate" translate="no">${letter}</span>`}
             <div>
               <strong class="notranslate" translate="no">${escapeHtml(pm.name)}</strong>
-              <div class="muted-small notranslate" translate="no">${escapeHtml(pm.accountHolderName || '')} • ${escapeHtml(pm.accountNumber)}</div>
+              ${subParts.length ? `<div class="muted-small notranslate" translate="no">${escapeHtml(subParts.join(' • '))}</div>` : ''}
             </div>
           </div>
           ${pm.qrDataUrl ? `<img src="${escapeHtml(pm.qrDataUrl)}" alt="QR" class="upload-thumb" style="width:42px;height:42px;" data-lightbox-src="${escapeHtml(pm.qrDataUrl)}" data-lightbox-cap="${escapeHtml(pm.name)} QR" />` : ''}
         </div>
         ${pm.notes ? `<div class="muted-small" style="margin-top:4px;">${escapeHtml(pm.notes)}</div>` : ''}
         <div class="admin-user-actions">
-          <span class="status-pill ${pm.depositEnabled !== false ? 'active' : 'rejected'}">Deposit: ${pm.depositEnabled !== false ? 'ON' : 'OFF'}</span>
-          <span class="status-pill ${pm.withdrawEnabled !== false ? 'active' : 'rejected'}">Withdraw: ${pm.withdrawEnabled !== false ? 'ON' : 'OFF'}</span>
+          <button type="button" class="mini-action-btn ${pm.depositEnabled !== false ? 'emerald' : ''}" data-pm-toggle-dep="${escapeHtml(pm.id)}">Deposit: ${pm.depositEnabled !== false ? 'ON' : 'OFF'}</button>
+          <button type="button" class="mini-action-btn ${pm.withdrawEnabled !== false ? 'blue' : ''}" data-pm-toggle-wd="${escapeHtml(pm.id)}">Withdraw: ${pm.withdrawEnabled !== false ? 'ON' : 'OFF'}</button>
           <button type="button" class="mini-action-btn blue" data-pm-edit="${escapeHtml(pm.id)}">Edit</button>
           <button type="button" class="mini-action-btn coral" data-pm-delete="${escapeHtml(pm.id)}">Delete</button>
         </div>
@@ -4509,6 +4547,18 @@ function renderAdminPaymentMethods() {
 
   listEl.querySelectorAll('[data-lightbox-src]').forEach((img) => {
     img.addEventListener('click', () => openImageLightbox(img.dataset.lightboxSrc, img.dataset.lightboxCap || ''));
+  });
+  listEl.querySelectorAll('[data-pm-toggle-dep]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const pm = state.paymentMethods.find((m) => m.id === btn.dataset.pmToggleDep);
+      if (pm) toggleAdminPaymentMethodFlag(pm, 'depositEnabled');
+    });
+  });
+  listEl.querySelectorAll('[data-pm-toggle-wd]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const pm = state.paymentMethods.find((m) => m.id === btn.dataset.pmToggleWd);
+      if (pm) toggleAdminPaymentMethodFlag(pm, 'withdrawEnabled');
+    });
   });
   listEl.querySelectorAll('[data-pm-edit]').forEach((btn) => {
     btn.addEventListener('click', () => {

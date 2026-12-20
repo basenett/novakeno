@@ -1152,7 +1152,7 @@ private fun PaymentMethodsManagerCard(
         editingMethod = pm
         name = pm.name
         holder = pm.accountHolderName
-        account = pm.accountNumber
+        account = if (pm.accountNumber.trim() == "-") "" else pm.accountNumber
         notes = pm.notes.orEmpty()
         depEnabled = pm.depositEnabled
         wdEnabled = pm.withdrawEnabled
@@ -1240,7 +1240,7 @@ private fun PaymentMethodsManagerCard(
                 text = strings.adminPmSaveBtn,
                 icon = Icons.Rounded.Save,
                 tag = "admin_pm_save_button",
-                enabled = name.trim().isNotEmpty() && account.trim().isNotEmpty(),
+                enabled = name.trim().isNotEmpty() && (!depEnabled || account.trim().isNotEmpty()),
                 modifier = Modifier.fillMaxWidth(),
                 onClick = {
                     val editing = editingMethod
@@ -1259,6 +1259,38 @@ private fun PaymentMethodsManagerCard(
             )
         }
 
+        val depCount = paymentMethods.count { it.depositEnabled }
+        val wdCount = paymentMethods.count { it.withdrawEnabled }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = AppleEmerald.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, AppleEmerald.copy(alpha = 0.45f))
+            ) {
+                Text(
+                    text = "${strings.typeDeposit}: $depCount",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = AppleEmerald,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = AppleBlue.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, AppleBlue.copy(alpha = 0.45f))
+            ) {
+                Text(
+                    text = "${strings.typeWithdraw}: $wdCount",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = AppleBlue,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                )
+            }
+        }
+
         if (paymentMethods.isEmpty()) {
             AppleGlassCard {
                 Text(
@@ -1269,6 +1301,7 @@ private fun PaymentMethodsManagerCard(
             }
         } else {
             paymentMethods.forEach { pm ->
+                val cleanAcct = pm.accountNumber.trim().takeUnless { it.isEmpty() || it == "-" }
                 AppleGlassCard(contentPadding = 14.dp) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1283,22 +1316,22 @@ private fun PaymentMethodsManagerCard(
                                 fontWeight = FontWeight.Bold,
                                 color = AppleGold
                             )
-                            Text(
-                                text = listOf(pm.accountHolderName, pm.accountNumber)
-                                    .filter { it.isNotBlank() }
-                                    .joinToString(" • "),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            val badges = buildList {
-                                if (pm.depositEnabled) add(strings.typeDeposit)
-                                if (pm.withdrawEnabled) add(strings.typeWithdraw)
-                            }.joinToString(" · ")
-                            if (badges.isNotBlank()) {
+                            val subtitle = listOfNotNull(
+                                pm.accountHolderName.trim().takeIf { it.isNotEmpty() },
+                                cleanAcct
+                            ).joinToString(" • ")
+                            if (subtitle.isNotBlank()) {
                                 Text(
-                                    text = badges,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = AppleCyan
+                                    text = subtitle,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (!pm.notes.isNullOrBlank()) {
+                                Text(
+                                    text = pm.notes,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -1330,6 +1363,69 @@ private fun PaymentMethodsManagerCard(
                                     tint = AppleCoral
                                 )
                             }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            onClick = {
+                                onSaveMethod(
+                                    pm.id,
+                                    pm.name,
+                                    pm.accountHolderName,
+                                    pm.accountNumber.ifBlank { "-" },
+                                    pm.notes,
+                                    !pm.depositEnabled,
+                                    pm.withdrawEnabled,
+                                    pm.createdAt
+                                )
+                            },
+                            shape = RoundedCornerShape(50),
+                            color = if (pm.depositEnabled) AppleEmerald.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, if (pm.depositEnabled) AppleEmerald else MaterialTheme.colorScheme.outline),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("admin_pm_toggle_dep_${pm.id}")
+                        ) {
+                            Text(
+                                text = "${strings.typeDeposit}: ${if (pm.depositEnabled) "ON" else "OFF"}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (pm.depositEnabled) AppleEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            )
+                        }
+                        Surface(
+                            onClick = {
+                                onSaveMethod(
+                                    pm.id,
+                                    pm.name,
+                                    pm.accountHolderName,
+                                    pm.accountNumber.ifBlank { "-" },
+                                    pm.notes,
+                                    pm.depositEnabled,
+                                    !pm.withdrawEnabled,
+                                    pm.createdAt
+                                )
+                            },
+                            shape = RoundedCornerShape(50),
+                            color = if (pm.withdrawEnabled) AppleBlue.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, if (pm.withdrawEnabled) AppleBlue else MaterialTheme.colorScheme.outline),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("admin_pm_toggle_wd_${pm.id}")
+                        ) {
+                            Text(
+                                text = "${strings.typeWithdraw}: ${if (pm.withdrawEnabled) "ON" else "OFF"}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (pm.withdrawEnabled) AppleBlue else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            )
                         }
                     }
                 }

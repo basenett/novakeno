@@ -176,16 +176,10 @@ fun DashboardScreen(
         tickets.take(16).reversed().map { it.payout - it.stake }
     }
     val depositMethods = remember(paymentMethods) {
-        val configured = paymentMethods.filter { it.depositEnabled }
-        configured.ifEmpty {
-            WalletMethod.entries.map { PaymentMethod(id = it.id, name = it.displayName) }
-        }
+        paymentMethods.filter { it.depositEnabled }
     }
     val withdrawMethods = remember(paymentMethods) {
-        val configured = paymentMethods.filter { it.withdrawEnabled }
-        configured.ifEmpty {
-            WalletMethod.entries.map { PaymentMethod(id = it.id, name = it.displayName) }
-        }
+        paymentMethods.filter { it.withdrawEnabled }
     }
 
     LazyColumn(
@@ -1024,31 +1018,47 @@ private fun WalletTransactionPage(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(8.dp))
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            methods.forEach { method ->
-                val active = method.id == selectedMethod?.id
-                Surface(
-                    onClick = { selectedMethodId = method.id },
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (active) accent.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(1.dp, if (active) accent else MaterialTheme.colorScheme.outline),
-                    modifier = Modifier.minimumInteractiveComponentSize()
-                ) {
-                    Text(
-                        text = method.name,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                        color = if (active) accent else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                    )
+        if (methods.isEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = strings.adminPmEmpty,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                )
+            }
+        } else {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                methods.forEach { method ->
+                    val active = method.id == selectedMethod?.id
+                    Surface(
+                        onClick = { selectedMethodId = method.id },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (active) accent.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, if (active) accent else MaterialTheme.colorScheme.outline),
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Text(
+                            text = method.name,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            color = if (active) accent else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                        )
+                    }
                 }
             }
         }
 
-        if (isDeposit && selectedMethod != null && selectedMethod.accountNumber.isNotBlank()) {
+        if (isDeposit && selectedMethod != null && selectedMethod.accountNumber.isNotBlank() && selectedMethod.accountNumber.trim() != "-") {
             Spacer(Modifier.height(10.dp))
             Surface(
                 shape = RoundedCornerShape(12.dp),
@@ -1240,6 +1250,7 @@ private fun WalletTransactionPage(
             text = submitLabel,
             icon = if (isDeposit) Icons.Rounded.ArrowDownward else Icons.Rounded.ArrowUpward,
             tag = if (isDeposit) "submit_deposit_button" else "submit_withdraw_button",
+            enabled = !submitting && !encodingProof && selectedMethod != null,
             loading = submitting,
             gradientColors = if (isDeposit) listOf(AppleEmerald, Color(0xFF1F9E43)) else listOf(AppleBlue, Color(0xFF0060DF)),
             contentColor = if (isDeposit) Color(0xFF041A0B) else Color.White,
