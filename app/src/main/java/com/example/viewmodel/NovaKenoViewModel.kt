@@ -994,7 +994,11 @@ class NovaKenoViewModel(
         }
     }
 
-    fun sendSupportMessage(text: String, liveConnectedMessage: String) {
+    fun sendSupportMessage(
+        text: String,
+        liveConnectedMessage: String,
+        visibleHistory: List<SupportMessage>? = null
+    ) {
         val cleanText = text.trim()
         if (cleanText.isEmpty()) return
         val profile = (userProfileState.value as? UiState.Success)?.data
@@ -1004,7 +1008,7 @@ class NovaKenoViewModel(
         val currentChat = userSupportChatState.value
         val wasClosed = currentChat?.status == "CLOSED"
         val wasLive = currentChat?.mode == "LIVE" && !wasClosed
-        val priorMessages = userSupportMessagesState.value
+        val priorMessages = visibleHistory ?: userSupportMessagesState.value
 
         _supportErrorState.value = null
         viewModelScope.launch {
@@ -1156,12 +1160,16 @@ class NovaKenoViewModel(
         }
     }
 
-    fun endUserSupportChat(closedSystemMessage: String) {
+    fun endUserSupportChat(
+        closedSystemMessage: String,
+        preGeneratedEndMessageId: String? = null
+    ) {
         _supportErrorState.value = null
         viewModelScope.launch {
             repository.userCloseSupportChat(
                 chatId = currentUserId,
-                closedSystemMessage = closedSystemMessage
+                closedSystemMessage = closedSystemMessage,
+                preGeneratedEndMessageId = preGeneratedEndMessageId
             ).onFailure { err ->
                 _supportErrorState.value = err.message ?: "Failed to end chat."
             }

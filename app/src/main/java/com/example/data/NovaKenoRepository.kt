@@ -1409,7 +1409,11 @@ class NovaKenoRepository(
             val chatRef = db.collection("support_chats").document(chatId)
             val existing = chatRef.get().await()
             val nextMode = if (wasClosed) "AI" else if (wasLive) "LIVE" else (existing.getString("mode") ?: "AI")
-            val nextAdminUnread = (existing.getLong("unreadForAdmin") ?: 0L) + 1L
+            val nextAdminUnread = if (nextMode == "LIVE") {
+                (existing.getLong("unreadForAdmin") ?: 0L) + 1L
+            } else {
+                0L
+            }
             val preview = cleanText.take(500)
 
             val payload = hashMapOf<String, Any?>(
@@ -1678,6 +1682,7 @@ class NovaKenoRepository(
             chatRef.update(
                 mapOf(
                     "status" to "CLOSED",
+                    "mode" to "AI",
                     "lastMessage" to cleanMsg.take(500),
                     "lastSenderRole" to "SYSTEM",
                     "unreadForAdmin" to 0L,
@@ -1697,14 +1702,20 @@ class NovaKenoRepository(
 
     suspend fun userCloseSupportChat(
         chatId: String,
-        closedSystemMessage: String
+        closedSystemMessage: String,
+        preGeneratedEndMessageId: String? = null
     ): Result<Unit> {
         val path = "support_chats/$chatId"
         return try {
             val uid = requireUserId()
             val chatRef = db.collection("support_chats").document(chatId)
             val cleanMsg = closedSystemMessage.trim().take(2000)
-            chatRef.collection("messages").document().set(
+            val msgDoc = if (!preGeneratedEndMessageId.isNullOrBlank()) {
+                chatRef.collection("messages").document(preGeneratedEndMessageId)
+            } else {
+                chatRef.collection("messages").document()
+            }
+            msgDoc.set(
                 mapOf(
                     "chatId" to chatId,
                     "senderUid" to uid,
@@ -1717,8 +1728,10 @@ class NovaKenoRepository(
             chatRef.update(
                 mapOf(
                     "status" to "CLOSED",
+                    "mode" to "AI",
                     "lastMessage" to cleanMsg.take(500),
                     "lastSenderRole" to "SYSTEM",
+                    "unreadForAdmin" to 0L,
                     "unreadForUser" to 0L,
                     "closedAt" to FieldValue.serverTimestamp(),
                     "closedByUid" to uid,

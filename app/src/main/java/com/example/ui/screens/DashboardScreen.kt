@@ -47,6 +47,8 @@ import androidx.compose.material.icons.rounded.ConfirmationNumber
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.SupportAgent
@@ -151,6 +153,8 @@ fun DashboardScreen(
     var filter by remember { mutableStateOf(TicketFilter.ALL) }
     var showPromoDialog by remember { mutableStateOf(false) }
     var showEditNameDialog by remember { mutableStateOf(false) }
+    var depositHistoryExpanded by remember { mutableStateOf(false) }
+    var withdrawHistoryExpanded by remember { mutableStateOf(false) }
 
     if (currentPage != DashboardPage.OVERVIEW) {
         BackHandler { currentPage = DashboardPage.OVERVIEW }
@@ -229,25 +233,29 @@ fun DashboardScreen(
                     )
                 }
                 item {
-                    Text(
-                        text = strings.depositHistoryTitle,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
+                    WalletHistoryToggleButton(
+                        title = strings.depositHistoryTitle,
+                        count = depositHistory.size,
+                        expanded = depositHistoryExpanded,
+                        testTag = "deposit_history_toggle_button",
+                        onClick = { depositHistoryExpanded = !depositHistoryExpanded }
                     )
                 }
-                if (depositHistory.isEmpty()) {
-                    item {
-                        AppleGlassCard {
-                            Text(
-                                text = strings.noDepositHistory,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                if (depositHistoryExpanded) {
+                    if (depositHistory.isEmpty()) {
+                        item {
+                            AppleGlassCard {
+                                Text(
+                                    text = strings.noDepositHistory,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
-                    }
-                } else {
-                    items(depositHistory, key = { it.id }) { req ->
-                        WalletRequestRowCard(req, strings)
+                    } else {
+                        items(depositHistory, key = { it.id }) { req ->
+                            WalletRequestRowCard(req, strings)
+                        }
                     }
                 }
             }
@@ -273,25 +281,29 @@ fun DashboardScreen(
                     )
                 }
                 item {
-                    Text(
-                        text = strings.withdrawHistoryTitle,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
+                    WalletHistoryToggleButton(
+                        title = strings.withdrawHistoryTitle,
+                        count = withdrawHistory.size,
+                        expanded = withdrawHistoryExpanded,
+                        testTag = "withdraw_history_toggle_button",
+                        onClick = { withdrawHistoryExpanded = !withdrawHistoryExpanded }
                     )
                 }
-                if (withdrawHistory.isEmpty()) {
-                    item {
-                        AppleGlassCard {
-                            Text(
-                                text = strings.noWithdrawHistory,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                if (withdrawHistoryExpanded) {
+                    if (withdrawHistory.isEmpty()) {
+                        item {
+                            AppleGlassCard {
+                                Text(
+                                    text = strings.noWithdrawHistory,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
-                    }
-                } else {
-                    items(withdrawHistory, key = { it.id }) { req ->
-                        WalletRequestRowCard(req, strings)
+                    } else {
+                        items(withdrawHistory, key = { it.id }) { req ->
+                            WalletRequestRowCard(req, strings)
+                        }
                     }
                 }
             }
@@ -1541,4 +1553,64 @@ private fun EditNameDialog(
             TextButton(onClick = onDismiss) { Text(strings.cancel) }
         }
     )
+}
+
+@Composable
+private fun WalletHistoryToggleButton(
+    title: String,
+    count: Int,
+    expanded: Boolean,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = if (expanded) AppleBlue.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(
+            1.dp,
+            if (expanded) AppleBlue.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .minimumInteractiveComponentSize()
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = AppleBlue.copy(alpha = 0.2f)
+                ) {
+                    Text(
+                        text = count.toString(),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = AppleBlue,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+            }
+            Icon(
+                imageVector = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                contentDescription = title,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
 }

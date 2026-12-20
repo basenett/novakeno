@@ -156,12 +156,18 @@ const state = {
   },
   showTop3: false,
   zoomCam: false,
+  studioFullscreen: false,
   activeSetsExpanded: false,
   activeNavTab: 'arena',
   pendingSignupName: null,
   pendingPromoCode: null,
   supportChat: null,
   supportMessages: [],
+  supportClearedAtMs: 0,
+  supportClearedIds: [],
+  supportSessionCleared: false,
+  depositHistoryExpanded: false,
+  withdrawHistoryExpanded: false,
   adminSupportChats: [],
   selectedAdminChatId: '',
   adminSupportMessages: [],
@@ -181,10 +187,65 @@ function updateAudioToggleUi() {
   const btn = document.getElementById('btn-toggle-audio');
   if (!btn) return;
   const muted = kenoAudio.isMuted;
-  btn.textContent = muted ? '🔇' : '🔊';
+  btn.querySelector('.icon-sound-on')?.classList.toggle('hidden', muted);
+  btn.querySelector('.icon-sound-off')?.classList.toggle('hidden', !muted);
   btn.classList.toggle('muted', muted);
+  btn.classList.toggle('active', !muted);
   btn.setAttribute('aria-pressed', String(muted));
   btn.title = muted ? 'Unmute Sound' : 'Mute Sound';
+  btn.setAttribute('aria-label', btn.title);
+}
+
+function updateStudioDockUi() {
+  const zoomBtn = document.getElementById('btn-toggle-zoom');
+  if (zoomBtn) {
+    zoomBtn.classList.toggle('active', Boolean(state.zoomCam));
+    zoomBtn.setAttribute('aria-pressed', String(Boolean(state.zoomCam)));
+  }
+  const fsBtn = document.getElementById('btn-toggle-fullscreen');
+  if (fsBtn) {
+    const fsActive = Boolean(state.studioFullscreen);
+    fsBtn.classList.toggle('active', fsActive);
+    fsBtn.setAttribute('aria-pressed', String(fsActive));
+    fsBtn.querySelector('.icon-fs-enter')?.classList.toggle('hidden', fsActive);
+    fsBtn.querySelector('.icon-fs-exit')?.classList.toggle('hidden', !fsActive);
+  }
+}
+
+function setStudioFullscreenState(active) {
+  state.studioFullscreen = Boolean(active);
+  const wrapper = document.getElementById('studio-stage-wrapper');
+  wrapper?.classList.toggle('studio-fullscreen-active', state.studioFullscreen);
+  document.body.style.overflow = state.studioFullscreen ? 'hidden' : '';
+  updateStudioDockUi();
+}
+
+async function toggleStudioFullscreen() {
+  const wrapper = document.getElementById('studio-stage-wrapper');
+  if (!wrapper) return;
+  const isNativeFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+  const nextActive = !(state.studioFullscreen || isNativeFs);
+  if (nextActive) {
+    setStudioFullscreenState(true);
+    try {
+      if (wrapper.requestFullscreen) {
+        await wrapper.requestFullscreen();
+      } else if (wrapper.webkitRequestFullscreen) {
+        wrapper.webkitRequestFullscreen();
+      }
+    } catch (_) {
+      // CSS fixed fullscreen fallback already active (e.g., iPhone Safari)
+    }
+  } else {
+    setStudioFullscreenState(false);
+    try {
+      if (document.fullscreenElement && document.exitFullscreen) {
+        await document.exitFullscreen();
+      } else if (document.webkitFullscreenElement && document.webkitExitFullscreen) {
+        document.webkitExitFullscreen();
+      }
+    } catch (_) {}
+  }
 }
 
 function syncAudioState() {
@@ -370,6 +431,12 @@ const I18N = {
     dashRedeemPromo: 'Redeem Promo',
     dashSignOut: 'Sign Out',
     roleProPlayer: 'PRO PLAYER',
+    editNameTitle: 'Edit Display Name',
+    displayNameLabel: 'Display Name',
+    saveNameBtn: 'Save',
+    savingNameBtn: 'Saving…',
+    nameEmptyErr: 'Please enter a valid name.',
+    nameSavedMsg: 'Display name updated!',
     roleAdminPro: 'ADMIN PRO',
     dashBalance: 'IQD Balance',
     dashWinRate: 'Win Rate',
@@ -523,6 +590,24 @@ const I18N = {
     notifEmpty: 'No notifications yet.',
     notifAllAudience: 'All Users',
     notifSentSuccess: 'Notification sent successfully!',
+    notifNotePrefix: 'Note:',
+    notifToPrefix: 'To:',
+    notifDeleteBtn: 'Delete',
+    notifBadgeApproved: 'APPROVED',
+    notifBadgeRejected: 'REJECTED',
+    notifBadgePending: 'PENDING',
+    notifBadgeAd: 'AD',
+    notifBadgePromo: 'PROMO',
+    notifBadgeNews: 'NEWS',
+    notifBadgeAlert: 'ALERT',
+    notifDepApprovedTitle: 'Deposit Approved',
+    notifDepApprovedBody: 'Your deposit of {amount} ({method}) has been approved and added to your balance.',
+    notifDepRejectedTitle: 'Deposit Rejected',
+    notifDepRejectedBody: 'Your deposit of {amount} ({method}) was rejected.',
+    notifWdApprovedTitle: 'Withdrawal Approved',
+    notifWdApprovedBody: 'Your withdrawal of {amount} ({method}) has been approved and processed.',
+    notifWdRejectedTitle: 'Withdrawal Rejected',
+    notifWdRejectedBody: 'Your withdrawal of {amount} ({method}) was rejected and refunded to your balance.',
     dashSupportTitle: 'Customer Support',
     dashSupportSub: 'AI Assistant & 24/7 Live Support',
     dashSupportCta: 'Chat Now',
@@ -657,6 +742,12 @@ const I18N = {
     dashRedeemPromo: 'کۆدی پرۆمۆ',
     dashSignOut: 'دەرچوون',
     roleProPlayer: 'یاریزانی پرۆ',
+    editNameTitle: 'گۆڕینی ناوی پیشاندراو',
+    displayNameLabel: 'ناوی پیشاندراو',
+    saveNameBtn: 'پاشەکەوتکردن',
+    savingNameBtn: 'پاشەکەوت دەکرێت…',
+    nameEmptyErr: 'تکایە ناوێکی دروست بنووسە.',
+    nameSavedMsg: 'ناو بە سەرکەوتوویی نوێکرایەوە!',
     roleAdminPro: 'ئەدمین پرۆ',
     dashBalance: 'باڵانسی دینار',
     dashWinRate: 'ڕێژەی بردنەوە',
@@ -810,6 +901,24 @@ const I18N = {
     notifEmpty: 'هێشتا هیچ ئاگادارکردنەوەیەک نییە.',
     notifAllAudience: 'هەموو بەکارهێنەران',
     notifSentSuccess: 'ئاگادارکردنەوەکە بە سەرکەوتوویی نێردرا!',
+    notifNotePrefix: 'تێبینی:',
+    notifToPrefix: 'بۆ:',
+    notifDeleteBtn: 'سڕینەوە',
+    notifBadgeApproved: 'پەسەندکراو',
+    notifBadgeRejected: 'ڕەتکراوە',
+    notifBadgePending: 'چاوەڕوان',
+    notifBadgeAd: 'ڕیکلام',
+    notifBadgePromo: 'پرۆمۆ',
+    notifBadgeNews: 'ئاگاداری',
+    notifBadgeAlert: 'گرنگ',
+    notifDepApprovedTitle: 'پارەدانان پەسەندکرا',
+    notifDepApprovedBody: 'پارەدانانەکەت بە بڕی {amount} ({method}) پەسەندکرا و بۆ باڵانسەکەت زیادکرا.',
+    notifDepRejectedTitle: 'پارەدانان ڕەتکرایەوە',
+    notifDepRejectedBody: 'پارەدانانەکەت بە بڕی {amount} ({method}) ڕەتکرایەوە.',
+    notifWdApprovedTitle: 'ڕاکێشان پەسەندکرا',
+    notifWdApprovedBody: 'داواکاری ڕاکێشانەکەت بە بڕی {amount} ({method}) پەسەندکرا و جێبەجێکرا.',
+    notifWdRejectedTitle: 'ڕاکێشان ڕەتکرایەوە',
+    notifWdRejectedBody: 'داواکاری ڕاکێشانەکەت بە بڕی {amount} ({method}) ڕەتکرایەوە و گەڕێندرایەوە سەر باڵانسەکەت.',
     dashSupportTitle: 'پشتگیری کڕیار',
     dashSupportSub: 'یاریدەدەری AI و چاتی ڕاستەوخۆ',
     dashSupportCta: 'دەستپێبکە',
@@ -944,6 +1053,12 @@ const I18N = {
     dashRedeemPromo: 'کۆدێ پرۆمۆ',
     dashSignOut: 'دەرکەتن',
     roleProPlayer: 'یاریزانێ پرۆ',
+    editNameTitle: 'گوهرینا ناڤێ یاریزانی',
+    displayNameLabel: 'ناڤێ دیارکری',
+    saveNameBtn: 'تۆمارکرن',
+    savingNameBtn: 'دهێتە تۆمارکرن…',
+    nameEmptyErr: 'تکایە ناڤەکێ دروست بنڤیسە.',
+    nameSavedMsg: 'ناڤ ب سەرکەفتی هاتە نویکرن!',
     roleAdminPro: 'ئەدمین پرۆ',
     dashBalance: 'باڵانسێ دینار',
     dashWinRate: 'ڕێژا بردنێ',
@@ -1097,6 +1212,24 @@ const I18N = {
     notifEmpty: 'هێشتا چ نوتیفیکەیشن نینن.',
     notifAllAudience: 'هەمی یوسەر',
     notifSentSuccess: 'نوتیفیکەیشن ب سەرکەفتی هاتە هنارتن!',
+    notifNotePrefix: 'تێبینی:',
+    notifToPrefix: 'بو:',
+    notifDeleteBtn: 'ژێبرن',
+    notifBadgeApproved: 'پەسەندکری',
+    notifBadgeRejected: 'ڕەتکری',
+    notifBadgePending: 'چاڤەڕێ',
+    notifBadgeAd: 'ڕیکلام',
+    notifBadgePromo: 'پرۆمۆ',
+    notifBadgeNews: 'ئاگەهداری',
+    notifBadgeAlert: 'گرنگ',
+    notifDepApprovedTitle: 'پارەدانان هاتە پەسەندکرن',
+    notifDepApprovedBody: 'پارەدانانا تە ب بڕێ {amount} ({method}) هاتە پەسەندکرن و لسەر بالانسێ تە هاتە زێدەکرن.',
+    notifDepRejectedTitle: 'پارەدانان هاتە ڕەتکرن',
+    notifDepRejectedBody: 'پارەدانانا تە ب بڕێ {amount} ({method}) هاتە ڕەتکرن.',
+    notifWdApprovedTitle: 'پارەکێشان هاتە پەسەندکرن',
+    notifWdApprovedBody: 'داخوازیا پارەکێشانا تە ب بڕێ {amount} ({method}) هاتە پەسەندکرن و تمام بوو.',
+    notifWdRejectedTitle: 'پارەکێشان هاتە ڕەتکرن',
+    notifWdRejectedBody: 'داخوازیا پارەکێشانا تە ب بڕێ {amount} ({method}) هاتە ڕەتکرن و بو بالانسێ تە زڤڕی.',
     dashSupportTitle: 'پشتگیری و سەپۆرت',
     dashSupportSub: 'یاریدەدەرێ AI و چاتێ لایڤ',
     dashSupportCta: 'ئاخفتن',
@@ -1231,6 +1364,12 @@ const I18N = {
     dashRedeemPromo: 'تفعيل رمز',
     dashSignOut: 'تسجيل الخروج',
     roleProPlayer: 'لاعب محترف',
+    editNameTitle: 'تعديل الاسم الظاهر',
+    displayNameLabel: 'الاسم الظاهر',
+    saveNameBtn: 'حفظ',
+    savingNameBtn: 'جارٍ الحفظ…',
+    nameEmptyErr: 'يرجى إدخال اسم صحيح.',
+    nameSavedMsg: 'تم تحديث الاسم بنجاح!',
     roleAdminPro: 'إدارة برو',
     dashBalance: 'الرصيد بالدينار',
     dashWinRate: 'نسبة الفوز',
@@ -1384,6 +1523,24 @@ const I18N = {
     notifEmpty: 'لا توجد إشعارات بعد.',
     notifAllAudience: 'جميع المستخدمين',
     notifSentSuccess: 'تم إرسال الإشعار بنجاح!',
+    notifNotePrefix: 'ملاحظة:',
+    notifToPrefix: 'إلى:',
+    notifDeleteBtn: 'حذف',
+    notifBadgeApproved: 'مقبول',
+    notifBadgeRejected: 'مرفوض',
+    notifBadgePending: 'قيد الانتظار',
+    notifBadgeAd: 'إعلان',
+    notifBadgePromo: 'عرض',
+    notifBadgeNews: 'إشعار',
+    notifBadgeAlert: 'تنبيه',
+    notifDepApprovedTitle: 'تم قبول الإيداع',
+    notifDepApprovedBody: 'تمت الموافقة على إيداعك بمبلغ {amount} ({method}) وإضافته إلى رصيدك.',
+    notifDepRejectedTitle: 'تم رفض الإيداع',
+    notifDepRejectedBody: 'تم رفض طلب الإيداع بمبلغ {amount} ({method}).',
+    notifWdApprovedTitle: 'تم قبول السحب',
+    notifWdApprovedBody: 'تمت الموافقة على طلب السحب بمبلغ {amount} ({method}) وتم تنفيذه.',
+    notifWdRejectedTitle: 'تم رفض السحب',
+    notifWdRejectedBody: 'تم رفض طلب السحب بمبلغ {amount} ({method}) وتم إرجاع المبلغ إلى رصيدك.',
     dashSupportTitle: 'الدعم الفني',
     dashSupportSub: 'مساعد ذكي ودردشة مباشرة',
     dashSupportCta: 'تحدث الآن',
@@ -1529,7 +1686,10 @@ function applyLanguage(lang) {
   // Arena, Studio, Grid & Slip localization
   setText('arena-bal-label', t.balancePrefix);
   setText('btn-open-promo', t.promoChip);
-  setText('btn-toggle-zoom', t.zoomCamBtn);
+  setText('edit-name-modal-title', t.editNameTitle || 'Edit Display Name');
+  setText('edit-name-input-label', t.displayNameLabel || 'Display Name');
+  setText('btn-save-edit-name', t.saveNameBtn || 'Save');
+  setText('btn-close-edit-name', t.closeLabel || 'Close');
   setText('select-numbers-title', t.selectNumbers);
   setText('opt-bet-system', t.betSystem);
   setText('opt-bet-all', t.betAllIn);
@@ -1692,7 +1852,7 @@ function applyLanguage(lang) {
   if (aSInp && t.supportAdminReplyPlaceholder) aSInp.placeholder = t.supportAdminReplyPlaceholder;
   const tabOpen = document.getElementById('tab-support-open');
   if (tabOpen) {
-    const cOpen = state.adminSupportChats.filter((c) => c.status !== 'CLOSED').length;
+    const cOpen = state.adminSupportChats.filter((c) => c.status !== 'CLOSED' && c.mode === 'LIVE').length;
     tabOpen.innerHTML = `${escapeHtml(t.supportTabOpenLabel || 'Open Chats')} (<span id="count-support-open">${cOpen}</span>)`;
   }
   const tabClosed = document.getElementById('tab-support-closed');
@@ -2013,6 +2173,9 @@ onAuthStateChanged(auth, async (user) => {
   }
   state.supportChat = null;
   state.supportMessages = [];
+  state.supportClearedAtMs = 0;
+  state.supportClearedIds = [];
+  state.supportSessionCleared = false;
   state.adminSupportChats = [];
   state.selectedAdminChatId = '';
   state.adminSupportMessages = [];
@@ -2046,6 +2209,9 @@ onAuthStateChanged(auth, async (user) => {
 
   if (!studioRenderer) {
     studioRenderer = new KenoStudioRenderer(document.getElementById('keno-studio-canvas'), {
+      onBallLaunch: () => {
+        kenoAudio.playBallLaunch();
+      },
       onRevealChange: (revealedCount, ballNum) => {
         if (!state.isDrawing || !state.queueBalls.length) return;
         const prevCount = state.revealedBalls.length;
@@ -2057,6 +2223,9 @@ onAuthStateChanged(auth, async (user) => {
         renderStudioAndActiveSets();
         renderKenoGrid();
       },
+      onBallLand: () => {
+        kenoAudio.playBallClack();
+      },
       onRoundAnimationComplete: async (roundNum) => {
         if (settledRoundsDone.has(Number(roundNum))) return;
         const balls = await ensureGlobalRoundNumbers(roundNum);
@@ -2066,6 +2235,7 @@ onAuthStateChanged(auth, async (user) => {
       }
     });
   }
+  updateStudioDockUi();
 
   const allowed = await ensureUserProfile(user);
   if (!allowed) return;
@@ -2360,6 +2530,11 @@ function attachListeners(user) {
   );
 
   // Player's personal Support Chat thread (/support_chats/{uid})
+  const savedSupportClear = getSupportClearedState(user.uid);
+  state.supportClearedAtMs = savedSupportClear.clearedAtMs;
+  state.supportClearedIds = savedSupportClear.clearedIds;
+  state.supportSessionCleared = false;
+
   state.unsubs.push(
     onSnapshot(doc(db, 'support_chats', user.uid), (snap) => {
       state.supportChat = snap.exists() ? { id: snap.id, ...snap.data() } : null;
@@ -3682,7 +3857,6 @@ function renderStudioAndActiveSets() {
   const titleEl = document.getElementById('result-card-title');
   const totalEl = document.getElementById('result-card-total');
   const ballBox = document.getElementById('twenty-ball-box');
-  const liveSyncPill = document.getElementById('live-sync-pill');
 
   // Strict separation: during active draw, show ONLY balls revealed AFTER entering the S-tube!
   const lastCompleted = state.rounds.find((r) => Number(r.roundNumber) < state.globalRoundNumber) || state.rounds[0];
@@ -3696,7 +3870,6 @@ function renderStudioAndActiveSets() {
       : `${tr.lastGameResult}${lastCompleted ? ` • KN${lastCompleted.roundNumber}` : ''}`;
   }
   if (phasePill) phasePill.textContent = state.isDrawing ? tr.phaseDrawing : tr.phasePlaceBets;
-  if (liveSyncPill) liveSyncPill.textContent = state.isDrawing ? tr.liveNowPill : tr.liveSyncPill;
   if (totalEl) totalEl.textContent = `${tr.totalLabel} ${displayBalls.reduce((a, b) => a + b, 0)}`;
 
   if (studioRenderer) {
@@ -3987,8 +4160,8 @@ function renderWalletReqCard(r) {
         <span class="status-pill ${st}">${escapeHtml(statusLabel(r.status, tr))}</span>
       </div>
       <div class="card-header-row" style="margin-top:6px;">
-        <span class="muted-small"><span class="notranslate" translate="no">${escapeHtml(r.accountNumber)}</span>${r.transferReference ? ` • Ref: <span class="notranslate" translate="no">${escapeHtml(r.transferReference)}</span>` : ''}${dt ? ` • ${escapeHtml(dt)}` : ''}</span>
-        <strong class="mono ${r.type === 'DEPOSIT' ? 'emerald-text' : 'gold-label'}">${sign}${formatIqd(r.amount)}</strong>
+        <span class="muted-small"><span class="notranslate" translate="no" dir="ltr">${escapeHtml(r.accountNumber)}</span>${r.transferReference ? ` • Ref: <span class="notranslate" translate="no" dir="ltr">${escapeHtml(r.transferReference)}</span>` : ''}${dt ? ` • <span dir="ltr">${escapeHtml(dt)}</span>` : ''}</span>
+        <strong class="mono ${r.type === 'DEPOSIT' ? 'emerald-text' : 'gold-label'}" dir="ltr">${sign}${formatIqd(r.amount)}</strong>
       </div>
       ${thumbSrc ? `
         <div class="admin-req-thumbs">
@@ -4036,7 +4209,16 @@ function renderDashboard() {
   const topBalEl = document.getElementById('dash-top-balance');
   if (topBalEl) topBalEl.textContent = formatIqd(p.balance);
   document.getElementById('dash-name').textContent = p.displayName || 'Nova Player';
-  document.getElementById('dash-email').textContent = p.email || '';
+  document.getElementById('dash-email').textContent = p.email || state.user?.email || '';
+  const avatarWrap = document.getElementById('dash-profile-avatar');
+  if (avatarWrap) {
+    const photo = p.avatarUrl || state.user?.photoURL || '';
+    if (photo) {
+      avatarWrap.innerHTML = `<img src="${escapeHtml(photo)}" alt="Profile" referrerpolicy="no-referrer" />`;
+    } else {
+      avatarWrap.innerHTML = `<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>`;
+    }
+  }
   document.getElementById('dash-role-badge').textContent = state.isAdmin ? tr.roleAdminPro : tr.roleProPlayer;
   document.getElementById('dash-balance').textContent = formatIqd(p.balance);
   const depBalEl = document.getElementById('deposit-current-balance');
@@ -4065,15 +4247,27 @@ function renderDashboard() {
   }
 
   const depListEl = document.getElementById('deposit-history-list');
+  const depToggleBtn = document.getElementById('btn-toggle-deposit-history');
+  const depCountEl = document.getElementById('deposit-history-count');
   if (depListEl) {
     const deps = state.walletRequests.filter((r) => r.type === 'DEPOSIT');
+    if (depCountEl) depCountEl.textContent = String(deps.length);
+    depListEl.classList.toggle('hidden', !state.depositHistoryExpanded);
+    depToggleBtn?.classList.toggle('expanded', state.depositHistoryExpanded);
+    depToggleBtn?.setAttribute('aria-expanded', state.depositHistoryExpanded ? 'true' : 'false');
     depListEl.innerHTML = deps.length ? deps.map(renderWalletReqCard).join('') : `<p class="panel-copy" style="margin:0;">${escapeHtml(tr.emptyDepositReq)}</p>`;
     bindThumbs(depListEl);
   }
 
   const wdListEl = document.getElementById('withdraw-history-list');
+  const wdToggleBtn = document.getElementById('btn-toggle-withdraw-history');
+  const wdCountEl = document.getElementById('withdraw-history-count');
   if (wdListEl) {
     const wds = state.walletRequests.filter((r) => r.type === 'WITHDRAW');
+    if (wdCountEl) wdCountEl.textContent = String(wds.length);
+    wdListEl.classList.toggle('hidden', !state.withdrawHistoryExpanded);
+    wdToggleBtn?.classList.toggle('expanded', state.withdrawHistoryExpanded);
+    wdToggleBtn?.setAttribute('aria-expanded', state.withdrawHistoryExpanded ? 'true' : 'false');
     wdListEl.innerHTML = wds.length ? wds.map(renderWalletReqCard).join('') : `<p class="panel-copy" style="margin:0;">${escapeHtml(tr.emptyWithdrawReq)}</p>`;
     bindThumbs(wdListEl);
   }
@@ -4137,10 +4331,10 @@ function renderAdminHubBadges() {
   const tr = I18N[currentLang] || I18N.en;
   const pendingDeposits = state.adminWalletRequests.filter((r) => r.type === 'DEPOSIT' && r.status === 'PENDING').length;
   const pendingWithdraws = state.adminWalletRequests.filter((r) => r.type === 'WITHDRAW' && r.status === 'PENDING').length;
-  const openChatsCount = state.adminSupportChats.filter((c) => c.status !== 'CLOSED').length;
+  const openChatsCount = state.adminSupportChats.filter((c) => c.status !== 'CLOSED' && c.mode === 'LIVE').length;
   const closedChatsCount = state.adminSupportChats.filter((c) => c.status === 'CLOSED').length;
   const unreadSupportCount = state.adminSupportChats
-    .filter((c) => c.status !== 'CLOSED')
+    .filter((c) => c.status !== 'CLOSED' && c.mode === 'LIVE')
     .reduce((sum, c) => sum + Math.max(0, Number(c.unreadForAdmin || 0)), 0);
   const totalPending = pendingDeposits + pendingWithdraws + unreadSupportCount;
 
@@ -4545,15 +4739,93 @@ function saveIdSetToStorage(prefix, set) {
   } catch (_) {}
 }
 
+function localizeNotifBadge(rawBadge, category, walletStatus, tr) {
+  const b = String(rawBadge || '').trim().toUpperCase();
+  const c = String(category || '').trim().toUpperCase();
+  const ws = String(walletStatus || '').trim().toUpperCase();
+  const key = b || ws || c;
+  if (key === 'APPROVED') return tr.notifBadgeApproved || 'APPROVED';
+  if (key === 'REJECTED') return tr.notifBadgeRejected || 'REJECTED';
+  if (key === 'PENDING') return tr.notifBadgePending || 'PENDING';
+  if (key === 'AD') return tr.notifBadgeAd || 'AD';
+  if (key === 'PROMO') return tr.notifBadgePromo || 'PROMO';
+  if (key === 'ANNOUNCEMENT' || key === 'NEWS') return tr.notifBadgeNews || 'NEWS';
+  if (key === 'ALERT') return tr.notifBadgeAlert || 'ALERT';
+  if (key === 'WALLET_STATUS') {
+    if (ws === 'APPROVED') return tr.notifBadgeApproved || 'APPROVED';
+    if (ws === 'REJECTED') return tr.notifBadgeRejected || 'REJECTED';
+    return tr.notifBadgeAlert || 'ALERT';
+  }
+  return String(rawBadge || '').trim() || tr.notifBadgeAlert || 'ALERT';
+}
+
+function localizeNotification(notif) {
+  const tr = I18N[currentLang] || I18N.en;
+  const rawTitle = String(notif?.title || '');
+  const rawBody = String(notif?.body || '');
+  const tag = localizeNotifBadge(notif?.badgeText, notif?.category, notif?.walletStatus, tr);
+
+  let walletType = String(notif?.walletType || '').toUpperCase();
+  let walletStatus = String(notif?.walletStatus || '').toUpperCase();
+  const isWallet = notif?.category === 'WALLET_STATUS' ||
+    /^(Deposit|Withdrawal)\s+(Approved|Rejected)$/i.test(rawTitle.trim());
+
+  if (isWallet) {
+    if (!walletType) walletType = /withdraw/i.test(rawTitle) ? 'WITHDRAW' : 'DEPOSIT';
+    if (!walletStatus) walletStatus = /approved/i.test(rawTitle) ? 'APPROVED' : 'REJECTED';
+    const isDeposit = walletType !== 'WITHDRAW';
+    const isApproved = walletStatus === 'APPROVED';
+
+    let amountNum = Number(notif?.amount);
+    let methodStr = String(notif?.method || '').trim();
+    const bodyNoteMatch = rawBody.match(/\sNote:\s*([\s\S]+)$/i);
+    const adminNote = bodyNoteMatch ? bodyNoteMatch[1].trim() : '';
+
+    if (!Number.isFinite(amountNum) || amountNum <= 0 || !methodStr) {
+      const m = rawBody.match(/of\s+([0-9,]+\s*IQD)\s*\(([^)]+)\)/i);
+      if (m) {
+        if (!Number.isFinite(amountNum) || amountNum <= 0) {
+          amountNum = Number(m[1].replace(/[^0-9]/g, '')) || 0;
+        }
+        if (!methodStr) methodStr = m[2].trim();
+      }
+    }
+
+    const amountText = amountNum > 0 ? formatIqd(amountNum) : '0 IQD';
+    const title = isDeposit
+      ? (isApproved ? (tr.notifDepApprovedTitle || 'Deposit Approved') : (tr.notifDepRejectedTitle || 'Deposit Rejected'))
+      : (isApproved ? (tr.notifWdApprovedTitle || 'Withdrawal Approved') : (tr.notifWdRejectedTitle || 'Withdrawal Rejected'));
+
+    const template = isDeposit
+      ? (isApproved ? (tr.notifDepApprovedBody || rawBody) : (tr.notifDepRejectedBody || rawBody))
+      : (isApproved ? (tr.notifWdApprovedBody || rawBody) : (tr.notifWdRejectedBody || rawBody));
+
+    let body = String(template)
+      .replace('{amount}', amountText)
+      .replace('{method}', methodStr || '—');
+    if (adminNote) {
+      body = `${body} ${tr.notifNotePrefix || 'Note:'} ${adminNote}`;
+    }
+    return { title, body, tag };
+  }
+
+  return {
+    title: rawTitle || tr.notifModalTitle || 'Notification',
+    body: rawBody,
+    tag
+  };
+}
+
 function showLiveNotifToast(notif) {
   const toast = document.getElementById('app-live-notif-toast');
   if (!toast || !notif) return;
+  const loc = localizeNotification(notif);
   const tagEl = document.getElementById('live-notif-tag');
   const titleEl = document.getElementById('live-notif-title');
   const bodyEl = document.getElementById('live-notif-body');
-  if (tagEl) tagEl.textContent = notif.badgeText || notif.category || 'ALERT';
-  if (titleEl) titleEl.textContent = notif.title || 'Notification';
-  if (bodyEl) bodyEl.textContent = notif.body || '';
+  if (tagEl) { tagEl.textContent = loc.tag; tagEl.setAttribute('dir', 'auto'); }
+  if (titleEl) { titleEl.textContent = loc.title; titleEl.setAttribute('dir', 'auto'); }
+  if (bodyEl) { bodyEl.textContent = loc.body; bodyEl.setAttribute('dir', 'auto'); }
   toast.classList.remove('hidden');
   if (state.notifToastTimer) clearTimeout(state.notifToastTimer);
   state.notifToastTimer = setTimeout(() => {
@@ -4594,7 +4866,8 @@ function mergeAndNotifyUserAlerts(canTriggerPopup = false) {
         showLiveNotifToast(top);
         if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
           try {
-            new Notification(top.title || 'NovaKeno', { body: top.body || '', icon: './assets/app_icon_192.png' });
+            const loc = localizeNotification(top);
+            new Notification(loc.title || 'NovaKeno', { body: loc.body || '', icon: './assets/app_icon_192.png' });
           } catch (_) {}
         }
       }
@@ -4626,20 +4899,20 @@ function renderUserNotificationsUi() {
   listEl.innerHTML = list.map((n) => {
     const isUnread = !read.has(n.id);
     const dt = formatDateTime(n.createdAt);
-    const tag = n.badgeText || n.category || 'ALERT';
+    const loc = localizeNotification(n);
     const stClass = n.walletStatus === 'APPROVED'
       ? 'approved'
       : (n.walletStatus === 'REJECTED' || n.category === 'ALERT' ? 'rejected' : 'active');
     return `
       <div class="ledger-card notif-item-card ${isUnread ? 'unread' : ''}" data-notif-read="${escapeHtml(n.id)}">
-        <div class="card-header-row">
-          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-            <span class="status-pill ${stClass}">${escapeHtml(tag)}</span>
-            <strong>${escapeHtml(n.title || 'Notification')}</strong>
+        <div class="notif-card-head">
+          <div class="notif-card-title-group">
+            <span class="status-pill ${stClass}" dir="auto">${escapeHtml(loc.tag)}</span>
+            <strong class="notif-card-title" dir="auto">${escapeHtml(loc.title)}</strong>
           </div>
-          ${dt ? `<span class="muted-small">${escapeHtml(dt)}</span>` : ''}
+          ${dt ? `<span class="muted-small notif-card-time" dir="ltr">${escapeHtml(dt)}</span>` : ''}
         </div>
-        <div style="margin-top:6px;font-size:13px;line-height:1.45;">${escapeHtml(n.body || '')}</div>
+        <div class="notif-card-body" dir="auto">${escapeHtml(loc.body)}</div>
       </div>
     `;
   }).join('');
@@ -4685,6 +4958,7 @@ function renderAdminNotificationsList() {
   }
   listEl.innerHTML = list.map((n) => {
     const dt = formatDateTime(n.createdAt);
+    const loc = localizeNotification(n);
     const audience = n.targetType === 'ALL'
       ? (tr.notifAllAudience || 'All Users')
       : `${n.targetName || 'User'} (${String(n.targetUid || '').slice(0, 8)}…)`;
@@ -4692,14 +4966,14 @@ function renderAdminNotificationsList() {
       <div class="ledger-card">
         <div class="card-header-row">
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-            <span class="status-pill ${n.targetType === 'ALL' ? 'admin' : 'player'}">${escapeHtml(n.badgeText || n.category || 'ALERT')}</span>
-            <strong>${escapeHtml(n.title || '')}</strong>
+            <span class="status-pill ${n.targetType === 'ALL' ? 'admin' : 'player'}" dir="auto">${escapeHtml(loc.tag)}</span>
+            <strong dir="auto">${escapeHtml(loc.title)}</strong>
           </div>
-          <button type="button" class="mini-action-btn coral" data-del-notif="${escapeHtml(n.id)}">Delete</button>
+          <button type="button" class="mini-action-btn coral" data-del-notif="${escapeHtml(n.id)}">${escapeHtml(tr.notifDeleteBtn || 'Delete')}</button>
         </div>
-        <div style="margin-top:5px;font-size:13px;">${escapeHtml(n.body || '')}</div>
+        <div class="notif-card-body" dir="auto" style="margin-top:5px;">${escapeHtml(loc.body)}</div>
         <div class="muted-small" style="margin-top:5px;">
-          To: ${escapeHtml(audience)}${dt ? ` • ${escapeHtml(dt)}` : ''}
+          ${escapeHtml(tr.notifToPrefix || 'To:')} ${escapeHtml(audience)}${dt ? ` • <span dir="ltr">${escapeHtml(dt)}</span>` : ''}
         </div>
       </div>
     `;
@@ -4949,6 +5223,78 @@ function getSupportSenderLabel(m, isViewerAdmin) {
   return m.senderName || m.senderRole || '';
 }
 
+function getSupportClearedStorageKey(uid) {
+  return `novakeno_support_cleared_${uid}`;
+}
+
+function getSupportClearedState(uid) {
+  if (!uid) return { clearedAtMs: 0, clearedIds: [] };
+  try {
+    const raw = localStorage.getItem(getSupportClearedStorageKey(uid));
+    if (!raw) return { clearedAtMs: 0, clearedIds: [] };
+    const parsed = JSON.parse(raw);
+    return {
+      clearedAtMs: Math.max(0, Number(parsed?.clearedAtMs || 0)),
+      clearedIds: Array.isArray(parsed?.clearedIds) ? parsed.clearedIds.slice(-150) : []
+    };
+  } catch (_) {
+    return { clearedAtMs: 0, clearedIds: [] };
+  }
+}
+
+function saveSupportClearedState(uid, clearedAtMs, clearedIds) {
+  if (!uid) return;
+  const trimmedIds = Array.from(new Set(clearedIds || [])).slice(-150);
+  state.supportClearedAtMs = Math.max(0, Number(clearedAtMs || 0));
+  state.supportClearedIds = trimmedIds;
+  try {
+    localStorage.setItem(
+      getSupportClearedStorageKey(uid),
+      JSON.stringify({ clearedAtMs: state.supportClearedAtMs, clearedIds: trimmedIds })
+    );
+  } catch (_) {}
+}
+
+function getSupportTimestampMs(ts) {
+  if (!ts) return 0;
+  if (typeof ts.toMillis === 'function') return ts.toMillis();
+  if (typeof ts.seconds === 'number') return ts.seconds * 1000 + Math.floor((ts.nanoseconds || 0) / 1e6);
+  return 0;
+}
+
+function clearUserSupportSessionLocal(extraHiddenIds = []) {
+  const uid = state.user?.uid;
+  if (!uid) return;
+  const chat = state.supportChat;
+  let maxMs = Math.max(
+    Number(state.supportClearedAtMs || 0),
+    getSupportTimestampMs(chat?.closedAt)
+  );
+  const ids = [...(state.supportClearedIds || [])];
+  (state.supportMessages || []).forEach((m) => {
+    if (m.id) ids.push(m.id);
+    const ms = getSupportTimestampMs(m.createdAt);
+    if (ms > maxMs) maxMs = ms;
+  });
+  (extraHiddenIds || []).forEach((id) => {
+    if (id) ids.push(id);
+  });
+  saveSupportClearedState(uid, maxMs, ids);
+  state.supportSessionCleared = true;
+}
+
+function getVisibleUserSupportMessages() {
+  if (state.supportSessionCleared) return [];
+  const clearedAt = Number(state.supportClearedAtMs || 0);
+  const clearedIdSet = new Set(state.supportClearedIds || []);
+  return (state.supportMessages || []).filter((m) => {
+    if (m.id && clearedIdSet.has(m.id)) return false;
+    const ms = getSupportTimestampMs(m.createdAt);
+    if (clearedAt > 0 && ms > 0 && ms <= clearedAt) return false;
+    return true;
+  });
+}
+
 function renderSupportMessagesInto(containerEl, messages, emptyText, isViewerAdmin = false) {
   if (!containerEl) return;
   if (!messages || !messages.length) {
@@ -4961,7 +5307,7 @@ function renderSupportMessagesInto(containerEl, messages, emptyText, isViewerAdm
     const displayName = getSupportSenderLabel(m, isViewerAdmin);
     const senderLabel = !displayName
       ? ''
-      : `${escapeHtml(displayName)}${dt ? ` • ${escapeHtml(dt)}` : ''}`;
+      : `${escapeHtml(displayName)}${dt ? ` • <span dir="ltr">${escapeHtml(dt)}</span>` : ''}`;
     return `
       <div class="support-msg-row ${role}">
         ${senderLabel ? `<span class="support-msg-sender" dir="auto">${senderLabel}</span>` : ''}
@@ -4975,6 +5321,8 @@ function renderSupportMessagesInto(containerEl, messages, emptyText, isViewerAdm
 function renderUserSupportUi() {
   const tr = I18N[currentLang] || I18N.en;
   const chat = state.supportChat;
+  const visibleMsgs = getVisibleUserSupportMessages();
+  const isFreshReset = state.supportSessionCleared || (chat?.status === 'CLOSED' && visibleMsgs.length === 0);
   const unread = Math.max(0, Number(chat?.unreadForUser || 0));
   const dashBadge = document.getElementById('dash-support-unread-badge');
   if (dashBadge) {
@@ -4989,8 +5337,8 @@ function renderUserSupportUi() {
   const typingEl = document.getElementById('support-typing-indicator');
   const sendBtn = document.getElementById('btn-send-support-msg');
 
-  const isLive = chat?.mode === 'LIVE';
-  const isClosed = chat?.status === 'CLOSED';
+  const isLive = !isFreshReset && chat?.mode === 'LIVE' && chat?.status !== 'CLOSED';
+  const isClosed = !isFreshReset && chat?.status === 'CLOSED';
   if (modePill) {
     modePill.textContent = isLive ? (tr.supportModeLive || 'LIVE SUPPORT') : (tr.supportModeAi || 'AI ASSISTANT');
     modePill.className = `status-pill ${isLive ? 'approved' : 'active'}`;
@@ -5003,7 +5351,7 @@ function renderUserSupportUi() {
     liveBtn.classList.toggle('hidden', isLive && !isClosed);
   }
   if (endUserBtn) {
-    endUserBtn.classList.toggle('hidden', !chat || isClosed);
+    endUserBtn.classList.toggle('hidden', !chat || isClosed || isFreshReset || visibleMsgs.length === 0);
   }
   if (typingEl) {
     typingEl.classList.toggle('hidden', !state.supportAiBusy);
@@ -5014,7 +5362,7 @@ function renderUserSupportUi() {
 
   renderSupportMessagesInto(
     document.getElementById('support-messages-list'),
-    state.supportMessages,
+    visibleMsgs,
     tr.supportEmptyMessages || 'Ask our AI Support anything about NovaKeno, or tap Live Agent to speak with our team.',
     false
   );
@@ -5025,9 +5373,12 @@ async function endUserSupportChat() {
   const tr = I18N[currentLang] || I18N.en;
   const uid = state.user.uid;
   const endText = tr.supportUserClosedMsg || 'This support chat has been ended. Send a message anytime to reopen.';
+  const endMsgRef = doc(collection(db, 'support_chats', uid, 'messages'));
   setSupportError('');
+  clearUserSupportSessionLocal([endMsgRef.id]);
+  renderUserSupportUi();
   try {
-    await setDoc(doc(collection(db, 'support_chats', uid, 'messages')), {
+    await setDoc(endMsgRef, {
       chatId: uid,
       senderUid: uid,
       senderRole: 'SYSTEM',
@@ -5037,8 +5388,10 @@ async function endUserSupportChat() {
     });
     await updateDoc(doc(db, 'support_chats', uid), {
       status: 'CLOSED',
+      mode: 'AI',
       lastMessage: endText.slice(0, 200),
       lastSenderRole: 'SYSTEM',
+      unreadForAdmin: 0,
       unreadForUser: 0,
       closedAt: serverTimestamp(),
       closedByUid: uid,
@@ -5099,7 +5452,8 @@ async function escalateSupportToLive(reasonText = '') {
   const tr = I18N[currentLang] || I18N.en;
   setSupportError('');
   const uid = state.user.uid;
-  const wasAlreadyLiveOpen = state.supportChat?.mode === 'LIVE' && state.supportChat?.status === 'OPEN';
+  const wasAlreadyLiveOpen = !state.supportSessionCleared && state.supportChat?.mode === 'LIVE' && state.supportChat?.status === 'OPEN';
+  state.supportSessionCleared = false;
   const ref = await ensureUserSupportDoc(reasonText);
   if (!ref) return;
 
@@ -5150,21 +5504,25 @@ async function sendUserSupportMessage(forcedText = '') {
 
   const uid = state.user.uid;
   const tr = I18N[currentLang] || I18N.en;
-  const priorMessages = [...(state.supportMessages || [])];
-  const wasClosed = state.supportChat?.status === 'CLOSED';
+  const priorMessages = [...getVisibleUserSupportMessages()];
+  const wasClosed = state.supportSessionCleared || state.supportChat?.status === 'CLOSED';
   const wasLive = state.supportChat?.mode === 'LIVE' && !wasClosed;
   const wantsLive = isUserRequestingLiveAgent(raw);
   const displayName = String(state.profile?.displayName || state.user.displayName || 'Nova Player').slice(0, 80);
+  state.supportSessionCleared = false;
 
   try {
     const ref = await ensureUserSupportDoc(raw);
-    const nextUnreadAdmin = Math.max(0, Number(state.supportChat?.unreadForAdmin || 0)) + 1;
+    const nextMode = wasClosed ? 'AI' : (wasLive ? 'LIVE' : 'AI');
+    const nextUnreadAdmin = nextMode === 'LIVE'
+      ? Math.max(0, Number(state.supportChat?.unreadForAdmin || 0)) + 1
+      : 0;
     await updateDoc(ref, {
       userName: displayName,
       userEmail: String(state.profile?.email || state.user.email || '').slice(0, 120),
       avatarUrl: (state.profile?.avatarUrl || state.user.photoURL) ? String(state.profile?.avatarUrl || state.user.photoURL).slice(0, 500) : null,
       platform: 'Web',
-      mode: wasClosed ? 'AI' : (wasLive ? 'LIVE' : 'AI'),
+      mode: nextMode,
       status: 'OPEN',
       lastMessage: raw.slice(0, 200),
       lastSenderRole: 'USER',
@@ -5312,7 +5670,7 @@ function renderAdminSupportThread() {
 
 function renderAdminSupportInbox() {
   const tr = I18N[currentLang] || I18N.en;
-  const openChats = state.adminSupportChats.filter((c) => c.status !== 'CLOSED');
+  const openChats = state.adminSupportChats.filter((c) => c.status !== 'CLOSED' && c.mode === 'LIVE');
   const closedChats = state.adminSupportChats.filter((c) => c.status === 'CLOSED');
 
   const cOpenEl = document.getElementById('count-support-open');
@@ -5425,6 +5783,7 @@ async function endAdminSupportChat() {
     });
     await updateDoc(doc(db, 'support_chats', chatId), {
       status: 'CLOSED',
+      mode: 'AI',
       lastMessage: endText.slice(0, 200),
       lastSenderRole: 'SYSTEM',
       unreadForAdmin: 0,
@@ -5598,8 +5957,28 @@ document.getElementById('btn-dismiss-live-notif')?.addEventListener('click', () 
 });
 
 // Customer Support Chat Event Wiring
+document.getElementById('btn-toggle-deposit-history')?.addEventListener('click', () => {
+  state.depositHistoryExpanded = !state.depositHistoryExpanded;
+  const listEl = document.getElementById('deposit-history-list');
+  const btnEl = document.getElementById('btn-toggle-deposit-history');
+  listEl?.classList.toggle('hidden', !state.depositHistoryExpanded);
+  btnEl?.classList.toggle('expanded', state.depositHistoryExpanded);
+  btnEl?.setAttribute('aria-expanded', state.depositHistoryExpanded ? 'true' : 'false');
+});
+document.getElementById('btn-toggle-withdraw-history')?.addEventListener('click', () => {
+  state.withdrawHistoryExpanded = !state.withdrawHistoryExpanded;
+  const listEl = document.getElementById('withdraw-history-list');
+  const btnEl = document.getElementById('btn-toggle-withdraw-history');
+  listEl?.classList.toggle('hidden', !state.withdrawHistoryExpanded);
+  btnEl?.classList.toggle('expanded', state.withdrawHistoryExpanded);
+  btnEl?.setAttribute('aria-expanded', state.withdrawHistoryExpanded ? 'true' : 'false');
+});
+
 document.getElementById('btn-open-support-chat')?.addEventListener('click', () => {
   setSupportError('');
+  if (state.supportChat?.status === 'CLOSED') {
+    clearUserSupportSessionLocal();
+  }
   renderUserSupportUi();
   document.getElementById('support-chat-modal')?.classList.remove('hidden');
   syncSupportFullscreenBodyLock();
@@ -5607,6 +5986,10 @@ document.getElementById('btn-open-support-chat')?.addEventListener('click', () =
 });
 document.getElementById('btn-close-support-chat')?.addEventListener('click', () => {
   document.getElementById('support-chat-modal')?.classList.add('hidden');
+  if (state.supportChat?.status === 'CLOSED') {
+    clearUserSupportSessionLocal();
+    renderUserSupportUi();
+  }
   syncSupportFullscreenBodyLock();
 });
 document.getElementById('btn-user-end-support')?.addEventListener('click', endUserSupportChat);
@@ -5669,7 +6052,82 @@ document.getElementById('btn-toggle-active-sets')?.addEventListener('click', () 
 
 document.getElementById('btn-toggle-zoom')?.addEventListener('click', () => {
   state.zoomCam = !state.zoomCam;
+  updateStudioDockUi();
   renderStudioAndActiveSets();
+});
+document.getElementById('btn-toggle-fullscreen')?.addEventListener('click', () => {
+  toggleStudioFullscreen();
+});
+const onNativeFsChange = () => {
+  const isNativeFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+  if (!isNativeFs && state.studioFullscreen) {
+    setStudioFullscreenState(false);
+  }
+};
+document.addEventListener('fullscreenchange', onNativeFsChange);
+document.addEventListener('webkitfullscreenchange', onNativeFsChange);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && state.studioFullscreen) {
+    setStudioFullscreenState(false);
+  }
+});
+
+// Edit Display Name Modal Wiring (matches Android Dashboard)
+const openEditNameModal = () => {
+  const inp = document.getElementById('edit-name-input');
+  const fb = document.getElementById('edit-name-feedback');
+  if (inp) inp.value = state.profile?.displayName || state.user?.displayName || '';
+  if (fb) { fb.textContent = ''; fb.className = 'promo-feedback hidden'; }
+  document.getElementById('edit-name-modal')?.classList.remove('hidden');
+  inp?.focus();
+};
+const closeEditNameModal = () => {
+  document.getElementById('edit-name-modal')?.classList.add('hidden');
+};
+document.getElementById('btn-edit-profile-name')?.addEventListener('click', openEditNameModal);
+document.getElementById('btn-close-edit-name')?.addEventListener('click', closeEditNameModal);
+document.getElementById('edit-name-modal')?.addEventListener('click', (e) => {
+  if (e.target.id === 'edit-name-modal') closeEditNameModal();
+});
+document.getElementById('btn-save-edit-name')?.addEventListener('click', async () => {
+  if (!state.user) return;
+  const tr = I18N[currentLang] || I18N.en;
+  const inp = document.getElementById('edit-name-input');
+  const fb = document.getElementById('edit-name-feedback');
+  const btn = document.getElementById('btn-save-edit-name');
+  const nextName = (inp?.value || '').trim().slice(0, 40);
+  if (!nextName) {
+    if (fb) {
+      fb.textContent = tr.nameEmptyErr || 'Please enter a valid name.';
+      fb.className = 'promo-feedback error';
+    }
+    return;
+  }
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = tr.savingNameBtn || 'Saving…';
+  }
+  try {
+    await updateDoc(doc(db, 'users', state.user.uid), {
+      displayName: nextName,
+      updatedAt: serverTimestamp()
+    });
+    if (state.profile) state.profile.displayName = nextName;
+    const nameEl = document.getElementById('dash-name');
+    if (nameEl) nameEl.textContent = nextName;
+    setBanner(tr.nameSavedMsg || 'Display name updated!');
+    closeEditNameModal();
+  } catch (err) {
+    if (fb) {
+      fb.textContent = err?.message || 'Could not update display name.';
+      fb.className = 'promo-feedback error';
+    }
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = tr.saveNameBtn || 'Save';
+    }
+  }
 });
 document.getElementById('dot-balls')?.addEventListener('click', () => {
   state.showTop3 = false;

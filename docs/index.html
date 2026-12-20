@@ -174,7 +174,6 @@
           </div>
           <div class="wallet-actions">
             <button id="btn-open-promo" class="pill-chip gold">PROMO</button>
-            <span id="live-sync-pill" class="pill-chip emerald" aria-live="polite">LIVE 3M SYNC</span>
           </div>
         </div>
 
@@ -184,16 +183,50 @@
         </div>
 
         <!-- 4K HTML5 CANVAS STUDIO -->
-        <div class="studio-stage-wrapper">
+        <div id="studio-stage-wrapper" class="studio-stage-wrapper">
           <div class="studio-top-meta">
             <span class="studio-live-badge"><span class="pulse-dot"></span> NOVAKENO HD</span>
             <div class="studio-right-meta">
-              <button id="btn-toggle-audio" class="studio-icon-btn studio-audio-btn" type="button" title="Mute / Unmute Sound" aria-label="Mute / Unmute Sound" aria-pressed="false">🔊</button>
-              <button id="btn-toggle-zoom" class="studio-icon-btn" title="Toggle Zoom S-Tube">ZOOM CAM</button>
               <span id="studio-round-pill" class="studio-round-pill">KENO KN839859</span>
             </div>
           </div>
-          <canvas id="keno-studio-canvas" width="1206" height="636" dir="ltr"></canvas>
+          <div class="studio-canvas-frame">
+            <canvas id="keno-studio-canvas" width="1206" height="636" dir="ltr"></canvas>
+            <div class="studio-controls-dock" role="toolbar" aria-label="Studio Controls" dir="ltr">
+              <button id="btn-toggle-audio" class="studio-dock-btn" type="button" title="Mute / Unmute Sound" aria-label="Mute / Unmute Sound" aria-pressed="false">
+                <svg class="icon-sound-on" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                  <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                </svg>
+                <svg class="icon-sound-off hidden" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                  <line x1="23" y1="9" x2="17" y2="15"></line>
+                  <line x1="17" y1="9" x2="23" y2="15"></line>
+                </svg>
+              </button>
+              <button id="btn-toggle-zoom" class="studio-dock-btn" type="button" title="Zoom Ball Tube" aria-label="Zoom Ball Tube" aria-pressed="false">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M23 7l-7 5 7 5V7z"></path>
+                  <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
+                </svg>
+              </button>
+              <button id="btn-toggle-fullscreen" class="studio-dock-btn" type="button" title="Fullscreen Live Game" aria-label="Fullscreen Live Game" aria-pressed="false">
+                <svg class="icon-fs-enter" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="15 3 21 3 21 9"></polyline>
+                  <polyline points="9 21 3 21 3 15"></polyline>
+                  <line x1="21" y1="3" x2="14" y2="10"></line>
+                  <line x1="3" y1="21" x2="10" y2="14"></line>
+                </svg>
+                <svg class="icon-fs-exit hidden" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="4 14 10 14 10 20"></polyline>
+                  <polyline points="20 10 14 10 14 4"></polyline>
+                  <line x1="14" y1="10" x2="21" y2="3"></line>
+                  <line x1="3" y1="21" x2="10" y2="14"></line>
+                </svg>
+              </button>
+            </div>
+          </div>
           <div class="studio-overlay-hud">
             <div id="countdown-ring" class="countdown-ring">
               <span id="countdown-text">03:00</span>
@@ -326,9 +359,25 @@
         <div id="dash-page-overview" class="dash-page">
           <div class="glass-card profile-card">
             <div class="profile-head">
-              <div>
-                <h2 id="dash-name" class="panel-heading">Nova Player</h2>
-                <p id="dash-email" class="panel-copy"></p>
+              <div class="profile-identity-row">
+                <div id="dash-profile-avatar" class="profile-avatar-circle" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                    <circle cx="12" cy="7" r="4"></circle>
+                  </svg>
+                </div>
+                <div class="profile-identity-text">
+                  <div class="profile-name-row">
+                    <h2 id="dash-name" class="panel-heading" style="margin:0;">Nova Player</h2>
+                    <button id="btn-edit-profile-name" class="profile-edit-btn" type="button" title="Edit Display Name" aria-label="Edit Display Name">
+                      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 20h9"></path>
+                        <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+                      </svg>
+                    </button>
+                  </div>
+                  <p id="dash-email" class="panel-copy" dir="ltr" style="margin:2px 0 0;word-break:break-all;"></p>
+                </div>
               </div>
               <span id="dash-role-badge" class="role-badge">PRO PLAYER</span>
             </div>
@@ -459,8 +508,14 @@
           </div>
 
           <div class="glass-card">
-            <h3 id="deposit-history-title" class="section-title" style="margin-bottom:10px;">Deposit History</h3>
-            <div id="deposit-history-list" class="ledger-list"></div>
+            <button id="btn-toggle-deposit-history" class="wallet-history-toggle-btn" type="button" aria-expanded="false" aria-controls="deposit-history-list">
+              <span class="wallet-history-toggle-left">
+                <span id="deposit-history-title" class="section-title">Deposit History</span>
+                <span id="deposit-history-count" class="wallet-history-count-pill">0</span>
+              </span>
+              <span class="wallet-history-chevron" aria-hidden="true">▾</span>
+            </button>
+            <div id="deposit-history-list" class="ledger-list hidden" style="margin-top:10px;"></div>
           </div>
         </div>
 
@@ -520,8 +575,14 @@
           </div>
 
           <div class="glass-card">
-            <h3 id="withdraw-history-title" class="section-title" style="margin-bottom:10px;">Withdrawal History</h3>
-            <div id="withdraw-history-list" class="ledger-list"></div>
+            <button id="btn-toggle-withdraw-history" class="wallet-history-toggle-btn" type="button" aria-expanded="false" aria-controls="withdraw-history-list">
+              <span class="wallet-history-toggle-left">
+                <span id="withdraw-history-title" class="section-title">Withdrawal History</span>
+                <span id="withdraw-history-count" class="wallet-history-count-pill">0</span>
+              </span>
+              <span class="wallet-history-chevron" aria-hidden="true">▾</span>
+            </button>
+            <div id="withdraw-history-list" class="ledger-list hidden" style="margin-top:10px;"></div>
           </div>
         </div>
       </main>
@@ -1032,6 +1093,22 @@
         <div class="dialog-actions">
           <button id="btn-close-promo" class="keno-pill-btn dark">Close</button>
           <button id="btn-redeem-promo" class="keno-pill-btn gold">Redeem</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- EDIT DISPLAY NAME MODAL -->
+    <div id="edit-name-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="edit-name-modal-title">
+      <div class="promo-dialog glass-card">
+        <h3 id="edit-name-modal-title">Edit Display Name</h3>
+        <label class="field-label" style="margin-top:8px;">
+          <span id="edit-name-input-label">Display Name</span>
+          <input id="edit-name-input" type="text" maxlength="40" placeholder="Nova Player" class="apple-input" />
+        </label>
+        <div id="edit-name-feedback" class="promo-feedback hidden"></div>
+        <div class="dialog-actions">
+          <button id="btn-close-edit-name" class="keno-pill-btn dark" type="button">Close</button>
+          <button id="btn-save-edit-name" class="keno-pill-btn gold" type="button">Save</button>
         </div>
       </div>
     </div>

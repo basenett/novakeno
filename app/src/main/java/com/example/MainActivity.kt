@@ -65,6 +65,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -96,6 +97,7 @@ import com.example.data.NovaKenoRepository
 import com.example.firebase.configureAppCheck
 import com.example.localization.AppLanguage
 import com.example.localization.NovaPreferences
+import com.example.localization.localizeNotification
 import com.example.localization.stringsFor
 import com.example.model.AppNotification
 import com.example.model.SupportChat
@@ -353,13 +355,61 @@ private fun AuthenticatedNovaShell(
     val supportError by viewModel.supportErrorState.collectAsStateWithLifecycle()
 
     var showSupportModal by remember { mutableStateOf(false) }
+    var supportClearedAtMs by remember(user.uid) {
+        mutableLongStateOf(NovaPreferences.getSupportClearedAtMs(context, user.uid))
+    }
+    var supportClearedIds by remember(user.uid) {
+        mutableStateOf(NovaPreferences.getSupportClearedIds(context, user.uid))
+    }
+    var supportSessionCleared by remember(user.uid) { mutableStateOf(false) }
+
+    val clearUserSupportSessionLocal: (List<String>) -> Unit = { extraHiddenIds ->
+        var maxMs = maxOf(
+            supportClearedAtMs,
+            userSupportChat?.closedAt?.toDate()?.time ?: 0L
+        )
+        val mergedIds = supportClearedIds.toMutableSet()
+        userSupportMessages.forEach { msg ->
+            if (msg.id.isNotBlank()) mergedIds.add(msg.id)
+            val ms = msg.createdAt?.toDate()?.time ?: 0L
+            if (ms > maxMs) maxMs = ms
+        }
+        extraHiddenIds.filter { it.isNotBlank() }.forEach { mergedIds.add(it) }
+        val trimmedIds = mergedIds.toList().takeLast(150).toSet()
+        supportClearedAtMs = maxMs
+        supportClearedIds = trimmedIds
+        supportSessionCleared = true
+        NovaPreferences.setSupportClearedAtMs(context, user.uid, maxMs)
+        NovaPreferences.saveSupportClearedIds(context, user.uid, trimmedIds)
+    }
+
+    val visibleUserSupportMessages = remember(
+        userSupportMessages,
+        supportClearedAtMs,
+        supportClearedIds,
+        supportSessionCleared
+    ) {
+        if (supportSessionCleared) {
+            emptyList()
+        } else {
+            userSupportMessages.filter { msg ->
+                if (msg.id.isNotBlank() && msg.id in supportClearedIds) return@filter false
+                val ms = msg.createdAt?.toDate()?.time ?: 0L
+                if (supportClearedAtMs > 0L && ms > 0L && ms <= supportClearedAtMs) return@filter false
+                true
+            }
+        }
+    }
+
+    val isSupportFreshReset = supportSessionCleared ||
+        (userSupportChat?.status == "CLOSED" && visibleUserSupportMessages.isEmpty())
 
     val pendingAdminWalletCount = remember(adminWalletRequestsState) {
         (adminWalletRequestsState as? com.example.model.UiState.Success)?.data?.count { it.status == "PENDING" } ?: 0
     }
     val unreadAdminSupportCount = remember(adminSupportChatsState) {
         (adminSupportChatsState as? com.example.model.UiState.Success)?.data
-            ?.filter { it.status != "CLOSED" }
+            ?.filter { it.status != "CLOSED" && it.mode == "LIVE" }
             ?.sumOf { it.unreadForAdmin.coerceAtLeast(0L) }
             ?.toInt() ?: 0
     }
@@ -387,12 +437,13 @@ private fun AuthenticatedNovaShell(
             val createdSec = notif.createdAt?.seconds ?: nowSec
             val isRecent = (nowSec - createdSec) < 600L
             if (!isFirstSeed || isRecent) {
+                val loc = localizeNotification(notif = notif, language = language, strings = strings)
                 NovaNotificationHelper.showLocalNotification(
                     context = context,
                     notifId = notif.id,
-                    title = notif.title,
-                    body = notif.body,
-                    category = notif.badgeText ?: notif.category
+                    title = loc.title,
+                    body = loc.body,
+                    category = loc.badgeLabel
                 )
                 liveBannerNotif = notif
             }
@@ -514,6 +565,9 @@ private fun AuthenticatedNovaShell(
                         selectedAdminSupportMessages = selectedAdminSupportMessages,
                         userSupportUnreadCount = userSupportUnreadCount,
                         onOpenSupportChat = {
+                            if (userSupportChat?.status == "CLOSED") {
+                                clearUserSupportSessionLocal(emptyList())
+                            }
                             viewModel.markUserSupportRead()
                             showSupportModal = true
                         },
@@ -613,6 +667,9 @@ private fun AuthenticatedNovaShell(
                         selectedAdminSupportMessages = selectedAdminSupportMessages,
                         userSupportUnreadCount = userSupportUnreadCount,
                         onOpenSupportChat = {
+                            if (userSupportChat?.status == "CLOSED") {
+                                clearUserSupportSessionLocal(emptyList())
+                            }
                             viewModel.markUserSupportRead()
                             showSupportModal = true
                         },
@@ -643,6 +700,9 @@ private fun AuthenticatedNovaShell(
                 .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
             liveBannerNotif?.let { banner ->
+                val locBanner = remember(banner, language) {
+                    localizeNotification(notif = banner, language = language, strings = strings)
+                }
                 val bannerColor = when {
                     banner.walletStatus == "APPROVED" -> AppleEmerald
                     banner.walletStatus == "REJECTED" -> AppleCoral
@@ -671,13 +731,13 @@ private fun AuthenticatedNovaShell(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Campaign,
-                            contentDescription = banner.category,
+                            contentDescription = locBanner.badgeLabel,
                             tint = bannerColor,
                             modifier = Modifier.size(22.dp)
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = banner.title,
+                                text = locBanner.title,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
@@ -685,7 +745,7 @@ private fun AuthenticatedNovaShell(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = banner.body,
+                                text = locBanner.body,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color.White.copy(alpha = 0.82f),
                                 maxLines = 2,
@@ -713,14 +773,30 @@ private fun AuthenticatedNovaShell(
             SupportChatModal(
                 language = language,
                 chat = userSupportChat,
-                messages = userSupportMessages,
+                messages = visibleUserSupportMessages,
                 isAiTyping = supportAiLoading,
                 errorMessage = supportError,
                 onDismissError = viewModel::clearSupportError,
-                onSendMessage = viewModel::sendSupportMessage,
-                onConnectLiveAgent = viewModel::requestLiveSupportAgent,
-                onEndChat = viewModel::endUserSupportChat,
-                onClose = { showSupportModal = false }
+                onSendMessage = { text, liveMsg ->
+                    supportSessionCleared = false
+                    viewModel.sendSupportMessage(text, liveMsg, visibleUserSupportMessages)
+                },
+                onConnectLiveAgent = { reason, liveMsg ->
+                    supportSessionCleared = false
+                    viewModel.requestLiveSupportAgent(reason, liveMsg)
+                },
+                onEndChat = { closedMsg ->
+                    val endMsgId = java.util.UUID.randomUUID().toString()
+                    clearUserSupportSessionLocal(listOf(endMsgId))
+                    viewModel.endUserSupportChat(closedMsg, endMsgId)
+                },
+                onClose = {
+                    showSupportModal = false
+                    if (userSupportChat?.status == "CLOSED") {
+                        clearUserSupportSessionLocal(emptyList())
+                    }
+                },
+                isFreshReset = isSupportFreshReset
             )
         }
     }

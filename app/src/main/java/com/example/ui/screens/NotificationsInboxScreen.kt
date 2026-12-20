@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.localization.AppLanguage
 import com.example.localization.NovaStrings
+import com.example.localization.localizeNotification
 import com.example.localization.stringsFor
 import com.example.model.AppNotification
 import com.example.ui.components.AppleGlassCard
@@ -170,6 +171,7 @@ fun NotificationsInboxScreen(
                 NotificationItemCard(
                     notif = notif,
                     isRead = isRead,
+                    language = language,
                     strings = strings,
                     timeText = notif.createdAt?.toDate()?.let { dateFmt.format(it) } ?: "LIVE",
                     onClick = { onMarkRead(notif.id) }
@@ -185,10 +187,14 @@ fun NotificationsInboxScreen(
 private fun NotificationItemCard(
     notif: AppNotification,
     isRead: Boolean,
+    language: AppLanguage,
     strings: NovaStrings,
     timeText: String,
     onClick: () -> Unit
 ) {
+    val localized = remember(notif, language) {
+        localizeNotification(notif = notif, language = language, strings = strings)
+    }
     val accentColor = when {
         notif.walletStatus == "APPROVED" -> AppleEmerald
         notif.walletStatus == "REJECTED" -> AppleCoral
@@ -197,12 +203,7 @@ private fun NotificationItemCard(
         notif.category == "ANNOUNCEMENT" -> AppleCyan
         else -> AppleBlue
     }
-    val categoryLabel = notif.badgeText?.takeIf { it.isNotBlank() } ?: when (notif.category) {
-        "AD" -> strings.notifCatAd
-        "PROMO" -> strings.notifCatPromo
-        "ANNOUNCEMENT" -> strings.notifCatAnnouncement
-        else -> strings.notifCatAlert
-    }
+    val categoryLabel = localized.badgeLabel
     val icon = when (notif.category) {
         "WALLET_STATUS" -> if (notif.walletStatus == "APPROVED") Icons.Rounded.CheckCircle else Icons.Rounded.Payments
         else -> Icons.Rounded.Campaign
@@ -284,13 +285,13 @@ private fun NotificationItemCard(
             }
 
             Text(
-                text = notif.title,
+                text = localized.title,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = notif.body,
+                text = localized.body,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

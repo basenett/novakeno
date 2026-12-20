@@ -2064,4 +2064,30 @@ object NovaPreferences {
         val trimmed = if (cur.size > 150) cur.toList().takeLast(150).toSet() else cur
         prefs.edit().putStringSet("read_notifs_$uid", trimmed).apply()
     }
+
+    fun getSupportClearedAtMs(context: Context, uid: String): Long {
+        if (uid.isBlank()) return 0L
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getLong("support_cleared_at_$uid", 0L).coerceAtLeast(0L)
+    }
+
+    fun setSupportClearedAtMs(context: Context, uid: String, timestampMs: Long) {
+        if (uid.isBlank()) return
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val safeMs = timestampMs.coerceAtLeast(0L)
+        prefs.edit().putLong("support_cleared_at_$uid", safeMs).apply()
+    }
+
+    fun getSupportClearedIds(context: Context, uid: String): Set<String> {
+        if (uid.isBlank()) return emptySet()
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getStringSet("support_cleared_ids_$uid", emptySet()).orEmpty().toSet()
+    }
+
+    fun saveSupportClearedIds(context: Context, uid: String, ids: Collection<String>) {
+        if (uid.isBlank()) return
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val trimmed = ids.filter { it.isNotBlank() }.distinct().takeLast(150).toSet()
+        prefs.edit().putStringSet("support_cleared_ids_$uid", trimmed).apply()
+    }
 }

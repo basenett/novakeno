@@ -115,6 +115,7 @@ export class KenoStudioRenderer {
     this.travelDurationMs = 2350;
     this.lastQueueLen = 0;
     this.lastQueueRound = null;
+    this.landedCount = 0;
     this.finishNotifiedForRound = null;
     this.lastFrameMs = performance.now();
     this.timeSec = 0;
@@ -148,6 +149,7 @@ export class KenoStudioRenderer {
     if (!isDrawing) {
       this.queueBalls = [];
       this.revealedCount = 0;
+      this.landedCount = 0;
       this.lastQueueLen = 0;
       this.lastQueueRound = roundNumber ?? null;
       this.travelStartMs = 0;
@@ -155,6 +157,7 @@ export class KenoStudioRenderer {
       if (roundChanged || nextQueue.length < this.lastQueueLen) {
         this.lastQueueLen = 0;
         this.revealedCount = 0;
+        this.landedCount = 0;
         this.finishNotifiedForRound = null;
         this.lastQueueRound = roundNumber ?? null;
       }
@@ -167,8 +170,9 @@ export class KenoStudioRenderer {
         }
         this.lastQueueLen = nextQueue.length;
         this.travelStartMs = performance.now();
-        // Last 3 balls (#18, #19, #20) travel slightly slower to build excitement
-        this.travelDurationMs = nextQueue.length >= 18 ? 3350 : 2250;
+        // Last 3 balls (#18, #19, #20) travel slightly slower while still completing before the next 2.7s launch
+        this.travelDurationMs = nextQueue.length >= 18 ? 2450 : 2250;
+        this.callbacks.onBallLaunch?.(nextQueue.length, nextQueue[nextQueue.length - 1]);
       }
       this.queueBalls = nextQueue;
       if (typeof revealedCount === 'number' && revealedCount > this.revealedCount) {
@@ -390,9 +394,14 @@ export class KenoStudioRenderer {
       ? Math.min(1, (nowMs - this.travelStartMs) / this.travelDurationMs)
       : 1;
 
-    // Synced reveal trigger: ONLY AFTER the current ball has left the globe riser and entered the tube curve!
+    // Strict tube-first reveal: ball exits globe & travels through S-tube FIRST,
+    // and only appears in the spotlight + bottom 20-ball tray AFTER landing in the rail!
     if (this.isDrawing && this.queueBalls.length > 0) {
-      if (this.revealedCount < this.queueBalls.length && travelProgress >= 0.36) {
+      if (this.landedCount < this.queueBalls.length && travelProgress >= 0.91) {
+        this.landedCount = this.queueBalls.length;
+        this.callbacks.onBallLand?.(this.landedCount, this.queueBalls[this.landedCount - 1]);
+      }
+      if (this.revealedCount < this.queueBalls.length && travelProgress >= 0.91) {
         this.revealedCount = this.queueBalls.length;
         this.callbacks.onRevealChange?.(this.revealedCount, this.queueBalls[this.revealedCount - 1]);
       }
@@ -511,6 +520,14 @@ export class KenoStudioRenderer {
     topMask.addColorStop(1, 'rgba(11,14,20,0)');
     ctx.fillStyle = topMask;
     ctx.fillRect(0, 0, w, h * 0.11);
+
+    // Mask baked-in static icons in bottom-right corner of studio_bg.jpg so only our 3 real controls appear
+    ctx.save();
+    ctx.fillStyle = '#0c0f15';
+    ctx.beginPath();
+    ctx.roundRect(w * 0.822, h * 0.828, w * 0.176, h * 0.168, 18);
+    ctx.fill();
+    ctx.restore();
 
     // 1. Tumbling balls inside the frosted crystal globe
     const globeCx = 0.271 * w;

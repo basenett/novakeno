@@ -86,14 +86,15 @@ fun SupportChatModal(
     onSendMessage: (String, String) -> Unit,
     onConnectLiveAgent: (String, String) -> Unit,
     onEndChat: (String) -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    isFreshReset: Boolean = false
 ) {
     val strings = remember(language) { stringsFor(language) }
     var draft by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
 
-    val isLive = chat?.mode == "LIVE" && chat.status == "OPEN"
-    val isClosed = chat?.status == "CLOSED"
+    val isLive = !isFreshReset && chat?.mode == "LIVE" && chat.status != "CLOSED"
+    val isClosed = !isFreshReset && chat?.status == "CLOSED"
 
     BackHandler { onClose() }
 
@@ -182,7 +183,7 @@ fun SupportChatModal(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            if (chat != null && !isClosed) {
+                            if (chat != null && !isClosed && !isFreshReset && messages.isNotEmpty()) {
                                 Surface(
                                     onClick = { onEndChat(strings.supportUserClosedMsg) },
                                     shape = RoundedCornerShape(50),

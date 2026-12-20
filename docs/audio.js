@@ -1,25 +1,33 @@
 /**
- * NovaKeno Original Copyright-Free Lounge Music & Studio SFX Engine (Web Audio API)
- * Plays strictly inside the Live Keno Arena tab, pauses on Dashboard/Admin/Auth/Background,
- * and persists user Mute/Unmute preference in localStorage.
+ * NovaKeno Original Copyright-Free Upbeat Lounge Music & Pneumatic Ball SFX Engine (Web Audio API)
+ * - Plays strictly inside the Live Keno Arena tab, pauses on Dashboard/Admin/Auth/Background
+ * - Louder, punchier warm mix with gentle master compressor
+ * - Catchy 8-bar modern game-show lounge melody (Fmaj9 -> Em7 -> Dm9 -> Cmaj9 -> Bbmaj7 -> Am7 -> Gm9 -> C13)
+ * - Synced pneumatic ball-launch, tube drop, and acrylic ball-clack SFX
  */
 
 const MUTE_STORAGE_KEY = 'novakeno_muted';
 
-// Warm casino Keno lounge progression: Dm9 -> G13 -> Cmaj9 -> Am9 (~92 BPM)
+// Warm uplifting 8-bar game-show lounge progression (104 BPM)
 const CHORD_PROGRESSION = [
-  { bass: 146.83, notes: [261.63, 329.63, 349.23, 440.0], arp: [523.25, 659.25, 587.33, 440.0] }, // Dm9
-  { bass: 98.0, notes: [246.94, 329.63, 349.23, 440.0], arp: [493.88, 659.25, 587.33, 392.0] },   // G13
-  { bass: 130.81, notes: [246.94, 293.66, 329.63, 392.0], arp: [523.25, 659.25, 783.99, 587.33] }, // Cmaj9
-  { bass: 110.0, notes: [246.94, 261.63, 329.63, 392.0], arp: [440.0, 523.25, 659.25, 493.88] }   // Am9
+  { bass: 174.61, fifth: 130.81, chord: [349.23, 440.00, 523.25, 659.25], melody: [698.46, 0, 880.00, 783.99, 659.25, 0, 523.25, 659.25] }, // Fmaj9
+  { bass: 164.81, fifth: 123.47, chord: [329.63, 392.00, 493.88, 587.33], melody: [783.99, 0, 659.25, 587.33, 493.88, 0, 587.33, 659.25] }, // Em7
+  { bass: 146.83, fifth: 110.00, chord: [293.66, 349.23, 440.00, 523.25], melody: [659.25, 0, 587.33, 523.25, 440.00, 0, 523.25, 587.33] }, // Dm9
+  { bass: 130.81, fifth: 98.00,  chord: [261.63, 329.63, 392.00, 493.88], melody: [783.99, 0, 659.25, 523.25, 587.33, 0, 659.25, 783.99] }, // Cmaj9
+  { bass: 116.54, fifth: 174.61, chord: [233.08, 293.66, 349.23, 440.00], melody: [698.46, 0, 659.25, 587.33, 523.25, 0, 440.00, 523.25] }, // Bbmaj7
+  { bass: 110.00, fifth: 164.81, chord: [261.63, 329.63, 392.00, 493.88], melody: [659.25, 0, 783.99, 659.25, 523.25, 0, 493.88, 523.25] }, // Am7
+  { bass: 98.00,  fifth: 146.83, chord: [293.66, 349.23, 440.00, 466.16], melody: [587.33, 0, 698.46, 659.25, 587.33, 0, 523.25, 587.33] }, // Gm9
+  { bass: 130.81, fifth: 196.00, chord: [261.63, 329.63, 440.00, 466.16], melody: [659.25, 783.99, 880.00, 0, 783.99, 659.25, 587.33, 523.25] }  // C13
 ];
 
 export class KenoAudioEngine {
   constructor() {
     this.ctx = null;
     this.masterGain = null;
+    this.compressor = null;
     this.musicGain = null;
     this.sfxGain = null;
+    this.noiseBuffer = null;
     this.arenaActive = false;
     this.unlocked = false;
     this.stepIndex = 0;
@@ -48,18 +56,35 @@ export class KenoAudioEngine {
     if (!AudioCtx) return null;
 
     this.ctx = new AudioCtx();
+    this.compressor = this.ctx.createDynamicsCompressor();
+    this.compressor.threshold.value = -14;
+    this.compressor.knee.value = 18;
+    this.compressor.ratio.value = 4;
+    this.compressor.attack.value = 0.005;
+    this.compressor.release.value = 0.14;
+
     this.masterGain = this.ctx.createGain();
-    this.masterGain.gain.value = this.isMuted ? 0 : 1;
+    this.masterGain.gain.value = this.isMuted ? 0 : 1.0;
 
     this.musicGain = this.ctx.createGain();
-    this.musicGain.gain.value = 0.16;
+    this.musicGain.gain.value = 0.30;
 
     this.sfxGain = this.ctx.createGain();
-    this.sfxGain.gain.value = 0.34;
+    this.sfxGain.gain.value = 0.68;
 
-    this.musicGain.connect(this.masterGain);
-    this.sfxGain.connect(this.masterGain);
+    this.musicGain.connect(this.compressor);
+    this.sfxGain.connect(this.compressor);
+    this.compressor.connect(this.masterGain);
     this.masterGain.connect(this.ctx.destination);
+
+    // Pre-generate shared noise buffer for hats, shaker, and pneumatic air whoosh
+    const nLen = Math.floor(this.ctx.sampleRate * 0.4);
+    this.noiseBuffer = this.ctx.createBuffer(1, nLen, this.ctx.sampleRate);
+    const data = this.noiseBuffer.getChannelData(0);
+    for (let i = 0; i < nLen; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+
     return this.ctx;
   }
 
@@ -105,7 +130,7 @@ export class KenoAudioEngine {
     const now = this.ctx.currentTime;
     try {
       this.masterGain.gain.cancelScheduledValues(now);
-      this.masterGain.gain.setTargetAtTime(this.isMuted || !active ? 0 : 1, now, 0.06);
+      this.masterGain.gain.setTargetAtTime(this.isMuted || !active ? 0 : 1.0, now, 0.05);
     } catch (_) {}
 
     if (active) {
@@ -114,7 +139,7 @@ export class KenoAudioEngine {
       }
       if (!this.schedulerId && this.unlocked) {
         this.nextStepTime = Math.max(this.ctx.currentTime + 0.05, this.nextStepTime || 0);
-        this.schedulerId = window.setInterval(() => this.scheduleLoop(), 110);
+        this.schedulerId = window.setInterval(() => this.scheduleLoop(), 95);
       }
     } else {
       if (this.schedulerId) {
@@ -129,46 +154,198 @@ export class KenoAudioEngine {
 
   scheduleLoop() {
     if (!this.ctx || this.ctx.state !== 'running' || !this.shouldPlayMusic()) return;
-    const eighthSec = 60 / 92 / 2; // ~0.326s per 8th note (92 BPM lounge swing feel)
-    const horizon = this.ctx.currentTime + 0.24;
+    const eighthSec = 60 / 104 / 2; // 104 BPM upbeat modern lounge groove
+    const horizon = this.ctx.currentTime + 0.25;
 
     while (this.nextStepTime < horizon) {
       this.scheduleStep(this.stepIndex, this.nextStepTime, eighthSec);
-      const swing = this.stepIndex % 2 === 0 ? 1.06 : 0.94;
+      const swing = this.stepIndex % 2 === 0 ? 1.04 : 0.96;
       this.nextStepTime += eighthSec * swing;
-      this.stepIndex = (this.stepIndex + 1) % 32; // 4 bars x 8 eighth notes
+      this.stepIndex = (this.stepIndex + 1) % (CHORD_PROGRESSION.length * 8);
     }
   }
 
-  scheduleStep(step, when, beatLen) {
+  scheduleStep(step, when, eighthLen) {
     const bar = Math.floor(step / 8);
     const beatInBar = step % 8;
     const chord = CHORD_PROGRESSION[bar % CHORD_PROGRESSION.length];
 
-    // 1. Warm Electric Piano Pad on downbeat of each bar (and gentle push on step 5)
+    // 1. Silky Electric-Piano Rhodes Chords
+    if (beatInBar === 0 || beatInBar === 3) {
+      const dur = beatInBar === 0 ? eighthLen * 3.1 : eighthLen * 4.4;
+      const lvl = beatInBar === 0 ? 0.14 : 0.095;
+      chord.chord.forEach((freq, idx) => {
+        this.playEpianoTone(freq, when + idx * 0.012, dur, lvl);
+      });
+    } else if (beatInBar === 6 && bar % 2 === 1) {
+      chord.chord.slice(1).forEach((freq, idx) => {
+        this.playEpianoTone(freq, when + idx * 0.008, eighthLen * 1.8, 0.075);
+      });
+    }
+
+    // 2. Bouncy Funky Bass Groove
     if (beatInBar === 0) {
-      chord.notes.forEach((freq, i) => {
-        this.playTone(freq, when + i * 0.014, beatLen * 6.4, 'triangle', 0.09, this.musicGain);
-      });
-      this.playTone(chord.bass, when, beatLen * 3.8, 'sine', 0.2, this.musicGain);
+      this.playBassTone(chord.bass, when, eighthLen * 1.9, 0.36);
     } else if (beatInBar === 3) {
-      this.playTone(chord.bass * 1.5, when, beatLen * 2.1, 'sine', 0.13, this.musicGain);
-    } else if (beatInBar === 5) {
-      chord.notes.slice(1, 4).forEach((freq, i) => {
-        this.playTone(freq, when + i * 0.012, beatLen * 2.4, 'sine', 0.055, this.musicGain);
-      });
+      this.playBassTone(chord.fifth, when, eighthLen * 1.5, 0.26);
+    } else if (beatInBar === 4) {
+      this.playBassTone(chord.bass, when, eighthLen * 1.8, 0.31);
+    } else if (beatInBar === 6) {
+      this.playBassTone(chord.bass * 2, when, eighthLen * 0.95, 0.19);
     }
 
-    // 2. Soft Marimba / Bell Pluck Melody
-    if (beatInBar === 0 || beatInBar === 2 || beatInBar === 4 || beatInBar === 6) {
-      const arpFreq = chord.arp[(beatInBar / 2) % chord.arp.length];
-      this.playTone(arpFreq, when, beatLen * 0.95, 'sine', 0.075, this.musicGain);
-    } else if (beatInBar === 7 && bar % 2 === 1) {
-      this.playTone(chord.arp[1] * 1.5, when, beatLen * 0.7, 'sine', 0.05, this.musicGain);
+    // 3. Sparkling Celesta / Marimba Lead Melody
+    const melFreq = chord.melody[beatInBar];
+    if (melFreq > 0) {
+      this.playBellTone(melFreq, when, eighthLen * 1.5, 0.16);
     }
 
-    // 3. Subtle Brushed Jazz Hi-Hat on every 8th
-    this.playBrushHat(when, beatInBar % 2 === 0 ? 0.022 : 0.012);
+    // 4. Soft Lounge Kick & Crisp Shaker Groove
+    if (beatInBar === 0 || beatInBar === 4) {
+      this.playSoftKick(when, 0.34);
+    }
+    this.playShaker(when, beatInBar % 2 === 0 ? 0.055 : 0.03);
+    if (beatInBar === 2 || beatInBar === 6) {
+      this.playRimClick(when, 0.065);
+    }
+  }
+
+  playEpianoTone(freq, when, duration, peakGain) {
+    if (!this.ctx || !this.musicGain) return;
+    const osc = this.ctx.createOscillator();
+    const harm = this.ctx.createOscillator();
+    const filter = this.ctx.createBiquadFilter();
+    const gain = this.ctx.createGain();
+
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, when);
+    harm.type = 'triangle';
+    harm.frequency.setValueAtTime(freq * 2, when);
+
+    const hGain = this.ctx.createGain();
+    hGain.gain.setValueAtTime(0.18, when);
+    hGain.gain.exponentialRampToValueAtTime(0.01, when + Math.min(0.4, duration));
+
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(2200, when);
+    filter.frequency.exponentialRampToValueAtTime(850, when + duration);
+
+    gain.gain.setValueAtTime(0.0001, when);
+    gain.gain.linearRampToValueAtTime(peakGain, when + 0.018);
+    gain.gain.exponentialRampToValueAtTime(0.0001, when + Math.max(0.08, duration));
+
+    osc.connect(filter);
+    harm.connect(hGain);
+    hGain.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.musicGain);
+
+    osc.start(when);
+    harm.start(when);
+    osc.stop(when + duration + 0.04);
+    harm.stop(when + duration + 0.04);
+  }
+
+  playBassTone(freq, when, duration, peakGain) {
+    if (!this.ctx || !this.musicGain) return;
+    const osc = this.ctx.createOscillator();
+    const filter = this.ctx.createBiquadFilter();
+    const gain = this.ctx.createGain();
+
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, when);
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(480, when);
+    filter.frequency.exponentialRampToValueAtTime(200, when + duration);
+
+    gain.gain.setValueAtTime(0.0001, when);
+    gain.gain.linearRampToValueAtTime(peakGain, when + 0.014);
+    gain.gain.exponentialRampToValueAtTime(0.0001, when + duration);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.musicGain);
+    osc.start(when);
+    osc.stop(when + duration + 0.03);
+  }
+
+  playBellTone(freq, when, duration, peakGain) {
+    if (!this.ctx || !this.musicGain) return;
+    const osc = this.ctx.createOscillator();
+    const over = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    const overGain = this.ctx.createGain();
+
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, when);
+    over.type = 'sine';
+    over.frequency.setValueAtTime(freq * 2, when);
+    overGain.gain.setValueAtTime(peakGain * 0.22, when);
+    overGain.gain.exponentialRampToValueAtTime(0.0001, when + duration * 0.55);
+
+    gain.gain.setValueAtTime(0.0001, when);
+    gain.gain.linearRampToValueAtTime(peakGain, when + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, when + duration);
+
+    osc.connect(gain);
+    over.connect(overGain);
+    overGain.connect(this.musicGain);
+    gain.connect(this.musicGain);
+
+    osc.start(when);
+    over.start(when);
+    osc.stop(when + duration + 0.04);
+    over.stop(when + duration * 0.6 + 0.03);
+  }
+
+  playSoftKick(when, level) {
+    if (!this.ctx || !this.musicGain) return;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(125, when);
+    osc.frequency.exponentialRampToValueAtTime(48, when + 0.11);
+    gain.gain.setValueAtTime(level, when);
+    gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.16);
+    osc.connect(gain);
+    gain.connect(this.musicGain);
+    osc.start(when);
+    osc.stop(when + 0.18);
+  }
+
+  playRimClick(when, level) {
+    if (!this.ctx || !this.musicGain || !this.noiseBuffer) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1950, when);
+    filter.Q.setValueAtTime(3.2, when);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(level, when);
+    gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.045);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.musicGain);
+    src.start(when);
+    src.stop(when + 0.05);
+  }
+
+  playShaker(when, level) {
+    if (!this.ctx || !this.musicGain || !this.noiseBuffer) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.setValueAtTime(5800, when);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(level, when);
+    gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.042);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.musicGain);
+    src.start(when);
+    src.stop(when + 0.05);
   }
 
   playTone(freq, when, duration, type, peakGain, dest) {
@@ -177,67 +354,111 @@ export class KenoAudioEngine {
     const gain = this.ctx.createGain();
     osc.type = type;
     osc.frequency.setValueAtTime(freq, when);
-
     gain.gain.setValueAtTime(0.0001, when);
-    gain.gain.linearRampToValueAtTime(peakGain, when + 0.02);
+    gain.gain.linearRampToValueAtTime(peakGain, when + 0.012);
     gain.gain.exponentialRampToValueAtTime(0.0001, when + Math.max(0.05, duration));
-
     osc.connect(gain);
     gain.connect(dest);
     osc.start(when);
     osc.stop(when + duration + 0.03);
   }
 
-  playBrushHat(when, level) {
-    if (!this.ctx || !this.musicGain) return;
-    const len = Math.floor(this.ctx.sampleRate * 0.035);
-    const buffer = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < len; i++) {
-      data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+  /**
+   * 1) Pneumatic suction WHOOSH + hollow pop as ball lifts out of crystal globe into riser tube.
+   */
+  playBallLaunch() {
+    if (!this.shouldPlayMusic()) return;
+    const ctx = this.ensureContext();
+    if (!ctx || ctx.state !== 'running') return;
+    const now = ctx.currentTime;
+
+    // Air suction whoosh sweeping upward
+    if (this.noiseBuffer) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.Q.setValueAtTime(1.8, now);
+      filter.frequency.setValueAtTime(420, now);
+      filter.frequency.exponentialRampToValueAtTime(1850, now + 0.16);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.32, now + 0.035);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.sfxGain);
+      src.start(now);
+      src.stop(now + 0.24);
     }
 
-    const src = this.ctx.createBufferSource();
-    src.buffer = buffer;
-
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'highpass';
-    filter.frequency.setValueAtTime(6200, when);
-
-    const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(level, when);
-    gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.035);
-
-    src.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.musicGain);
-    src.start(when);
-    src.stop(when + 0.04);
+    // Hollow tube pop thump
+    const popOsc = ctx.createOscillator();
+    const popGain = ctx.createGain();
+    popOsc.type = 'sine';
+    popOsc.frequency.setValueAtTime(160, now);
+    popOsc.frequency.exponentialRampToValueAtTime(410, now + 0.09);
+    popGain.gain.setValueAtTime(0.001, now);
+    popGain.gain.linearRampToValueAtTime(0.45, now + 0.015);
+    popGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+    popOsc.connect(popGain);
+    popGain.connect(this.sfxGain);
+    popOsc.start(now);
+    popOsc.stop(now + 0.15);
   }
 
+  /**
+   * 2) Crisp hollow acrylic tube drop + gentle crystal reveal chime as ball enters the S-tube curve.
+   */
   playBallReveal(ballOrder = 1) {
     if (!this.shouldPlayMusic()) return;
     const ctx = this.ensureContext();
     if (!ctx || ctx.state !== 'running') return;
-
     const now = ctx.currentTime;
-    // Pneumatic tube whoosh-pop + ascending crystal ding
-    const popOsc = ctx.createOscillator();
-    const popGain = ctx.createGain();
-    popOsc.type = 'sine';
-    popOsc.frequency.setValueAtTime(220, now);
-    popOsc.frequency.exponentialRampToValueAtTime(490, now + 0.075);
-    popGain.gain.setValueAtTime(0.001, now);
-    popGain.gain.linearRampToValueAtTime(0.24, now + 0.015);
-    popGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
-    popOsc.connect(popGain);
-    popGain.connect(this.sfxGain);
-    popOsc.start(now);
-    popOsc.stop(now + 0.12);
 
+    // Subtle glass-tube rattle bounce
+    this.playAcrylicClick(now, 1180, 0.30);
+    this.playAcrylicClick(now + 0.065, 1460, 0.18);
+
+    // Pleasant ascending crystal reveal ding
     const scale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
     const dingFreq = scale[(Math.max(1, ballOrder) - 1) % scale.length];
-    this.playTone(dingFreq, now + 0.03, 0.24, 'triangle', 0.22, this.sfxGain);
+    this.playTone(dingFreq, now + 0.02, 0.28, 'triangle', 0.28, this.sfxGain);
+  }
+
+  /**
+   * 3) Realistic acrylic ball-on-ball clack as ball lands/settles into the bottom rail stack.
+   */
+  playBallClack() {
+    if (!this.shouldPlayMusic()) return;
+    const ctx = this.ensureContext();
+    if (!ctx || ctx.state !== 'running') return;
+    const now = ctx.currentTime;
+    this.playAcrylicClick(now, 960, 0.42);
+    this.playAcrylicClick(now + 0.048, 1280, 0.24);
+    this.playAcrylicClick(now + 0.092, 1520, 0.12);
+  }
+
+  playAcrylicClick(when, freq, level) {
+    if (!this.ctx || !this.sfxGain) return;
+    const osc = this.ctx.createOscillator();
+    const body = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, when);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.58, when + 0.032);
+    body.type = 'sine';
+    body.frequency.setValueAtTime(freq * 0.42, when);
+    gain.gain.setValueAtTime(0.001, when);
+    gain.gain.linearRampToValueAtTime(level, when + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.048);
+    osc.connect(gain);
+    body.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.start(when);
+    body.start(when);
+    osc.stop(when + 0.055);
+    body.stop(when + 0.055);
   }
 
   playWinFanfare(payout = 0) {
@@ -247,7 +468,7 @@ export class KenoAudioEngine {
     const now = ctx.currentTime;
     const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
     notes.forEach((freq, idx) => {
-      this.playTone(freq, now + idx * 0.075, 0.34, 'triangle', 0.26, this.sfxGain);
+      this.playTone(freq, now + idx * 0.075, 0.42, 'triangle', 0.34, this.sfxGain);
     });
   }
 }

@@ -28,18 +28,26 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,7 +66,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -111,25 +122,50 @@ private fun paletteForKenoNumber(number: Int): BallShadePalette {
     }
 }
 
-// Calibrated centerline waypoints strictly inside the clear S-tube channel of keno_studio_real_bg.jpg (1206x636)
-private val TUBE_WAYPOINTS = listOf(
-    0.273f to 0.500f, // Suction nozzle inside glass globe
-    0.273f to 0.144f, // Top of vertical neck
-    0.294f to 0.144f, // Elbow into top rail
-    0.542f to 0.242f, // End of top rail
-    0.557f to 0.258f, // U-turn 1 top
-    0.557f to 0.282f, // U-turn 1 mid
-    0.540f to 0.298f, // U-turn 1 exit
-    0.416f to 0.352f, // End of upper-middle rail
-    0.401f to 0.368f, // U-turn 2 top
-    0.401f to 0.396f, // U-turn 2 mid
-    0.416f to 0.414f, // U-turn 2 exit
-    0.540f to 0.478f, // End of lower-middle rail
-    0.557f to 0.494f, // U-turn 3 top
-    0.557f to 0.518f, // U-turn 3 mid
-    0.538f to 0.536f, // U-turn 3 exit
-    0.392f to 0.588f  // Bottom rail stopper at right side of globe
+// Pixel-calibrated S-tube centerline matching docs/keno-studio.js & keno_studio_real_bg.jpg (1206x636)
+internal val TUBE_WAYPOINTS = listOf(
+    0.2725f to 0.372f, // Inside top suction cone of crystal globe
+    0.2725f to 0.345f, // Globe throat exit into vertical glass riser
+    0.2725f to 0.131f, // Vertical riser top T-cap
+    0.296f  to 0.129f, // Upper arm start
+    0.543f  to 0.245f, // Upper arm right end
+    0.560f  to 0.260f, // Right U-bend #1 top
+    0.560f  to 0.298f, // Right U-bend #1 bottom
+    0.541f  to 0.310f, // Middle arm right start
+    0.417f  to 0.360f, // Middle arm left end
+    0.400f  to 0.376f, // Left U-bend top
+    0.400f  to 0.412f, // Left U-bend bottom
+    0.417f  to 0.425f, // Lower-middle arm left start
+    0.542f  to 0.487f, // Lower-middle arm right end
+    0.560f  to 0.502f, // Right U-bend #2 top
+    0.560f  to 0.538f, // Right U-bend #2 bottom
+    0.540f  to 0.551f, // Bottom collection rail right start
+    0.390f  to 0.607f  // Bottom collection rail left stop (at globe housing)
 )
+
+internal const val STUDIO_GLOBE_CX = 0.271f
+internal const val STUDIO_GLOBE_CY = 0.534f
+internal const val STUDIO_GLOBE_R = 0.095f
+internal const val STUDIO_GLOBE_BALL_R = 0.0062f
+internal const val STUDIO_TUBE_BALL_R = 0.0063f
+internal const val STUDIO_TUBE_MASK_WIDTH = 0.0150f
+internal const val STUDIO_BALL_REVEAL_THRESHOLD = 0.91f
+
+internal fun tubeTravelDurationMs(ballOrder: Int): Int = if (ballOrder >= 18) 2450 else 2250
+
+internal fun resolveSettledRevealCount(
+    isDrawing: Boolean,
+    queueSize: Int,
+    currentSettled: Int,
+    travelProgress: Float
+): Int {
+    if (!isDrawing || queueSize <= 0) return 0
+    return if (travelProgress >= STUDIO_BALL_REVEAL_THRESHOLD) {
+        queueSize
+    } else {
+        currentSettled.coerceIn(0, (queueSize - 1).coerceAtLeast(0))
+    }
+}
 
 private data class StudioMixingBall(
     val number: Int,
@@ -140,7 +176,7 @@ private data class StudioMixingBall(
     val bowlDepth: Float
 )
 
-private data class ArcPolyline(
+internal data class ArcPolyline(
     val points: List<Offset>,
     val cumulativeDistances: List<Float>,
     val totalLength: Float
@@ -162,8 +198,42 @@ private data class ArcPolyline(
     }
 }
 
-private fun buildArcPolyline(w: Float, h: Float): ArcPolyline {
-    val pts = TUBE_WAYPOINTS.map { (nx, ny) -> Offset(nx * w, ny * h) }
+internal fun buildArcPolyline(
+    w: Float,
+    h: Float,
+    cornerRadiusFrac: Float = 0.44f,
+    segs: Int = 10
+): ArcPolyline {
+    val raw = TUBE_WAYPOINTS.map { (nx, ny) -> Offset(nx * w, ny * h) }
+    val pts = mutableListOf(raw.first())
+    for (i in 1 until raw.lastIndex) {
+        val prev = raw[i - 1]
+        val curr = raw[i]
+        val next = raw[i + 1]
+        val d1 = hypot(curr.x - prev.x, curr.y - prev.y)
+        val d2 = hypot(next.x - curr.x, next.y - curr.y)
+        val cut = minOf(d1, d2) * cornerRadiusFrac
+        val pIn = Offset(
+            curr.x - ((curr.x - prev.x) / d1.coerceAtLeast(0.0001f)) * cut,
+            curr.y - ((curr.y - prev.y) / d1.coerceAtLeast(0.0001f)) * cut
+        )
+        val pOut = Offset(
+            curr.x + ((next.x - curr.x) / d2.coerceAtLeast(0.0001f)) * cut,
+            curr.y + ((next.y - curr.y) / d2.coerceAtLeast(0.0001f)) * cut
+        )
+        for (s in 0..segs) {
+            val t = s.toFloat() / segs.toFloat()
+            val omt = 1f - t
+            pts.add(
+                Offset(
+                    x = omt * omt * pIn.x + 2f * omt * t * curr.x + t * t * pOut.x,
+                    y = omt * omt * pIn.y + 2f * omt * t * curr.y + t * t * pOut.y
+                )
+            )
+        }
+    }
+    pts.add(raw.last())
+
     val cum = mutableListOf(0f)
     var total = 0f
     for (i in 0 until pts.lastIndex) {
@@ -187,6 +257,10 @@ fun KenoLiveStudioStage(
     language: AppLanguage = AppLanguage.EN,
     isMuted: Boolean = false,
     onToggleMute: () -> Unit = {},
+    onBallLaunch: (Int) -> Unit = {},
+    onBallTubeDrop: (Int) -> Unit = {},
+    onBallLand: (Int) -> Unit = {},
+    onSettledBallsChange: (List<Int>) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -197,21 +271,65 @@ fun KenoLiveStudioStage(
 
     var overlayPage by remember { mutableIntStateOf(0) } // 0 = 20-ball results, 1 = Top 3 winnings
     var manualZoomPip by remember { mutableStateOf(false) }
+    var isFullscreen by remember { mutableStateOf(false) }
     val showZoomedPip = isDrawing || manualZoomPip
 
-    // Realistic 2.25s glide along S-tube + 0.45s spotlight settle per 2.7s ball draw!
+    // Strict tube-first reveal: a ball only enters the spotlight & bottom 20-ball tray
+    // AFTER exiting the crystal globe and landing at the end of the S-tube (>= 0.91).
     val travelProgress = remember { Animatable(1f) }
+    var settledRevealedCount by remember { mutableIntStateOf(0) }
+    var lastDrawRound by remember { mutableStateOf<Long?>(null) }
     val latestBall = revealedBalls.lastOrNull()
-    LaunchedEffect(revealedBalls.size) {
-        if (revealedBalls.isNotEmpty() && isDrawing) {
-            travelProgress.snapTo(0f)
-            travelProgress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 2250, easing = LinearEasing)
-            )
-        } else {
+
+    LaunchedEffect(revealedBalls.size, isDrawing, roundNumber) {
+        if (!isDrawing || revealedBalls.isEmpty()) {
+            settledRevealedCount = 0
+            lastDrawRound = roundNumber
             travelProgress.snapTo(1f)
+            return@LaunchedEffect
         }
+
+        val ballOrder = revealedBalls.size
+        if (lastDrawRound != roundNumber || ballOrder < settledRevealedCount) {
+            // Joining mid-draw: prior balls are already settled in the rail while current ball travels!
+            lastDrawRound = roundNumber
+            settledRevealedCount = (ballOrder - 1).coerceAtLeast(0)
+        } else if (ballOrder > 1 && settledRevealedCount < ballOrder - 1) {
+            // Ensure prior ball is committed before launching the next ball
+            settledRevealedCount = ballOrder - 1
+        }
+
+        var dropFired = false
+        var landFired = false
+        onBallLaunch(ballOrder)
+        travelProgress.snapTo(0f)
+        travelProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = tubeTravelDurationMs(ballOrder), easing = LinearEasing)
+        ) {
+            if (!dropFired && value >= 0.36f) {
+                dropFired = true
+                onBallTubeDrop(ballOrder)
+            }
+            if (!landFired && value >= STUDIO_BALL_REVEAL_THRESHOLD) {
+                landFired = true
+                settledRevealedCount = ballOrder
+                onBallLand(ballOrder)
+            }
+        }
+        if (!landFired) {
+            settledRevealedCount = ballOrder
+            onBallLand(ballOrder)
+        }
+    }
+
+    val settledBalls = remember(isDrawing, revealedBalls, settledRevealedCount) {
+        if (isDrawing) revealedBalls.take(settledRevealedCount.coerceIn(0, revealedBalls.size))
+        else emptyList()
+    }
+
+    LaunchedEffect(settledBalls, isDrawing) {
+        onSettledBallsChange(settledBalls)
     }
 
     val infiniteTransition = rememberInfiniteTransition(label = "studioMixer")
@@ -240,8 +358,8 @@ fun KenoLiveStudioStage(
         }
     }
 
-    val displayed20Balls = remember(isDrawing, revealedBalls, lastCompletedRound) {
-        if (isDrawing || revealedBalls.isNotEmpty()) revealedBalls
+    val displayed20Balls = remember(isDrawing, settledBalls, lastCompletedRound) {
+        if (isDrawing) settledBalls
         else lastCompletedRound?.drawnNumbers.orEmpty()
     }
     val runningTotal = remember(displayed20Balls) { displayed20Balls.sum() }
@@ -265,261 +383,19 @@ fun KenoLiveStudioStage(
                 .clip(RoundedCornerShape(bottomStart = 6.dp, bottomEnd = 6.dp))
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val w = size.width
-                val h = size.height
-
-                // A. Real Photographic Lodge Studio + Crystal Globe + Brass Base + S-Tube
-                drawImage(
-                    image = studioBitmap,
-                    srcOffset = IntOffset.Zero,
-                    srcSize = IntSize(studioBitmap.width, studioBitmap.height),
-                    dstOffset = IntOffset.Zero,
-                    dstSize = IntSize(w.roundToInt(), h.roundToInt())
+                drawStudioScene(
+                    studioBitmap = studioBitmap,
+                    mixingBalls = mixingBalls,
+                    revealedBalls = revealedBalls,
+                    settledBalls = settledBalls,
+                    latestBall = latestBall,
+                    isDrawing = isDrawing,
+                    showZoomedPip = showZoomedPip,
+                    airPhase = airPhase,
+                    travelProgress = travelProgress.value,
+                    totalLabel = strings.totalLabel,
+                    includeTopFade = true
                 )
-
-                // Live colorful twinkling bulbs on studio Christmas trees & garlands
-                drawChristmasLights(w = w, h = h, airPhase = airPhase)
-
-                // Mask top corners cleanly so no old text peeks behind NOVAKENO / KENO KN...
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(Color(0xFF0B0E14).copy(alpha = 0.92f), Color.Transparent)
-                    ),
-                    topLeft = Offset.Zero,
-                    size = Size(w, h * 0.11f)
-                )
-
-                // B. Realistic Swirling Multi-Color 3D Balls Inside the Frosted Crystal Globe
-                // Slightly smaller radius & ball scale so globe feels well-proportioned and realistic
-                val globeCx = 0.2685f * w
-                val globeCy = 0.556f * h
-                val globeR = 0.095f * w
-                val globeBallR = 0.0064f * w
-
-                val globeClip = Path().apply {
-                    addOval(Rect(globeCx - globeR, globeCy - globeR, globeCx + globeR, globeCy + globeR))
-                }
-                clipPath(globeClip) {
-                    // Subtle frosted inner darkening during active draw so swirling multi-color balls pop organically
-                    if (isDrawing) {
-                        drawCircle(
-                            color = Color(0xFF1A1412).copy(alpha = 0.22f),
-                            radius = globeR,
-                            center = Offset(globeCx, globeCy)
-                        )
-                    }
-
-                    mixingBalls.forEach { pt ->
-                        val pos = if (isDrawing) {
-                            // Turbulent 3D air-blower fountain inside the crystal globe (matches IMG_0307!)
-                            val t = (airPhase * pt.speedFactor + pt.phaseOffset) % (2f * PI.toFloat())
-                            val lift = sin(t)
-                            val spread = cos(t * 0.72f + pt.lane)
-                            val bx = globeCx + spread * (globeR * 0.76f) + pt.lane * globeR * 0.12f
-                            val by = globeCy + lift * (globeR * 0.70f) + globeR * 0.10f
-                            Offset(bx, by)
-                        } else {
-                            // Organic curved mound nestled softly at the bottom curve of the globe
-                            val jitterX = sin(airPhase + pt.phaseOffset) * (globeR * 0.015f)
-                            val jitterY = cos(airPhase * 1.2f + pt.phaseOffset) * (globeR * 0.012f)
-                            val bx = globeCx + cos(pt.bowlAngle) * (globeR * 0.68f * pt.bowlDepth) + jitterX
-                            val by = globeCy + globeR * 0.24f + sin(pt.bowlAngle) * (globeR * 0.52f * pt.bowlDepth) + jitterY
-                            Offset(bx, by)
-                        }
-                        drawRealisticMultiFaceKenoBall(
-                            center = pos,
-                            radius = globeBallR,
-                            number = pt.number,
-                            rotationRad = if (isDrawing) airPhase * pt.speedFactor else pt.phaseOffset,
-                            showDigits = true,
-                            glassDepthAlpha = if (isDrawing) 0.90f else 0.78f
-                        )
-                    }
-
-                    // Frosted curved glass dome mist OVER the internal balls so they sit physically INSIDE the glass!
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                Color(0xFFF3EFE8).copy(alpha = 0.28f),
-                                Color(0xFFCED5DD).copy(alpha = 0.14f),
-                                Color(0xFF141820).copy(alpha = 0.22f)
-                            ),
-                            center = Offset(globeCx - globeR * 0.25f, globeCy - globeR * 0.25f),
-                            radius = globeR * 1.15f
-                        ),
-                        radius = globeR,
-                        center = Offset(globeCx, globeCy)
-                    )
-                }
-
-                // C. Arc-Length Parameterized S-Tube Stacking + Smooth 2.25s Rolling Physics
-                val polyline = buildArcPolyline(w, h)
-                val tubeBallR = 0.0074f * w
-                val ballSpacing = tubeBallR * 2.04f
-
-                val tubeBalls = if (isDrawing || revealedBalls.isNotEmpty()) revealedBalls else emptyList()
-                val settledCount = if (isDrawing && travelProgress.value < 0.94f) {
-                    (tubeBalls.size - 1).coerceAtLeast(0)
-                } else {
-                    tubeBalls.size
-                }
-
-                val wideBallPositions = mutableListOf<Pair<Offset, Int>>()
-                for (i in 0 until settledCount.coerceAtMost(20)) {
-                    val slotDist = (polyline.totalLength - tubeBallR * 0.8f - i * ballSpacing).coerceAtLeast(0f)
-                    val pos = polyline.sampleAtDistance(slotDist)
-                    wideBallPositions.add(pos to tubeBalls[i])
-                    drawRealisticMultiFaceKenoBall(
-                        center = pos,
-                        radius = tubeBallR,
-                        number = tubeBalls[i],
-                        rotationRad = i * 0.7f,
-                        showDigits = true,
-                        glassDepthAlpha = 0.92f
-                    )
-                }
-
-                // Active ejecting ball rolling smoothly along the full S-tube path (2.25s travel!)
-                var flyingPos: Offset? = null
-                if (isDrawing && latestBall != null && travelProgress.value < 0.94f) {
-                    val idx = (tubeBalls.size - 1).coerceAtLeast(0)
-                    val targetDist = (polyline.totalLength - tubeBallR * 0.8f - idx * ballSpacing).coerceAtLeast(0f)
-                    val normalizedMove = (travelProgress.value / 0.94f).coerceIn(0f, 1f)
-                    val eased = normalizedMove * normalizedMove * (3f - 2f * normalizedMove)
-                    val curDist = targetDist * eased
-                    val pos = polyline.sampleAtDistance(curDist)
-                    flyingPos = pos
-                    drawRealisticMultiFaceKenoBall(
-                        center = pos,
-                        radius = tubeBallR * 1.03f,
-                        number = latestBall,
-                        rotationRad = curDist / tubeBallR,
-                        showDigits = true
-                    )
-                }
-
-                // D. ZOOMED S-TUBE PiP CAMERA INSET (Calibrated cleanly to IMG_0307!)
-                if (showZoomedPip) {
-                    val cropLeftN = 0.386f
-                    val cropTopN = 0.368f
-                    val cropRightN = 0.582f
-                    val cropBottomN = 0.624f
-
-                    val pipLeft = 0.544f * w
-                    val pipTop = 0.112f * h
-                    val pipWidth = 0.402f * w
-                    val pipHeight = 0.526f * h
-
-                    val pipRect = Rect(pipLeft, pipTop, pipLeft + pipWidth, pipTop + pipHeight)
-                    val pipClip = Path().apply {
-                        addRoundRect(RoundRect(pipRect, CornerRadius(10.dp.toPx(), 10.dp.toPx())))
-                    }
-
-                    clipPath(pipClip) {
-                        val srcX = (cropLeftN * studioBitmap.width).roundToInt()
-                        val srcY = (cropTopN * studioBitmap.height).roundToInt()
-                        val srcW = ((cropRightN - cropLeftN) * studioBitmap.width).roundToInt()
-                        val srcH = ((cropBottomN - cropTopN) * studioBitmap.height).roundToInt()
-
-                        drawImage(
-                            image = studioBitmap,
-                            srcOffset = IntOffset(srcX, srcY),
-                            srcSize = IntSize(srcW, srcH),
-                            dstOffset = IntOffset(pipLeft.roundToInt(), pipTop.roundToInt()),
-                            dstSize = IntSize(pipWidth.roundToInt(), pipHeight.roundToInt())
-                        )
-
-                        val scaleX = pipWidth / ((cropRightN - cropLeftN) * w)
-                        val scaleY = pipHeight / ((cropBottomN - cropTopN) * h)
-                        val zoomBallR = tubeBallR * ((scaleX + scaleY) * 0.5f) * 0.96f
-
-                        fun mapToPip(widePos: Offset): Offset {
-                            val nx = widePos.x / w
-                            val ny = widePos.y / h
-                            return Offset(
-                                x = pipLeft + ((nx - cropLeftN) / (cropRightN - cropLeftN)) * pipWidth,
-                                y = pipTop + ((ny - cropTopN) / (cropBottomN - cropTopN)) * pipHeight
-                            )
-                        }
-
-                        wideBallPositions.forEachIndexed { idx, (pos, num) ->
-                            val mapped = mapToPip(pos)
-                            if (mapped.x > pipLeft - zoomBallR && mapped.x < pipLeft + pipWidth + zoomBallR &&
-                                mapped.y > pipTop - zoomBallR && mapped.y < pipTop + pipHeight + zoomBallR
-                            ) {
-                                drawRealisticMultiFaceKenoBall(
-                                    center = mapped,
-                                    radius = zoomBallR,
-                                    number = num,
-                                    rotationRad = idx * 0.65f,
-                                    showDigits = true,
-                                    glassDepthAlpha = 0.94f
-                                )
-                            }
-                        }
-
-                        if (flyingPos != null && latestBall != null) {
-                            val mappedFly = mapToPip(flyingPos)
-                            if (mappedFly.x > pipLeft - zoomBallR && mappedFly.x < pipLeft + pipWidth + zoomBallR &&
-                                mappedFly.y > pipTop - zoomBallR && mappedFly.y < pipTop + pipHeight + zoomBallR
-                            ) {
-                                drawRealisticMultiFaceKenoBall(
-                                    center = mappedFly,
-                                    radius = zoomBallR * 1.03f,
-                                    number = latestBall,
-                                    rotationRad = travelProgress.value * 18f,
-                                    showDigits = true
-                                )
-                            }
-                        }
-
-                        // Spotlight Multi-Color 3D Ball + "TOTAL: XXX" in open gap inside PiP
-                        val showSpotlight = latestBall != null && (!isDrawing || travelProgress.value >= 0.72f)
-                        val spotBall = latestBall ?: tubeBalls.lastOrNull()
-                        val spotCenter = Offset(pipLeft + pipWidth * 0.22f, pipTop + pipHeight * 0.515f)
-                        val spotRadius = pipHeight * 0.135f
-
-                        if (showSpotlight && spotBall != null) {
-                            drawCircle(
-                                color = Color.Black.copy(alpha = 0.55f),
-                                radius = spotRadius * 1.1f,
-                                center = spotCenter.copy(y = spotCenter.y + 3.dp.toPx())
-                            )
-                            drawRealisticMultiFaceKenoBall(
-                                center = spotCenter,
-                                radius = spotRadius,
-                                number = spotBall,
-                                rotationRad = 0.1f,
-                                showDigits = true,
-                                isSpotlight = true
-                            )
-                        }
-
-                        if (tubeBalls.isNotEmpty()) {
-                            val totalPaint = android.graphics.Paint().apply {
-                                color = android.graphics.Color.WHITE
-                                textSize = pipHeight * 0.088f
-                                isFakeBoldText = true
-                                isAntiAlias = true
-                                setShadowLayer(4f, 0f, 2f, android.graphics.Color.BLACK)
-                            }
-                            drawContext.canvas.nativeCanvas.drawText(
-                                "${strings.totalLabel}: ${tubeBalls.sum()}",
-                                pipLeft + pipWidth * 0.35f,
-                                pipTop + pipHeight * 0.54f,
-                                totalPaint
-                            )
-                        }
-                    }
-
-                    drawRoundRect(
-                        color = StudioBrassGold,
-                        topLeft = Offset(pipLeft, pipTop),
-                        size = Size(pipWidth, pipHeight),
-                        cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
-                        style = Stroke(width = 2.dp.toPx())
-                    )
-                }
             }
 
             // Top Bar: Brand Pill | Compact Timer (when Zoom PiP open) | Round Tag
@@ -567,7 +443,7 @@ fun KenoLiveStudioStage(
                         border = BorderStroke(1.dp, if (isDrawing) AppleGold else StudioGreenTimer)
                     ) {
                         Text(
-                            text = if (isDrawing) "${strings.liveDrawShort} • ${revealedBalls.size}/20" else "$formattedTimer • ${strings.placeBetsShort}",
+                            text = if (isDrawing) "${strings.liveDrawShort} • ${settledBalls.size}/20" else "$formattedTimer • ${strings.placeBetsShort}",
                             fontFamily = JetBrainsMonoFamily,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
@@ -634,58 +510,57 @@ fun KenoLiveStudioStage(
                 }
             }
 
-            // Bottom-Right Studio Camera & Audio Controls (48dp touch targets)
-            Row(
+            // Single 3-icon Studio Control Dock (Mute, Tube Zoom, Fullscreen) masking baked-in corner icons
+            Surface(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 2.dp, bottom = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(0.dp)
+                    .padding(bottom = 3.dp),
+                shape = RoundedCornerShape(topStart = 14.dp),
+                color = Color(0xFF0A0D13).copy(alpha = 0.95f),
+                border = BorderStroke(1.dp, StudioBrassGold.copy(alpha = 0.45f))
             ) {
-                IconButton(
-                    onClick = onToggleMute,
-                    modifier = Modifier.testTag("toggle_studio_mute_button")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(0.dp),
+                    modifier = Modifier.padding(horizontal = 2.dp, vertical = 1.dp)
                 ) {
-                    Box(
+                    IconButton(
+                        onClick = onToggleMute,
                         modifier = Modifier
-                            .size(30.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.62f))
-                            .border(
-                                1.dp,
-                                if (isMuted) Color.White.copy(alpha = 0.25f) else StudioBrassGold.copy(alpha = 0.85f),
-                                CircleShape
-                            ),
-                        contentAlignment = Alignment.Center
+                            .minimumInteractiveComponentSize()
+                            .testTag("toggle_studio_mute_button")
                     ) {
                         Icon(
                             imageVector = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-                            contentDescription = "Toggle Studio Sound",
-                            tint = if (isMuted) Color.White.copy(alpha = 0.65f) else StudioBrassGold,
-                            modifier = Modifier.size(16.dp)
+                            contentDescription = "Mute / Unmute Sound",
+                            tint = if (isMuted) Color.White.copy(alpha = 0.50f) else StudioBrassGold,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
-                }
-                IconButton(
-                    onClick = { manualZoomPip = !manualZoomPip },
-                    modifier = Modifier.testTag("toggle_zoom_pip_button")
-                ) {
-                    Box(
+                    IconButton(
+                        onClick = { manualZoomPip = !manualZoomPip },
                         modifier = Modifier
-                            .size(30.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.62f))
-                            .border(
-                                1.dp,
-                                if (showZoomedPip) StudioBrassGold.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.25f),
-                                CircleShape
-                            ),
-                        contentAlignment = Alignment.Center
+                            .minimumInteractiveComponentSize()
+                            .testTag("toggle_zoom_pip_button")
                     ) {
                         Icon(
-                            imageVector = if (showZoomedPip) Icons.Rounded.ZoomIn else Icons.Rounded.CameraAlt,
-                            contentDescription = "Toggle Close-up Tube Zoom",
-                            tint = if (showZoomedPip) StudioBrassGold else Color.White.copy(alpha = 0.9f),
-                            modifier = Modifier.size(16.dp)
+                            imageVector = if (showZoomedPip) Icons.Rounded.ZoomIn else Icons.Rounded.Videocam,
+                            contentDescription = "Zoom Ball Tube",
+                            tint = if (showZoomedPip) StudioBrassGold else Color.White.copy(alpha = 0.90f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = { isFullscreen = !isFullscreen },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("toggle_studio_fullscreen_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                            contentDescription = "Fullscreen Live Game",
+                            tint = if (isFullscreen) StudioBrassGold else Color.White.copy(alpha = 0.90f),
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                 }
@@ -731,7 +606,7 @@ fun KenoLiveStudioStage(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = if (isDrawing) "${strings.currentLiveDrawTitle} (${revealedBalls.size}/20)" else strings.lastGameResultTitle,
+                                    text = if (isDrawing) "${strings.currentLiveDrawTitle} (${settledBalls.size}/20)" else strings.lastGameResultTitle,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp,
                                     color = Color.White
@@ -873,6 +748,473 @@ fun KenoLiveStudioStage(
                 }
             }
         }
+    }
+
+    if (isFullscreen) {
+        Dialog(
+            onDismissRequest = { isFullscreen = false },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            BackHandler { isFullscreen = false }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xFF07090D))
+                    .statusBarsPadding()
+                    .navigationBarsPadding(),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "NOVAKENO HD • KN$roundNumber",
+                            fontFamily = JetBrainsMonoFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            color = AppleGold
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = Color(0xFF141922),
+                            border = BorderStroke(1.dp, if (isDrawing) AppleGold else StudioGreenTimer)
+                        ) {
+                            Text(
+                                text = if (isDrawing) "${strings.liveDrawShort} • ${settledBalls.size}/20" else formattedTimer,
+                                fontFamily = JetBrainsMonoFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                color = if (isDrawing) AppleGold else Color.White,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1206f / 636f)
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            drawStudioScene(
+                                studioBitmap = studioBitmap,
+                                mixingBalls = mixingBalls,
+                                revealedBalls = revealedBalls,
+                                settledBalls = settledBalls,
+                                latestBall = latestBall,
+                                isDrawing = isDrawing,
+                                showZoomedPip = showZoomedPip,
+                                airPhase = airPhase,
+                                travelProgress = travelProgress.value,
+                                totalLabel = strings.totalLabel,
+                                includeTopFade = false
+                            )
+                        }
+
+                        Surface(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(bottom = 3.dp),
+                            shape = RoundedCornerShape(topStart = 14.dp),
+                            color = Color(0xFF0A0D13).copy(alpha = 0.96f),
+                            border = BorderStroke(1.dp, StudioBrassGold.copy(alpha = 0.55f))
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                            ) {
+                                IconButton(
+                                    onClick = onToggleMute,
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Icon(
+                                        imageVector = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                                        contentDescription = "Mute / Unmute Sound",
+                                        tint = if (isMuted) Color.White.copy(alpha = 0.50f) else StudioBrassGold,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { manualZoomPip = !manualZoomPip },
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Icon(
+                                        imageVector = if (showZoomedPip) Icons.Rounded.ZoomIn else Icons.Rounded.Videocam,
+                                        contentDescription = "Zoom Ball Tube",
+                                        tint = if (showZoomedPip) StudioBrassGold else Color.White.copy(alpha = 0.90f),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { isFullscreen = false },
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.FullscreenExit,
+                                        contentDescription = "Exit Fullscreen",
+                                        tint = StudioBrassGold,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawStudioScene(
+    studioBitmap: ImageBitmap,
+    mixingBalls: List<StudioMixingBall>,
+    revealedBalls: List<Int>,
+    settledBalls: List<Int>,
+    latestBall: Int?,
+    isDrawing: Boolean,
+    showZoomedPip: Boolean,
+    airPhase: Float,
+    travelProgress: Float,
+    totalLabel: String,
+    includeTopFade: Boolean
+) {
+    val w = size.width
+    val h = size.height
+
+    // A. Real Photographic Lodge Studio + Crystal Globe + Brass Base + S-Tube
+    drawImage(
+        image = studioBitmap,
+        srcOffset = IntOffset.Zero,
+        srcSize = IntSize(studioBitmap.width, studioBitmap.height),
+        dstOffset = IntOffset.Zero,
+        dstSize = IntSize(w.roundToInt(), h.roundToInt())
+    )
+
+    // Live colorful twinkling bulbs on studio Christmas trees & garlands
+    drawChristmasLights(w = w, h = h, airPhase = airPhase)
+
+    if (includeTopFade) {
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(Color(0xFF0B0E14).copy(alpha = 0.92f), Color.Transparent)
+            ),
+            topLeft = Offset.Zero,
+            size = Size(w, h * 0.11f)
+        )
+    }
+
+    // Mask baked-in static corner icons of keno_studio_real_bg.jpg so only our 3 real controls appear
+    drawRoundRect(
+        color = Color(0xFF0C0F15),
+        topLeft = Offset(w * 0.822f, h * 0.828f),
+        size = Size(w * 0.176f, h * 0.168f),
+        cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx())
+    )
+
+    // B. Realistic Swirling Multi-Color 3D Balls Inside the Frosted Crystal Globe (matched to Web)
+    val globeCx = STUDIO_GLOBE_CX * w
+    val globeCy = STUDIO_GLOBE_CY * h
+    val globeR = STUDIO_GLOBE_R * w
+    val globeBallR = STUDIO_GLOBE_BALL_R * w
+
+    val globeClip = Path().apply {
+        addOval(Rect(globeCx - globeR, globeCy - globeR, globeCx + globeR, globeCy + globeR))
+    }
+    clipPath(globeClip) {
+        if (isDrawing) {
+            drawCircle(
+                color = Color(0xFF161210).copy(alpha = 0.18f),
+                radius = globeR,
+                center = Offset(globeCx, globeCy)
+            )
+        }
+
+        mixingBalls.forEach { pt ->
+            val pos = if (isDrawing) {
+                val t = (airPhase * pt.speedFactor + pt.phaseOffset) % (2f * PI.toFloat())
+                val lift = sin(t)
+                val spread = cos(t * 0.72f + pt.lane)
+                val bx = globeCx + spread * (globeR * 0.76f) + pt.lane * globeR * 0.12f
+                val by = globeCy + lift * (globeR * 0.70f) + globeR * 0.10f
+                Offset(bx, by)
+            } else {
+                val jitterX = sin(airPhase + pt.phaseOffset) * (globeR * 0.015f)
+                val jitterY = cos(airPhase * 1.2f + pt.phaseOffset) * (globeR * 0.012f)
+                val bx = globeCx + cos(pt.bowlAngle) * (globeR * 0.68f * pt.bowlDepth) + jitterX
+                val by = globeCy + globeR * 0.24f + sin(pt.bowlAngle) * (globeR * 0.52f * pt.bowlDepth) + jitterY
+                Offset(bx, by)
+            }
+            drawRealisticMultiFaceKenoBall(
+                center = pos,
+                radius = globeBallR,
+                number = pt.number,
+                rotationRad = if (isDrawing) airPhase * pt.speedFactor else pt.phaseOffset,
+                showDigits = true,
+                glassDepthAlpha = if (isDrawing) 0.90f else 0.78f
+            )
+        }
+
+        // Frosted curved glass dome mist over internal balls
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color(0xFFF3EFE8).copy(alpha = 0.26f),
+                    Color(0xFFCED5DD).copy(alpha = 0.14f),
+                    Color(0xFF141820).copy(alpha = 0.22f)
+                ),
+                center = Offset(globeCx - globeR * 0.25f, globeCy - globeR * 0.25f),
+                radius = globeR * 1.15f
+            ),
+            radius = globeR,
+            center = Offset(globeCx, globeCy)
+        )
+    }
+
+    // C. Smooth Bezier S-Tube Stacking + DstIn Glass Mask (identical to docs/keno-studio.js!)
+    val polyline = buildArcPolyline(w, h)
+    val tubeBallR = STUDIO_TUBE_BALL_R * w
+    val ballSpacing = tubeBallR * 2.04f
+    val tubeMaskWidth = STUDIO_TUBE_MASK_WIDTH * w
+
+    val wideTubePath = Path().apply {
+        polyline.points.forEachIndexed { idx, pt ->
+            if (idx == 0) moveTo(pt.x, pt.y) else lineTo(pt.x, pt.y)
+        }
+    }
+
+    val tubeBalls = if (isDrawing) revealedBalls else emptyList()
+    val tubeSettledCount = if (isDrawing && travelProgress < 0.94f) {
+        (tubeBalls.size - 1).coerceAtLeast(0)
+    } else {
+        tubeBalls.size
+    }
+
+    val wideBallPositions = mutableListOf<Pair<Offset, Int>>()
+    for (i in 0 until tubeSettledCount.coerceAtMost(20)) {
+        val slotDist = (polyline.totalLength - tubeBallR * 1.15f - i * ballSpacing).coerceAtLeast(0f)
+        val pos = polyline.sampleAtDistance(slotDist)
+        wideBallPositions.add(pos to tubeBalls[i])
+    }
+
+    var flyingPos: Offset? = null
+    if (isDrawing && latestBall != null && travelProgress < 0.94f) {
+        val idx = (tubeBalls.size - 1).coerceAtLeast(0)
+        val targetDist = (polyline.totalLength - tubeBallR * 1.15f - idx * ballSpacing).coerceAtLeast(0f)
+        val tNorm = (travelProgress / 0.94f).coerceIn(0f, 1f)
+        val eased = if (tNorm < 0.5f) {
+            2f * tNorm * tNorm
+        } else {
+            val inv = -2f * tNorm + 2f
+            1f - (inv * inv) / 2f
+        }
+        flyingPos = polyline.sampleAtDistance(targetDist * eased)
+    }
+
+    // Mask wide tube balls strictly inside S-tube channel via DST_IN layer
+    val wideCheckpoint = drawContext.canvas.nativeCanvas.saveLayer(0f, 0f, w, h, null)
+    wideBallPositions.forEachIndexed { i, (pos, num) ->
+        drawRealisticMultiFaceKenoBall(
+            center = pos,
+            radius = tubeBallR,
+            number = num,
+            rotationRad = i * 0.7f,
+            showDigits = true,
+            glassDepthAlpha = 0.94f
+        )
+    }
+    if (flyingPos != null && latestBall != null) {
+        val isLastThree = tubeBalls.size >= 18
+        drawRealisticMultiFaceKenoBall(
+            center = flyingPos,
+            radius = tubeBallR * if (isLastThree) 1.04f else 1.0f,
+            number = latestBall,
+            rotationRad = travelProgress * 16f,
+            showDigits = true,
+            glassDepthAlpha = 0.98f
+        )
+    }
+    drawPath(
+        path = wideTubePath,
+        color = Color.White,
+        style = Stroke(width = tubeMaskWidth, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        blendMode = BlendMode.DstIn
+    )
+    drawContext.canvas.nativeCanvas.restoreToCount(wideCheckpoint)
+
+    // Subtle glass-wall specular sheen over active tube
+    if (wideBallPositions.isNotEmpty() || flyingPos != null) {
+        drawPath(
+            path = wideTubePath,
+            color = Color(0xFFEBF4FF).copy(alpha = 0.11f),
+            style = Stroke(width = tubeMaskWidth * 0.92f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+    }
+
+    // D. Zoomed S-Tube PiP Camera Inset (pixel-matched to Web & IMG_0395!)
+    if (showZoomedPip) {
+        val cropLeftN = 0.372f
+        val cropTopN = 0.340f
+        val cropRightN = 0.590f
+        val cropBottomN = 0.625f
+
+        val pipLeft = 0.544f * w
+        val pipTop = 0.112f * h
+        val pipWidth = 0.402f * w
+        val pipHeight = 0.526f * h
+
+        val pipRect = Rect(pipLeft, pipTop, pipLeft + pipWidth, pipTop + pipHeight)
+        val pipClip = Path().apply {
+            addRoundRect(RoundRect(pipRect, CornerRadius(10.dp.toPx(), 10.dp.toPx())))
+        }
+
+        clipPath(pipClip) {
+            val srcX = (cropLeftN * studioBitmap.width).roundToInt()
+            val srcY = (cropTopN * studioBitmap.height).roundToInt()
+            val srcW = ((cropRightN - cropLeftN) * studioBitmap.width).roundToInt()
+            val srcH = ((cropBottomN - cropTopN) * studioBitmap.height).roundToInt()
+
+            drawImage(
+                image = studioBitmap,
+                srcOffset = IntOffset(srcX, srcY),
+                srcSize = IntSize(srcW, srcH),
+                dstOffset = IntOffset(pipLeft.roundToInt(), pipTop.roundToInt()),
+                dstSize = IntSize(pipWidth.roundToInt(), pipHeight.roundToInt())
+            )
+
+            val scaleX = pipWidth / ((cropRightN - cropLeftN) * w)
+            val scaleY = pipHeight / ((cropBottomN - cropTopN) * h)
+            val avgScale = (scaleX + scaleY) * 0.5f
+            val zoomBallR = tubeBallR * avgScale * 0.96f
+
+            fun mapToPip(widePos: Offset): Offset {
+                val nx = widePos.x / w
+                val ny = widePos.y / h
+                return Offset(
+                    x = pipLeft + ((nx - cropLeftN) / (cropRightN - cropLeftN)) * pipWidth,
+                    y = pipTop + ((ny - cropTopN) / (cropBottomN - cropTopN)) * pipHeight
+                )
+            }
+
+            val pipTubePath = Path().apply {
+                polyline.points.forEachIndexed { idx, pt ->
+                    val mp = mapToPip(pt)
+                    if (idx == 0) moveTo(mp.x, mp.y) else lineTo(mp.x, mp.y)
+                }
+            }
+
+            // Mask zoomed PiP balls strictly inside the zoomed glass tube channel
+            val pipCheckpoint = drawContext.canvas.nativeCanvas.saveLayer(
+                pipLeft,
+                pipTop,
+                pipLeft + pipWidth,
+                pipTop + pipHeight,
+                null
+            )
+            wideBallPositions.forEachIndexed { idx, (pos, num) ->
+                val mapped = mapToPip(pos)
+                if (mapped.x > pipLeft - zoomBallR && mapped.x < pipLeft + pipWidth + zoomBallR &&
+                    mapped.y > pipTop - zoomBallR && mapped.y < pipTop + pipHeight + zoomBallR
+                ) {
+                    drawRealisticMultiFaceKenoBall(
+                        center = mapped,
+                        radius = zoomBallR,
+                        number = num,
+                        rotationRad = idx * 0.65f,
+                        showDigits = true,
+                        glassDepthAlpha = 0.95f
+                    )
+                }
+            }
+
+            if (flyingPos != null && latestBall != null) {
+                val mappedFly = mapToPip(flyingPos)
+                val isLastThree = tubeBalls.size >= 18
+                if (mappedFly.x > pipLeft - zoomBallR && mappedFly.x < pipLeft + pipWidth + zoomBallR &&
+                    mappedFly.y > pipTop - zoomBallR && mappedFly.y < pipTop + pipHeight + zoomBallR
+                ) {
+                    drawRealisticMultiFaceKenoBall(
+                        center = mappedFly,
+                        radius = zoomBallR * if (isLastThree) 1.04f else 1.0f,
+                        number = latestBall,
+                        rotationRad = travelProgress * 16f,
+                        showDigits = true,
+                        glassDepthAlpha = 0.98f
+                    )
+                }
+            }
+            drawPath(
+                path = pipTubePath,
+                color = Color.White,
+                style = Stroke(width = tubeMaskWidth * avgScale, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                blendMode = BlendMode.DstIn
+            )
+            drawContext.canvas.nativeCanvas.restoreToCount(pipCheckpoint)
+
+            if (wideBallPositions.isNotEmpty() || flyingPos != null) {
+                drawPath(
+                    path = pipTubePath,
+                    color = Color(0xFFEBF4FF).copy(alpha = 0.11f),
+                    style = Stroke(width = tubeMaskWidth * avgScale * 0.92f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+            }
+
+            // Spotlight badge & running TOTAL strictly use settledBalls (tube-first, matching bottom tray!)
+            val spotBall = settledBalls.lastOrNull()
+            val spotCenter = Offset(pipLeft + pipWidth * 0.22f, pipTop + pipHeight * 0.515f)
+            val spotRadius = pipHeight * 0.135f
+
+            if (spotBall != null) {
+                drawCircle(
+                    color = Color.Black.copy(alpha = 0.55f),
+                    radius = spotRadius * 1.1f,
+                    center = spotCenter.copy(y = spotCenter.y + 3.dp.toPx())
+                )
+                drawRealisticMultiFaceKenoBall(
+                    center = spotCenter,
+                    radius = spotRadius,
+                    number = spotBall,
+                    rotationRad = 0.1f,
+                    showDigits = true,
+                    isSpotlight = true
+                )
+            }
+
+            if (settledBalls.isNotEmpty()) {
+                val totalPaint = android.graphics.Paint().apply {
+                    color = android.graphics.Color.WHITE
+                    textSize = pipHeight * 0.088f
+                    isFakeBoldText = true
+                    isAntiAlias = true
+                    setShadowLayer(4f, 0f, 2f, android.graphics.Color.BLACK)
+                }
+                drawContext.canvas.nativeCanvas.drawText(
+                    "$totalLabel: ${settledBalls.sum()}",
+                    pipLeft + pipWidth * 0.35f,
+                    pipTop + pipHeight * 0.54f,
+                    totalPaint
+                )
+            }
+        }
+
+        drawRoundRect(
+            color = StudioBrassGold,
+            topLeft = Offset(pipLeft, pipTop),
+            size = Size(pipWidth, pipHeight),
+            cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
+            style = Stroke(width = 2.dp.toPx())
+        )
     }
 }
 

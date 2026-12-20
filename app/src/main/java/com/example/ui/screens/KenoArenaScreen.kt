@@ -152,6 +152,7 @@ fun KenoArenaScreen(
     var bottomTab by remember { mutableIntStateOf(0) } // 0 = BET HISTORY, 1 = LAST RESULTS, 2 = LAST WINS
 
     var isMuted by remember { mutableStateOf(NovaPreferences.loadMuted(context)) }
+    var settledDrawnBalls by remember { mutableStateOf<List<Int>>(emptyList()) }
     val audioEngine = remember { KenoAudioEngine() }
 
     LaunchedEffect(isMuted) {
@@ -171,12 +172,6 @@ fun KenoArenaScreen(
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             audioEngine.release()
-        }
-    }
-
-    LaunchedEffect(arenaState.revealedBalls.size, arenaState.isDrawing) {
-        if (arenaState.isDrawing && arenaState.revealedBalls.isNotEmpty()) {
-            audioEngine.playBallReveal(arenaState.revealedBalls.size)
         }
     }
 
@@ -249,32 +244,6 @@ fun KenoArenaScreen(
                             Text(strings.promoChip, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
                         }
                     }
-
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = AppleEmerald.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, AppleEmerald.copy(alpha = 0.7f)),
-                        modifier = Modifier.testTag("live_sync_status_pill")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(AppleEmerald)
-                            )
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                text = if (arenaState.isDrawing) strings.liveNowBadge else strings.liveSyncBadge,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = AppleEmerald
-                            )
-                        }
-                    }
                 }
             }
 
@@ -307,7 +276,11 @@ fun KenoArenaScreen(
                         val next = !isMuted
                         isMuted = next
                         NovaPreferences.saveMuted(context, next)
-                    }
+                    },
+                    onBallLaunch = { audioEngine.playBallLaunch() },
+                    onBallTubeDrop = { order -> audioEngine.playBallReveal(order) },
+                    onBallLand = { audioEngine.playBallClack() },
+                    onSettledBallsChange = { settledDrawnBalls = it }
                 )
             }
 
@@ -351,6 +324,7 @@ fun KenoArenaScreen(
             SelectNumbersSection(
                 strings = strings,
                 arenaState = arenaState,
+                settledDrawnBalls = settledDrawnBalls,
                 onBetTypeChange = onBetTypeChange,
                 onRandomCountChange = onRandomCountChange,
                 onQuickRandom = onQuickRandom,
@@ -629,6 +603,7 @@ private fun LiveActiveTicketsPanel(
 private fun SelectNumbersSection(
     strings: NovaStrings,
     arenaState: ArenaUiState,
+    settledDrawnBalls: List<Int>,
     onBetTypeChange: (BetType) -> Unit,
     onRandomCountChange: (Int) -> Unit,
     onQuickRandom: () -> Unit,
@@ -792,7 +767,7 @@ private fun SelectNumbersSection(
                             for (colIdx in 1..10) {
                                 val number = rowIdx * 10 + colIdx
                                 val isSelected = number in arenaState.selectedNumbers
-                                val isDrawn = number in arenaState.revealedBalls
+                                val isDrawn = number in settledDrawnBalls
                                 val isHit = isSelected && isDrawn
 
                                 Box(

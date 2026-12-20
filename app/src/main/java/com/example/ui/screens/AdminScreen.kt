@@ -76,6 +76,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.localization.AppLanguage
 import com.example.localization.NovaStrings
+import com.example.localization.localizeNotification
 import com.example.localization.stringsFor
 import com.example.model.AppNotification
 import com.example.model.BalanceLog
@@ -810,6 +811,7 @@ fun AdminScreen(
                 } else {
                     items(adminNotifications, key = { it.id }) { notif ->
                         AdminNotificationHistoryCard(
+                            language = language,
                             strings = strings,
                             notification = notif,
                             onDelete = {
@@ -2120,10 +2122,14 @@ private fun AdminSendNotificationCard(
 
 @Composable
 private fun AdminNotificationHistoryCard(
+    language: AppLanguage,
     strings: NovaStrings,
     notification: AppNotification,
     onDelete: () -> Unit
 ) {
+    val localized = remember(notification, language) {
+        localizeNotification(notif = notification, language = language, strings = strings)
+    }
     val accent = when {
         notification.walletStatus == "APPROVED" -> AppleEmerald
         notification.walletStatus == "REJECTED" || notification.category == "ALERT" -> AppleCoral
@@ -2152,14 +2158,14 @@ private fun AdminNotificationHistoryCard(
                         border = BorderStroke(1.dp, accent.copy(alpha = 0.7f))
                     ) {
                         Text(
-                            text = notification.badgeText?.takeIf { it.isNotBlank() } ?: notification.category,
+                            text = localized.badgeLabel,
                             style = MaterialTheme.typography.labelSmall,
                             color = accent,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                         )
                     }
                     Text(
-                        text = notification.title,
+                        text = localized.title,
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -2168,7 +2174,7 @@ private fun AdminNotificationHistoryCard(
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = notification.body,
+                    text = localized.body,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

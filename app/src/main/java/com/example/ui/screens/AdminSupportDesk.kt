@@ -88,7 +88,7 @@ fun AdminSupportDeskSection(
     val msgListState = rememberLazyListState()
 
     val openChats = remember(chats) {
-        chats.filter { it.status != "CLOSED" }
+        chats.filter { it.status != "CLOSED" && it.mode == "LIVE" }
             .sortedByDescending { it.updatedAt?.toDate()?.time ?: 0L }
     }
     val closedChats = remember(chats) {
