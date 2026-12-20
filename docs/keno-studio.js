@@ -417,7 +417,9 @@ export class KenoStudioRenderer {
       }
     }
 
-    this.draw(travelProgress);
+    if (!document.hidden) {
+      this.draw(travelProgress);
+    }
     requestAnimationFrame(this.loop);
   }
 

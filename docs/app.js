@@ -250,6 +250,7 @@ async function toggleStudioFullscreen() {
 
 function syncAudioState() {
   kenoAudio.setArenaActive(Boolean(state.user) && state.activeNavTab === 'arena');
+  kenoAudio.setDrawingActive(Boolean(state.isDrawing));
 }
 
 function escapeHtml(str) {
@@ -2219,6 +2220,10 @@ onAuthStateChanged(auth, async (user) => {
         state.lastPopBall = ballNum;
         if (revealedCount > prevCount) {
           kenoAudio.playBallReveal(revealedCount);
+          // Announce only the newly landed ball (avoid spamming pre-settled balls when joining mid-draw)
+          if (revealedCount === prevCount + 1) {
+            kenoAudio.announceBallNumber(ballNum, String(state.drawingRoundNumber || state.globalRoundNumber || ''));
+          }
         }
         renderStudioAndActiveSets();
         renderKenoGrid();
@@ -3900,6 +3905,7 @@ function renderStudioAndActiveSets() {
   if (phasePill) phasePill.textContent = state.isDrawing ? tr.phaseDrawing : tr.phasePlaceBets;
   if (totalEl) totalEl.textContent = `${tr.totalLabel} ${displayBalls.reduce((a, b) => a + b, 0)}`;
 
+  kenoAudio.setDrawingActive(Boolean(state.isDrawing));
   if (studioRenderer) {
     studioRenderer.setState({
       queueBalls: state.isDrawing ? state.queueBalls : [],

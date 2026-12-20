@@ -1373,37 +1373,43 @@ body.light-mode .install-toast-close {
 /* MODAL / SLIP */
 .modal-backdrop {
   position: fixed; inset: 0; background: rgba(0, 0, 0, 0.72);
-  display: flex; align-items: flex-end; justify-content: center; z-index: 50;
+  display: flex; align-items: flex-end; justify-content: center; z-index: 130;
 }
 .bet-slip-sheet {
-  width: 100%; max-width: 600px; max-height: 85vh; overflow-y: auto;
+  width: 100%; max-width: 600px; max-height: 86vh; max-height: 86dvh; overflow: hidden;
   background: #15181e; border-top-left-radius: 20px; border-top-right-radius: 20px;
-  border: 1px solid #2d323e; padding: 16px; display: flex; flex-direction: column; gap: 10px;
+  border: 1px solid #2d323e; padding: 16px 16px calc(18px + env(safe-area-inset-bottom, 0px));
+  display: flex; flex-direction: column; gap: 10px;
 }
-.slip-header { display: flex; justify-content: space-between; align-items: center; }
+.staged-list {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  display: flex; flex-direction: column; gap: 8px; padding-right: 2px;
+}
+.slip-header { display: flex; justify-content: space-between; align-items: center; flex-shrink: 0; }
+.bet-slip-sheet .round-lock-pill { flex-shrink: 0; }
 .close-btn { background: transparent; border: none; color: #fff; font-size: 18px; cursor: pointer; }
 .add-set-btn {
   background: var(--inner); border: 1px solid rgba(229, 164, 25, 0.5); color: var(--gold);
-  border-radius: 10px; padding: 12px; font-weight: 800; cursor: pointer;
+  border-radius: 10px; padding: 12px; font-weight: 800; cursor: pointer; flex-shrink: 0;
 }
 .staged-draft {
   background: #111419; border: 1px solid rgba(48, 209, 88, 0.55); border-radius: 10px;
-  padding: 10px; display: flex; justify-content: space-between; align-items: center;
+  padding: 10px; display: flex; justify-content: space-between; align-items: center; flex-shrink: 0;
 }
-.one-click-row { display: flex; justify-content: space-between; align-items: center; font-size: 13px; }
-.stake-box { background: #101217; border: 1px solid #282d38; border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.one-click-row { display: flex; justify-content: space-between; align-items: center; font-size: 13px; flex-shrink: 0; }
+.stake-box { background: #101217; border: 1px solid #282d38; border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; }
 .stake-stepper { display: flex; justify-content: space-between; align-items: center; }
 .step-btn { width: 40px; height: 40px; border-radius: 8px; border: none; background: var(--gold); color: #000; font-size: 18px; font-weight: 800; cursor: pointer; }
 .stake-center { text-align: center; }
 .stake-center small { display: block; color: var(--muted); font-size: 10px; }
 .quick-stake-chips { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .q-chip { background: var(--inner); border: none; color: #fff; height: 34px; border-radius: 6px; font-weight: 800; cursor: pointer; }
-.slip-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 4px; }
+.slip-footer { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 4px; }
 .muted-small { font-size: 11px; color: var(--muted); }
 .emerald-small { font-size: 12px; font-weight: 800; color: var(--emerald); }
 .place-bet-btn {
   background: var(--gold); color: #000; border: none; border-radius: 10px;
-  padding: 12px 18px; font-weight: 800; cursor: pointer;
+  padding: 12px 18px; font-weight: 800; cursor: pointer; flex-shrink: 0;
 }
 
 .promo-dialog { max-width: 380px; width: 92%; margin: auto; }

@@ -155,8 +155,16 @@ fun KenoArenaScreen(
     var settledDrawnBalls by remember { mutableStateOf<List<Int>>(emptyList()) }
     val audioEngine = remember { KenoAudioEngine() }
 
+    LaunchedEffect(context) {
+        audioEngine.initAnnouncer(context)
+    }
+
     LaunchedEffect(isMuted) {
         audioEngine.setMuted(isMuted)
+    }
+
+    LaunchedEffect(arenaState.isDrawing) {
+        audioEngine.setDrawingActive(arenaState.isDrawing)
     }
 
     DisposableEffect(lifecycleOwner, audioEngine) {
@@ -280,7 +288,16 @@ fun KenoArenaScreen(
                     onBallLaunch = { audioEngine.playBallLaunch() },
                     onBallTubeDrop = { order -> audioEngine.playBallReveal(order) },
                     onBallLand = { audioEngine.playBallClack() },
-                    onSettledBallsChange = { settledDrawnBalls = it }
+                    onSettledBallsChange = { newList ->
+                        val prevSize = settledDrawnBalls.size
+                        settledDrawnBalls = newList
+                        if (arenaState.isDrawing && newList.isNotEmpty() && newList.size == prevSize + 1) {
+                            audioEngine.announceBallNumber(
+                                number = newList.last(),
+                                roundKey = (arenaState.drawingRoundNumber ?: arenaState.globalRoundNumber).toString()
+                            )
+                        }
+                    }
                 )
             }
 

@@ -268,6 +268,7 @@ fun KenoLiveStudioStage(
     val studioBitmap = remember(context) {
         BitmapFactory.decodeResource(context.resources, R.drawable.keno_studio_real_bg).asImageBitmap()
     }
+    val canvasCache = remember { StudioCanvasCache() }
 
     var overlayPage by remember { mutableIntStateOf(0) } // 0 = 20-ball results, 1 = Top 3 winnings
     var manualZoomPip by remember { mutableStateOf(false) }
@@ -394,7 +395,8 @@ fun KenoLiveStudioStage(
                     airPhase = airPhase,
                     travelProgress = travelProgress.value,
                     totalLabel = strings.totalLabel,
-                    includeTopFade = true
+                    includeTopFade = true,
+                    cache = canvasCache
                 )
             }
 
@@ -819,7 +821,8 @@ fun KenoLiveStudioStage(
                                 airPhase = airPhase,
                                 travelProgress = travelProgress.value,
                                 totalLabel = strings.totalLabel,
-                                includeTopFade = false
+                                includeTopFade = false,
+                                cache = canvasCache
                             )
                         }
 
@@ -877,6 +880,27 @@ fun KenoLiveStudioStage(
     }
 }
 
+private class StudioCanvasCache {
+    val globeClipPath = Path()
+    val wideTubePath = Path()
+    val pipClipPath = Path()
+    val pipTubePath = Path()
+    val sphereClipPath = Path()
+    val textBounds = android.graphics.Rect()
+    val numberPaint = android.graphics.Paint().apply {
+        color = android.graphics.Color.rgb(18, 18, 22)
+        textAlign = android.graphics.Paint.Align.CENTER
+        isFakeBoldText = true
+        isAntiAlias = true
+    }
+    val totalPaint = android.graphics.Paint().apply {
+        color = android.graphics.Color.WHITE
+        isFakeBoldText = true
+        isAntiAlias = true
+        setShadowLayer(4f, 0f, 2f, android.graphics.Color.BLACK)
+    }
+}
+
 private fun DrawScope.drawStudioScene(
     studioBitmap: ImageBitmap,
     mixingBalls: List<StudioMixingBall>,
@@ -888,7 +912,8 @@ private fun DrawScope.drawStudioScene(
     airPhase: Float,
     travelProgress: Float,
     totalLabel: String,
-    includeTopFade: Boolean
+    includeTopFade: Boolean,
+    cache: StudioCanvasCache
 ) {
     val w = size.width
     val h = size.height
@@ -929,7 +954,8 @@ private fun DrawScope.drawStudioScene(
     val globeR = STUDIO_GLOBE_R * w
     val globeBallR = STUDIO_GLOBE_BALL_R * w
 
-    val globeClip = Path().apply {
+    val globeClip = cache.globeClipPath.apply {
+        reset()
         addOval(Rect(globeCx - globeR, globeCy - globeR, globeCx + globeR, globeCy + globeR))
     }
     clipPath(globeClip) {
@@ -962,7 +988,8 @@ private fun DrawScope.drawStudioScene(
                 number = pt.number,
                 rotationRad = if (isDrawing) airPhase * pt.speedFactor else pt.phaseOffset,
                 showDigits = true,
-                glassDepthAlpha = if (isDrawing) 0.90f else 0.78f
+                glassDepthAlpha = if (isDrawing) 0.90f else 0.78f,
+                cache = cache
             )
         }
 
@@ -988,7 +1015,8 @@ private fun DrawScope.drawStudioScene(
     val ballSpacing = tubeBallR * 2.04f
     val tubeMaskWidth = STUDIO_TUBE_MASK_WIDTH * w
 
-    val wideTubePath = Path().apply {
+    val wideTubePath = cache.wideTubePath.apply {
+        reset()
         polyline.points.forEachIndexed { idx, pt ->
             if (idx == 0) moveTo(pt.x, pt.y) else lineTo(pt.x, pt.y)
         }
@@ -1031,7 +1059,8 @@ private fun DrawScope.drawStudioScene(
             number = num,
             rotationRad = i * 0.7f,
             showDigits = true,
-            glassDepthAlpha = 0.94f
+            glassDepthAlpha = 0.94f,
+            cache = cache
         )
     }
     if (flyingPos != null && latestBall != null) {
@@ -1042,7 +1071,8 @@ private fun DrawScope.drawStudioScene(
             number = latestBall,
             rotationRad = travelProgress * 16f,
             showDigits = true,
-            glassDepthAlpha = 0.98f
+            glassDepthAlpha = 0.98f,
+            cache = cache
         )
     }
     drawPath(
@@ -1075,7 +1105,8 @@ private fun DrawScope.drawStudioScene(
         val pipHeight = 0.526f * h
 
         val pipRect = Rect(pipLeft, pipTop, pipLeft + pipWidth, pipTop + pipHeight)
-        val pipClip = Path().apply {
+        val pipClip = cache.pipClipPath.apply {
+            reset()
             addRoundRect(RoundRect(pipRect, CornerRadius(10.dp.toPx(), 10.dp.toPx())))
         }
 
@@ -1107,7 +1138,8 @@ private fun DrawScope.drawStudioScene(
                 )
             }
 
-            val pipTubePath = Path().apply {
+            val pipTubePath = cache.pipTubePath.apply {
+                reset()
                 polyline.points.forEachIndexed { idx, pt ->
                     val mp = mapToPip(pt)
                     if (idx == 0) moveTo(mp.x, mp.y) else lineTo(mp.x, mp.y)
@@ -1133,7 +1165,8 @@ private fun DrawScope.drawStudioScene(
                         number = num,
                         rotationRad = idx * 0.65f,
                         showDigits = true,
-                        glassDepthAlpha = 0.95f
+                        glassDepthAlpha = 0.95f,
+                        cache = cache
                     )
                 }
             }
@@ -1150,7 +1183,8 @@ private fun DrawScope.drawStudioScene(
                         number = latestBall,
                         rotationRad = travelProgress * 16f,
                         showDigits = true,
-                        glassDepthAlpha = 0.98f
+                        glassDepthAlpha = 0.98f,
+                        cache = cache
                     )
                 }
             }
@@ -1187,18 +1221,14 @@ private fun DrawScope.drawStudioScene(
                     number = spotBall,
                     rotationRad = 0.1f,
                     showDigits = true,
-                    isSpotlight = true
+                    isSpotlight = true,
+                    cache = cache
                 )
             }
 
             if (settledBalls.isNotEmpty()) {
-                val totalPaint = android.graphics.Paint().apply {
-                    color = android.graphics.Color.WHITE
-                    textSize = pipHeight * 0.088f
-                    isFakeBoldText = true
-                    isAntiAlias = true
-                    setShadowLayer(4f, 0f, 2f, android.graphics.Color.BLACK)
-                }
+                val totalPaint = cache.totalPaint
+                totalPaint.textSize = pipHeight * 0.088f
                 drawContext.canvas.nativeCanvas.drawText(
                     "$totalLabel: ${settledBalls.sum()}",
                     pipLeft + pipWidth * 0.35f,
@@ -1227,6 +1257,7 @@ fun StudioRedWhiteBallBadge(
     isMatched: Boolean = false,
     size: Dp = 28.dp
 ) {
+    val badgeCache = remember { StudioCanvasCache() }
     Canvas(modifier = Modifier.size(size)) {
         val r = this.size.minDimension / 2f
         val center = Offset(r, r)
@@ -1237,7 +1268,8 @@ fun StudioRedWhiteBallBadge(
             rotationRad = 0f,
             showDigits = true,
             isMatchedRing = isMatched,
-            isSpotlight = true
+            isSpotlight = true,
+            cache = badgeCache
         )
     }
 }
@@ -1256,11 +1288,13 @@ private fun DrawScope.drawRealisticMultiFaceKenoBall(
     showDigits: Boolean,
     isMatchedRing: Boolean = false,
     isSpotlight: Boolean = false,
-    glassDepthAlpha: Float = 1.0f
+    glassDepthAlpha: Float = 1.0f,
+    cache: StudioCanvasCache
 ) {
     val pal = paletteForKenoNumber(number)
 
-    val sphereClip = Path().apply {
+    val sphereClip = cache.sphereClipPath.apply {
+        reset()
         addOval(Rect(center.x - radius, center.y - radius, center.x + radius, center.y + radius))
     }
 
@@ -1314,14 +1348,9 @@ private fun DrawScope.drawRealisticMultiFaceKenoBall(
         )
 
         if (showDigits && radius >= 4.5f) {
-            val paint = android.graphics.Paint().apply {
-                color = android.graphics.Color.rgb(18, 18, 22)
-                textAlign = android.graphics.Paint.Align.CENTER
-                textSize = discR * 1.24f
-                isFakeBoldText = true
-                isAntiAlias = true
-            }
-            val textBounds = android.graphics.Rect()
+            val paint = cache.numberPaint
+            paint.textSize = discR * 1.24f
+            val textBounds = cache.textBounds
             val label = number.toString()
             paint.getTextBounds(label, 0, label.length, textBounds)
             drawContext.canvas.nativeCanvas.drawText(
