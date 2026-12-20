@@ -114,15 +114,15 @@ private data class BallShadePalette(
 )
 
 private val RUBY_STUDIO_PALETTE = BallShadePalette(
-    highlight = Color(0xFFFF6670),
-    base = Color(0xFFC41428),
-    deep = Color(0xFF4A040C)
+    highlight = Color(0xFFF23850),
+    base = Color(0xFFC4122E),
+    deep = Color(0xFF4C0512)
 )
 
 private val RUBY_SPOTLIGHT_PALETTE = BallShadePalette(
-    highlight = Color(0xFFFF5F6A),
-    base = Color(0xFFDC1626),
-    deep = Color(0xFF6B040F)
+    highlight = Color(0xFFFF2E4C),
+    base = Color(0xFFD40C24),
+    deep = Color(0xFF5C020E)
 )
 
 private enum class StudioStreamQuality(val label: String, val badge: String) {
@@ -1029,8 +1029,25 @@ private class StudioCanvasCache {
         color = android.graphics.Color.WHITE
         isFakeBoldText = true
         isAntiAlias = true
-        setShadowLayer(4f, 0f, 2f, android.graphics.Color.BLACK)
+        setShadowLayer(5f, 0f, 2f, android.graphics.Color.argb(215, 0, 0, 0))
     }
+    val totalLabelPaint = android.graphics.Paint().apply {
+        color = android.graphics.Color.argb(225, 225, 227, 232)
+        isFakeBoldText = false
+        isAntiAlias = true
+        setShadowLayer(5f, 0f, 2f, android.graphics.Color.argb(215, 0, 0, 0))
+    }
+}
+
+private fun easeTubeTravel(tNorm: Float): Float {
+    val t = tNorm.coerceIn(0f, 1f)
+    if (t < 0.16f) {
+        val u = t / 0.16f
+        return 0.16f * (u * u * (2.2f - 1.2f * u))
+    }
+    val u = (t - 0.16f) / 0.84f
+    val eased = 1f - Math.pow((1f - u).toDouble(), 2.15).toFloat()
+    return 0.16f + 0.84f * eased
 }
 
 private fun DrawScope.drawStudioScene(
@@ -1054,14 +1071,7 @@ private fun DrawScope.drawStudioScene(
         FilterQuality.High
     } else FilterQuality.Low
 
-    // Subtle 1.13x broadcast zoom-in framing centered on the crystal globe + S-tube (matches uploaded videos!)
-    val nativeCanvas = drawContext.canvas.nativeCanvas
-    nativeCanvas.save()
-    nativeCanvas.translate(w * 0.5f, h * 0.5f)
-    nativeCanvas.scale(1.13f, 1.13f)
-    nativeCanvas.translate(-0.42f * w, -0.41f * h)
-
-    // A. Real Photographic Lodge Studio + Crystal Globe + Brass Base + S-Tube
+    // A. Full 1:1 Uncropped Photographic Lodge Studio (preserves full brass pedestal, bronze rim, suction cone & glass S-tube!)
     drawImage(
         image = studioBitmap,
         srcOffset = IntOffset.Zero,
@@ -1075,19 +1085,23 @@ private fun DrawScope.drawStudioScene(
         drawChristmasLights(w = w, h = h, airPhase = airPhase)
     }
 
-    // Mask baked-in static corner icons of keno_studio_real_bg.jpg so only our sleek dock appears
+    // Subtle dark-glass dock backing over baked-in corner icons of keno_studio_real_bg.jpg
     drawRoundRect(
-        color = Color(0xFF0C0F15),
-        topLeft = Offset(w * 0.822f, h * 0.828f),
-        size = Size(w * 0.176f, h * 0.168f),
-        cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx())
+        brush = Brush.linearGradient(
+            colors = listOf(Color(0xFF0C0E13).copy(alpha = 0.72f), Color(0xFF0A0C10).copy(alpha = 0.90f)),
+            start = Offset(w * 0.825f, h * 0.84f),
+            end = Offset(w, h)
+        ),
+        topLeft = Offset(w * 0.828f, h * 0.848f),
+        size = Size(w * 0.172f, h * 0.152f),
+        cornerRadius = CornerRadius(h * 0.022f, h * 0.022f)
     )
 
-    // B. Realistic Swirling Multi-Color 3D Balls Inside the Frosted Crystal Globe (matched to Web)
-    val globeCx = STUDIO_GLOBE_CX * w
-    val globeCy = STUDIO_GLOBE_CY * h
-    val globeR = STUDIO_GLOBE_R * w
-    val globeBallR = STUDIO_GLOBE_BALL_R * w
+    // B. Pixel-Measured Crystal Globe Cavity (matched 1:1 to keno_studio_real_bg.jpg & docs/keno-studio.js!)
+    val globeCx = 0.2688f * w
+    val globeCy = 0.5385f * h
+    val globeR = 0.1110f * w
+    val globeBallR = 0.0072f * w
 
     val globeClip = cache.globeClipPath.apply {
         reset()
@@ -1096,7 +1110,7 @@ private fun DrawScope.drawStudioScene(
     clipPath(globeClip) {
         if (isDrawing) {
             drawCircle(
-                color = Color(0xFF161210).copy(alpha = 0.18f),
+                color = Color(0xFF140F0C).copy(alpha = 0.10f),
                 radius = globeR,
                 center = Offset(globeCx, globeCy)
             )
@@ -1107,14 +1121,30 @@ private fun DrawScope.drawStudioScene(
                 val t = (airPhase * pt.speedFactor + pt.phaseOffset) % (2f * PI.toFloat())
                 val lift = sin(t)
                 val spread = cos(t * 0.72f + pt.lane)
-                val bx = globeCx + spread * (globeR * 0.76f) + pt.lane * globeR * 0.12f
-                val by = globeCy + lift * (globeR * 0.70f) + globeR * 0.10f
+                val bx = globeCx + spread * (globeR * 0.74f) + pt.lane * globeR * 0.10f
+                val by = globeCy + lift * (globeR * 0.68f) + globeR * 0.08f
+                // Subtle motion-blur ghost trail when air-blower swirls balls rapidly
+                if (quality != StudioStreamQuality.OFF) {
+                    val prevT = t - 0.16f
+                    val px = globeCx + cos(prevT * 0.72f + pt.lane) * (globeR * 0.74f) + pt.lane * globeR * 0.10f
+                    val py = globeCy + sin(prevT) * (globeR * 0.68f) + globeR * 0.08f
+                    drawRealisticMultiFaceKenoBall(
+                        center = Offset(px, py),
+                        radius = globeBallR * 0.96f,
+                        number = pt.number,
+                        rotationRad = airPhase * pt.speedFactor,
+                        showDigits = false,
+                        glassDepthAlpha = 0.22f,
+                        cache = cache
+                    )
+                }
                 Offset(bx, by)
             } else {
-                val jitterX = sin(airPhase + pt.phaseOffset) * (globeR * 0.015f)
-                val jitterY = cos(airPhase * 1.2f + pt.phaseOffset) * (globeR * 0.012f)
-                val bx = globeCx + cos(pt.bowlAngle) * (globeR * 0.68f * pt.bowlDepth) + jitterX
-                val by = globeCy + globeR * 0.24f + sin(pt.bowlAngle) * (globeR * 0.52f * pt.bowlDepth) + jitterY
+                val jitterX = sin(airPhase + pt.phaseOffset) * (globeR * 0.012f)
+                val jitterY = cos(airPhase * 1.1f + pt.phaseOffset) * (globeR * 0.010f)
+                val bx = globeCx + cos(pt.bowlAngle) * (globeR * 0.64f * pt.bowlDepth) + jitterX
+                val by = (globeCy + globeR * 0.26f + sin(pt.bowlAngle) * (globeR * 0.44f * pt.bowlDepth) + jitterY)
+                    .coerceAtMost(globeCy + globeR * 0.72f)
                 Offset(bx, by)
             }
             drawRealisticMultiFaceKenoBall(
@@ -1123,65 +1153,74 @@ private fun DrawScope.drawStudioScene(
                 number = pt.number,
                 rotationRad = if (isDrawing) airPhase * pt.speedFactor else pt.phaseOffset,
                 showDigits = true,
-                glassDepthAlpha = if (isDrawing) 0.90f else 0.78f,
+                glassDepthAlpha = if (isDrawing) 0.90f else 0.86f,
                 cache = cache
             )
         }
 
-        // Frosted curved glass dome mist over internal balls
+        // Soft frosted dome mist (keeps suction cone clearly visible!)
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    Color(0xFFF6F3EE).copy(alpha = 0.28f),
-                    Color(0xFFD4DAE0).copy(alpha = 0.15f),
-                    Color(0xFF141820).copy(alpha = 0.26f)
+                    Color(0xFFF6F4F0).copy(alpha = 0.14f),
+                    Color(0xFFDADCDF).copy(alpha = 0.10f),
+                    Color(0xFFB4B2AE).copy(alpha = 0.16f),
+                    Color(0xFF12100E).copy(alpha = 0.28f)
                 ),
-                center = Offset(globeCx - globeR * 0.22f, globeCy - globeR * 0.24f),
-                radius = globeR * 1.15f
+                center = Offset(globeCx - globeR * 0.14f, globeCy - globeR * 0.18f),
+                radius = globeR * 1.06f
             ),
             radius = globeR,
             center = Offset(globeCx, globeCy)
         )
+
+        // Subtle curved upper-left studio reflection arc inside glass
+        drawArc(
+            color = Color.White.copy(alpha = 0.28f),
+            startAngle = 202f,
+            sweepAngle = 58f,
+            useCenter = false,
+            topLeft = Offset(globeCx - globeR * 0.90f, globeCy - globeR * 0.90f),
+            size = Size(globeR * 1.80f, globeR * 1.80f),
+            style = Stroke(width = (globeR * 0.022f).coerceAtLeast(1.5f), cap = StrokeCap.Round)
+        )
+
+        // Dual warm studio ceiling-lamp reflections (matches uploaded video!)
+        drawRoundRect(
+            color = Color(0xFFFFFCF0).copy(alpha = 0.45f),
+            topLeft = Offset(globeCx - globeR * 0.20f, globeCy - globeR * 0.36f),
+            size = Size(globeR * 0.16f, globeR * 0.13f),
+            cornerRadius = CornerRadius(globeR * 0.03f, globeR * 0.03f)
+        )
+        drawCircle(
+            color = Color(0xFFFFFCF0).copy(alpha = 0.56f),
+            radius = globeR * 0.095f,
+            center = Offset(globeCx + globeR * 0.19f, globeCy - globeR * 0.28f)
+        )
+
+        // Subtle suction funnel cone guide lines when air blower is active
+        if (isDrawing) {
+            val coneStroke = (globeR * 0.014f).coerceAtLeast(1f)
+            drawLine(
+                color = Color.White.copy(alpha = 0.26f),
+                start = Offset(globeCx - globeR * 0.12f, globeCy - globeR * 0.02f),
+                end = Offset(globeCx - globeR * 0.055f, globeCy - globeR * 0.42f),
+                strokeWidth = coneStroke
+            )
+            drawLine(
+                color = Color.White.copy(alpha = 0.26f),
+                start = Offset(globeCx + globeR * 0.12f, globeCy - globeR * 0.02f),
+                end = Offset(globeCx + globeR * 0.055f, globeCy - globeR * 0.42f),
+                strokeWidth = coneStroke
+            )
+        }
     }
 
-    // Metallic dark-bronze & warm brushed-gold crystal globe bezel (exact video look!)
-    drawCircle(
-        color = Color(0xFF120C08).copy(alpha = 0.88f),
-        radius = globeR * 1.032f,
-        center = Offset(globeCx, globeCy),
-        style = Stroke(width = globeR * 0.058f)
-    )
-    drawCircle(
-        brush = Brush.linearGradient(
-            colors = listOf(Color(0xFF5F4F3C), Color(0xFF241C15), Color(0xFF8A7251), Color(0xFF201812))
-        ),
-        radius = globeR * 1.022f,
-        center = Offset(globeCx, globeCy),
-        style = Stroke(width = globeR * 0.036f)
-    )
-    drawCircle(
-        brush = Brush.linearGradient(
-            colors = listOf(Color(0xFFF3DBA0), Color(0xFFC99C42), Color(0xFFF0D28B), Color(0xFF9D742B))
-        ),
-        radius = globeR * 1.004f,
-        center = Offset(globeCx, globeCy),
-        style = Stroke(width = (globeR * 0.015f).coerceAtLeast(1.5f))
-    )
-    drawArc(
-        color = Color.White.copy(alpha = 0.42f),
-        startAngle = 195f,
-        sweepAngle = 72f,
-        useCenter = false,
-        topLeft = Offset(globeCx - globeR * 0.89f, globeCy - globeR * 0.89f),
-        size = Size(globeR * 1.78f, globeR * 1.78f),
-        style = Stroke(width = (globeR * 0.022f).coerceAtLeast(1.5f), cap = StrokeCap.Round)
-    )
-
-    // C. Smooth Bezier S-Tube Stacking + DstIn Glass Mask (identical to docs/keno-studio.js!)
+    // C. Smooth Bezier S-Tube Stacking + DstIn Glass Mask (zero fake painted rails over real photo!)
     val polyline = buildArcPolyline(w, h)
-    val tubeBallR = STUDIO_TUBE_BALL_R * w
-    val ballSpacing = tubeBallR * 2.04f
-    val tubeMaskWidth = STUDIO_TUBE_MASK_WIDTH * w
+    val tubeBallR = 0.0074f * w
+    val ballSpacing = tubeBallR * 2.02f
+    val tubeMaskWidth = 0.0176f * w
 
     val wideTubePath = cache.wideTubePath.apply {
         reset()
@@ -1208,38 +1247,33 @@ private fun DrawScope.drawStudioScene(
     if (isDrawing && latestBall != null && travelProgress < 0.94f) {
         val idx = (tubeBalls.size - 1).coerceAtLeast(0)
         val targetDist = (polyline.totalLength - tubeBallR * 1.15f - idx * ballSpacing).coerceAtLeast(0f)
-        val tNorm = (travelProgress / 0.94f).coerceIn(0f, 1f)
-        val eased = if (tNorm < 0.5f) {
-            2f * tNorm * tNorm
-        } else {
-            val inv = -2f * tNorm + 2f
-            1f - (inv * inv) / 2f
-        }
+        val eased = easeTubeTravel(travelProgress / 0.94f)
         flyingPos = polyline.sampleAtDistance(targetDist * eased)
     }
 
-    // Mask wide tube balls strictly inside S-tube channel via DST_IN layer
+    // Mask wide tube balls strictly inside the real glass S-tube channel via DST_IN layer
     val wideCheckpoint = drawContext.canvas.nativeCanvas.saveLayer(0f, 0f, w, h, null)
     wideBallPositions.forEachIndexed { i, (pos, num) ->
         drawRealisticMultiFaceKenoBall(
             center = pos,
             radius = tubeBallR,
             number = num,
-            rotationRad = i * 0.7f,
+            rotationRad = i * 0.72f,
             showDigits = true,
-            glassDepthAlpha = 0.94f,
+            glassDepthAlpha = 0.98f,
+            drawShadow = true,
             cache = cache
         )
     }
     if (flyingPos != null && latestBall != null) {
-        val isLastThree = tubeBalls.size >= 18
         drawRealisticMultiFaceKenoBall(
             center = flyingPos,
-            radius = tubeBallR * if (isLastThree) 1.04f else 1.0f,
+            radius = tubeBallR,
             number = latestBall,
-            rotationRad = travelProgress * 16f,
+            rotationRad = travelProgress * 20f,
             showDigits = true,
-            glassDepthAlpha = 0.98f,
+            glassDepthAlpha = 0.99f,
+            drawShadow = true,
             cache = cache
         )
     }
@@ -1251,54 +1285,44 @@ private fun DrawScope.drawStudioScene(
     )
     drawContext.canvas.nativeCanvas.restoreToCount(wideCheckpoint)
 
-    // Warm brushed-gold S-tube trim rails & frosted glass sheen (matching uploaded videos)
-    drawPath(
-        path = wideTubePath,
-        color = Color(0xFF20160E).copy(alpha = 0.28f),
-        style = Stroke(width = tubeMaskWidth * 1.18f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    )
-    drawPath(
-        path = wideTubePath,
-        color = Color(0xFFE0BC6C).copy(alpha = 0.36f),
-        style = Stroke(width = tubeMaskWidth * 1.07f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    )
-    drawPath(
-        path = wideTubePath,
-        color = Color(0xFFF4F8FF).copy(alpha = if (wideBallPositions.isNotEmpty() || flyingPos != null) 0.20f else 0.14f),
-        style = Stroke(width = tubeMaskWidth * 0.92f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    )
-
-    // Exit 1.13x broadcast zoom before drawing screen-space top veil & PiP inset
-    nativeCanvas.restore()
+    // Ultra-subtle glass sheen over active tube channel (preserves real bronze tube walls!)
+    if (wideBallPositions.isNotEmpty() || flyingPos != null) {
+        drawPath(
+            path = wideTubePath,
+            color = Color.White.copy(alpha = 0.10f),
+            style = Stroke(width = tubeMaskWidth * 0.88f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+    }
 
     if (includeTopFade) {
         drawRect(
             brush = Brush.verticalGradient(
-                colors = listOf(Color(0xFF0A0D13).copy(alpha = 0.42f), Color.Transparent),
+                colors = listOf(Color(0xFF0A0C12).copy(alpha = 0.36f), Color.Transparent),
                 startY = 0f,
-                endY = h * 0.18f
+                endY = h * 0.09f
             ),
             topLeft = Offset.Zero,
-            size = Size(w, h * 0.18f)
+            size = Size(w, h * 0.09f)
         )
     }
 
-    // D. Zoomed S-Tube PiP Camera Inset (pixel-matched to Web & IMG_0395!)
+    // D. Zoomed S-Tube PiP Camera Inset (pixel-matched to v_03_pip_open.jpg & crop_55_spot.jpg!)
     if (showZoomedPip) {
-        val cropLeftN = 0.372f
-        val cropTopN = 0.340f
-        val cropRightN = 0.590f
-        val cropBottomN = 0.625f
+        val cropLeftN = 0.376f
+        val cropTopN = 0.312f
+        val cropRightN = 0.592f
+        val cropBottomN = 0.642f
 
-        val pipLeft = 0.544f * w
-        val pipTop = 0.112f * h
-        val pipWidth = 0.402f * w
-        val pipHeight = 0.526f * h
+        val pipLeft = 0.542f * w
+        val pipTop = 0.116f * h
+        val pipWidth = 0.408f * w
+        val pipHeight = 0.556f * h
 
+        val cornerPx = h * 0.020f
         val pipRect = Rect(pipLeft, pipTop, pipLeft + pipWidth, pipTop + pipHeight)
         val pipClip = cache.pipClipPath.apply {
             reset()
-            addRoundRect(RoundRect(pipRect, CornerRadius(10.dp.toPx(), 10.dp.toPx())))
+            addRoundRect(RoundRect(pipRect, CornerRadius(cornerPx, cornerPx)))
         }
 
         clipPath(pipClip) {
@@ -1338,7 +1362,7 @@ private fun DrawScope.drawStudioScene(
                 }
             }
 
-            // Mask zoomed PiP balls strictly inside the zoomed glass tube channel
+            // Mask zoomed PiP balls strictly inside the real zoomed glass tube channel
             val pipCheckpoint = drawContext.canvas.nativeCanvas.saveLayer(
                 pipLeft,
                 pipTop,
@@ -1355,9 +1379,10 @@ private fun DrawScope.drawStudioScene(
                         center = mapped,
                         radius = zoomBallR,
                         number = num,
-                        rotationRad = idx * 0.65f,
+                        rotationRad = idx * 0.72f,
                         showDigits = true,
-                        glassDepthAlpha = 0.95f,
+                        glassDepthAlpha = 0.99f,
+                        drawShadow = true,
                         cache = cache
                     )
                 }
@@ -1365,17 +1390,17 @@ private fun DrawScope.drawStudioScene(
 
             if (flyingPos != null && latestBall != null) {
                 val mappedFly = mapToPip(flyingPos)
-                val isLastThree = tubeBalls.size >= 18
                 if (mappedFly.x > pipLeft - zoomBallR && mappedFly.x < pipLeft + pipWidth + zoomBallR &&
                     mappedFly.y > pipTop - zoomBallR && mappedFly.y < pipTop + pipHeight + zoomBallR
                 ) {
                     drawRealisticMultiFaceKenoBall(
                         center = mappedFly,
-                        radius = zoomBallR * if (isLastThree) 1.04f else 1.0f,
+                        radius = zoomBallR,
                         number = latestBall,
-                        rotationRad = travelProgress * 16f,
+                        rotationRad = travelProgress * 20f,
                         showDigits = true,
-                        glassDepthAlpha = 0.98f,
+                        glassDepthAlpha = 0.99f,
+                        drawShadow = true,
                         cache = cache
                     )
                 }
@@ -1388,38 +1413,30 @@ private fun DrawScope.drawStudioScene(
             )
             drawContext.canvas.nativeCanvas.restoreToCount(pipCheckpoint)
 
-            drawPath(
-                path = pipTubePath,
-                color = Color(0xFF20160E).copy(alpha = 0.28f),
-                style = Stroke(width = tubeMaskWidth * avgScale * 1.18f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            )
-            drawPath(
-                path = pipTubePath,
-                color = Color(0xFFE0BC6C).copy(alpha = 0.36f),
-                style = Stroke(width = tubeMaskWidth * avgScale * 1.07f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            )
-            drawPath(
-                path = pipTubePath,
-                color = Color(0xFFF4F8FF).copy(alpha = if (wideBallPositions.isNotEmpty() || flyingPos != null) 0.20f else 0.14f),
-                style = Stroke(width = tubeMaskWidth * avgScale * 0.92f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            )
+            if (wideBallPositions.isNotEmpty() || flyingPos != null) {
+                drawPath(
+                    path = pipTubePath,
+                    color = Color.White.copy(alpha = 0.10f),
+                    style = Stroke(width = tubeMaskWidth * avgScale * 0.88f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+            }
 
-            // Spotlight badge & running TOTAL strictly use settledBalls (tube-first, matching bottom tray!)
+            // Pure ruby-red spotlight badge & clean two-tone TOTAL: sum (exact match to crop_55_spot.jpg!)
             val spotBall = settledBalls.lastOrNull()
-            val spotCenter = Offset(pipLeft + pipWidth * 0.22f, pipTop + pipHeight * 0.515f)
-            val spotRadius = pipHeight * 0.135f
+            val spotCenter = Offset(pipLeft + pipWidth * 0.21f, pipTop + pipHeight * 0.515f)
+            val spotRadius = pipHeight * 0.165f
 
             if (spotBall != null) {
                 drawCircle(
-                    color = Color.Black.copy(alpha = 0.55f),
-                    radius = spotRadius * 1.1f,
-                    center = spotCenter.copy(y = spotCenter.y + 3.dp.toPx())
+                    color = Color.Black.copy(alpha = 0.52f),
+                    radius = spotRadius * 1.08f,
+                    center = spotCenter.copy(y = spotCenter.y + spotRadius * 0.11f)
                 )
                 drawRealisticMultiFaceKenoBall(
                     center = spotCenter,
                     radius = spotRadius,
                     number = spotBall,
-                    rotationRad = 0.1f,
+                    rotationRad = 0f,
                     showDigits = true,
                     isSpotlight = true,
                     cache = cache
@@ -1427,27 +1444,31 @@ private fun DrawScope.drawStudioScene(
             }
 
             if (settledBalls.isNotEmpty()) {
-                val totalPaint = cache.totalPaint
-                totalPaint.textSize = pipHeight * 0.088f
-                drawContext.canvas.nativeCanvas.drawText(
-                    "$totalLabel: ${settledBalls.sum()}",
-                    pipLeft + pipWidth * 0.35f,
-                    pipTop + pipHeight * 0.54f,
-                    totalPaint
-                )
+                val labelText = "$totalLabel: "
+                val sumText = settledBalls.sum().toString()
+                val textSizePx = pipHeight * 0.088f
+                val tx = pipLeft + pipWidth * 0.39f
+                val ty = pipTop + pipHeight * 0.55f
+
+                cache.totalLabelPaint.textSize = textSizePx
+                cache.totalPaint.textSize = textSizePx
+                val native = drawContext.canvas.nativeCanvas
+                native.drawText(labelText, tx, ty, cache.totalLabelPaint)
+                val labelW = cache.totalLabelPaint.measureText(labelText)
+                native.drawText(sumText, tx + labelW, ty, cache.totalPaint)
             }
         }
 
         drawRoundRect(
             brush = Brush.linearGradient(
-                colors = listOf(Color(0xFF8D6622), Color(0xFFF0D28B), Color(0xFFC99C42), Color(0xFFF3DBA0)),
+                colors = listOf(Color(0xFFF0D38D), Color(0xFFC4963A), Color(0xFFE7C678)),
                 start = Offset(pipLeft, pipTop),
                 end = Offset(pipLeft + pipWidth, pipTop + pipHeight)
             ),
             topLeft = Offset(pipLeft, pipTop),
             size = Size(pipWidth, pipHeight),
-            cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
-            style = Stroke(width = 2.2.dp.toPx())
+            cornerRadius = CornerRadius(cornerPx, cornerPx),
+            style = Stroke(width = (h * 0.0040f).coerceAtLeast(1.8f))
         )
     }
 }
@@ -1484,6 +1505,50 @@ fun StudioRedWhiteBallBadge(
  * - Front circular white number face + foreshortened side/top curved white windows
  * - Glossy studio specular glare
  */
+private fun DrawScope.drawFaceDisc(
+    cx: Float,
+    cy: Float,
+    rx: Float,
+    ry: Float,
+    angleDeg: Float,
+    label: String?,
+    fontSizePx: Float,
+    alpha: Float,
+    cache: StudioCanvasCache
+) {
+    val native = drawContext.canvas.nativeCanvas
+    native.save()
+    native.translate(cx, cy)
+    native.rotate(angleDeg)
+
+    // Subtle brushed silver-gray ring around every printed window (matches video balls!)
+    drawOval(
+        color = Color(0xFFAEB3BC).copy(alpha = alpha),
+        topLeft = Offset(-rx * 1.14f, -ry * 1.14f),
+        size = Size(rx * 2.28f, ry * 2.28f)
+    )
+    drawOval(
+        color = Color(0xFFF4F5F7).copy(alpha = alpha),
+        topLeft = Offset(-rx, -ry),
+        size = Size(rx * 2f, ry * 2f)
+    )
+    if (label != null && minOf(rx, ry) >= 2.2f) {
+        val paint = cache.numberPaint
+        paint.textSize = fontSizePx.coerceAtLeast(4f)
+        paint.alpha = (alpha * 255).roundToInt().coerceIn(0, 255)
+        paint.getTextBounds(label, 0, label.length, cache.textBounds)
+        native.drawText(label, 0f, -cache.textBounds.exactCenterY(), paint)
+        paint.alpha = 255
+    }
+    native.restore()
+}
+
+/**
+ * 100% Video-Exact Keno Ball Renderer:
+ * - Standard ball (`isSpotlight = false`): Deep ruby-crimson sphere with 5 silver-rimmed white windows
+ *   showing the ball's real number from multiple foreshortened angles (front, top, bottom, left, right)!
+ * - Spotlight ball (`isSpotlight = true`): Clean pure ruby-red glossy sphere + single large centered white circle!
+ */
 private fun DrawScope.drawRealisticMultiFaceKenoBall(
     center: Offset,
     radius: Float,
@@ -1493,9 +1558,18 @@ private fun DrawScope.drawRealisticMultiFaceKenoBall(
     isMatchedRing: Boolean = false,
     isSpotlight: Boolean = false,
     glassDepthAlpha: Float = 1.0f,
+    drawShadow: Boolean = false,
     cache: StudioCanvasCache
 ) {
     val pal = if (isSpotlight) RUBY_SPOTLIGHT_PALETTE else paletteForKenoNumber(number)
+
+    if (drawShadow) {
+        drawOval(
+            color = Color.Black.copy(alpha = 0.42f * glassDepthAlpha),
+            topLeft = Offset(center.x - radius * 0.86f, center.y + radius * 0.64f),
+            size = Size(radius * 1.72f, radius * 0.48f)
+        )
+    }
 
     val sphereClip = cache.sphereClipPath.apply {
         reset()
@@ -1510,77 +1584,79 @@ private fun DrawScope.drawRealisticMultiFaceKenoBall(
                     pal.base.copy(alpha = glassDepthAlpha),
                     pal.deep.copy(alpha = glassDepthAlpha)
                 ),
-                center = Offset(center.x - radius * 0.30f, center.y - radius * 0.32f),
-                radius = radius * 1.35f
+                center = Offset(
+                    center.x - radius * if (isSpotlight) 0.26f else 0.28f,
+                    center.y - radius * if (isSpotlight) 0.34f else 0.30f
+                ),
+                radius = radius * if (isSpotlight) 1.18f else 1.28f
             ),
             radius = radius,
             center = center
         )
 
-        val sideShift = sin(rotationRad) * radius * 0.12f
-        if (!isSpotlight) {
-            drawOval(
-                color = Color(0xFFEAECEF).copy(alpha = 0.85f * glassDepthAlpha),
-                topLeft = Offset(center.x - radius * 0.78f + sideShift, center.y - radius * 0.86f),
-                size = Size(radius * 0.56f, radius * 0.34f)
+        val label = if (showDigits && radius >= 4.0f) number.toString() else null
+
+        if (isSpotlight) {
+            val discR = radius * 0.54f
+            drawCircle(
+                color = Color.White.copy(alpha = glassDepthAlpha),
+                radius = discR,
+                center = center
             )
-            drawOval(
-                color = Color(0xFFEAECEF).copy(alpha = 0.82f * glassDepthAlpha),
-                topLeft = Offset(center.x + radius * 0.44f - sideShift, center.y - radius * 0.14f),
-                size = Size(radius * 0.46f, radius * 0.58f)
+            if (label != null) {
+                val paint = cache.numberPaint
+                paint.textSize = discR * 1.26f
+                paint.alpha = (glassDepthAlpha * 255).roundToInt().coerceIn(0, 255)
+                paint.getTextBounds(label, 0, label.length, cache.textBounds)
+                drawContext.canvas.nativeCanvas.drawText(
+                    label,
+                    center.x,
+                    center.y - cache.textBounds.exactCenterY(),
+                    paint
+                )
+                paint.alpha = 255
+            }
+            // Soft upper glossy highlight crescent
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color.White.copy(alpha = 0.42f * glassDepthAlpha), Color.Transparent),
+                    center = Offset(center.x - radius * 0.16f, center.y - radius * 0.56f),
+                    radius = radius * 0.62f
+                ),
+                radius = radius * 0.62f,
+                center = Offset(center.x - radius * 0.16f, center.y - radius * 0.56f)
             )
         } else {
-            drawOval(
-                color = Color.White.copy(alpha = 0.72f * glassDepthAlpha),
-                topLeft = Offset(center.x - radius * 0.92f, center.y - radius * 0.25f),
-                size = Size(radius * 0.26f, radius * 0.46f)
-            )
-            drawOval(
-                color = Color.White.copy(alpha = 0.72f * glassDepthAlpha),
-                topLeft = Offset(center.x + radius * 0.66f, center.y - radius * 0.65f),
-                size = Size(radius * 0.32f, radius * 0.28f)
-            )
-        }
+            // Exact 5-window rotating ruby lottery ball matching crop_52_tube.jpg & crop_55_spot.jpg
+            val tiltDeg = (sin(rotationRad) * 16f)
+            val shiftX = sin(rotationRad * 0.9f) * radius * 0.09f
+            val shiftY = cos(rotationRad * 0.7f) * radius * 0.06f
 
-        val discOffset = if (isSpotlight) Offset.Zero else Offset(-radius * 0.08f, radius * 0.06f)
-        val discCenter = center + discOffset
-        val discR = radius * if (isSpotlight) 0.54f else 0.45f
-        drawCircle(
-            color = Color(0xFFFAFAFA).copy(alpha = glassDepthAlpha),
-            radius = discR,
-            center = discCenter
-        )
+            drawFaceDisc(center.x - radius * 0.04f + shiftX * 0.6f, center.y - radius * 0.69f, radius * 0.30f, radius * 0.17f, tiltDeg * 0.4f, label, radius * 0.28f, glassDepthAlpha, cache)
+            drawFaceDisc(center.x + radius * 0.06f - shiftX * 0.6f, center.y + radius * 0.71f, radius * 0.29f, radius * 0.16f, -tiltDeg * 0.4f + 180f, label, radius * 0.26f, glassDepthAlpha, cache)
+            drawFaceDisc(center.x - radius * 0.72f, center.y + radius * 0.04f + shiftY, radius * 0.18f, radius * 0.30f, -90f + tiltDeg * 0.3f, label, radius * 0.28f, glassDepthAlpha, cache)
+            drawFaceDisc(center.x + radius * 0.72f, center.y - radius * 0.04f - shiftY, radius * 0.18f, radius * 0.30f, 90f + tiltDeg * 0.3f, label, radius * 0.28f, glassDepthAlpha, cache)
 
-        if (showDigits && radius >= 4.5f) {
-            val paint = cache.numberPaint
-            paint.textSize = discR * 1.24f
-            val textBounds = cache.textBounds
-            val label = number.toString()
-            paint.getTextBounds(label, 0, label.length, textBounds)
-            drawContext.canvas.nativeCanvas.drawText(
-                label,
-                discCenter.x,
-                discCenter.y - textBounds.exactCenterY(),
-                paint
+            val discR = radius * 0.40f
+            drawFaceDisc(center.x + shiftX * 0.4f, center.y + shiftY * 0.4f, discR, discR, tiltDeg * 0.22f, label, discR * 1.24f, glassDepthAlpha, cache)
+
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color.White.copy(alpha = 0.70f * glassDepthAlpha), Color.Transparent),
+                    center = Offset(center.x - radius * 0.34f, center.y - radius * 0.38f),
+                    radius = radius * 0.48f
+                ),
+                radius = radius * 0.48f,
+                center = Offset(center.x - radius * 0.34f, center.y - radius * 0.38f)
             )
         }
-
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(Color.White.copy(alpha = 0.78f * glassDepthAlpha), Color.Transparent),
-                center = Offset(center.x - radius * 0.36f, center.y - radius * 0.38f),
-                radius = radius * 0.42f
-            ),
-            radius = radius * 0.42f,
-            center = Offset(center.x - radius * 0.36f, center.y - radius * 0.38f)
-        )
     }
 
     drawCircle(
-        color = if (isMatchedRing) AppleEmerald else Color.White.copy(alpha = 0.28f),
+        color = if (isMatchedRing) AppleEmerald else Color.White.copy(alpha = if (isSpotlight) 0.16f else 0.24f),
         radius = radius,
         center = center,
-        style = Stroke(width = if (isMatchedRing) 2.dp.toPx() else 0.6.dp.toPx())
+        style = Stroke(width = if (isMatchedRing) 2.dp.toPx() else (if (isSpotlight) 0.8f else 0.6f).dp.toPx())
     )
 }
 
