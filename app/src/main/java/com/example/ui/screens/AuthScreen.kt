@@ -92,7 +92,9 @@ import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.auth.attemptAutoSignIn
+import com.example.auth.completePendingOAuthIfAny
 import com.example.auth.onGoogleSignInClicked
+import kotlinx.coroutines.Job
 import com.example.localization.AppLanguage
 import com.example.localization.stringsFor
 import com.example.ui.theme.InterFontFamily
@@ -146,6 +148,7 @@ fun AuthScreen(
     var visible by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var autoSignInJob by remember { mutableStateOf<Job?>(null) }
 
     var showLanguageMenu by remember { mutableStateOf(false) }
     var showBonusSheet by remember { mutableStateOf(false) }
@@ -270,7 +273,13 @@ fun AuthScreen(
 
     LaunchedEffect(Unit) {
         visible = true
-        attemptAutoSignIn(
+        completePendingOAuthIfAny(
+            context = context,
+            onAuthSuccess = onAuthSuccess,
+            onAuthError = { msg -> errorMessage = msg },
+            scope = scope
+        )
+        autoSignInJob = attemptAutoSignIn(
             context = context,
             credentialManager = credentialManager,
             onAuthSuccess = onAuthSuccess,
@@ -280,6 +289,8 @@ fun AuthScreen(
     }
 
     fun launchGoogleSignIn(withSignupExtras: Boolean) {
+        autoSignInJob?.cancel()
+        autoSignInJob = null
         errorMessage = null
         isLoading = true
         if (withSignupExtras) {

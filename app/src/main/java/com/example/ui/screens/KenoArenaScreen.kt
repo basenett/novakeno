@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -75,6 +76,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -432,7 +434,7 @@ private fun JackpotPill(label: String, amount: String, modifier: Modifier = Modi
         border = BorderStroke(1.dp, Color(0xFF262A34))
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -444,15 +446,17 @@ private fun JackpotPill(label: String, amount: String, modifier: Modifier = Modi
                         .border(1.5.dp, KenoGoldButton, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(label, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = KenoGoldButton)
+                    Text(label, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = KenoGoldButton, maxLines = 1, softWrap = false)
                 }
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(
                     text = amount,
                     fontFamily = JetBrainsMonoFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp,
-                    color = Color.White
+                    fontSize = 11.sp,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -764,80 +768,90 @@ private fun SelectNumbersSection(
 
             // 8 Rows x 10 Columns = 80 Color-Coded Keno Grid + Right Row Circle Selectors!
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    for (rowIdx in 0 until 8) {
-                        val rowColor = when (rowIdx) {
-                            0 -> Color(0xFF1CA81C) // 1..10 Green (Ball 2)
-                            1 -> Color(0xFF7EC412) // 11..20 Lime (Ball 9)
-                            2 -> Color(0xFF00A8C6) // 21..30 Cyan (Ball 4)
-                            3 -> Color(0xFF1B3AD6) // 31..40 Royal Blue (Ball 6)
-                            4 -> Color(0xFFD9B212) // 41..50 Yellow (Ball 3)
-                            5 -> Color(0xFFE86400) // 51..60 Orange (Ball 7)
-                            6 -> Color(0xFFC81A20) // 61..70 Crimson Red (Ball 1)
-                            else -> Color(0xFFC81A7E) // 71..80 Magenta (Ball 5)
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            for (colIdx in 1..10) {
-                                val number = rowIdx * 10 + colIdx
-                                val isSelected = number in arenaState.selectedNumbers
-                                val isDrawn = number in settledDrawnBalls
-                                val isHit = isSelected && isDrawn
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val isNarrow = maxWidth < 330.dp
+                    val cellGap = if (isNarrow) 2.dp else 3.dp
+                    val selectorSize = if (isNarrow) 20.dp else 24.dp
+                    val cellHeight = if (isNarrow) 30.dp else 34.dp
+                    val cellFontSize = if (isNarrow) 10.sp else 12.sp
 
+                    Column(verticalArrangement = Arrangement.spacedBy(if (isNarrow) 3.dp else 4.dp)) {
+                        for (rowIdx in 0 until 8) {
+                            val rowColor = when (rowIdx) {
+                                0 -> Color(0xFF1CA81C) // 1..10 Green (Ball 2)
+                                1 -> Color(0xFF7EC412) // 11..20 Lime (Ball 9)
+                                2 -> Color(0xFF00A8C6) // 21..30 Cyan (Ball 4)
+                                3 -> Color(0xFF1B3AD6) // 31..40 Royal Blue (Ball 6)
+                                4 -> Color(0xFFD9B212) // 41..50 Yellow (Ball 3)
+                                5 -> Color(0xFFE86400) // 51..60 Orange (Ball 7)
+                                6 -> Color(0xFFC81A20) // 61..70 Crimson Red (Ball 1)
+                                else -> Color(0xFFC81A7E) // 71..80 Magenta (Ball 5)
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(cellGap),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                for (colIdx in 1..10) {
+                                    val number = rowIdx * 10 + colIdx
+                                    val isSelected = number in arenaState.selectedNumbers
+                                    val isDrawn = number in settledDrawnBalls
+                                    val isHit = isSelected && isDrawn
+
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(cellHeight)
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .background(
+                                                when {
+                                                    isHit -> AppleEmerald
+                                                    isSelected -> Color.White
+                                                    else -> rowColor
+                                                }
+                                            )
+                                            .border(
+                                                width = if (isSelected || isDrawn) 1.5.dp else 0.5.dp,
+                                                color = when {
+                                                    isHit -> AppleGold
+                                                    isSelected -> KenoGoldButton
+                                                    isDrawn -> Color.White
+                                                    else -> Color.Black.copy(alpha = 0.25f)
+                                                },
+                                                shape = RoundedCornerShape(5.dp)
+                                            )
+                                            .clickable { onToggleNumber(number) }
+                                            .testTag("keno_cell_$number"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = number.toString(),
+                                            fontFamily = JetBrainsMonoFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = cellFontSize,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            color = if (isSelected || isHit) Color.Black else Color.White
+                                        )
+                                    }
+                                }
+
+                                // Right-side row circle selector (Matches IMG_0289 / IMG_0296!)
                                 Box(
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .height(34.dp)
-                                        .clip(RoundedCornerShape(5.dp))
-                                        .background(
-                                            when {
-                                                isHit -> AppleEmerald
-                                                isSelected -> Color.White
-                                                else -> rowColor
-                                            }
-                                        )
-                                        .border(
-                                            width = if (isSelected || isDrawn) 1.5.dp else 0.5.dp,
-                                            color = when {
-                                                isHit -> AppleGold
-                                                isSelected -> KenoGoldButton
-                                                isDrawn -> Color.White
-                                                else -> Color.Black.copy(alpha = 0.25f)
-                                            },
-                                            shape = RoundedCornerShape(5.dp)
-                                        )
-                                        .clickable { onToggleNumber(number) }
-                                        .testTag("keno_cell_$number"),
+                                        .size(selectorSize)
+                                        .clip(CircleShape)
+                                        .border(1.5.dp, Color(0xFF434A59), CircleShape)
+                                        .clickable { onToggleRow(rowIdx) },
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text(
-                                        text = number.toString(),
-                                        fontFamily = JetBrainsMonoFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp,
-                                        color = if (isSelected || isHit) Color.Black else Color.White
+                                    Box(
+                                        modifier = Modifier
+                                            .size(if (isNarrow) 7.dp else 8.dp)
+                                            .clip(CircleShape)
+                                            .background(rowColor.copy(alpha = 0.7f))
                                     )
                                 }
-                            }
-
-                            // Right-side row circle selector (Matches IMG_0289 / IMG_0296!)
-                            Box(
-                                modifier = Modifier
-                                    .size(24.dp)
-                                    .clip(CircleShape)
-                                    .border(1.5.dp, Color(0xFF434A59), CircleShape)
-                                    .clickable { onToggleRow(rowIdx) },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(rowColor.copy(alpha = 0.7f))
-                                )
                             }
                         }
                     }
@@ -859,8 +873,8 @@ private fun SelectNumbersSection(
                         .height(46.dp)
                         .testTag("clear_board_button")
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(strings.clearBtn, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color.White)
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
+                        Text(strings.clearBtn, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
 
@@ -873,12 +887,14 @@ private fun SelectNumbersSection(
                         .height(46.dp)
                         .testTag("confirm_selection_button")
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
                         Text(
                             text = if (arenaState.oneClickBet) "${strings.betBtn} (${formatIqd(arenaState.stake)})" else "${strings.confirmBtn} (${arenaState.selectedNumbers.size})",
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = 13.sp,
-                            color = Color.Black
+                            fontSize = 12.sp,
+                            color = Color.Black,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -924,7 +940,14 @@ private fun QuickActionTile(
                 Icon(icon, contentDescription = null, tint = Color(0xFF8B94A5), modifier = Modifier.size(20.dp))
             }
             Spacer(Modifier.height(4.dp))
-            Text(title, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFFD2D8E4))
+            Text(
+                text = title,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFFD2D8E4),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -986,14 +1009,16 @@ private fun AdditionalOutcomesSection(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Box(modifier = Modifier.width(22.dp))
+                        Box(modifier = Modifier.width(18.dp))
                         (1..10).forEach { col ->
                             Text(
                                 text = col.toString(),
-                                fontSize = 10.sp,
+                                fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color(0xFF9EA6B8),
                                 textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -1007,9 +1032,11 @@ private fun AdditionalOutcomesSection(
                         ) {
                             Text(
                                 text = rowHits.toString(),
-                                fontSize = 10.sp,
+                                fontSize = 9.sp,
                                 color = Color(0xFF9EA6B8),
-                                modifier = Modifier.width(22.dp),
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.width(18.dp),
                                 textAlign = TextAlign.End
                             )
                             (1..10).forEach { colPicks ->
@@ -1031,8 +1058,10 @@ private fun AdditionalOutcomesSection(
                                         val txt = if (mult >= 100.0 || mult % 1.0 == 0.0) mult.toInt().toString() else mult.toString()
                                         Text(
                                             text = txt,
-                                            fontSize = if (txt.length >= 4) 8.sp else 9.sp,
+                                            fontSize = if (txt.length >= 4) 7.sp else 8.5.sp,
                                             fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            softWrap = false,
                                             color = if (rowHits % 2 == 1) Color.Black else Color.White
                                         )
                                     }

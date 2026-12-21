@@ -893,20 +893,28 @@ body.light-mode .install-toast-close {
 .pill-chip.gold { color: #fff; border: 1px solid var(--gold); }
 .pill-chip.emerald { color: var(--emerald); border: 1px solid var(--emerald); }
 
-.jackpot-strip { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.jackpot-strip { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(6px, 2vw, 8px); }
 .jp-pill {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 10px;
-  padding: 8px 10px;
+  padding: 8px clamp(7px, 2.2vw, 10px);
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: clamp(6px, 1.8vw, 8px);
   font-family: 'JetBrains Mono', monospace;
-  font-size: 12px;
+  font-size: clamp(10.5px, 3vw, 12px);
+  min-width: 0;
+  color: #f5f7fb;
+}
+.jp-pill strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .jp-badge {
-  width: 20px; height: 20px; border-radius: 50%;
+  width: 20px; height: 20px; border-radius: 50%; flex-shrink: 0;
   border: 1.5px solid var(--gold); color: var(--gold);
   display: inline-flex; align-items: center; justify-content: center;
   font-size: 9px; font-weight: 800;
@@ -1246,8 +1254,9 @@ body.light-mode .install-toast-close {
 
 .twenty-ball-grid {
   display: grid;
-  grid-template-columns: repeat(10, 1fr);
-  gap: 5px;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: clamp(2px, 1vw, 5px);
+  width: 100%;
 }
 
 .studio-ball {
@@ -1272,12 +1281,12 @@ body.light-mode .install-toast-close {
 }
 
 .studio-ball span {
-  width: 58%; height: 58%;
+  width: 60%; height: 60%;
   border-radius: 50%;
   background: #fafafa;
   color: #121216;
   font-family: 'JetBrains Mono', monospace;
-  font-size: 10px;
+  font-size: clamp(7.5px, 2.5vw, 10px);
   font-weight: 800;
   display: flex; align-items: center; justify-content: center;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
@@ -1353,15 +1362,17 @@ body.light-mode .install-toast-close {
 
 .quick-actions-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(4px, 1.5vw, 6px);
 }
 
 .quick-tile {
   background: var(--inner);
   border: 1px solid #2b303c;
   border-radius: 8px;
-  height: 58px;
+  min-width: 0;
+  height: clamp(54px, 15vw, 58px);
+  padding: 4px 2px;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
   color: #d2d8e4;
   cursor: pointer;
@@ -1371,15 +1382,17 @@ body.light-mode .install-toast-close {
   background: #2c323f; color: #fff; padding: 2px 8px; border-radius: 5px; font-weight: 800; font-size: 12px;
 }
 .tile-icon { font-size: 18px; color: var(--muted); }
-.tile-label { font-size: 9px; font-weight: 800; }
+.tile-label { font-size: clamp(8px, 2.5vw, 9.5px); font-weight: 800; text-align: center; line-height: 1.15; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .count-select { background: #2c323f; color: #fff; border: none; border-radius: 5px; font-weight: 800; padding: 2px 4px; }
 
-.keno-grid-container { display: flex; flex-direction: column; gap: 4px; }
-.keno-row { display: grid; grid-template-columns: repeat(10, 1fr) 26px; gap: 3px; align-items: center; }
+.keno-grid-container { display: flex; flex-direction: column; gap: clamp(3px, 1vw, 4px); width: 100%; max-width: 100%; overflow: hidden; }
+.keno-row { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)) clamp(20px, 6.2vw, 26px); gap: clamp(2px, 0.8vw, 3px); align-items: center; width: 100%; }
 
 .keno-cell {
-  height: 34px; border-radius: 5px; border: 1px solid rgba(0, 0, 0, 0.25);
-  color: #fff; font-family: 'JetBrains Mono', monospace; font-weight: 800; font-size: 12px;
+  min-width: 0; width: 100%; padding: 0;
+  height: clamp(28px, 8.8vw, 34px); border-radius: 5px; border: 1px solid rgba(0, 0, 0, 0.25);
+  color: #fff; font-family: 'JetBrains Mono', monospace; font-weight: 800; font-size: clamp(9.5px, 2.9vw, 12px);
+  line-height: 1; display: inline-flex; align-items: center; justify-content: center;
   cursor: pointer;
 }
 .keno-cell.r0 { background: #1ca81c; }
@@ -1395,9 +1408,9 @@ body.light-mode .install-toast-close {
 .keno-cell.drawn { border: 2px solid #fff; }
 
 .row-circle-btn {
-  width: 24px; height: 24px; border-radius: 50%;
+  width: clamp(20px, 6vw, 24px); height: clamp(20px, 6vw, 24px); min-width: 0; padding: 0; border-radius: 50%;
   border: 1.5px solid #434a59; background: transparent; cursor: pointer;
-  display: flex; align-items: center; justify-content: center;
+  display: flex; align-items: center; justify-content: center; justify-self: center;
 }
 .row-circle-btn span { width: 8px; height: 8px; border-radius: 50%; background: var(--gold); opacity: 0.75; }
 
@@ -1417,8 +1430,8 @@ body.light-mode .install-toast-close {
 .sub-tab.active { color: var(--gold); border-bottom-color: var(--gold); }
 
 .odds-grid-table { display: flex; flex-direction: column; gap: 2px; font-size: 10px; }
-.odds-row { display: grid; grid-template-columns: 24px repeat(10, 1fr); gap: 2px; align-items: center; }
-.odds-cell { height: 22px; border-radius: 3px; background: #171a20; display: flex; align-items: center; justify-content: center; font-weight: 800; }
+.odds-row { display: grid; grid-template-columns: clamp(18px, 5.5vw, 24px) repeat(10, minmax(0, 1fr)); gap: 2px; align-items: center; }
+.odds-cell { min-width: 0; height: 22px; border-radius: 3px; background: #171a20; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: clamp(8px, 2.3vw, 10px); }
 .odds-cell.gold { background: var(--gold); color: #000; }
 .odds-cell.gray { background: #3e4450; color: #fff; }
 
@@ -4226,6 +4239,187 @@ body.light-mode .dash-modern-arrow {
 #admin-normal-bal-modal.modal-backdrop {
   z-index: 155;
 }
+
+/* --- NOTIFICATION BELL BADGE CORNER ANCHOR (keeps bell SVG visible on all screens) --- */
+.nav-bell-btn .nav-svg-icon {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+}
+
+.nav-bell-btn .nav-badge {
+  position: absolute;
+  top: -3px;
+  inset-inline-end: -3px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  font-size: 10px;
+  pointer-events: none;
+}
+
+/* --- NARROW MOBILE SAFETY (320px-390px) --- */
+@media (max-width: 390px) {
+  .tab-content {
+    padding-inline: max(8px, env(safe-area-inset-left), env(safe-area-inset-right));
+  }
+
+  #tab-arena .keno-card {
+    padding: 9px;
+  }
+
+  #tab-arena .confirm-row {
+    gap: 8px;
+  }
+
+  #tab-arena .keno-pill-btn {
+    height: 44px;
+    font-size: 12px;
+    padding-inline: 8px;
+  }
+
+  #tab-arena .studio-overlay-hud {
+    padding: 8px;
+  }
+
+  #tab-arena .live-result-card {
+    padding: 9px;
+  }
+}
+
+@media (max-width: 760px) {
+  .app-shell {
+    padding-bottom: calc(116px + env(safe-area-inset-bottom));
+  }
+}
+
+/* --- LIGHT MODE ONLY: ARENA & BET SLIP HIGH-CONTRAST TEXT (Dark Mode untouched) --- */
+body.light-mode .nav-bell-btn,
+body.light-mode .nav-bell-btn .nav-svg-icon {
+  color: #0f172a;
+  stroke: #0f172a;
+}
+
+body.light-mode #tab-arena,
+body.light-mode #tab-arena .wallet-strip,
+body.light-mode #tab-arena .jp-pill,
+body.light-mode #tab-arena .jp-pill strong,
+body.light-mode #tab-arena .studio-round-pill,
+body.light-mode #tab-arena .studio-live-badge,
+body.light-mode #tab-arena .countdown-ring,
+body.light-mode #tab-arena #countdown-text,
+body.light-mode #tab-arena .phase-pill,
+body.light-mode #tab-arena .live-result-card,
+body.light-mode #tab-arena .result-title,
+body.light-mode #tab-arena .top3-row,
+body.light-mode #tab-arena .status-banner,
+body.light-mode #tab-arena .keno-card,
+body.light-mode #tab-arena .section-title,
+body.light-mode #tab-arena .active-set-card,
+body.light-mode #tab-arena .ledger-card,
+body.light-mode #tab-arena .keno-select,
+body.light-mode #tab-arena .keno-pill-btn.dark,
+body.light-mode #tab-arena .pill-chip.gold,
+body.light-mode #tab-arena .odds-cell {
+  color: #f5f7fb;
+}
+
+body.light-mode #tab-arena .jp-badge,
+body.light-mode #tab-arena .wallet-value,
+body.light-mode #tab-arena .gold-label,
+body.light-mode #tab-arena .sub-tab.active,
+body.light-mode #tab-arena .round-lock-pill:not(.drawing-lock),
+body.light-mode #tab-arena .active-sets-toggle-btn {
+  color: var(--gold);
+}
+
+body.light-mode #tab-arena .round-lock-pill.drawing-lock {
+  color: #60a5fa;
+}
+
+body.light-mode #tab-arena .quick-tile,
+body.light-mode #tab-arena .tile-label {
+  color: #e2e8f0;
+}
+
+body.light-mode #tab-arena .wallet-label,
+body.light-mode #tab-arena .result-total,
+body.light-mode #tab-arena .active-sets-meta,
+body.light-mode #tab-arena .muted-small,
+body.light-mode #tab-arena .sub-tab:not(.active),
+body.light-mode #tab-arena .tile-icon {
+  color: #a6b0c3;
+}
+
+body.light-mode #tab-arena .odds-cell.gold,
+body.light-mode #tab-arena .keno-pill-btn.gold,
+body.light-mode #tab-arena .slip-chip,
+body.light-mode #tab-arena .keno-cell.selected,
+body.light-mode #tab-arena .keno-cell.hit,
+body.light-mode #tab-arena .mini-num.hit,
+body.light-mode #tab-arena .medal {
+  color: #000000;
+}
+
+body.light-mode #tab-arena .keno-cell.r4 {
+  color: #111111;
+}
+
+body.light-mode #tab-arena .odds-cell.gray,
+body.light-mode #tab-arena .mini-num:not(.hit),
+body.light-mode #tab-arena .tile-badge,
+body.light-mode #tab-arena .count-select {
+  color: #ffffff;
+}
+
+body.light-mode #tab-arena .studio-ball span {
+  color: #121216;
+}
+
+body.light-mode #tab-arena .status-pill.win,
+body.light-mode #tab-arena .status-pill.approved,
+body.light-mode #tab-arena .emerald-small {
+  color: var(--emerald);
+}
+
+body.light-mode #tab-arena .status-pill.lost,
+body.light-mode #tab-arena .status-pill.rejected {
+  color: var(--coral);
+}
+
+body.light-mode #bet-slip-modal .bet-slip-sheet,
+body.light-mode #bet-slip-modal .bet-slip-sheet h3,
+body.light-mode #bet-slip-modal .bet-slip-sheet strong,
+body.light-mode #bet-slip-modal .one-click-row,
+body.light-mode #bet-slip-modal .staged-draft,
+body.light-mode #bet-slip-modal .stake-center,
+body.light-mode #bet-slip-modal .q-chip,
+body.light-mode #bet-slip-modal .close-btn {
+  color: #f5f7fb;
+}
+
+body.light-mode #bet-slip-modal .muted-small,
+body.light-mode #bet-slip-modal .stake-center small {
+  color: #9aa4b5;
+}
+
+body.light-mode #bet-slip-modal .step-btn,
+body.light-mode #bet-slip-modal .place-bet-btn {
+  color: #000000;
+}
+
+body.light-mode #past-sets-modal .ledger-card,
+body.light-mode #transactions-modal .ledger-card {
+  background: #f5f7fb;
+  border-color: rgba(15, 23, 42, 0.12);
+  color: #0f172a;
+}
+
+body.light-mode #past-sets-modal .muted-small,
+body.light-mode #transactions-modal .muted-small {
+  color: #475569;
+}
+
 
 
 
