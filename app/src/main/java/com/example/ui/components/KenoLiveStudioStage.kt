@@ -114,9 +114,9 @@ private data class BallShadePalette(
 )
 
 private val RUBY_STUDIO_PALETTE = BallShadePalette(
-    highlight = Color(0xFFF23850),
-    base = Color(0xFFC4122E),
-    deep = Color(0xFF4C0512)
+    highlight = Color(0xFFD92B48),
+    base = Color(0xFF9C0F26),
+    deep = Color(0xFF38040D)
 )
 
 private val RUBY_SPOTLIGHT_PALETTE = BallShadePalette(
@@ -870,7 +870,7 @@ fun KenoLiveStudioStage(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "NOVAKENO HD • KN$roundNumber",
+                            text = "KENO  KN$roundNumber",
                             fontFamily = JetBrainsMonoFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp,
@@ -1085,32 +1085,64 @@ private fun DrawScope.drawStudioScene(
         drawChristmasLights(w = w, h = h, airPhase = airPhase)
     }
 
-    // Subtle dark-glass dock backing over baked-in corner icons of keno_studio_real_bg.jpg
-    drawRoundRect(
-        brush = Brush.linearGradient(
-            colors = listOf(Color(0xFF0C0E13).copy(alpha = 0.72f), Color(0xFF0A0C10).copy(alpha = 0.90f)),
-            start = Offset(w * 0.825f, h * 0.84f),
-            end = Offset(w, h)
-        ),
-        topLeft = Offset(w * 0.828f, h * 0.848f),
-        size = Size(w * 0.172f, h * 0.152f),
-        cornerRadius = CornerRadius(h * 0.022f, h * 0.022f)
+    // Permanently erase baked-in static corner icons & top watermarks using clean adjacent studio pixels
+    drawImage(
+        image = studioBitmap,
+        srcOffset = IntOffset((0.640f * studioBitmap.width).roundToInt(), (0.855f * studioBitmap.height).roundToInt()),
+        srcSize = IntSize((0.175f * studioBitmap.width).roundToInt(), (0.138f * studioBitmap.height).roundToInt()),
+        dstOffset = IntOffset((0.825f * w).roundToInt(), (0.855f * h).roundToInt()),
+        dstSize = IntSize((0.176f * w).roundToInt(), (0.138f * h).roundToInt()),
+        filterQuality = imgQuality
+    )
+    // Erase top-right baked KENO KN839863 badge
+    drawImage(
+        image = studioBitmap,
+        srcOffset = IntOffset((0.790f * studioBitmap.width).roundToInt(), (0.068f * studioBitmap.height).roundToInt()),
+        srcSize = IntSize((0.210f * studioBitmap.width).roundToInt(), (0.062f * studioBitmap.height).roundToInt()),
+        dstOffset = IntOffset((0.785f * w).roundToInt(), 0),
+        dstSize = IntSize((0.215f * w).roundToInt(), (0.064f * h).roundToInt()),
+        filterQuality = imgQuality
+    )
+    // Erase top-left baked TVBET + green logo watermark
+    drawImage(
+        image = studioBitmap,
+        srcOffset = IntOffset(0, (0.062f * studioBitmap.height).roundToInt()),
+        srcSize = IntSize((0.155f * studioBitmap.width).roundToInt(), (0.060f * studioBitmap.height).roundToInt()),
+        dstOffset = IntOffset.Zero,
+        dstSize = IntSize((0.155f * w).roundToInt(), (0.060f * h).roundToInt()),
+        filterQuality = imgQuality
     )
 
     // B. Pixel-Measured Crystal Globe Cavity (matched 1:1 to keno_studio_real_bg.jpg & docs/keno-studio.js!)
     val globeCx = 0.2688f * w
     val globeCy = 0.5385f * h
-    val globeR = 0.1110f * w
-    val globeBallR = 0.0072f * w
+    val globeR = 0.1112f * w
+    val globeBallR = 0.0079f * w
 
     val globeClip = cache.globeClipPath.apply {
         reset()
         addOval(Rect(globeCx - globeR, globeCy - globeR, globeCx + globeR, globeCy + globeR))
     }
     clipPath(globeClip) {
+        // Soft dark lower cradle hides static baked-in photo ball pile so only ONE living pile exists!
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    Color(0xFF120D0E).copy(alpha = 0.0f),
+                    Color(0xFF181011).copy(alpha = 0.62f),
+                    Color(0xFF120B0D).copy(alpha = 0.88f),
+                    Color(0xFF0C0809).copy(alpha = 0.94f)
+                ),
+                startY = globeCy + globeR * 0.05f,
+                endY = globeCy + globeR * 1.02f
+            ),
+            topLeft = Offset(globeCx - globeR, globeCy),
+            size = Size(globeR * 2f, globeR)
+        )
+
         if (isDrawing) {
             drawCircle(
-                color = Color(0xFF140F0C).copy(alpha = 0.10f),
+                color = Color(0xFF140E0C).copy(alpha = 0.14f),
                 radius = globeR,
                 center = Offset(globeCx, globeCy)
             )
@@ -1121,39 +1153,40 @@ private fun DrawScope.drawStudioScene(
                 val t = (airPhase * pt.speedFactor + pt.phaseOffset) % (2f * PI.toFloat())
                 val lift = sin(t)
                 val spread = cos(t * 0.72f + pt.lane)
-                val bx = globeCx + spread * (globeR * 0.74f) + pt.lane * globeR * 0.10f
-                val by = globeCy + lift * (globeR * 0.68f) + globeR * 0.08f
-                // Subtle motion-blur ghost trail when air-blower swirls balls rapidly
+                val bx = globeCx + spread * (globeR * 0.72f) + pt.lane * globeR * 0.11f
+                val by = globeCy + lift * (globeR * 0.66f) + globeR * 0.06f
                 if (quality != StudioStreamQuality.OFF) {
                     val prevT = t - 0.16f
-                    val px = globeCx + cos(prevT * 0.72f + pt.lane) * (globeR * 0.74f) + pt.lane * globeR * 0.10f
-                    val py = globeCy + sin(prevT) * (globeR * 0.68f) + globeR * 0.08f
+                    val px = globeCx + cos(prevT * 0.72f + pt.lane) * (globeR * 0.72f) + pt.lane * globeR * 0.11f
+                    val py = globeCy + sin(prevT) * (globeR * 0.66f) + globeR * 0.06f
                     drawRealisticMultiFaceKenoBall(
                         center = Offset(px, py),
-                        radius = globeBallR * 0.96f,
+                        radius = globeBallR * 0.94f,
                         number = pt.number,
                         rotationRad = airPhase * pt.speedFactor,
                         showDigits = false,
-                        glassDepthAlpha = 0.22f,
+                        glassDepthAlpha = 0.20f,
                         cache = cache
                     )
                 }
                 Offset(bx, by)
             } else {
-                val jitterX = sin(airPhase + pt.phaseOffset) * (globeR * 0.012f)
-                val jitterY = cos(airPhase * 1.1f + pt.phaseOffset) * (globeR * 0.010f)
-                val bx = globeCx + cos(pt.bowlAngle) * (globeR * 0.64f * pt.bowlDepth) + jitterX
-                val by = (globeCy + globeR * 0.26f + sin(pt.bowlAngle) * (globeR * 0.44f * pt.bowlDepth) + jitterY)
-                    .coerceAtMost(globeCy + globeR * 0.72f)
+                // Organic curved bottom cradle hugging exact inner glass sphere arc (no flat shelf!)
+                val jitterX = sin(airPhase * 0.9f + pt.phaseOffset) * (globeR * 0.009f)
+                val jitterY = cos(airPhase * 1.1f + pt.phaseOffset) * (globeR * 0.007f)
+                val bx = globeCx + cos(pt.bowlAngle) * (globeR * 0.78f * pt.bowlDepth) + jitterX
+                val by = globeCy + globeR * 0.26f + sin(pt.bowlAngle) * (globeR * 0.56f * pt.bowlDepth) + jitterY
                 Offset(bx, by)
             }
+            val relY = ((pos.y - globeCy) / globeR).coerceIn(-1f, 1f)
+            val depthAlpha = (0.84f + 0.14f * (1f - relY * 0.4f)).coerceIn(0.70f, 0.96f)
             drawRealisticMultiFaceKenoBall(
                 center = pos,
-                radius = globeBallR,
+                radius = globeBallR * (0.92f + 0.08f * (1f - (relY * 0.5f + 0.5f))),
                 number = pt.number,
                 rotationRad = if (isDrawing) airPhase * pt.speedFactor else pt.phaseOffset,
-                showDigits = true,
-                glassDepthAlpha = if (isDrawing) 0.90f else 0.86f,
+                showDigits = relY < 0.72f,
+                glassDepthAlpha = depthAlpha,
                 cache = cache
             )
         }
@@ -1162,13 +1195,13 @@ private fun DrawScope.drawStudioScene(
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    Color(0xFFF6F4F0).copy(alpha = 0.14f),
-                    Color(0xFFDADCDF).copy(alpha = 0.10f),
-                    Color(0xFFB4B2AE).copy(alpha = 0.16f),
-                    Color(0xFF12100E).copy(alpha = 0.28f)
+                    Color(0xFFF8F6F2).copy(alpha = 0.15f),
+                    Color(0xFFDCDEDE).copy(alpha = 0.10f),
+                    Color(0xFF413A38).copy(alpha = 0.18f),
+                    Color(0xFF0C0908).copy(alpha = 0.42f)
                 ),
-                center = Offset(globeCx - globeR * 0.14f, globeCy - globeR * 0.18f),
-                radius = globeR * 1.06f
+                center = Offset(globeCx - globeR * 0.16f, globeCy - globeR * 0.22f),
+                radius = globeR * 1.04f
             ),
             radius = globeR,
             center = Offset(globeCx, globeCy)
@@ -1176,24 +1209,24 @@ private fun DrawScope.drawStudioScene(
 
         // Subtle curved upper-left studio reflection arc inside glass
         drawArc(
-            color = Color.White.copy(alpha = 0.28f),
+            color = Color.White.copy(alpha = 0.26f),
             startAngle = 202f,
             sweepAngle = 58f,
             useCenter = false,
             topLeft = Offset(globeCx - globeR * 0.90f, globeCy - globeR * 0.90f),
             size = Size(globeR * 1.80f, globeR * 1.80f),
-            style = Stroke(width = (globeR * 0.022f).coerceAtLeast(1.5f), cap = StrokeCap.Round)
+            style = Stroke(width = (globeR * 0.020f).coerceAtLeast(1.4f), cap = StrokeCap.Round)
         )
 
         // Dual warm studio ceiling-lamp reflections (matches uploaded video!)
         drawRoundRect(
-            color = Color(0xFFFFFCF0).copy(alpha = 0.45f),
+            color = Color(0xFFFFFCF0).copy(alpha = 0.42f),
             topLeft = Offset(globeCx - globeR * 0.20f, globeCy - globeR * 0.36f),
             size = Size(globeR * 0.16f, globeR * 0.13f),
             cornerRadius = CornerRadius(globeR * 0.03f, globeR * 0.03f)
         )
         drawCircle(
-            color = Color(0xFFFFFCF0).copy(alpha = 0.56f),
+            color = Color(0xFFFFFCF0).copy(alpha = 0.52f),
             radius = globeR * 0.095f,
             center = Offset(globeCx + globeR * 0.19f, globeCy - globeR * 0.28f)
         )
@@ -1202,19 +1235,41 @@ private fun DrawScope.drawStudioScene(
         if (isDrawing) {
             val coneStroke = (globeR * 0.014f).coerceAtLeast(1f)
             drawLine(
-                color = Color.White.copy(alpha = 0.26f),
+                color = Color.White.copy(alpha = 0.28f),
                 start = Offset(globeCx - globeR * 0.12f, globeCy - globeR * 0.02f),
                 end = Offset(globeCx - globeR * 0.055f, globeCy - globeR * 0.42f),
                 strokeWidth = coneStroke
             )
             drawLine(
-                color = Color.White.copy(alpha = 0.26f),
+                color = Color.White.copy(alpha = 0.28f),
                 start = Offset(globeCx + globeR * 0.12f, globeCy - globeR * 0.02f),
                 end = Offset(globeCx + globeR * 0.055f, globeCy - globeR * 0.42f),
                 strokeWidth = coneStroke
             )
         }
     }
+
+    // Sleek thin modern champagne-gold crystal globe rim border (requested by user!)
+    drawCircle(
+        color = Color(0xFF0E0A08).copy(alpha = 0.52f),
+        radius = globeR * 1.008f,
+        center = Offset(globeCx, globeCy),
+        style = Stroke(width = (globeR * 0.026f).coerceAtLeast(2.2f))
+    )
+    drawCircle(
+        brush = Brush.linearGradient(
+            colors = listOf(
+                Color(0xFFF2D694).copy(alpha = 0.65f),
+                Color(0xFFB48E48).copy(alpha = 0.36f),
+                Color(0xFFE8C67A).copy(alpha = 0.58f)
+            ),
+            start = Offset(globeCx - globeR, globeCy - globeR),
+            end = Offset(globeCx + globeR, globeCy + globeR)
+        ),
+        radius = globeR * 1.002f,
+        center = Offset(globeCx, globeCy),
+        style = Stroke(width = (globeR * 0.013f).coerceAtLeast(1.2f))
+    )
 
     // C. Smooth Bezier S-Tube Stacking + DstIn Glass Mask (zero fake painted rails over real photo!)
     val polyline = buildArcPolyline(w, h)
@@ -1421,10 +1476,10 @@ private fun DrawScope.drawStudioScene(
                 )
             }
 
-            // Pure ruby-red spotlight badge & clean two-tone TOTAL: sum (exact match to crop_55_spot.jpg!)
+            // Pure ruby-red spotlight badge & auto-fitted TOTAL/سەرجەم strictly inside the open gap between S-tube arms!
             val spotBall = settledBalls.lastOrNull()
-            val spotCenter = Offset(pipLeft + pipWidth * 0.21f, pipTop + pipHeight * 0.515f)
-            val spotRadius = pipHeight * 0.165f
+            val spotCenter = Offset(pipLeft + pipWidth * 0.18f, pipTop + pipHeight * 0.595f)
+            val spotRadius = pipHeight * 0.145f
 
             if (spotBall != null) {
                 drawCircle(
@@ -1444,18 +1499,33 @@ private fun DrawScope.drawStudioScene(
             }
 
             if (settledBalls.isNotEmpty()) {
-                val labelText = "$totalLabel: "
+                val rawLabel = totalLabel.trim()
+                val isRtlLabel = rawLabel.any { it in '\u0600'..'\u06FF' }
                 val sumText = settledBalls.sum().toString()
-                val textSizePx = pipHeight * 0.088f
-                val tx = pipLeft + pipWidth * 0.39f
-                val ty = pipTop + pipHeight * 0.55f
+                val maxSlotW = pipWidth * 0.35f
+                var textSizePx = pipHeight * 0.072f
+                val labelPart = if (isRtlLabel) ": $rawLabel" else "$rawLabel: "
+                var labelW = 0f
+                var sumW = 0f
+                while (textSizePx > 9f) {
+                    cache.totalLabelPaint.textSize = textSizePx
+                    cache.totalPaint.textSize = textSizePx
+                    labelW = cache.totalLabelPaint.measureText(labelPart)
+                    sumW = cache.totalPaint.measureText(sumText)
+                    if (labelW + sumW <= maxSlotW) break
+                    textSizePx -= 1f
+                }
 
-                cache.totalLabelPaint.textSize = textSizePx
-                cache.totalPaint.textSize = textSizePx
+                val tx = pipLeft + pipWidth * 0.33f
+                val ty = pipTop + pipHeight * 0.625f
                 val native = drawContext.canvas.nativeCanvas
-                native.drawText(labelText, tx, ty, cache.totalLabelPaint)
-                val labelW = cache.totalLabelPaint.measureText(labelText)
-                native.drawText(sumText, tx + labelW, ty, cache.totalPaint)
+                if (isRtlLabel) {
+                    native.drawText(sumText, tx, ty, cache.totalPaint)
+                    native.drawText(labelPart, tx + sumW + 6f, ty, cache.totalLabelPaint)
+                } else {
+                    native.drawText(labelPart, tx, ty, cache.totalLabelPaint)
+                    native.drawText(sumText, tx + labelW, ty, cache.totalPaint)
+                }
             }
         }
 

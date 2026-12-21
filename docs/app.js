@@ -34,7 +34,7 @@ import {
   getGenerativeModel,
   GoogleAIBackend
 } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-ai.js';
-import { KenoStudioRenderer } from './keno-studio.js?v=6';
+import { KenoStudioRenderer } from './keno-studio.js?v=7';
 import { KenoAudioEngine } from './audio.js?v=5';
 
 // Shared Firebase Project & Named Firestore Database (synced 1:1 with NovaKeno Android!)

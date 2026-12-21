@@ -1,16 +1,17 @@
 /**
  * NovaKeno Studio 4K HTML5 Canvas Renderer
- * - 100% matched to the uploaded live lodge broadcast video:
- *   full uncropped framing (brass pedestal, crystal globe, bolted bronze rim, suction cone, S-tube),
- *   exact 5-window silver-rimmed ruby-crimson lottery balls with rotated numbers on every visible face,
- *   frosted glass globe with ceiling-lamp reflections & air-blower motion trail,
- *   clean pure-ruby spotlight ball with centered white disc, and two-tone TOTAL: sum inside the gold-framed PiP
- * - Dynamic quality presets (Off / Auto / 4K / 720p / 480p / 360p) auto-tuned to internet speed
- * - Strict tube-first reveal: ball rises through suction cone -> rolls through S-tube -> settles -> updates bottom tray
+ * - Uncropped photorealistic studio framing with seamless removal of baked-in corner icons
+ * - Realistic 3D depth-sorted ruby-crimson lottery balls inside the curved crystal globe bowl:
+ *   organic golden-angle packing (zero grid rows), curved lower bowl gravity (no floating shelf),
+ *   soft cradle shading hiding the static photo pile, turbulent air-blower vortex when drawing,
+ *   and a sleek thin modern champagne-gold rim border around the glass globe
+ * - Exact 5-window silver-rimmed ruby balls inside the S-tube, clean pure-red spotlight ball,
+ *   and auto-fitting RTL/LTR TOTAL sum inside the gold-framed PiP zoom panel
  */
 
-// Exact video-matched ruby-crimson multi-window lottery ball colors
-const RUBY_BALL_PALETTE = ['#f23850', '#c4122e', '#4c0512'];
+// Rich photorealistic deep ruby-crimson shades (less harsh/flat inside the frosted glass dome!)
+const GLOBE_BALL_PALETTE = ['#d92b48', '#9c0f26', '#38040d'];
+const TUBE_BALL_PALETTE = ['#eb3450', '#bc112b', '#470511'];
 const SPOTLIGHT_RUBY_PALETTE = ['#ff2e4c', '#d40c24', '#5c020e'];
 
 // Pixel-calibrated S-tube centerline in normalized [0..1] coordinates on studio_bg.jpg (1206x636)
@@ -37,8 +38,8 @@ const RAW_TUBE_ANCHORS = [
 // Pixel-measured crystal globe inner glass cavity on studio_bg.jpg (1206x636)
 const GLOBE_CX = 0.2688;
 const GLOBE_CY = 0.5385;
-const GLOBE_R = 0.1110;
-const GLOBE_BALL_R = 0.0072;
+const GLOBE_R = 0.1112;
+const GLOBE_BALL_R = 0.0079;
 
 // Exact video-matched tube ball fit (~90% of inner clear glass channel height)
 const TUBE_BALL_R = 0.0074;
@@ -108,11 +109,6 @@ function buildSmoothCurvePoints(anchors, w, h, cornerRadiusFrac = 0.44) {
   return { pts, cum, total };
 }
 
-/**
- * Two-stage air-blower suction + gravity roll easing matching the real video machine:
- * - 0.00..0.16: crisp air suction rising straight up through funnel cone into vertical riser & T-cap
- * - 0.16..0.94: smooth rapid gravity glide along S-tube bends to final stacked position
- */
 function easeTubeTravel(tNorm) {
   const t = Math.max(0, Math.min(1, tNorm));
   if (t < 0.16) {
@@ -120,9 +116,13 @@ function easeTubeTravel(tNorm) {
     return 0.16 * (u * u * (2.2 - 1.2 * u));
   }
   const u = (t - 0.16) / 0.84;
-  // Slightly snappier mid-tube speed with gentle cushioned arrival
   const eased = 1 - Math.pow(1 - u, 2.15);
   return 0.16 + 0.84 * eased;
+}
+
+function hashSeed(n) {
+  const x = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+  return x - Math.floor(x);
 }
 
 export class KenoStudioRenderer {
@@ -169,20 +169,30 @@ export class KenoStudioRenderer {
 
     this.polyCache = null;
 
-    // 48 real-physics ruby-crimson lottery balls inside the normalized unit crystal sphere (radius = 1.0)
-    this.simBalls = Array.from({ length: 48 }, (_, idx) => {
-      const col = idx % 8;
-      const row = Math.floor(idx / 8);
+    // 44 organic 3D lottery balls packed naturally along the lower curved glass bowl (NO grid rows!)
+    this.simBalls = Array.from({ length: 44 }, (_, idx) => {
+      const r1 = hashSeed(idx + 1);
+      const r2 = hashSeed(idx + 101);
+      const r3 = hashSeed(idx + 201);
+      const r4 = hashSeed(idx + 301);
+      const spreadAngle = Math.PI * 0.14 + r1 * (Math.PI * 0.72); // Bottom curved crescent
+      const bowlRadius = 0.56 + r2 * 0.30;
+      const sx = Math.cos(spreadAngle) * bowlRadius * 0.88;
+      const sy = Math.min(0.84, 0.32 + Math.sin(spreadAngle) * bowlRadius * 0.58);
       return {
-        num: ((idx * 13 + 7) % 80) + 1,
-        x: (col - 3.5) * 0.14 + (row % 2) * 0.055,
-        y: 0.36 + row * 0.09,
-        vx: ((idx % 5) - 2) * 0.14,
-        vy: -0.06 * (idx % 4),
-        prevX: (col - 3.5) * 0.14,
-        prevY: 0.36 + row * 0.09,
-        rot: idx * 0.65,
-        vrot: (idx % 2 === 0 ? 1 : -1) * (1.2 + (idx % 5) * 0.32)
+        num: ((idx * 17 + 5) % 80) + 1,
+        x: sx,
+        y: sy,
+        z: r3 * 2 - 1, // -1 (back) to +1 (front)
+        vx: (r4 - 0.5) * 0.25,
+        vy: -r1 * 0.08,
+        vz: (r2 - 0.5) * 0.45,
+        prevX: sx,
+        prevY: sy,
+        rot: r3 * Math.PI * 2,
+        vrot: (r4 - 0.5) * 3.8,
+        phase: r1 * Math.PI * 2,
+        freq: 1.7 + r2 * 2.1
       };
     });
 
@@ -291,45 +301,64 @@ export class KenoStudioRenderer {
 
   stepGlobePhysics(dt) {
     const balls = this.simBalls;
-    const rNorm = 0.064;
-    const maxR = 1.0 - rNorm - 0.03;
+    const rNorm = 0.072;
+    const maxR = 0.945 - rNorm; // Hugs exact curved lower bronze bowl with NO flat floating cutoff!
     const n = balls.length;
+    const tSec = this.timeSec;
 
     for (let i = 0; i < n; i++) {
       const b = balls[i];
       b.prevX = b.x;
       b.prevY = b.y;
+
       if (this.isDrawing) {
-        b.vy += 0.68 * dt;
-        // High-pressure upward air jet in the center feeding the glass suction cone
-        if (b.y > 0.08 && Math.abs(b.x) < 0.36) {
-          b.vy -= (2.85 + 0.45 * Math.sin(this.timeSec * 3.4 + i)) * dt;
-          b.vx += ((i % 2 === 0 ? 1 : -1) * 0.56 + Math.sin(this.timeSec * 2.7 + i) * 0.40) * dt;
+        // Real chaotic pneumatic lottery mixer: strong center upward jet + side downdrafts + turbulent gusts!
+        b.vy += 1.45 * dt; // Gravity pulling balls back down into the air jet
+        const inCenterJet = Math.max(0, 1 - Math.abs(b.x) / 0.42);
+        if (inCenterJet > 0 && b.y > -0.35) {
+          const jetPulse = 3.9 + 1.8 * Math.sin(tSec * b.freq * 1.4 + b.phase);
+          b.vy -= jetPulse * inCenterJet * (0.45 + 0.55 * (b.y + 0.5)) * dt;
+          // Fan outward near the upper dome ceiling
+          const fanOut = Math.max(0, 0.2 - b.y);
+          b.vx += (b.x >= 0 ? 1 : -1) * (1.2 + fanOut * 2.4) * inCenterJet * dt;
         }
-        // Subtle vortex swirl around crystal dome walls
-        const distC = Math.hypot(b.x, b.y) || 0.01;
-        b.vx += (-b.y / distC) * 0.24 * dt;
-        b.vy += (b.x / distC) * 0.16 * dt;
+        // Downward & inward circulation along the left/right curved dome walls
+        if (Math.abs(b.x) > 0.34) {
+          b.vy += 0.95 * dt;
+          b.vx -= Math.sign(b.x) * 0.72 * (b.y > 0.2 ? 1.5 : 0.45) * dt;
+        }
+        // Organic turbulent air flutter unique to each ball (prevents synchronized rows!)
+        b.vx += Math.sin(tSec * b.freq * 1.9 + b.phase * 2.3) * 0.95 * dt;
+        b.vy += Math.cos(tSec * b.freq * 1.6 + b.phase * 1.7) * 0.65 * dt;
+        b.vz += Math.sin(tSec * b.freq * 1.1 + b.phase) * 0.75 * dt;
+
+        // Slight aerodynamic drag & speed clamp
+        b.vx *= 0.986;
+        b.vy *= 0.986;
+        b.vz *= 0.96;
         const speed = Math.hypot(b.vx, b.vy);
-        if (speed > 1.55) {
-          b.vx = (b.vx / speed) * 1.55;
-          b.vy = (b.vy / speed) * 1.55;
+        if (speed > 2.25) {
+          b.vx = (b.vx / speed) * 2.25;
+          b.vy = (b.vy / speed) * 2.25;
         }
-        b.vx *= 0.992;
-        b.vy *= 0.992;
+        b.vrot += (b.vx * 1.4 - b.vrot) * 2.2 * dt;
       } else {
-        // Settle softly at bottom cradle bowl matching studio_bg.jpg idle pile
-        b.vy += 1.75 * dt;
-        b.vx *= 0.88;
-        b.vy *= 0.88;
-        b.vx += Math.sin(this.timeSec * 1.1 + i) * 0.016 * dt;
+        // True resting gravity: balls roll smoothly down into the curved bottom glass cradle!
+        b.vy += 2.35 * dt;
+        // Very subtle ambient micro-settle so they look alive without floating
+        b.vx *= 0.84;
+        b.vy *= 0.86;
+        b.vz *= 0.90;
+        b.vrot *= 0.85;
       }
 
       b.x += b.vx * dt;
       b.y += b.vy * dt;
-      b.rot += b.vrot * (this.isDrawing ? dt * 1.5 : dt * 0.08);
+      b.z = Math.max(-1, Math.min(1, b.z + b.vz * dt));
+      if (Math.abs(b.z) >= 0.99) b.vz *= -0.7;
+      b.rot += b.vrot * dt;
 
-      // Keep balls tucked strictly inside the curved glass bowl & off the very bottom dark bezel
+      // Exact circular glass sphere wall collision (allows balls to curve all the way down the bowl!)
       const d = Math.hypot(b.x, b.y);
       if (d > maxR) {
         const nx = b.x / d;
@@ -338,19 +367,19 @@ export class KenoStudioRenderer {
         b.y = ny * maxR;
         const vn = b.vx * nx + b.vy * ny;
         if (vn > 0) {
-          const bounce = this.isDrawing ? 0.82 : 0.22;
+          const bounce = this.isDrawing ? 0.78 : 0.16;
           b.vx -= (1 + bounce) * vn * nx;
           b.vy -= (1 + bounce) * vn * ny;
+          // Tangential friction spin against glass
+          b.vrot += (-ny * b.vx + nx * b.vy) * 0.85;
         }
-      }
-      if (!this.isDrawing && b.y > 0.72) {
-        b.y = 0.72;
-        if (b.vy > 0) b.vy *= -0.15;
       }
     }
 
+    // 3 relaxation passes for rock-solid natural pile packing with zero overlap or jitter
     const minDist = rNorm * 2.02;
-    for (let pass = 0; pass < 2; pass++) {
+    const passes = this.isDrawing ? 2 : 4;
+    for (let pass = 0; pass < passes; pass++) {
       for (let i = 0; i < n; i++) {
         for (let j = i + 1; j < n; j++) {
           const a = balls[i];
@@ -366,11 +395,12 @@ export class KenoStudioRenderer {
             a.y -= ny * overlap;
             b.x += nx * overlap;
             b.y += ny * overlap;
+
             const rvx = b.vx - a.vx;
             const rvy = b.vy - a.vy;
             const sep = rvx * nx + rvy * ny;
             if (sep < 0) {
-              const imp = -sep * 0.65;
+              const imp = -sep * (this.isDrawing ? 0.72 : 0.28);
               a.vx -= imp * nx;
               a.vy -= imp * ny;
               b.vx += imp * nx;
@@ -379,30 +409,37 @@ export class KenoStudioRenderer {
           }
         }
       }
+      // Keep every relaxed ball strictly inside curved glass dome wall
+      for (let i = 0; i < n; i++) {
+        const b = balls[i];
+        const d = Math.hypot(b.x, b.y);
+        if (d > maxR) {
+          const nx = b.x / d;
+          const ny = b.y / d;
+          b.x = nx * maxR;
+          b.y = ny * maxR;
+        }
+      }
     }
   }
 
-  /**
-   * Draws a small foreshortened silver-rimmed white window disc with the ball number printed inside it.
-   */
-  drawFaceDisc(ctx, cx, cy, rx, ry, angleRad, num, scaleFont) {
+  drawFaceDisc(ctx, cx, cy, rx, ry, angleRad, num, scaleFont, ringColor = '#a8aeb8', faceColor = '#f0f2f5') {
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(angleRad);
 
-    // Subtle brushed silver-gray ring around every printed window (matches video balls!)
-    ctx.fillStyle = '#aeb3bc';
+    ctx.fillStyle = ringColor;
     ctx.beginPath();
-    ctx.ellipse(0, 0, rx * 1.14, ry * 1.14, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, rx * 1.13, ry * 1.13, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Pure white inner printed circle/oval
-    ctx.fillStyle = '#f4f5f7';
+    ctx.fillStyle = faceColor;
     ctx.beginPath();
     ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
     ctx.fill();
 
     if (num != null && Math.min(rx, ry) >= 2.2) {
+      ctx.direction = 'ltr';
       ctx.fillStyle = '#181a1f';
       ctx.font = `800 ${Math.max(4, scaleFont)}px "Plus Jakarta Sans", "JetBrains Mono", sans-serif`;
       ctx.textAlign = 'center';
@@ -412,19 +449,26 @@ export class KenoStudioRenderer {
     ctx.restore();
   }
 
-  /**
-   * 100% Video-Exact Keno Ball Renderer:
-   * - Standard ball (`isSpotlight = false`): Deep ruby-crimson sphere with 5 silver-rimmed white windows
-   *   showing the ball's real number from multiple foreshortened angles (front, top, bottom, left, right)!
-   * - Spotlight ball (`isSpotlight = true`): Clean vivid glossy ruby-red sphere with single large crisp white circle!
-   */
-  drawLotteryBall(ctx, x, y, r, num, rotationRad = 0, isSpotlight = false, depthAlpha = 1.0, drawShadow = false, glowColor = null) {
-    const [hi, base, deep] = isSpotlight ? SPOTLIGHT_RUBY_PALETTE : RUBY_BALL_PALETTE;
+  drawLotteryBall(ctx, x, y, r, num, rotationRad = 0, options = {}) {
+    const {
+      isSpotlight = false,
+      depthAlpha = 1.0,
+      drawShadow = false,
+      glowColor = null,
+      inGlobe = false,
+      shade = 1.0 // 0.65 (back/bottom dark) .. 1.0 (front bright)
+    } = options;
+
+    const pal = isSpotlight
+      ? SPOTLIGHT_RUBY_PALETTE
+      : (inGlobe ? GLOBE_BALL_PALETTE : TUBE_BALL_PALETTE);
+    const [hi, base, deep] = pal;
+
     ctx.save();
     ctx.globalAlpha = depthAlpha;
 
     if (drawShadow) {
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.44)';
       ctx.beginPath();
       ctx.ellipse(x, y + r * 0.88, r * 0.86, r * 0.24, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -444,10 +488,9 @@ export class KenoStudioRenderer {
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.clip();
 
-    // Rich 3D glossy ruby-crimson sphere shading
     const grad = isSpotlight
       ? ctx.createRadialGradient(x - r * 0.26, y - r * 0.34, r * 0.06, x, y, r * 1.18)
-      : ctx.createRadialGradient(x - r * 0.28, y - r * 0.30, r * 0.08, x, y, r * 1.28);
+      : ctx.createRadialGradient(x - r * 0.28, y - r * 0.32, r * 0.08, x, y, r * 1.28);
     grad.addColorStop(0, hi);
     grad.addColorStop(0.56, base);
     grad.addColorStop(1, deep);
@@ -455,7 +498,6 @@ export class KenoStudioRenderer {
     ctx.fillRect(x - r, y - r, r * 2, r * 2);
 
     if (isSpotlight) {
-      // Exact spotlight badge from video (clean pure-red sphere + crisp centered white circle + bold black digits)
       const discR = r * 0.54;
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
@@ -463,6 +505,7 @@ export class KenoStudioRenderer {
       ctx.fill();
 
       if (num != null && r >= 4.0) {
+        ctx.direction = 'ltr';
         ctx.fillStyle = '#111216';
         ctx.font = `800 ${Math.max(8, Math.round(discR * 1.26))}px "Plus Jakarta Sans", "JetBrains Mono", sans-serif`;
         ctx.textAlign = 'center';
@@ -470,7 +513,6 @@ export class KenoStudioRenderer {
         ctx.fillText(String(num), x, y + r * 0.02);
       }
 
-      // Soft upper specular crescent
       const topGlare = ctx.createRadialGradient(x - r * 0.16, y - r * 0.56, 0, x - r * 0.16, y - r * 0.56, r * 0.62);
       topGlare.addColorStop(0, 'rgba(255,255,255,0.42)');
       topGlare.addColorStop(1, 'rgba(255,255,255,0)');
@@ -479,29 +521,29 @@ export class KenoStudioRenderer {
       ctx.arc(x - r * 0.16, y - r * 0.56, r * 0.62, 0, Math.PI * 2);
       ctx.fill();
     } else {
-      // Exact multi-window lottery ball from video: subtle rotating 5-face silver-ringed discs with rotated numbers!
-      const tilt = Math.sin(rotationRad) * 0.28;
-      const shiftX = Math.sin(rotationRad * 0.9) * r * 0.09;
-      const shiftY = Math.cos(rotationRad * 0.7) * r * 0.06;
+      const ringColor = inGlobe ? 'rgba(155, 160, 168, 0.85)' : '#a8aeb8';
+      const faceColor = inGlobe ? 'rgba(232, 234, 238, 0.92)' : '#f2f4f7';
+      const tilt = Math.sin(rotationRad) * 0.30;
+      const shiftX = Math.sin(rotationRad * 0.9) * r * 0.10;
+      const shiftY = Math.cos(rotationRad * 0.7) * r * 0.07;
 
-      // Top foreshortened window
-      this.drawFaceDisc(ctx, x - r * 0.04 + shiftX * 0.6, y - r * 0.69, r * 0.30, r * 0.17, tilt * 0.4, num, r * 0.29);
-      // Bottom foreshortened window
-      this.drawFaceDisc(ctx, x + r * 0.06 - shiftX * 0.6, y + r * 0.71, r * 0.29, r * 0.16, -tilt * 0.4 + Math.PI, num, r * 0.27);
-      // Left foreshortened window
-      this.drawFaceDisc(ctx, x - r * 0.72, y + r * 0.04 + shiftY, r * 0.18, r * 0.30, -Math.PI * 0.5 + tilt * 0.3, num, r * 0.29);
-      // Right foreshortened window
-      this.drawFaceDisc(ctx, x + r * 0.72, y - r * 0.04 - shiftY, r * 0.18, r * 0.30, Math.PI * 0.5 + tilt * 0.3, num, r * 0.29);
+      const label = inGlobe && shade < 0.78 ? null : num;
+      this.drawFaceDisc(ctx, x - r * 0.04 + shiftX * 0.6, y - r * 0.69, r * 0.30, r * 0.17, tilt * 0.4, label, r * 0.28, ringColor, faceColor);
+      this.drawFaceDisc(ctx, x + r * 0.06 - shiftX * 0.6, y + r * 0.71, r * 0.29, r * 0.16, -tilt * 0.4 + Math.PI, label, r * 0.26, ringColor, faceColor);
+      this.drawFaceDisc(ctx, x - r * 0.72, y + r * 0.04 + shiftY, r * 0.18, r * 0.30, -Math.PI * 0.5 + tilt * 0.3, label, r * 0.28, ringColor, faceColor);
+      this.drawFaceDisc(ctx, x + r * 0.72, y - r * 0.04 - shiftY, r * 0.18, r * 0.30, Math.PI * 0.5 + tilt * 0.3, label, r * 0.28, ringColor, faceColor);
 
-      // Front primary circular silver-rimmed number window
-      const fx = x + shiftX * 0.4;
-      const fy = y + shiftY * 0.4;
       const discR = r * 0.40;
-      this.drawFaceDisc(ctx, fx, fy, discR, discR, tilt * 0.22, num, Math.round(discR * 1.24));
+      this.drawFaceDisc(ctx, x + shiftX * 0.4, y + shiftY * 0.4, discR, discR, tilt * 0.22, label, Math.round(discR * 1.24), ringColor, faceColor);
 
-      // Crisp glossy studio specular highlight over acrylic shell
+      // Ambient occlusion darkening for back/lower balls so pile looks heavy & genuinely 3D inside glass!
+      if (shade < 0.99) {
+        ctx.fillStyle = `rgba(18, 8, 12, ${(1 - shade) * 0.68})`;
+        ctx.fillRect(x - r, y - r, r * 2, r * 2);
+      }
+
       const glare = ctx.createRadialGradient(x - r * 0.34, y - r * 0.38, 0, x - r * 0.34, y - r * 0.38, r * 0.48);
-      glare.addColorStop(0, 'rgba(255,255,255,0.70)');
+      glare.addColorStop(0, `rgba(255,255,255,${inGlobe ? 0.52 * shade : 0.70})`);
       glare.addColorStop(1, 'rgba(255,255,255,0)');
       ctx.fillStyle = glare;
       ctx.beginPath();
@@ -511,9 +553,15 @@ export class KenoStudioRenderer {
 
     ctx.restore();
 
-    // Subtle crisp glass rim
-    if (!isSpotlight) {
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
+    // Whisper-thin dark contact outline on globe balls so they never look like bright floating stickers!
+    if (inGlobe) {
+      ctx.strokeStyle = 'rgba(20, 6, 10, 0.38)';
+      ctx.lineWidth = Math.max(0.6, r * 0.05);
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (!isSpotlight) {
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
       ctx.lineWidth = Math.max(0.6, r * 0.045);
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
@@ -529,7 +577,7 @@ export class KenoStudioRenderer {
 
   loop(nowMs) {
     if (!this.running) return;
-    const dt = Math.min(0.035, Math.max(0.004, (nowMs - this.lastFrameMs) / 1000));
+    const dt = Math.min(0.032, Math.max(0.004, (nowMs - this.lastFrameMs) / 1000));
     this.lastFrameMs = nowMs;
     this.timeSec += dt;
 
@@ -614,8 +662,7 @@ export class KenoStudioRenderer {
   }
 
   /**
-   * Subtle frosted glass dome + dual ceiling-lamp reflections matching crop_13_globe.jpg
-   * without painting any heavy fake ring over the photorealistic bronze bezel in studio_bg.jpg!
+   * Subtle frosted glass dome + modern thin brushed-champagne hairline border framing the crystal globe cleanly!
    */
   drawGlobeGlassOverlay(ctx, cx, cy, r) {
     ctx.save();
@@ -623,37 +670,37 @@ export class KenoStudioRenderer {
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
     ctx.clip();
 
-    // Soft translucent frosted mist (leaves inner suction cone clearly visible!)
-    const mist = ctx.createRadialGradient(cx - r * 0.14, cy - r * 0.18, r * 0.12, cx, cy, r * 1.06);
-    mist.addColorStop(0, 'rgba(246, 244, 240, 0.14)');
-    mist.addColorStop(0.62, 'rgba(218, 220, 222, 0.10)');
-    mist.addColorStop(0.88, 'rgba(180, 178, 174, 0.16)');
-    mist.addColorStop(1, 'rgba(18, 16, 14, 0.28)');
+    // Soft curved glass mist + inner dark edge vignette so balls genuinely feel enclosed INSIDE glass
+    const mist = ctx.createRadialGradient(cx - r * 0.16, cy - r * 0.22, r * 0.10, cx, cy, r * 1.04);
+    mist.addColorStop(0, 'rgba(248, 246, 242, 0.15)');
+    mist.addColorStop(0.58, 'rgba(220, 222, 224, 0.10)');
+    mist.addColorStop(0.84, 'rgba(65, 58, 56, 0.18)');
+    mist.addColorStop(1, 'rgba(12, 9, 8, 0.42)');
     ctx.fillStyle = mist;
     ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
 
     // Subtle upper-left curved studio reflection arc
     ctx.beginPath();
     ctx.arc(cx, cy, r * 0.90, Math.PI * 1.12, Math.PI * 1.44);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
-    ctx.lineWidth = Math.max(1.5, r * 0.022);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.26)';
+    ctx.lineWidth = Math.max(1.4, r * 0.020);
     ctx.lineCap = 'round';
     ctx.stroke();
 
-    // Two realistic warm studio ceiling lamp reflections (matching video globe!)
-    ctx.fillStyle = 'rgba(255, 252, 240, 0.45)';
+    // Dual warm studio ceiling-lamp reflections
+    ctx.fillStyle = 'rgba(255, 252, 240, 0.42)';
     ctx.beginPath();
     ctx.roundRect(cx - r * 0.20, cy - r * 0.36, r * 0.16, r * 0.13, r * 0.03);
     ctx.fill();
 
-    ctx.fillStyle = 'rgba(255, 252, 240, 0.56)';
+    ctx.fillStyle = 'rgba(255, 252, 240, 0.52)';
     ctx.beginPath();
     ctx.arc(cx + r * 0.19, cy - r * 0.28, r * 0.095, 0, Math.PI * 2);
     ctx.fill();
 
-    // Subtle curved clear suction funnel hint at top-center throat
+    // Subtle suction funnel cone when air blower is active
     if (this.isDrawing) {
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.26)';
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
       ctx.lineWidth = Math.max(1, r * 0.014);
       ctx.beginPath();
       ctx.moveTo(cx - r * 0.12, cy - r * 0.02);
@@ -664,6 +711,63 @@ export class KenoStudioRenderer {
     }
 
     ctx.restore();
+
+    // Sleek, subtle, modern thin rim border framing the crystal globe cleanly (requested by user!)
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 1.008, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(14, 10, 8, 0.52)';
+    ctx.lineWidth = Math.max(2.2, r * 0.026);
+    ctx.stroke();
+
+    const rimGrad = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
+    rimGrad.addColorStop(0, 'rgba(242, 214, 148, 0.65)');
+    rimGrad.addColorStop(0.5, 'rgba(180, 142, 72, 0.36)');
+    rimGrad.addColorStop(1, 'rgba(232, 198, 122, 0.58)');
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 1.002, 0, Math.PI * 2);
+    ctx.strokeStyle = rimGrad;
+    ctx.lineWidth = Math.max(1.2, r * 0.013);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /**
+   * Completely removes baked-in fake UI from studio_bg.jpg:
+   * - Top-right baked KENO KN839863 pill (user marked with yellow X!)
+   * - Top-left baked TVBET / green logo watermark
+   * - Bottom-right baked mute/cam/fullscreen icons
+   */
+  eraseBakedWatermarks(ctx, w, h) {
+    if (!this.bgLoaded) return;
+    const iw = this.bgImage.naturalWidth || 1206;
+    const ih = this.bgImage.naturalHeight || 636;
+    ctx.save();
+    // 1. Bottom-right baked static icons -> clone clean adjacent lodge wood texture
+    ctx.drawImage(
+      this.bgImage,
+      0.640 * iw, 0.855 * ih, 0.175 * iw, 0.138 * ih,
+      0.825 * w,  0.855 * h,  0.176 * w,  0.138 * h
+    );
+    const fade = ctx.createLinearGradient(0.820 * w, 0, 0.855 * w, 0);
+    fade.addColorStop(0, 'rgba(38, 25, 16, 0.0)');
+    fade.addColorStop(1, 'rgba(28, 19, 12, 0.18)');
+    ctx.fillStyle = fade;
+    ctx.fillRect(0.820 * w, 0.855 * h, 0.04 * w, 0.138 * h);
+
+    // 2. Top-right baked KENO KN839863 badge -> clone clean ceiling/wall directly underneath
+    ctx.drawImage(
+      this.bgImage,
+      0.790 * iw, 0.068 * ih, 0.210 * iw, 0.062 * ih,
+      0.785 * w,  0.000 * h,  0.215 * w,  0.064 * h
+    );
+    // 3. Top-left baked TVBET + green ball watermark -> clone clean dark foliage underneath
+    ctx.drawImage(
+      this.bgImage,
+      0.000 * iw, 0.062 * ih, 0.155 * iw, 0.060 * ih,
+      0.000 * w,  0.000 * h,  0.155 * w,  0.060 * h
+    );
+    ctx.restore();
   }
 
   draw(travelProgress) {
@@ -672,7 +776,7 @@ export class KenoStudioRenderer {
     const h = this.canvas.height;
     ctx.clearRect(0, 0, w, h);
 
-    // Full 1:1 uncropped broadcast framing (shows full brass pedestal, crystal globe, suction cone, S-tube & lodge!)
+    // 1. Full 1:1 uncropped broadcast studio photograph
     if (this.bgLoaded) {
       ctx.drawImage(this.bgImage, 0, 0, w, h);
     } else {
@@ -680,20 +784,12 @@ export class KenoStudioRenderer {
       ctx.fillRect(0, 0, w, h);
     }
 
+    // Permanently remove all baked-in watermarks & static icons from the photo!
+    this.eraseBakedWatermarks(ctx, w, h);
+
     this.drawChristmasLights(ctx, w, h);
 
-    // Clean subtle wood-matched dock backing over baked-in bottom-right icons of studio_bg.jpg
-    ctx.save();
-    const dockBg = ctx.createLinearGradient(w * 0.825, h * 0.84, w, h);
-    dockBg.addColorStop(0, 'rgba(12, 14, 19, 0.72)');
-    dockBg.addColorStop(1, 'rgba(10, 12, 16, 0.90)');
-    ctx.fillStyle = dockBg;
-    ctx.beginPath();
-    ctx.roundRect(w * 0.828, h * 0.848, w * 0.172, h * 0.152, Math.round(h * 0.022));
-    ctx.fill();
-    ctx.restore();
-
-    // 1. Tumbling multi-window ruby-crimson lottery balls inside the real crystal globe cavity
+    // 2. Crystal Globe with Realistic Depth-Sorted Balls + Curved Bowl Grounding
     const globeCx = GLOBE_CX * w;
     const globeCy = GLOBE_CY * h;
     const globeR = GLOBE_R * w;
@@ -704,33 +800,59 @@ export class KenoStudioRenderer {
     ctx.arc(globeCx, globeCy, globeR, 0, Math.PI * 2);
     ctx.clip();
 
+    // Soft dark lower bowl mask cleanly hides the static photo pile inside studio_bg.jpg so only ONE living pile shows!
+    const cradleGrad = ctx.createLinearGradient(globeCx, globeCy + globeR * 0.05, globeCx, globeCy + globeR * 1.02);
+    cradleGrad.addColorStop(0, 'rgba(18, 13, 14, 0.0)');
+    cradleGrad.addColorStop(0.45, 'rgba(24, 16, 17, 0.62)');
+    cradleGrad.addColorStop(0.82, 'rgba(18, 11, 13, 0.88)');
+    cradleGrad.addColorStop(1, 'rgba(12, 8, 9, 0.94)');
+    ctx.fillStyle = cradleGrad;
+    ctx.fillRect(globeCx - globeR, globeCy, globeR * 2, globeR);
+
     if (this.isDrawing) {
-      ctx.fillStyle = 'rgba(20, 15, 12, 0.10)';
+      ctx.fillStyle = 'rgba(20, 14, 12, 0.14)';
       ctx.fillRect(globeCx - globeR, globeCy - globeR, globeR * 2, globeR * 2);
     }
 
-    this.simBalls.forEach((b) => {
+    // Sort balls back-to-front by z-depth for authentic 3D sphere volume
+    const sortedBalls = [...this.simBalls].sort((a, b) => a.z - b.z);
+    for (let i = 0; i < sortedBalls.length; i++) {
+      const b = sortedBalls[i];
       const bx = globeCx + b.x * globeR;
       const by = globeCy + b.y * globeR;
-      // Subtle air-blower motion trail when swirling fast (exact look of crop_13_globe.jpg!)
+      const depthNorm = (b.z + 1) * 0.5; // 0 (back) .. 1 (front)
+      const bowlShade = b.y > 0.45 ? Math.max(0.68, 1 - (b.y - 0.45) * 0.52) : 1.0;
+      const shade = (0.64 + 0.36 * depthNorm) * bowlShade;
+      const drawR = globeBallR * (0.88 + 0.14 * depthNorm);
+
+      // Motion blur trail behind fast-moving balls during air draw
       if (this.isDrawing && this.resolvedQuality !== 'off') {
         const px = globeCx + b.prevX * globeR;
         const py = globeCy + b.prevY * globeR;
         const dx = bx - px;
         const dy = by - py;
-        if (Math.hypot(dx, dy) > 0.6) {
-          this.drawLotteryBall(ctx, bx - dx * 1.8, by - dy * 1.8, globeBallR * 0.96, null, b.rot, false, 0.22, false);
+        if (Math.hypot(dx, dy) > 0.5) {
+          this.drawLotteryBall(ctx, bx - dx * 1.9, by - dy * 1.9, drawR * 0.94, null, b.rot, {
+            inGlobe: true,
+            depthAlpha: 0.20,
+            shade: shade * 0.85
+          });
         }
       }
-      this.drawLotteryBall(ctx, bx, by, globeBallR, b.num, b.rot, false, this.isDrawing ? 0.90 : 0.86, false);
-    });
+
+      this.drawLotteryBall(ctx, bx, by, drawR, b.num, b.rot, {
+        inGlobe: true,
+        depthAlpha: 0.82 + 0.16 * depthNorm,
+        shade
+      });
+    }
 
     ctx.restore();
 
-    // Frosted dome mist + realistic dual studio ceiling reflections
+    // Frosted glass mist + ceiling lamp reflections + subtle sleek modern rim border
     this.drawGlobeGlassOverlay(ctx, globeCx, globeCy, globeR);
 
-    // 2. Smooth Bezier S-Tube Ball Queue + Flying Ball strictly masked INSIDE the real glass S-tube channel
+    // 3. Smooth Bezier S-Tube Ball Queue + Flying Ball strictly masked INSIDE real glass channel
     const poly = this.getPoly(w, h);
     const tubeBallR = TUBE_BALL_R * w;
     const spacing = tubeBallR * 2.02;
@@ -766,14 +888,21 @@ export class KenoStudioRenderer {
 
     widePositions.forEach(({ pos, num, index }) => {
       const glow = index >= 17 ? 'rgba(255, 214, 10, 0.34)' : null;
-      this.drawLotteryBall(tCtx, pos.x, pos.y, tubeBallR, num, index * 0.72, false, 0.98, true, glow);
+      this.drawLotteryBall(tCtx, pos.x, pos.y, tubeBallR, num, index * 0.72, {
+        depthAlpha: 0.98,
+        drawShadow: true,
+        glowColor: glow
+      });
     });
     if (flyingPos && latestBall != null) {
       const glow = isLastThree ? 'rgba(255, 214, 10, 0.50)' : null;
-      this.drawLotteryBall(tCtx, flyingPos.x, flyingPos.y, tubeBallR, latestBall, travelProgress * 20, false, 0.99, true, glow);
+      this.drawLotteryBall(tCtx, flyingPos.x, flyingPos.y, tubeBallR, latestBall, travelProgress * 20, {
+        depthAlpha: 0.99,
+        drawShadow: true,
+        glowColor: glow
+      });
     }
 
-    // Mask balls cleanly inside the real frosted glass S-tube channel (zero fake painted borders!)
     tCtx.globalCompositeOperation = 'destination-in';
     tCtx.lineCap = 'round';
     tCtx.lineJoin = 'round';
@@ -785,7 +914,6 @@ export class KenoStudioRenderer {
 
     ctx.drawImage(this.tubeCanvas, 0, 0);
 
-    // Subtle glass specular glaze over active tube channel without obscuring real bronze edges
     if (widePositions.length > 0 || flyingPos != null) {
       ctx.save();
       ctx.lineCap = 'round';
@@ -797,14 +925,13 @@ export class KenoStudioRenderer {
       ctx.restore();
     }
 
-    // Gentle top vignette only on top 8% so lamps and wreath stay vivid like video
     const topMask = ctx.createLinearGradient(0, 0, 0, h * 0.08);
-    topMask.addColorStop(0, 'rgba(10, 12, 18, 0.38)');
+    topMask.addColorStop(0, 'rgba(10, 12, 18, 0.36)');
     topMask.addColorStop(1, 'rgba(10, 12, 18, 0)');
     ctx.fillStyle = topMask;
     ctx.fillRect(0, 0, w, h * 0.08);
 
-    // 3. Zoomed PiP S-tube Inset (exact crop & framing from v_03_pip_open.jpg & crop_52_tube.jpg!)
+    // 4. Zoomed PiP S-tube Inset (exact gold-framed framing + auto-fit RTL/LTR TOTAL text!)
     const showPip = this.resolvedQuality !== 'off' && (this.isDrawing || this.zoomMode);
     if (showPip) {
       const cropL = 0.376, cropT = 0.312, cropR = 0.592, cropB = 0.642;
@@ -851,7 +978,11 @@ export class KenoStudioRenderer {
         const lx = mp.x - pipL;
         const ly = mp.y - pipT;
         if (lx > -zoomBallR && lx < pipW + zoomBallR && ly > -zoomBallR && ly < pipH + zoomBallR) {
-          this.drawLotteryBall(pCtx, lx, ly, zoomBallR, num, index * 0.72, false, 0.99, true, index >= 17 ? 'rgba(255, 214, 10, 0.36)' : null);
+          this.drawLotteryBall(pCtx, lx, ly, zoomBallR, num, index * 0.72, {
+            depthAlpha: 0.99,
+            drawShadow: true,
+            glowColor: index >= 17 ? 'rgba(255, 214, 10, 0.36)' : null
+          });
         }
       });
 
@@ -860,7 +991,11 @@ export class KenoStudioRenderer {
         const lx = mf.x - pipL;
         const ly = mf.y - pipT;
         if (lx > -zoomBallR && lx < pipW + zoomBallR && ly > -zoomBallR && ly < pipH + zoomBallR) {
-          this.drawLotteryBall(pCtx, lx, ly, zoomBallR, latestBall, travelProgress * 20, false, 0.99, true, isLastThree ? 'rgba(255, 214, 10, 0.54)' : null);
+          this.drawLotteryBall(pCtx, lx, ly, zoomBallR, latestBall, travelProgress * 20, {
+            depthAlpha: 0.99,
+            drawShadow: true,
+            glowColor: isLastThree ? 'rgba(255, 214, 10, 0.54)' : null
+          });
         }
       }
 
@@ -882,7 +1017,6 @@ export class KenoStudioRenderer {
 
       ctx.drawImage(this.pipTubeCanvas, pipL, pipT);
 
-      // Subtle glossy tube sheen inside zoomed PiP window (zero fake gold stripes!)
       if (widePositions.length > 0 || flyingPos != null) {
         ctx.save();
         ctx.lineCap = 'round';
@@ -899,48 +1033,76 @@ export class KenoStudioRenderer {
         ctx.restore();
       }
 
-      // Spotlight pure ruby-red reveal badge & clean two-tone TOTAL: sum (exact match to crop_55_spot.jpg!)
+      // Spotlight pure ruby-red reveal badge & auto-fitted TOTAL/سەرجەم strictly inside the open dark gap between S-tube arms!
       const revealedList = this.queueBalls.slice(0, this.revealedCount);
       const spotlightNum = revealedList[revealedList.length - 1];
       if (spotlightNum != null) {
-        const sx = pipL + pipW * 0.21;
-        const sy = pipT + pipH * 0.515;
+        const sx = pipL + pipW * 0.18;
+        const sy = pipT + pipH * 0.595;
         const pulse = isLastThree ? (1 + 0.05 * Math.sin(this.timeSec * 5.2)) : 1;
-        const sr = pipH * 0.165 * pulse;
+        const sr = pipH * 0.145 * pulse;
         ctx.fillStyle = 'rgba(0, 0, 0, 0.52)';
         ctx.beginPath();
         ctx.arc(sx, sy + sr * 0.11, sr * 1.08, 0, Math.PI * 2);
         ctx.fill();
-        this.drawLotteryBall(ctx, sx, sy, sr, spotlightNum, 0, true, 1.0, false, isLastThree ? 'rgba(255, 214, 10, 0.55)' : null);
+        this.drawLotteryBall(ctx, sx, sy, sr, spotlightNum, 0, {
+          isSpotlight: true,
+          depthAlpha: 1.0,
+          glowColor: isLastThree ? 'rgba(255, 214, 10, 0.55)' : null
+        });
       }
 
       if (revealedList.length > 0) {
         const sum = revealedList.reduce((a, b) => a + b, 0);
-        const labelText = `${this.totalLabel || 'TOTAL'}: `;
-        const sumText = String(sum);
-        const fontSize = Math.round(pipH * 0.088);
-        const tx = pipL + pipW * 0.39;
-        const ty = pipT + pipH * 0.525;
+        const rawLabel = (this.totalLabel || 'TOTAL').trim();
+        const isRtlLabel = /[\u0600-\u06FF]/.test(rawLabel);
+        const maxSlotW = pipW * 0.35;
+        let fontSize = Math.round(pipH * 0.072);
+        const labelPart = isRtlLabel ? `: ${rawLabel}` : `${rawLabel}: `;
+        const sumPart = String(sum);
 
-        ctx.textAlign = 'left';
+        ctx.save();
+        ctx.direction = 'ltr';
         ctx.textBaseline = 'middle';
-        ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.90)';
         ctx.shadowBlur = Math.max(4, Math.round(pipH * 0.018));
 
-        ctx.font = `600 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
-        ctx.fillStyle = 'rgba(225, 227, 232, 0.88)';
-        ctx.fillText(labelText, tx, ty);
-        const labelW = ctx.measureText(labelText).width;
+        let labelW = 0;
+        let sumW = 0;
+        while (fontSize > 9) {
+          ctx.font = `600 ${fontSize}px "Plus Jakarta Sans", "Noto Sans Arabic", sans-serif`;
+          labelW = ctx.measureText(labelPart).width;
+          ctx.font = `800 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
+          sumW = ctx.measureText(sumPart).width;
+          if (labelW + sumW <= maxSlotW) break;
+          fontSize -= 1;
+        }
 
-        ctx.font = `800 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
-        ctx.fillStyle = '#ffffff';
-        ctx.fillText(sumText, tx + labelW, ty);
-        ctx.shadowBlur = 0;
+        const tx = pipL + pipW * 0.33;
+        const ty = pipT + pipH * 0.625;
+        ctx.textAlign = 'left';
+
+        if (isRtlLabel) {
+          ctx.font = `800 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText(sumPart, tx, ty);
+          ctx.font = `600 ${fontSize}px "Noto Sans Arabic", "Plus Jakarta Sans", sans-serif`;
+          ctx.fillStyle = 'rgba(225, 227, 232, 0.90)';
+          ctx.fillText(`: ${rawLabel}`, tx + sumW + 3, ty);
+        } else {
+          ctx.font = `600 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
+          ctx.fillStyle = 'rgba(225, 227, 232, 0.90)';
+          ctx.fillText(labelPart, tx, ty);
+          ctx.font = `800 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText(sumPart, tx + labelW, ty);
+        }
+        ctx.restore();
       }
 
       ctx.restore();
 
-      // Thin crisp brushed-gold PiP frame border (matches video 1!)
+      // Thin crisp brushed-gold PiP frame border
       const borderGrad = ctx.createLinearGradient(pipL, pipT, pipL + pipW, pipT + pipH);
       borderGrad.addColorStop(0, '#f0d38d');
       borderGrad.addColorStop(0.5, '#c4963a');

@@ -16,10 +16,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700;800&family=Noto+Sans+Arabic:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
-  <link rel="preload" as="image" href="./assets/novakeno-logo.jpg" />
+  <link rel="preload" as="image" href="./assets/app_icon_192.png?v=7" />
   <link rel="preload" as="image" href="./assets/studio_bg.jpg" />
   <link rel="preload" as="audio" href="./assets/keno_music.mp3?v=5" />
-  <link rel="stylesheet" href="./styles.css?v=5" />
+  <link rel="stylesheet" href="./styles.css?v=7" />
 </head>
 <body class="auth-active">
   <div id="app-root">
@@ -100,7 +100,7 @@
           <!-- 1. App logo + "NovaKeno" with soft cyan halo -->
           <div class="ios-brand-row">
             <div class="ios-logo-halo-wrap">
-              <img src="./assets/novakeno-logo.jpg" alt="NovaKeno" class="ios-app-logo-img" />
+              <img src="./assets/app_icon_192.png?v=7" onerror="this.onerror=null;this.src='./assets/app_icon_180.png';" alt="NovaKeno" class="ios-app-logo-img" />
             </div>
             <span class="ios-brand-name">NovaKeno</span>
           </div>
@@ -147,7 +147,7 @@
     <section id="shell-view" class="app-shell hidden">
       <header class="top-nav-bar">
         <div class="nav-brand">
-          <img src="./assets/novakeno-logo.jpg" alt="" class="nav-logo-img" />
+          <img src="./assets/app_icon_192.png?v=7" onerror="this.onerror=null;this.src='./assets/app_icon_180.png';" alt="NovaKeno" class="nav-logo-img" />
           <span class="nav-brand-name">NovaKeno</span>
         </div>
         <button class="nav-bell-btn" id="btn-open-notifications" type="button" aria-label="Notifications">
@@ -187,8 +187,7 @@
 
         <!-- 4K HTML5 CANVAS STUDIO -->
         <div id="studio-stage-wrapper" class="studio-stage-wrapper">
-          <div class="studio-top-meta">
-            <span class="studio-live-badge"><span class="pulse-dot"></span> NOVAKENO HD</span>
+          <div class="studio-top-meta" dir="ltr">
             <div class="studio-right-meta">
               <span id="studio-round-pill" class="studio-round-pill">KENO KN839859</span>
             </div>
@@ -1346,6 +1345,6 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js?v=6"></script>
+  <script type="module" src="./app.js?v=7"></script>
 </body>
 </html>
