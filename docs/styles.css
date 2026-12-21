@@ -1000,7 +1000,7 @@ body.light-mode .install-toast-close {
   background: #0c0f15;
 }
 
-/* Single clean control dock (Mute, Zoom Tube, Quality, Fullscreen) anchored cleanly on bottom-right corner */
+/* Single sleek compact control dock (Mute, Zoom Tube, Quality, Fullscreen) */
 .studio-controls-dock {
   position: absolute;
   right: 0;
@@ -1008,24 +1008,24 @@ body.light-mode .install-toast-close {
   z-index: 6;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px 6px;
-  border-top-left-radius: 14px;
-  background: rgba(10, 13, 19, 0.96);
-  border-top: 1px solid rgba(212, 168, 71, 0.45);
-  border-left: 1px solid rgba(212, 168, 71, 0.45);
-  box-shadow: 0 -4px 18px rgba(0, 0, 0, 0.5);
+  gap: 2px;
+  padding: 2px 4px;
+  border-top-left-radius: 10px;
+  background: rgba(10, 13, 19, 0.90);
+  border-top: 1px solid rgba(212, 168, 71, 0.38);
+  border-left: 1px solid rgba(212, 168, 71, 0.38);
+  box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.45);
   backdrop-filter: blur(8px);
 }
 
 .studio-dock-btn {
   position: relative;
-  width: 38px;
-  height: 34px;
+  width: 28px;
+  height: 26px;
   border: 1px solid transparent;
-  border-radius: 10px;
+  border-radius: 7px;
   background: transparent;
-  color: rgba(255, 255, 255, 0.9);
+  color: rgba(255, 255, 255, 0.92);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1036,17 +1036,17 @@ body.light-mode .install-toast-close {
 }
 
 .studio-dock-btn:hover {
-  background: rgba(255, 255, 255, 0.10);
+  background: rgba(255, 255, 255, 0.12);
 }
 
 .studio-dock-btn:active {
-  transform: scale(0.92);
+  transform: scale(0.90);
 }
 
 .studio-dock-btn.active {
   color: var(--gold);
   background: rgba(212, 168, 71, 0.16);
-  border-color: rgba(212, 168, 71, 0.55);
+  border-color: rgba(212, 168, 71, 0.50);
 }
 
 .studio-dock-btn.muted {
@@ -1061,16 +1061,16 @@ body.light-mode .install-toast-close {
 
 .studio-quality-badge {
   position: absolute;
-  top: 2px;
-  right: 2px;
-  font-size: 6px;
+  top: 1px;
+  right: 0px;
+  font-size: 5.5px;
   font-weight: 800;
   line-height: 1;
-  padding: 1.5px 2.5px;
-  border-radius: 3px;
+  padding: 1px 2px;
+  border-radius: 2.5px;
   background: rgba(212, 168, 71, 0.95);
   color: #111;
-  letter-spacing: 0.15px;
+  letter-spacing: 0.1px;
   pointer-events: none;
   z-index: 2;
 }
@@ -1174,20 +1174,19 @@ body.light-mode .install-toast-close {
   position: absolute;
   right: 0;
   bottom: 0;
-  border-top-left-radius: 14px;
-  border-radius: 14px 0 0 0;
-  border-top: 1px solid rgba(212, 168, 71, 0.55);
-  border-left: 1px solid rgba(212, 168, 71, 0.55);
+  border-radius: 10px 0 0 0;
+  border-top: 1px solid rgba(212, 168, 71, 0.45);
+  border-left: 1px solid rgba(212, 168, 71, 0.45);
   border-right: none;
   border-bottom: none;
-  padding: 5px 7px;
-  gap: 5px;
+  padding: 3px 5px;
+  gap: 3px;
 }
 
 .studio-stage-wrapper.studio-fullscreen-active .studio-dock-btn,
 .studio-stage-wrapper:fullscreen .studio-dock-btn {
-  width: 40px;
-  height: 36px;
+  width: 30px;
+  height: 28px;
 }
 
 .studio-stage-wrapper.studio-fullscreen-active .studio-overlay-hud,
@@ -4071,6 +4070,163 @@ body.light-mode .profile-edit-btn {
 #edit-name-modal.modal-backdrop {
   z-index: 160;
 }
+
+/* Modern Dashboard Action Buttons (Past Sets & Transactions) */
+.dash-modern-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.dash-modern-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  background: linear-gradient(135deg, rgba(22, 27, 38, 0.92), rgba(14, 18, 26, 0.96));
+  color: #f5f7fa;
+  cursor: pointer;
+  text-align: start;
+  transition: transform 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.dash-modern-btn:active {
+  transform: scale(0.985);
+}
+
+.dash-modern-btn.tone-gold {
+  border-color: rgba(212, 168, 71, 0.34);
+  background: linear-gradient(135deg, rgba(42, 34, 18, 0.78), rgba(15, 19, 28, 0.96));
+}
+
+.dash-modern-btn.tone-emerald {
+  border-color: rgba(48, 209, 88, 0.34);
+  background: linear-gradient(135deg, rgba(16, 40, 28, 0.78), rgba(15, 19, 28, 0.96));
+}
+
+.dash-modern-btn-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.dash-modern-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.dash-modern-btn.tone-gold .dash-modern-icon {
+  background: rgba(212, 168, 71, 0.16);
+  color: #f0c95e;
+  border: 1px solid rgba(212, 168, 71, 0.30);
+}
+
+.dash-modern-btn.tone-emerald .dash-modern-icon {
+  background: rgba(48, 209, 88, 0.16);
+  color: #30d158;
+  border: 1px solid rgba(48, 209, 88, 0.30);
+}
+
+.dash-modern-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dash-modern-copy strong {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: #fff;
+}
+
+.dash-modern-copy small {
+  font-size: 11.5px;
+  color: rgba(226, 232, 240, 0.68);
+}
+
+.dash-modern-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.dash-modern-arrow {
+  font-size: 20px;
+  line-height: 1;
+  color: rgba(255, 255, 255, 0.50);
+  font-weight: 600;
+}
+
+body.light-mode .dash-modern-btn {
+  background: #ffffff;
+  color: #111827;
+  border-color: rgba(15, 23, 42, 0.10);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
+}
+
+body.light-mode .dash-modern-copy strong {
+  color: #0f172a;
+}
+
+body.light-mode .dash-modern-copy small {
+  color: rgba(15, 23, 42, 0.62);
+}
+
+body.light-mode .dash-modern-arrow {
+  color: rgba(15, 23, 42, 0.45);
+}
+
+.wide-sheet {
+  width: min(94vw, 560px);
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.sheet-scroll-list {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  max-height: 60vh;
+  padding-right: 2px;
+}
+
+.admin-bento-wide {
+  grid-column: span 2;
+}
+
+.normal-admin-wallet-card {
+  margin-bottom: 12px;
+  border: 1px solid rgba(212, 168, 71, 0.42);
+  background: linear-gradient(135deg, rgba(44, 34, 16, 0.85), rgba(14, 18, 26, 0.95));
+}
+
+.normal-admin-wallet-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+#past-sets-modal.modal-backdrop,
+#transactions-modal.modal-backdrop,
+#admin-normal-bal-modal.modal-backdrop {
+  z-index: 155;
+}
+
 
 
 

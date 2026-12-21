@@ -1,5 +1,6 @@
 package com.example.data
 
+import com.example.model.AdminMember
 import com.example.model.AppNotification
 import com.example.model.BalanceLog
 import com.example.model.BetType
@@ -9,6 +10,7 @@ import com.example.model.KenoRound
 import com.example.model.KenoTicket
 import com.example.model.PaymentMethod
 import com.example.model.PromoCode
+import com.example.model.RedeemedPromo
 import com.example.model.StagedTicketDraft
 import com.example.model.SupportChat
 import com.example.model.SupportMessage
@@ -119,31 +121,46 @@ class NovaKenoRepository(
         )
     }
 
-    fun observeIsAdmin(uid: String, email: String?): Flow<Boolean> = flow {
+    fun observeAdminMember(uid: String, email: String?): Flow<AdminMember?> = flow {
         require(uid.isNotBlank()) { "User ID must not be blank." }
-        val isBootstrapAdmin = email?.equals(BOOTSTRAP_ADMIN_EMAIL, ignoreCase = true) == true &&
+        val isBootstrapPro = email?.equals(BOOTSTRAP_ADMIN_EMAIL, ignoreCase = true) == true &&
             auth.currentUser?.isEmailVerified == true
-        if (isBootstrapAdmin) {
-            emit(true)
+        if (isBootstrapPro) {
+            emit(
+                AdminMember(
+                    id = uid,
+                    email = email.orEmpty(),
+                    displayName = auth.currentUser?.displayName ?: "Admin Pro",
+                    adminTier = "pro",
+                    adminBalance = 0L,
+                    disabled = false
+                )
+            )
             return@flow
         }
         val path = "admins/$uid"
         emitAll(
             db.collection("admins").document(uid)
                 .snapshots()
-                .map { snap -> snap.exists() }
+                .map { snap ->
+                    if (snap.exists()) {
+                        snap.toObject(AdminMember::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                            ?.copy(id = snap.id)
+                    } else null
+                }
                 .catch { error ->
                     val fsErr = extractFirestoreError(error)
                     if (fsErr == null && error is CancellationException) throw error
-                    if (fsErr?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
-                        emit(false)
-                    } else {
+                    if (fsErr?.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) {
                         logStreamErrorIfActive(error, OperationType.GET, path, uid)
-                        emit(false)
                     }
+                    emit(null)
                 }
         )
     }
+
+    fun observeIsAdmin(uid: String, email: String?): Flow<Boolean> =
+        observeAdminMember(uid, email).map { member -> member != null && !member.disabled }
 
     fun observeUserTickets(uid: String): Flow<List<KenoTicket>> = flow {
         require(uid.isNotBlank()) { "User ID must not be blank." }
@@ -691,7 +708,8 @@ class NovaKenoRepository(
     suspend fun adminAdjustUserBalanceDelta(
         targetUid: String,
         delta: Long,
-        note: String
+        note: String,
+        enforceNormalAdminLimit: Boolean = false
     ): Result<Long> {
         val path = "users/$targetUid"
         return try {
@@ -710,6 +728,31 @@ class NovaKenoRepository(
                 val actualDelta = after - before
                 check(actualDelta != 0L) { "Balance is already at the limit." }
                 val userName = (snap.getString("displayName") ?: "Player").take(60)
+
+                if (enforceNormalAdminLimit) {
+                    val createdBy = snap.getString("createdByUid") ?: ""
+                    check(createdBy == adminUid) { "You can only manage users you created." }
+                    val adminRef = db.collection("admins").document(adminUid)
+                    val adminSnap = tx.get(adminRef)
+                    check(adminSnap.exists()) { "Admin account not found." }
+                    check(adminSnap.getBoolean("disabled") != true) { "Your admin account is disabled." }
+                    val curLimit = (adminSnap.getLong("adminBalance") ?: 0L).coerceAtLeast(0L)
+                    if (actualDelta > 0L) {
+                        check(curLimit >= actualDelta) {
+                            "Insufficient admin credit limit (Remaining: ${formatIqd(curLimit)})."
+                        }
+                    }
+                    val nextLimit = (curLimit - actualDelta).coerceAtLeast(0L)
+                    tx.update(
+                        adminRef,
+                        mapOf(
+                            "adminBalance" to nextLimit,
+                            "lastTxUserId" to targetUid,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+
                 tx.update(
                     userRef,
                     mapOf(
@@ -727,6 +770,7 @@ class NovaKenoRepository(
                         "balanceBefore" to before,
                         "balanceAfter" to after,
                         "note" to cleanNote,
+                        "logType" to "ADMIN_ADJUST",
                         "adminUid" to adminUid,
                         "adminEmail" to adminEmail,
                         "createdAt" to FieldValue.serverTimestamp()
@@ -1744,6 +1788,208 @@ class NovaKenoRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeAllAdmins(): Flow<List<AdminMember>> = flow {
+        val uid = requireUserId()
+        val path = "admins"
+        emitAll(
+            db.collection(path)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(AdminMember::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .catch { error ->
+                    val fsErr = extractFirestoreError(error)
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (fsErr?.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                        logStreamErrorIfActive(error, OperationType.LIST, path, uid)
+                    }
+                    emit(emptyList())
+                }
+        )
+    }
+
+    fun observeUsersCreatedBy(adminUid: String): Flow<List<UserProfile>> = flow {
+        val uid = requireUserId()
+        val path = "users"
+        emitAll(
+            db.collection(path)
+                .whereEqualTo("createdByUid", adminUid)
+                .limit(100)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.updatedAt?.seconds ?: 0L }
+                }
+                .catch { error ->
+                    logStreamErrorIfActive(error, OperationType.LIST, path, uid)
+                    emit(emptyList())
+                }
+        )
+    }
+
+    fun observeUserBalanceLogs(targetUid: String): Flow<List<BalanceLog>> = flow {
+        require(targetUid.isNotBlank()) { "User ID must not be blank." }
+        val path = "balance_logs"
+        emitAll(
+            db.collection(path)
+                .whereEqualTo("userId", targetUid)
+                .limit(60)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(BalanceLog::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .catch { error ->
+                    val fsErr = extractFirestoreError(error)
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (fsErr?.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                        logStreamErrorIfActive(error, OperationType.LIST, path, targetUid)
+                    }
+                    emit(emptyList())
+                }
+        )
+    }
+
+    fun observeAdminOwnBalanceLogs(adminUid: String): Flow<List<BalanceLog>> = flow {
+        require(adminUid.isNotBlank()) { "Admin ID must not be blank." }
+        val path = "balance_logs"
+        emitAll(
+            db.collection(path)
+                .whereEqualTo("adminUid", adminUid)
+                .limit(60)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(BalanceLog::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .catch { error ->
+                    val fsErr = extractFirestoreError(error)
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (fsErr?.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                        logStreamErrorIfActive(error, OperationType.LIST, path, adminUid)
+                    }
+                    emit(emptyList())
+                }
+        )
+    }
+
+    fun observeUserRedeemedPromos(uid: String): Flow<List<RedeemedPromo>> = flow {
+        require(uid.isNotBlank()) { "User ID must not be blank." }
+        val path = "users/$uid/redeemed_promos"
+        emitAll(
+            db.collection("users").document(uid).collection("redeemed_promos")
+                .limit(50)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(RedeemedPromo::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .catch { error ->
+                    val fsErr = extractFirestoreError(error)
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (fsErr?.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                        logStreamErrorIfActive(error, OperationType.LIST, path, uid)
+                    }
+                    emit(emptyList())
+                }
+        )
+    }
+
+    suspend fun adjustNormalAdminLimit(
+        targetAdminUid: String,
+        mode: String,
+        amount: Long,
+        note: String
+    ): Result<Long> {
+        val path = "admins/$targetAdminUid"
+        return try {
+            val proUid = requireUserId()
+            val proEmail = auth.currentUser?.email.orEmpty().take(120)
+            require(amount >= 0L) { "Amount cannot be negative." }
+            val cleanNote = note.trim().ifBlank { "Admin credit limit update ($mode)" }.take(240)
+            val nextLimit = db.runTransaction { tx ->
+                val adminRef = db.collection("admins").document(targetAdminUid)
+                val snap = tx.get(adminRef)
+                check(snap.exists()) { "Normal admin not found." }
+                val before = (snap.getLong("adminBalance") ?: 0L).coerceAtLeast(0L)
+                val computed = when (mode.uppercase()) {
+                    "ADD" -> (before + amount).coerceIn(0L, 1_000_000_000L)
+                    "REDUCE" -> (before - amount).coerceIn(0L, 1_000_000_000L)
+                    "SET" -> amount.coerceIn(0L, 1_000_000_000L)
+                    else -> before
+                }
+                val displayName = (snap.getString("displayName") ?: snap.getString("username") ?: "Normal Admin").take(60)
+                tx.update(
+                    adminRef,
+                    mapOf(
+                        "adminBalance" to computed,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                val delta = computed - before
+                if (delta != 0L) {
+                    val logRef = db.collection("balance_logs").document()
+                    tx.set(
+                        logRef,
+                        mapOf(
+                            "userId" to targetAdminUid,
+                            "userName" to displayName,
+                            "delta" to delta,
+                            "balanceBefore" to before,
+                            "balanceAfter" to computed,
+                            "note" to cleanNote,
+                            "logType" to "ADMIN_LIMIT",
+                            "adminUid" to proUid,
+                            "adminEmail" to proEmail,
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                computed
+            }.await()
+            Result.success(nextLimit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun toggleNormalAdminDisabled(targetAdminUid: String, disabled: Boolean): Result<Unit> {
+        val path = "admins/$targetAdminUid"
+        return try {
+            requireUserId()
+            db.collection("admins").document(targetAdminUid).update(
+                mapOf(
+                    "disabled" to disabled,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun removeNormalAdmin(targetAdminUid: String): Result<Unit> {
+        val path = "admins/$targetAdminUid"
+        return try {
+            requireUserId()
+            db.collection("admins").document(targetAdminUid).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
         }
     }

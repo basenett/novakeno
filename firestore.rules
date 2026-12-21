@@ -23,12 +23,28 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    function isAdmin() {
+    function isProAdmin() {
       return isSignedIn() && (
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
         (request.auth.token.email == 'rayanitawfiq@gmail.com' &&
-         request.auth.token.email_verified == true)
+         request.auth.token.email_verified == true) ||
+        (exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+         (!('adminTier' in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data) ||
+          get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.adminTier == 'pro') &&
+         (!('disabled' in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data) ||
+          get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.disabled == false))
       );
+    }
+
+    function isNormalAdmin() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.adminTier == 'normal' &&
+        (!('disabled' in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data) ||
+         get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.disabled == false);
+    }
+
+    function isAdmin() {
+      return isProAdmin();
     }
 
     function isActiveUser(userId) {
@@ -62,6 +78,9 @@ service cloud.firestore {
              (!('username' in data) || data.username == null || (data.username is string && data.username.size() <= 40)) &&
              (!('avatarUrl' in data) || data.avatarUrl == null || (data.avatarUrl is string && data.avatarUrl.size() <= 500)) &&
              (!('createdByAdmin' in data) || data.createdByAdmin is bool) &&
+             (!('createdByUid' in data) || data.createdByUid == null || (data.createdByUid is string && data.createdByUid.size() <= 128)) &&
+             (!('adminTier' in data) || data.adminTier == null || data.adminTier in ['pro', 'normal']) &&
+             (!('adminBalance' in data) || data.adminBalance == null || (data.adminBalance is int && data.adminBalance >= 0 && data.adminBalance <= 1000000000)) &&
              (!('forcePasswordReset' in data) || data.forcePasswordReset is bool) &&
              (!('lastRedeemedCode' in data) || data.lastRedeemedCode == null || (data.lastRedeemedCode is string && data.lastRedeemedCode.size() <= 24)) &&
              data.role in ['player', 'admin'] &&
@@ -80,6 +99,13 @@ service cloud.firestore {
       return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
              data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
              data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128 &&
+             (!('adminTier' in data) || data.adminTier in ['pro', 'normal']) &&
+             (!('adminBalance' in data) || (data.adminBalance is int && data.adminBalance >= 0 && data.adminBalance <= 1000000000)) &&
+             (!('displayName' in data) || data.displayName == null || (data.displayName is string && data.displayName.size() <= 60)) &&
+             (!('username' in data) || data.username == null || (data.username is string && data.username.size() <= 40)) &&
+             (!('disabled' in data) || data.disabled is bool) &&
+             (!('lastTxUserId' in data) || data.lastTxUserId == null || (data.lastTxUserId is string && data.lastTxUserId.size() <= 128)) &&
+             (!('updatedAt' in data) || isValidTimestamp(data.updatedAt)) &&
              isValidTimestamp(data.createdAt);
     }
 
@@ -190,6 +216,7 @@ service cloud.firestore {
              data.note is string && data.note.size() <= 240 &&
              data.adminUid is string && data.adminUid.size() >= 1 && data.adminUid.size() <= 128 &&
              data.adminEmail is string && data.adminEmail.size() <= 120 &&
+             (!('logType' in data) || data.logType == null || data.logType in ['ADMIN_ADJUST', 'BONUS', 'ADMIN_LIMIT', 'USER_CREATE']) &&
              isValidTimestamp(data.createdAt);
     }
 
@@ -243,14 +270,14 @@ service cloud.firestore {
 
     // 1. User Profiles & IQD Virtual Wallet
     match /users/{userId} {
-      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isAdmin();
+      allow get: if isValidId(userId) && (isOwner(userId) || isProAdmin() || (isNormalAdmin() && resource.data.createdByUid == request.auth.uid));
+      allow list: if isProAdmin() || (isNormalAdmin() && resource.data.createdByUid == request.auth.uid);
 
       allow create: if isValidId(userId) &&
                        isValidUserProfile(incoming()) &&
                        incoming().userId == userId &&
                        incoming().keys().hasAll(['userId', 'displayName', 'email', 'role', 'status', 'balance', 'totalWagered', 'totalWon', 'gamesPlayed', 'gamesWon', 'bestMultiplier', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'username', 'email', 'avatarUrl', 'role', 'status', 'balance', 'totalWagered', 'totalWon', 'gamesPlayed', 'gamesWon', 'bestMultiplier', 'createdByAdmin', 'forcePasswordReset', 'lastRedeemedCode', 'createdAt', 'updatedAt']) && (
+                       incoming().keys().hasOnly(['userId', 'displayName', 'username', 'email', 'avatarUrl', 'role', 'status', 'balance', 'totalWagered', 'totalWon', 'gamesPlayed', 'gamesWon', 'bestMultiplier', 'createdByAdmin', 'createdByUid', 'adminTier', 'adminBalance', 'forcePasswordReset', 'lastRedeemedCode', 'createdAt', 'updatedAt']) && (
                          (isOwner(userId) &&
                           incoming().role == 'player' &&
                           incoming().status == 'active' &&
@@ -260,7 +287,21 @@ service cloud.firestore {
                           incoming().gamesPlayed == 0 &&
                           incoming().gamesWon == 0 &&
                           incoming().bestMultiplier == 0) ||
-                         isAdmin()
+                         isProAdmin() ||
+                         (isNormalAdmin() &&
+                          incoming().role == 'player' &&
+                          incoming().status == 'active' &&
+                          incoming().createdByAdmin == true &&
+                          incoming().createdByUid == request.auth.uid &&
+                          incoming().totalWagered == 0 &&
+                          incoming().totalWon == 0 &&
+                          incoming().gamesPlayed == 0 &&
+                          incoming().gamesWon == 0 &&
+                          incoming().bestMultiplier == 0 &&
+                          incoming().balance >= 0 &&
+                          incoming().balance <= get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.adminBalance &&
+                          (incoming().balance == 0 ||
+                           getAfter(/databases/$(database)/documents/admins/$(request.auth.uid)).data.adminBalance == get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.adminBalance - incoming().balance))
                        );
 
       allow update: if isValidId(userId) &&
@@ -268,8 +309,16 @@ service cloud.firestore {
                        isValidUserProfile(incoming()) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt && (
-                         (isAdmin() &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'avatarUrl', 'role', 'status', 'balance', 'totalWagered', 'totalWon', 'gamesPlayed', 'gamesWon', 'bestMultiplier', 'forcePasswordReset', 'updatedAt'])) ||
+                         (isProAdmin() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'avatarUrl', 'role', 'status', 'balance', 'totalWagered', 'totalWon', 'gamesPlayed', 'gamesWon', 'bestMultiplier', 'createdByUid', 'adminTier', 'adminBalance', 'forcePasswordReset', 'updatedAt'])) ||
+                         (isNormalAdmin() &&
+                          existing().createdByUid == request.auth.uid &&
+                          existing().role == 'player' &&
+                          incoming().role == 'player' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'status', 'updatedAt']) &&
+                          (incoming().balance <= existing().balance ||
+                           ((incoming().balance - existing().balance) <= get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.adminBalance &&
+                            getAfter(/databases/$(database)/documents/admins/$(request.auth.uid)).data.adminBalance <= get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.adminBalance - (incoming().balance - existing().balance)))) ||
                          (isOwner(userId) &&
                           existing().status == 'active' &&
                           !exists(/databases/$(database)/documents/deleted_users/$(userId)) &&
@@ -299,7 +348,7 @@ service cloud.firestore {
                           ))
                        );
 
-      allow delete: if isValidId(userId) && isAdmin();
+      allow delete: if isValidId(userId) && isProAdmin();
 
       // 1a. User-owned Keno Tickets (min 1,000 IQD stake, server-side round lock + settlement check)
       match /tickets/{ticketId} {
@@ -370,15 +419,37 @@ service cloud.firestore {
 
     // 2. Authoritative Admins Collection
     match /admins/{adminUid} {
-      allow get: if isValidId(adminUid) && isSignedIn() && (request.auth.uid == adminUid || isAdmin());
-      allow list: if isAdmin();
-      allow create, update: if isValidId(adminUid) &&
-                               isAdmin() &&
-                               incoming().keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt']) &&
-                               incoming().keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt']) &&
-                               incoming().uid == adminUid &&
-                               isValidAdminMember(incoming());
-      allow delete: if isValidId(adminUid) && isAdmin();
+      allow get: if isValidId(adminUid) && isSignedIn() && (request.auth.uid == adminUid || isProAdmin());
+      allow list: if isProAdmin();
+      allow create: if isValidId(adminUid) &&
+                       isProAdmin() &&
+                       incoming().keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt']) &&
+                       incoming().keys().hasOnly(['uid', 'email', 'grantedBy', 'adminTier', 'adminBalance', 'displayName', 'username', 'disabled', 'lastTxUserId', 'createdAt', 'updatedAt']) &&
+                       incoming().uid == adminUid &&
+                       isValidAdminMember(incoming());
+      allow update: if isValidId(adminUid) &&
+                       incoming().uid == existing().uid &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidAdminMember(incoming()) && (
+                         (isProAdmin() &&
+                          incoming().keys().hasOnly(['uid', 'email', 'grantedBy', 'adminTier', 'adminBalance', 'displayName', 'username', 'disabled', 'lastTxUserId', 'createdAt', 'updatedAt'])) ||
+                         (isNormalAdmin() &&
+                          request.auth.uid == adminUid &&
+                          incoming().adminTier == existing().adminTier &&
+                          incoming().grantedBy == existing().grantedBy &&
+                          incoming().disabled == existing().disabled &&
+                          incoming().adminBalance >= 0 &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['adminBalance', 'lastTxUserId', 'updatedAt']) &&
+                          (incoming().adminBalance < existing().adminBalance ||
+                           ('lastTxUserId' in incoming() &&
+                            incoming().lastTxUserId is string &&
+                            isValidId(incoming().lastTxUserId) &&
+                            get(/databases/$(database)/documents/users/$(incoming().lastTxUserId)).data.createdByUid == request.auth.uid &&
+                            (incoming().adminBalance - existing().adminBalance) ==
+                              (get(/databases/$(database)/documents/users/$(incoming().lastTxUserId)).data.balance -
+                               getAfter(/databases/$(database)/documents/users/$(incoming().lastTxUserId)).data.balance))))
+                       );
+      allow delete: if isValidId(adminUid) && isProAdmin();
     }
 
     // 2b. Deleted Users Registry (blocks stale auth tokens after admin deletion)
@@ -499,11 +570,13 @@ service cloud.firestore {
 
     // 8. Admin Balance Adjustment Audit Logs
     match /balance_logs/{logId} {
-      allow get, list: if isAdmin();
+      allow get, list: if isProAdmin() ||
+                          (isSignedIn() && resource.data.userId == request.auth.uid) ||
+                          (isNormalAdmin() && resource.data.adminUid == request.auth.uid);
       allow create: if isValidId(logId) &&
-                       isAdmin() &&
+                       (isProAdmin() || isNormalAdmin()) &&
                        incoming().keys().hasAll(['userId', 'userName', 'delta', 'balanceBefore', 'balanceAfter', 'note', 'adminUid', 'adminEmail', 'createdAt']) &&
-                       incoming().keys().hasOnly(['userId', 'userName', 'delta', 'balanceBefore', 'balanceAfter', 'note', 'adminUid', 'adminEmail', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'userName', 'delta', 'balanceBefore', 'balanceAfter', 'note', 'adminUid', 'adminEmail', 'logType', 'createdAt']) &&
                        incoming().adminUid == request.auth.uid &&
                        isValidBalanceLog(incoming());
       allow update, delete: if false;

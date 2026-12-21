@@ -362,6 +362,35 @@ data class SupportChatStrings(
     val supportEmptyMessages: String
 )
 
+data class ProFeaturesStrings(
+    val dashPastSetsTitle: String,
+    val dashPastSetsSub: String,
+    val dashTransactionsTitle: String,
+    val dashTransactionsSub: String,
+    val pastSetsFilterPending: String,
+    val pastSetsEmpty: String,
+    val txFilterAll: String,
+    val txFilterDeposit: String,
+    val txFilterWithdraw: String,
+    val txFilterBonus: String,
+    val txFilterAdmin: String,
+    val txEmpty: String,
+    val normalAdminBadge: String,
+    val adminTileNormalAdmins: String,
+    val adminSubNormalAdmins: String,
+    val normalAdminLimitLabel: String,
+    val normalAdminUsersLabel: String,
+    val normalAdminLimitHint: String,
+    val searchNormalAdminsHint: String,
+    val noNormalAdminsYet: String,
+    val addLimitBtn: String,
+    val reduceLimitBtn: String,
+    val setLimitBtn: String,
+    val enableBtn: String,
+    val disableBtn: String,
+    val removeBtn: String
+)
+
 /**
  * Localized UI strings grouped into small sub-objects so every constructor stays
  * well under the Android ART/DEX argument-register limit (avoiding VerifyError).
@@ -384,7 +413,8 @@ data class NovaStrings(
     val notifications: NotificationStrings,
     val walletProof: WalletProofStrings,
     val supportDesk: SupportDeskStrings,
-    val supportChat: SupportChatStrings
+    val supportChat: SupportChatStrings,
+    val proFeatures: ProFeaturesStrings
 ) {
     val headline: String get() = auth.headline
     val subtitle: String get() = auth.subtitle
@@ -1009,6 +1039,34 @@ private fun englishStrings(): NovaStrings = NovaStrings(
         supportSenderSupport = "Support",
         supportSenderAi = "AI Support",
         supportEmptyMessages = "Ask our AI Support anything about NovaKeno, or tap Live Agent to speak with our team."
+    ),
+    proFeatures = ProFeaturesStrings(
+        dashPastSetsTitle = "View Past Sets",
+        dashPastSetsSub = "Past tickets & results",
+        dashTransactionsTitle = "Transactions",
+        dashTransactionsSub = "Deposits, withdraws, bonuses & adjustments",
+        pastSetsFilterPending = "Pending",
+        pastSetsEmpty = "No past sets in this filter yet.",
+        txFilterAll = "All",
+        txFilterDeposit = "Deposits",
+        txFilterWithdraw = "Withdraws",
+        txFilterBonus = "Bonuses",
+        txFilterAdmin = "Admin",
+        txEmpty = "No transactions yet.",
+        normalAdminBadge = "NORMAL ADMIN",
+        adminTileNormalAdmins = "Normal Admins",
+        adminSubNormalAdmins = "Limits, search & access",
+        normalAdminLimitLabel = "Remaining Credit Limit",
+        normalAdminUsersLabel = "My Users",
+        normalAdminLimitHint = "Adding money deducts from your limit; deducting refunds it back.",
+        searchNormalAdminsHint = "Search normal admins...",
+        noNormalAdminsYet = "No normal admins found. Promote or add one from web Admin Pro.",
+        addLimitBtn = "+ Add Limit",
+        reduceLimitBtn = "− Reduce Limit",
+        setLimitBtn = "Set Exact",
+        enableBtn = "Enable",
+        disableBtn = "Disable",
+        removeBtn = "Remove"
     )
 )
 
@@ -1337,6 +1395,34 @@ private fun soraniStrings(): NovaStrings = NovaStrings(
         supportSenderSupport = "سەپۆرت",
         supportSenderAi = "ژیری دەستکردی کینۆ",
         supportEmptyMessages = "هەر پرسیارێکت دەربارەی NovaKeno هەیە لە ژیری دەستکردی کینۆ بپرسە یان داوای چاتی ڕاستەوخۆ بکە."
+    ),
+    proFeatures = ProFeaturesStrings(
+        dashPastSetsTitle = "سێتەکانی پێشتر ببینە",
+        dashPastSetsSub = "هەموو بلیت و ئەنجامەکانی پێشتر",
+        dashTransactionsTitle = "مامەڵەکان",
+        dashTransactionsSub = "پارەدانان، ڕاکێشان، بۆنوس و گۆڕانکاری",
+        pastSetsFilterPending = "چاوەڕوانکراو",
+        pastSetsEmpty = "هیچ سێتێکی پێشتر لەم فلتەرەدا نییە.",
+        txFilterAll = "هەموو",
+        txFilterDeposit = "پارەدانان",
+        txFilterWithdraw = "ڕاکێشان",
+        txFilterBonus = "بۆنوس",
+        txFilterAdmin = "ئەدمین",
+        txEmpty = "هیچ مامەڵەیەک نییە.",
+        normalAdminBadge = "ئەدمینی ئاسایی",
+        adminTileNormalAdmins = "ئەدمینە ئاساییەکان",
+        adminSubNormalAdmins = "سنووری باڵانس و گەڕان",
+        normalAdminLimitLabel = "سنووری باڵانسی ماوە",
+        normalAdminUsersLabel = "بەکارهێنەرەکانم",
+        normalAdminLimitHint = "زیادکردنی باڵانس لە سنوورەکەت کەم دەکات و کەمکردنەوە دەیگەڕێنێتەوە.",
+        searchNormalAdminsHint = "گەڕان بۆ ئەدمینی ئاسایی...",
+        noNormalAdminsYet = "هیچ ئەدمینێکی ئاسایی نەدۆزرایەوە.",
+        addLimitBtn = "+ زیادکردنی سنوور",
+        reduceLimitBtn = "− کەمکردنەوەی سنوور",
+        setLimitBtn = "دیاریکردنی تەواو",
+        enableBtn = "چالاککردن",
+        disableBtn = "ڕاگرتن",
+        removeBtn = "لابردن"
     )
 )
 
@@ -1665,6 +1751,34 @@ private fun badiniStrings(): NovaStrings = NovaStrings(
         supportSenderSupport = "سەپۆرت",
         supportSenderAi = "ژیریا دەسکردا کینویێ",
         supportEmptyMessages = "پسیارێ ژ ژیریا دەسکردا کینویێ بکە دەربارەی NovaKeno یان داخازا چاتێ لایڤ بکە."
+    ),
+    proFeatures = ProFeaturesStrings(
+        dashPastSetsTitle = "سێتێن بەرێ ببینە",
+        dashPastSetsSub = "هەمی بلیت و ئەنجامێن بەرێ",
+        dashTransactionsTitle = "مامەلە و هەژمار",
+        dashTransactionsSub = "پارەدانان، ڕاکێشان، بۆنوس و گوهۆڕین",
+        pastSetsFilterPending = "چاڤەرێ",
+        pastSetsEmpty = "چ سێتێن بەرێ د ڤێ فلتەرێ دا نینن.",
+        txFilterAll = "هەمی",
+        txFilterDeposit = "پارەدانان",
+        txFilterWithdraw = "ڕاکێشان",
+        txFilterBonus = "بۆنوس",
+        txFilterAdmin = "ئەدمین",
+        txEmpty = "چ مامەلە نینن.",
+        normalAdminBadge = "ئەدمینێ ئاسایی",
+        adminTileNormalAdmins = "ئەدمینێن ئاسایی",
+        adminSubNormalAdmins = "سنوورێ باڵانسی و گەڕیان",
+        normalAdminLimitLabel = "سنوورێ باڵانسێ مای",
+        normalAdminUsersLabel = "بکارهێنەرێن من",
+        normalAdminLimitHint = "زێدەکرنا باڵانسی ژ سنوورێ تە کێم دکەت و کێمکرن دزڤڕینیتەڤە.",
+        searchNormalAdminsHint = "ل ئەدمینێ ئاسایی بگەڕێ...",
+        noNormalAdminsYet = "چ ئەدمینێن ئاسایی نەهاتنە دیتن.",
+        addLimitBtn = "+ زێدەکرنا سنووری",
+        reduceLimitBtn = "− کێمکرنا سنووری",
+        setLimitBtn = "دیارکرنا تمام",
+        enableBtn = "چالاککرن",
+        disableBtn = "راگرتن",
+        removeBtn = "لابرن"
     )
 )
 
@@ -1993,6 +2107,34 @@ private fun arabicStrings(): NovaStrings = NovaStrings(
         supportSenderSupport = "الدعم",
         supportSenderAi = "دعم كينو الذكي",
         supportEmptyMessages = "اسأل دعم كينو الذكي أي شيء عن NovaKeno، أو اضغط على دعم مباشر للتحدث مع فريقنا."
+    ),
+    proFeatures = ProFeaturesStrings(
+        dashPastSetsTitle = "عرض الجولات السابقة",
+        dashPastSetsSub = "جميع التذاكر والنتائج السابقة",
+        dashTransactionsTitle = "المعاملات",
+        dashTransactionsSub = "الإيداع والسحب والمكافآت والتعديلات",
+        pastSetsFilterPending = "قيد الانتظار",
+        pastSetsEmpty = "لا توجد جولات سابقة في هذا الفلتر.",
+        txFilterAll = "الكل",
+        txFilterDeposit = "الإيداع",
+        txFilterWithdraw = "السحب",
+        txFilterBonus = "المكافآت",
+        txFilterAdmin = "الإدارة",
+        txEmpty = "لا توجد معاملات بعد.",
+        normalAdminBadge = "أدمن عادي",
+        adminTileNormalAdmins = "الأدمن العاديون",
+        adminSubNormalAdmins = "الحدود والبحث والصلاحيات",
+        normalAdminLimitLabel = "الحد المتبقي للرصيد",
+        normalAdminUsersLabel = "مستخدميّ",
+        normalAdminLimitHint = "إضافة الرصيد تُخصم من حدّك، والخصم يعيد المبلغ إلى حدّك.",
+        searchNormalAdminsHint = "ابحث عن أدمن عادي...",
+        noNormalAdminsYet = "لم يتم العثور على أدمن عادي.",
+        addLimitBtn = "+ زيادة الحد",
+        reduceLimitBtn = "− تقليل الحد",
+        setLimitBtn = "تعيين دقيق",
+        enableBtn = "تفعيل",
+        disableBtn = "تعطيل",
+        removeBtn = "إزالة"
     )
 )
 
@@ -2089,5 +2231,17 @@ object NovaPreferences {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val trimmed = ids.filter { it.isNotBlank() }.distinct().takeLast(150).toSet()
         prefs.edit().putStringSet("support_cleared_ids_$uid", trimmed).apply()
+    }
+
+    fun getAdminSeenCount(context: Context, uid: String, key: String): Int {
+        if (uid.isBlank() || key.isBlank()) return 0
+        val prefs = context.getSharedPreferences("novakeno_admin_seen", Context.MODE_PRIVATE)
+        return prefs.getInt("seen_${uid}_$key", 0).coerceAtLeast(0)
+    }
+
+    fun setAdminSeenCount(context: Context, uid: String, key: String, count: Int) {
+        if (uid.isBlank() || key.isBlank()) return
+        val prefs = context.getSharedPreferences("novakeno_admin_seen", Context.MODE_PRIVATE)
+        prefs.edit().putInt("seen_${uid}_$key", count.coerceAtLeast(0)).apply()
     }
 }

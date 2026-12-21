@@ -44,6 +44,9 @@ data class UserProfile(
     val gamesWon: Long = 0L,
     val bestMultiplier: Double = 0.0,
     val lastRedeemedCode: String? = null,
+    val createdByUid: String? = null,
+    val adminTier: String? = null,
+    val adminBalance: Long? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -159,8 +162,35 @@ data class BalanceLog(
     val balanceBefore: Long = 0L,
     val balanceAfter: Long = 0L,
     val note: String = "",
+    val logType: String? = null,
     val adminUid: String = "",
     val adminEmail: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class AdminMember(
+    @DocumentId val id: String = "",
+    val email: String = "",
+    val displayName: String = "",
+    val username: String? = null,
+    val adminTier: String = "pro",
+    val adminBalance: Long = 0L,
+    val disabled: Boolean = false,
+    val lastTxUserId: String? = null,
+    val addedByUid: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class RedeemedPromo(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val code: String = "",
+    val rewardCoins: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null
 )
 

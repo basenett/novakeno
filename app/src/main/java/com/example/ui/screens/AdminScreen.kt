@@ -74,10 +74,18 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.rounded.ManageAccounts
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.platform.LocalContext
 import com.example.localization.AppLanguage
+import com.example.localization.NovaPreferences
 import com.example.localization.NovaStrings
 import com.example.localization.localizeNotification
 import com.example.localization.stringsFor
+import com.example.model.AdminMember
 import com.example.model.AppNotification
 import com.example.model.BalanceLog
 import com.example.model.GameConfig
@@ -119,7 +127,8 @@ enum class AdminPage {
     NOTIFY,
     NOTIF_LOGS,
     SUPPORT_OPEN,
-    SUPPORT_CLOSED
+    SUPPORT_CLOSED,
+    NORMAL_ADMINS
 }
 
 @Composable
@@ -137,6 +146,14 @@ fun AdminScreen(
     supportChatsState: UiState<List<SupportChat>> = UiState.Success(emptyList()),
     selectedSupportChatId: String = "",
     selectedSupportMessages: List<SupportMessage> = emptyList(),
+    currentAdminUid: String = "",
+    isProAdmin: Boolean = isAdmin,
+    isNormalAdmin: Boolean = false,
+    normalAdminBalance: Long = 0L,
+    adminMembersState: UiState<List<AdminMember>> = UiState.Success(emptyList()),
+    onAdjustNormalAdminLimit: (String, String, Long, String, (Boolean, String) -> Unit) -> Unit = { _, _, _, _, _ -> },
+    onToggleNormalAdminDisabled: (String, Boolean, (Boolean, String) -> Unit) -> Unit = { _, _, _ -> },
+    onRemoveNormalAdmin: (String, (Boolean, String) -> Unit) -> Unit = { _, _ -> },
     onSelectSupportChat: (String) -> Unit = {},
     onSendSupportReply: (String, String, (Boolean, String) -> Unit) -> Unit = { _, _, _ -> },
     onEndSupportChat: (String, String, (Boolean, String) -> Unit) -> Unit = { _, _, _ -> },
@@ -155,9 +172,11 @@ fun AdminScreen(
     onSendNotification: (String, String, String, String, String, String, String?, (Boolean, String) -> Unit) -> Unit,
     onDeleteNotification: (String, (Boolean, String) -> Unit) -> Unit
 ) {
+    val context = LocalContext.current
     val strings = remember(language) { stringsFor(language) }
     var currentPage by remember { mutableStateOf(AdminPage.HUB) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
+    var seenTick by remember { mutableIntStateOf(0) }
 
     if (!isAdmin) {
         Column(
@@ -212,10 +231,47 @@ fun AdminScreen(
         allSupportChats.filter { it.status != "CLOSED" }.sumOf { it.unreadForAdmin.coerceAtLeast(0L) }.toInt()
     }
     val closedSupportCount = remember(allSupportChats) { allSupportChats.count { it.status == "CLOSED" } }
+    val allAdmins = (adminMembersState as? UiState.Success)?.data.orEmpty()
+    val normalAdmins = remember(allAdmins) { allAdmins.filter { it.adminTier == "normal" } }
     val tgActive = telegramConfig.enabled && telegramConfig.botToken.isNotBlank() && telegramConfig.chatId.isNotBlank()
+    val isOnlyNormalAdmin = isNormalAdmin && !isProAdmin
+
+    fun rawCountFor(key: String): Int = when (key) {
+        "deposit" -> pendingDepositsCount
+        "withdraw" -> pendingWithdrawsCount
+        "notif_logs" -> adminNotifications.size
+        "support_open" -> if (unreadOpenSupportCount > 0) unreadOpenSupportCount else openSupportCount
+        "support_closed" -> closedSupportCount
+        "normal_admins" -> normalAdmins.size
+        else -> 0
+    }
+
+    fun unseenCountFor(key: String): Int {
+        val raw = rawCountFor(key)
+        if (currentAdminUid.isBlank()) return raw
+        val seen = NovaPreferences.getAdminSeenCount(context, currentAdminUid, key)
+        if (raw < seen) {
+            NovaPreferences.setAdminSeenCount(context, currentAdminUid, key, raw)
+            return 0
+        }
+        return (raw - seen).coerceAtLeast(0)
+    }
+
+    fun openPage(page: AdminPage, seenKey: String? = null) {
+        if (seenKey != null && currentAdminUid.isNotBlank()) {
+            NovaPreferences.setAdminSeenCount(context, currentAdminUid, seenKey, rawCountFor(seenKey))
+            seenTick++
+        }
+        statusMessage = null
+        currentPage = page
+    }
+
+    // Read seenTick so returning to HUB immediately reflects cleared badges
+    @Suppress("UNUSED_EXPRESSION")
+    seenTick
 
     fun pageTitle(page: AdminPage): String = when (page) {
-        AdminPage.HUB -> strings.adminTitle
+        AdminPage.HUB -> if (isOnlyNormalAdmin) strings.proFeatures.normalAdminBadge else strings.adminTitle
         AdminPage.DEPOSIT -> strings.adminTileDeposit
         AdminPage.WITHDRAW -> strings.adminTileWithdraw
         AdminPage.PAYMENT_EDIT -> strings.adminTilePayments
@@ -227,6 +283,7 @@ fun AdminScreen(
         AdminPage.NOTIFY -> strings.adminTileNotify
         AdminPage.NOTIF_LOGS -> strings.adminTileNotifLogs
         AdminPage.SUPPORT_OPEN, AdminPage.SUPPORT_CLOSED -> strings.adminSupportTitle
+        AdminPage.NORMAL_ADMINS -> strings.proFeatures.adminTileNormalAdmins
     }
 
     LazyColumn(
@@ -237,7 +294,7 @@ fun AdminScreen(
     ) {
         if (currentPage == AdminPage.HUB) {
             item {
-                AppleGlassCard(accentGlow = AppleGold, contentPadding = 16.dp) {
+                AppleGlassCard(accentGlow = if (isOnlyNormalAdmin) AppleCyan else AppleGold, contentPadding = 16.dp) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -245,227 +302,275 @@ fun AdminScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = strings.adminTitle,
+                                text = if (isOnlyNormalAdmin) strings.proFeatures.normalAdminBadge else strings.adminTitle,
                                 style = MaterialTheme.typography.headlineMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = strings.adminSubtitle,
+                                text = if (isOnlyNormalAdmin) strings.proFeatures.normalAdminLimitHint else strings.adminSubtitle,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = AppleGold
+                                color = if (isOnlyNormalAdmin) AppleCyan else AppleGold
                             )
                         }
                         Icon(
                             imageVector = Icons.Rounded.AdminPanelSettings,
                             contentDescription = strings.adminTitle,
-                            tint = AppleGold,
+                            tint = if (isOnlyNormalAdmin) AppleCyan else AppleGold,
                             modifier = Modifier.size(32.dp)
                         )
                     }
                 }
             }
 
-            // Row 1: Deposit (left) | Withdraw (right)
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    AdminBentoTile(
-                        title = strings.adminTileDeposit,
-                        subtitle = "$pendingDepositsCount ${strings.pendingWord}",
-                        icon = Icons.Rounded.ArrowDownward,
-                        accentColor = AppleEmerald,
-                        badgeCount = pendingDepositsCount,
-                        tag = "admin_tile_deposit",
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            statusMessage = null
-                            currentPage = AdminPage.DEPOSIT
+            if (isOnlyNormalAdmin) {
+                // Normal Admin Credit Wallet Banner
+                item {
+                    AppleGlassCard(accentGlow = AppleEmerald, contentPadding = 16.dp) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = strings.proFeatures.normalAdminLimitLabel,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = formatIqd(normalAdminBalance),
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 24.sp,
+                                    color = if (normalAdminBalance > 0L) AppleEmerald else AppleCoral
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = strings.proFeatures.normalAdminUsersLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = users.size.toString(),
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 22.sp,
+                                    color = AppleCyan
+                                )
+                            }
                         }
-                    )
-                    AdminBentoTile(
-                        title = strings.adminTileWithdraw,
-                        subtitle = "$pendingWithdrawsCount ${strings.pendingWord}",
-                        icon = Icons.Rounded.ArrowUpward,
-                        accentColor = AppleAmber,
-                        badgeCount = pendingWithdrawsCount,
-                        tag = "admin_tile_withdraw",
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            statusMessage = null
-                            currentPage = AdminPage.WITHDRAW
-                        }
-                    )
+                    }
                 }
-            }
 
-            // Row 2: Payment Edit (left) | Users (right)
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    AdminBentoTile(
-                        title = strings.adminTilePayments,
-                        subtitle = "${paymentMethods.size} • ${strings.adminSubPayments}",
-                        icon = Icons.Rounded.CreditCard,
-                        accentColor = AppleCyan,
-                        tag = "admin_tile_payments",
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            statusMessage = null
-                            currentPage = AdminPage.PAYMENT_EDIT
-                        }
-                    )
-                    AdminBentoTile(
-                        title = strings.adminTileUsers,
-                        subtitle = "${users.size} ${strings.accountsWord}",
-                        icon = Icons.Rounded.Group,
-                        accentColor = AppleIndigo,
-                        tag = "admin_tile_users",
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            statusMessage = null
-                            currentPage = AdminPage.USERS
-                        }
-                    )
+                // Normal Admin Hub: Users & Balance ONLY
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        AdminBentoTile(
+                            title = strings.adminTileUsers,
+                            subtitle = "${users.size} ${strings.accountsWord}",
+                            icon = Icons.Rounded.Group,
+                            accentColor = AppleIndigo,
+                            tag = "admin_tile_users",
+                            modifier = Modifier.weight(1f),
+                            onClick = { openPage(AdminPage.USERS) }
+                        )
+                        AdminBentoTile(
+                            title = strings.adminTileBalance,
+                            subtitle = strings.adminSubBalance,
+                            icon = Icons.Rounded.AccountBalanceWallet,
+                            accentColor = AppleEmerald,
+                            tag = "admin_tile_balance",
+                            modifier = Modifier.weight(1f),
+                            onClick = { openPage(AdminPage.BALANCE) }
+                        )
+                    }
                 }
-            }
-
-            // Row 3: Balance (left) | Game Edit (right)
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    AdminBentoTile(
-                        title = strings.adminTileBalance,
-                        subtitle = strings.adminSubBalance,
-                        icon = Icons.Rounded.AccountBalanceWallet,
-                        accentColor = AppleEmerald,
-                        tag = "admin_tile_balance",
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            statusMessage = null
-                            currentPage = AdminPage.BALANCE
-                        }
-                    )
-                    AdminBentoTile(
-                        title = strings.adminTileGame,
-                        subtitle = strings.adminSubGame,
-                        icon = Icons.Rounded.Tune,
-                        accentColor = AppleBlue,
-                        tag = "admin_tile_game",
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            statusMessage = null
-                            currentPage = AdminPage.GAME_EDIT
-                        }
-                    )
+            } else {
+                // Row 1: Deposit (left) | Withdraw (right)
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        AdminBentoTile(
+                            title = strings.adminTileDeposit,
+                            subtitle = "$pendingDepositsCount ${strings.pendingWord}",
+                            icon = Icons.Rounded.ArrowDownward,
+                            accentColor = AppleEmerald,
+                            badgeCount = unseenCountFor("deposit"),
+                            tag = "admin_tile_deposit",
+                            modifier = Modifier.weight(1f),
+                            onClick = { openPage(AdminPage.DEPOSIT, "deposit") }
+                        )
+                        AdminBentoTile(
+                            title = strings.adminTileWithdraw,
+                            subtitle = "$pendingWithdrawsCount ${strings.pendingWord}",
+                            icon = Icons.Rounded.ArrowUpward,
+                            accentColor = AppleAmber,
+                            badgeCount = unseenCountFor("withdraw"),
+                            tag = "admin_tile_withdraw",
+                            modifier = Modifier.weight(1f),
+                            onClick = { openPage(AdminPage.WITHDRAW, "withdraw") }
+                        )
+                    }
                 }
-            }
 
-            // Row 4: Promo Codes (left) | Telegram Bot (right)
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
+                // Row 2: Payment Edit (left) | Users (right)
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        AdminBentoTile(
+                            title = strings.adminTilePayments,
+                            subtitle = "${paymentMethods.size} • ${strings.adminSubPayments}",
+                            icon = Icons.Rounded.CreditCard,
+                            accentColor = AppleCyan,
+                            tag = "admin_tile_payments",
+                            modifier = Modifier.weight(1f),
+                            onClick = { openPage(AdminPage.PAYMENT_EDIT) }
+                        )
+                        AdminBentoTile(
+                            title = strings.adminTileUsers,
+                            subtitle = "${users.size} ${strings.accountsWord}",
+                            icon = Icons.Rounded.Group,
+                            accentColor = AppleIndigo,
+                            tag = "admin_tile_users",
+                            modifier = Modifier.weight(1f),
+                            onClick = { openPage(AdminPage.USERS) }
+                        )
+                    }
+                }
+
+                // Row 3: Balance (left) | Game Edit (right)
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        AdminBentoTile(
+                            title = strings.adminTileBalance,
+                            subtitle = strings.adminSubBalance,
+                            icon = Icons.Rounded.AccountBalanceWallet,
+                            accentColor = AppleEmerald,
+                            tag = "admin_tile_balance",
+                            modifier = Modifier.weight(1f),
+                            onClick = { openPage(AdminPage.BALANCE) }
+                        )
+                        AdminBentoTile(
+                            title = strings.adminTileGame,
+                            subtitle = strings.adminSubGame,
+                            icon = Icons.Rounded.Tune,
+                            accentColor = AppleBlue,
+                            tag = "admin_tile_game",
+                            modifier = Modifier.weight(1f),
+                            onClick = { openPage(AdminPage.GAME_EDIT) }
+                        )
+                    }
+                }
+
+                // Row 4: Promo Codes (left) | Telegram Bot (right)
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        AdminBentoTile(
+                            title = strings.adminTilePromos,
+                            subtitle = "${promos.size} • ${strings.adminSubPromos}",
+                            icon = Icons.Rounded.ConfirmationNumber,
+                            accentColor = AppleGold,
+                            tag = "admin_tile_promos",
+                            modifier = Modifier.weight(1f),
+                            onClick = { openPage(AdminPage.PROMOS) }
+                        )
+                        AdminBentoTile(
+                            title = strings.adminTileTelegram,
+                            subtitle = strings.adminSubTelegram,
+                            icon = Icons.AutoMirrored.Rounded.Send,
+                            accentColor = AppleCyan,
+                            statusPill = if (tgActive) "ON" else "OFF",
+                            statusPillActive = tgActive,
+                            tag = "admin_tile_telegram",
+                            modifier = Modifier.weight(1f),
+                            onClick = { openPage(AdminPage.TELEGRAM) }
+                        )
+                    }
+                }
+
+                // Row 5: Notify / Ad (left) | Sent Alerts (right)
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        AdminBentoTile(
+                            title = strings.adminTileNotify,
+                            subtitle = strings.adminSubNotify,
+                            icon = Icons.Rounded.Campaign,
+                            accentColor = AppleCoral,
+                            tag = "admin_tile_notify",
+                            modifier = Modifier.weight(1f),
+                            onClick = { openPage(AdminPage.NOTIFY) }
+                        )
+                        AdminBentoTile(
+                            title = strings.adminTileNotifLogs,
+                            subtitle = strings.adminSubNotifLogs,
+                            icon = Icons.Rounded.NotificationsActive,
+                            accentColor = AppleGold,
+                            badgeCount = unseenCountFor("notif_logs"),
+                            tag = "admin_tile_notif_logs",
+                            modifier = Modifier.weight(1f),
+                            onClick = { openPage(AdminPage.NOTIF_LOGS, "notif_logs") }
+                        )
+                    }
+                }
+
+                // Row 6: Support Live (Open) | Closed Chats
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        AdminBentoTile(
+                            title = strings.adminTileSupportOpen,
+                            subtitle = "$openSupportCount ${strings.supportStatusOpen}",
+                            icon = Icons.Rounded.SupportAgent,
+                            accentColor = AppleEmerald,
+                            badgeCount = unseenCountFor("support_open"),
+                            tag = "admin_tile_support_open",
+                            modifier = Modifier.weight(1f),
+                            onClick = { openPage(AdminPage.SUPPORT_OPEN, "support_open") }
+                        )
+                        AdminBentoTile(
+                            title = strings.adminTileSupportClosed,
+                            subtitle = "$closedSupportCount ${strings.supportStatusClosed}",
+                            icon = Icons.Rounded.SupportAgent,
+                            accentColor = AppleCyan,
+                            badgeCount = unseenCountFor("support_closed"),
+                            tag = "admin_tile_support_closed",
+                            modifier = Modifier.weight(1f),
+                            onClick = { openPage(AdminPage.SUPPORT_CLOSED, "support_closed") }
+                        )
+                    }
+                }
+
+                // Row 7: Wide Normal Admins Manager (Admin Pro Only)
+                item {
                     AdminBentoTile(
-                        title = strings.adminTilePromos,
-                        subtitle = "${promos.size} • ${strings.adminSubPromos}",
-                        icon = Icons.Rounded.ConfirmationNumber,
+                        title = strings.proFeatures.adminTileNormalAdmins,
+                        subtitle = "${normalAdmins.size} • ${strings.proFeatures.adminSubNormalAdmins}",
+                        icon = Icons.Rounded.ManageAccounts,
                         accentColor = AppleGold,
-                        tag = "admin_tile_promos",
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            statusMessage = null
-                            currentPage = AdminPage.PROMOS
-                        }
-                    )
-                    AdminBentoTile(
-                        title = strings.adminTileTelegram,
-                        subtitle = strings.adminSubTelegram,
-                        icon = Icons.AutoMirrored.Rounded.Send,
-                        accentColor = AppleCyan,
-                        statusPill = if (tgActive) "ON" else "OFF",
-                        statusPillActive = tgActive,
-                        tag = "admin_tile_telegram",
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            statusMessage = null
-                            currentPage = AdminPage.TELEGRAM
-                        }
-                    )
-                }
-            }
-
-            // Row 5: Notify / Ad (left) | Sent Alerts (right)
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    AdminBentoTile(
-                        title = strings.adminTileNotify,
-                        subtitle = strings.adminSubNotify,
-                        icon = Icons.Rounded.Campaign,
-                        accentColor = AppleCoral,
-                        tag = "admin_tile_notify",
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            statusMessage = null
-                            currentPage = AdminPage.NOTIFY
-                        }
-                    )
-                    AdminBentoTile(
-                        title = strings.adminTileNotifLogs,
-                        subtitle = strings.adminSubNotifLogs,
-                        icon = Icons.Rounded.NotificationsActive,
-                        accentColor = AppleGold,
-                        badgeCount = adminNotifications.size,
-                        tag = "admin_tile_notif_logs",
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            statusMessage = null
-                            currentPage = AdminPage.NOTIF_LOGS
-                        }
-                    )
-                }
-            }
-
-            // Row 6: Support Live (Open) | Closed Chats
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    AdminBentoTile(
-                        title = strings.adminTileSupportOpen,
-                        subtitle = "$openSupportCount ${strings.supportStatusOpen}",
-                        icon = Icons.Rounded.SupportAgent,
-                        accentColor = AppleEmerald,
-                        badgeCount = if (unreadOpenSupportCount > 0) unreadOpenSupportCount else openSupportCount,
-                        tag = "admin_tile_support_open",
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            statusMessage = null
-                            currentPage = AdminPage.SUPPORT_OPEN
-                        }
-                    )
-                    AdminBentoTile(
-                        title = strings.adminTileSupportClosed,
-                        subtitle = "$closedSupportCount ${strings.supportStatusClosed}",
-                        icon = Icons.Rounded.SupportAgent,
-                        accentColor = AppleCyan,
-                        badgeCount = closedSupportCount,
-                        tag = "admin_tile_support_closed",
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            statusMessage = null
-                            currentPage = AdminPage.SUPPORT_CLOSED
-                        }
+                        badgeCount = unseenCountFor("normal_admins"),
+                        tag = "admin_tile_normal_admins",
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { openPage(AdminPage.NORMAL_ADMINS, "normal_admins") }
                     )
                 }
             }
@@ -839,6 +944,30 @@ fun AdminScreen(
                         onSendReply = onSendSupportReply,
                         onEndChat = onEndSupportChat,
                         onStatusMessage = { msg -> statusMessage = msg }
+                    )
+                }
+            }
+
+            AdminPage.NORMAL_ADMINS -> {
+                item {
+                    AdminNormalAdminsSection(
+                        strings = strings,
+                        normalAdmins = normalAdmins,
+                        onAdjustLimit = { uid, mode, amount, note ->
+                            onAdjustNormalAdminLimit(uid, mode, amount, note) { _, msg ->
+                                statusMessage = msg
+                            }
+                        },
+                        onToggleDisabled = { uid, disabled ->
+                            onToggleNormalAdminDisabled(uid, disabled) { _, msg ->
+                                statusMessage = msg
+                            }
+                        },
+                        onRemove = { uid ->
+                            onRemoveNormalAdmin(uid) { _, msg ->
+                                statusMessage = msg
+                            }
+                        }
                     )
                 }
             }
@@ -2294,5 +2423,219 @@ private fun AdminNotificationHistoryCard(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun AdminNormalAdminsSection(
+    strings: NovaStrings,
+    normalAdmins: List<AdminMember>,
+    onAdjustLimit: (String, String, Long, String) -> Unit,
+    onToggleDisabled: (String, Boolean) -> Unit,
+    onRemove: (String) -> Unit
+) {
+    var searchQuery by remember { mutableStateOf("") }
+    var targetAdminForLimit by remember { mutableStateOf<AdminMember?>(null) }
+    var limitAmountText by remember { mutableStateOf("5000000") }
+    var limitNoteText by remember { mutableStateOf("") }
+
+    val filtered = remember(normalAdmins, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isBlank()) normalAdmins
+        else normalAdmins.filter {
+            it.displayName.lowercase().contains(q) ||
+                it.email.lowercase().contains(q) ||
+                it.username.orEmpty().lowercase().contains(q)
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+            placeholder = { Text(strings.proFeatures.searchNormalAdminsHint) },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("admin_normal_search_input")
+        )
+
+        if (filtered.isEmpty()) {
+            AppleGlassCard {
+                Text(
+                    text = strings.proFeatures.noNormalAdminsYet,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            filtered.forEach { admin ->
+                val accent = if (admin.disabled) AppleCoral else AppleEmerald
+                AppleGlassCard(accentGlow = accent, contentPadding = 14.dp) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = admin.displayName.ifBlank { admin.username ?: admin.email.ifBlank { "Normal Admin" } },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = listOfNotNull(admin.username?.takeIf { it.isNotBlank() }?.let { "@$it" }, admin.email.takeIf { it.isNotBlank() }).joinToString(" • "),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "${strings.proFeatures.normalAdminLimitLabel}: ${formatIqd(admin.adminBalance)}",
+                                fontFamily = JetBrainsMonoFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = if (admin.adminBalance > 0L) AppleGold else AppleCoral
+                            )
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = accent.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, accent.copy(alpha = 0.6f))
+                        ) {
+                            Text(
+                                text = if (admin.disabled) strings.suspendedStatusLabel else strings.activeStatusLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = accent,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ApplePillButton(
+                            text = strings.adminTileBalance,
+                            icon = Icons.Rounded.AccountBalanceWallet,
+                            tag = "admin_na_limit_${admin.id}",
+                            gradientColors = listOf(Color(0xFFD97706), AppleGold),
+                            contentColor = Color(0xFF1C1304),
+                            onClick = {
+                                limitAmountText = "500000"
+                                limitNoteText = ""
+                                targetAdminForLimit = admin
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        AppleSecondaryPillButton(
+                            text = if (admin.disabled) strings.proFeatures.enableBtn else strings.proFeatures.disableBtn,
+                            icon = Icons.Rounded.Edit,
+                            tag = "admin_na_toggle_${admin.id}",
+                            tint = if (admin.disabled) AppleEmerald else AppleAmber,
+                            onClick = { onToggleDisabled(admin.id, !admin.disabled) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = { onRemove(admin.id) },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("admin_na_remove_${admin.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Delete,
+                                contentDescription = strings.proFeatures.removeBtn,
+                                tint = AppleCoral
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    targetAdminForLimit?.let { admin ->
+        AlertDialog(
+            onDismissRequest = { targetAdminForLimit = null },
+            title = {
+                Text(
+                    text = admin.displayName.ifBlank { admin.username ?: "Normal Admin" },
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "${strings.proFeatures.normalAdminLimitLabel}: ${formatIqd(admin.adminBalance)}",
+                        fontFamily = JetBrainsMonoFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = AppleGold
+                    )
+                    OutlinedTextField(
+                        value = limitAmountText,
+                        onValueChange = { s -> limitAmountText = s.filter { it.isDigit() } },
+                        label = { Text(strings.adminBalAmountLabel) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = limitNoteText,
+                        onValueChange = { limitNoteText = it },
+                        label = { Text(strings.adminBalNoteLabel) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ApplePillButton(
+                            text = strings.proFeatures.addLimitBtn,
+                            icon = Icons.Rounded.Add,
+                            tag = "na_limit_add_btn",
+                            gradientColors = listOf(Color(0xFF16A34A), AppleEmerald),
+                            onClick = {
+                                val amt = limitAmountText.toLongOrNull() ?: 0L
+                                onAdjustLimit(admin.id, "ADD", amt, limitNoteText)
+                                targetAdminForLimit = null
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        AppleSecondaryPillButton(
+                            text = strings.proFeatures.reduceLimitBtn,
+                            icon = Icons.Rounded.AccountBalanceWallet,
+                            tag = "na_limit_reduce_btn",
+                            tint = AppleCoral,
+                            onClick = {
+                                val amt = limitAmountText.toLongOrNull() ?: 0L
+                                onAdjustLimit(admin.id, "REDUCE", amt, limitNoteText)
+                                targetAdminForLimit = null
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    TextButton(
+                        onClick = {
+                            val amt = limitAmountText.toLongOrNull() ?: 0L
+                            onAdjustLimit(admin.id, "SET", amt, limitNoteText)
+                            targetAdminForLimit = null
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(strings.proFeatures.setLimitBtn)
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { targetAdminForLimit = null }) {
+                    Text(strings.closeBtn)
+                }
+            }
+        )
     }
 }

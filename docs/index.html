@@ -19,7 +19,7 @@
   <link rel="preload" as="image" href="./assets/app_icon_192.png?v=7" />
   <link rel="preload" as="image" href="./assets/studio_bg.jpg" />
   <link rel="preload" as="audio" href="./assets/keno_music.mp3?v=5" />
-  <link rel="stylesheet" href="./styles.css?v=7" />
+  <link rel="stylesheet" href="./styles.css?v=8" />
 </head>
 <body class="auth-active">
   <div id="app-root">
@@ -196,26 +196,26 @@
             <canvas id="keno-studio-canvas" width="1206" height="636" dir="ltr"></canvas>
             <div class="studio-controls-dock" role="toolbar" aria-label="Studio Controls" dir="ltr">
               <button id="btn-toggle-audio" class="studio-dock-btn" type="button" title="Mute / Unmute Sound" aria-label="Mute / Unmute Sound" aria-pressed="false">
-                <svg class="icon-sound-on" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <svg class="icon-sound-on" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
                   <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
                   <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
                 </svg>
-                <svg class="icon-sound-off hidden" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <svg class="icon-sound-off hidden" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
                   <line x1="23" y1="9" x2="17" y2="15"></line>
                   <line x1="17" y1="9" x2="23" y2="15"></line>
                 </svg>
               </button>
               <button id="btn-toggle-zoom" class="studio-dock-btn" type="button" title="Zoom Ball Tube" aria-label="Zoom Ball Tube" aria-pressed="false">
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M23 7l-7 5 7 5V7z"></path>
                   <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
                 </svg>
               </button>
               <div class="studio-quality-wrap">
                 <button id="btn-toggle-quality" class="studio-dock-btn" type="button" title="Video Quality" aria-label="Video Quality" aria-haspopup="menu" aria-expanded="false">
-                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <circle cx="12" cy="12" r="3"></circle>
                     <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
                   </svg>
@@ -231,13 +231,13 @@
                 </div>
               </div>
               <button id="btn-toggle-fullscreen" class="studio-dock-btn" type="button" title="Fullscreen Live Game" aria-label="Fullscreen Live Game" aria-pressed="false">
-                <svg class="icon-fs-enter" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <svg class="icon-fs-enter" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <polyline points="15 3 21 3 21 9"></polyline>
                   <polyline points="9 21 3 21 3 15"></polyline>
                   <line x1="21" y1="3" x2="14" y2="10"></line>
                   <line x1="3" y1="21" x2="10" y2="14"></line>
                 </svg>
-                <svg class="icon-fs-exit hidden" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <svg class="icon-fs-exit hidden" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <polyline points="4 14 10 14 10 20"></polyline>
                   <polyline points="20 10 14 10 14 4"></polyline>
                   <line x1="14" y1="10" x2="21" y2="3"></line>
@@ -455,14 +455,39 @@
             <div class="glass-card bento-tile"><span id="dash-lbl-net" class="tile-k">Net P/L</span><strong id="dash-net" class="mono">0 IQD</strong></div>
           </div>
 
-          <div class="glass-card">
-            <h3 id="dash-wallet-history-title" class="section-title" style="margin-bottom:10px;">Recent Deposit &amp; Withdraw</h3>
-            <div id="dash-wallet-history-mini" class="ledger-list"></div>
-          </div>
+          <!-- Modern Quick Navigation Buttons (Set History & Transactions) -->
+          <div class="dash-modern-actions">
+            <button id="btn-open-past-sets" class="dash-modern-btn tone-gold" type="button">
+              <div class="dash-modern-btn-left">
+                <span class="dash-modern-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+                </span>
+                <div class="dash-modern-copy">
+                  <strong id="dash-btn-past-sets-title">View Past Sets</strong>
+                  <small id="dash-btn-past-sets-sub">Wins, losses &amp; ticket details</small>
+                </div>
+              </div>
+              <div class="dash-modern-right">
+                <span id="dash-past-sets-count" class="wallet-history-count-pill">0</span>
+                <span class="dash-modern-arrow" aria-hidden="true">›</span>
+              </div>
+            </button>
 
-          <div class="glass-card">
-            <h3 id="dash-ledger-title" class="section-title" style="margin-bottom:10px;">Ticket Ledger</h3>
-            <div id="dash-ledger" class="ledger-list"></div>
+            <button id="btn-open-transactions" class="dash-modern-btn tone-emerald" type="button">
+              <div class="dash-modern-btn-left">
+                <span class="dash-modern-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20"></path><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg>
+                </span>
+                <div class="dash-modern-copy">
+                  <strong id="dash-btn-transactions-title">Transactions</strong>
+                  <small id="dash-btn-transactions-sub">Deposits, withdraws, bonuses &amp; admin</small>
+                </div>
+              </div>
+              <div class="dash-modern-right">
+                <span id="dash-transactions-count" class="wallet-history-count-pill">0</span>
+                <span class="dash-modern-arrow" aria-hidden="true">›</span>
+              </div>
+            </button>
           </div>
         </div>
 
@@ -622,10 +647,25 @@
           </div>
         </div>
 
+        <!-- Normal Admin Credit Wallet Banner (visible only for Normal Admin) -->
+        <div id="normal-admin-wallet-card" class="glass-card normal-admin-wallet-card hidden">
+          <div class="normal-admin-wallet-row">
+            <div>
+              <span id="normal-admin-bal-label" class="tile-k">MY ADMIN BALANCE (LIMIT)</span>
+              <strong id="normal-admin-bal-value" class="mono gold-label" style="font-size:22px;display:block;margin-top:2px;">0 IQD</strong>
+            </div>
+            <div style="text-align:right;">
+              <span id="normal-admin-users-label" class="tile-k">MY CREATED USERS</span>
+              <strong id="normal-admin-users-value" class="mono emerald-text" style="font-size:20px;display:block;margin-top:2px;">0</strong>
+            </div>
+          </div>
+          <p id="normal-admin-limit-hint" class="panel-copy" style="margin:6px 0 0;font-size:12px;">You can only add funds to players you created up to your remaining admin balance.</p>
+        </div>
+
         <!-- 2-COLUMN APPLE BENTO HUB -->
         <section id="admin-hub-grid" class="admin-bento-hub" aria-label="Admin sections">
           <!-- Row 1: Deposit | Withdraw -->
-          <button type="button" class="admin-bento-card tone-emerald" data-admin-page="deposit">
+          <button type="button" class="admin-bento-card tone-emerald" data-admin-page="deposit" data-pro-only="true">
             <div class="admin-bento-top">
               <span class="admin-bento-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"></path><path d="m19 12-7 7-7-7"></path></svg>
@@ -638,7 +678,7 @@
             </div>
           </button>
 
-          <button type="button" class="admin-bento-card tone-coral" data-admin-page="withdraw">
+          <button type="button" class="admin-bento-card tone-coral" data-admin-page="withdraw" data-pro-only="true">
             <div class="admin-bento-top">
               <span class="admin-bento-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"></path><path d="m5 12 7-7 7 7"></path></svg>
@@ -652,7 +692,7 @@
           </button>
 
           <!-- Row 2: Payment Edit | Users -->
-          <button type="button" class="admin-bento-card tone-gold" data-admin-page="payments">
+          <button type="button" class="admin-bento-card tone-gold" data-admin-page="payments" data-pro-only="true">
             <div class="admin-bento-top">
               <span class="admin-bento-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="5" rx="2"></rect><line x1="2" x2="22" y1="10" y2="10"></line></svg>
@@ -691,7 +731,7 @@
             </div>
           </button>
 
-          <button type="button" class="admin-bento-card tone-indigo" data-admin-page="game">
+          <button type="button" class="admin-bento-card tone-indigo" data-admin-page="game" data-pro-only="true">
             <div class="admin-bento-top">
               <span class="admin-bento-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg>
@@ -704,7 +744,7 @@
           </button>
 
           <!-- Row 4: Promo Codes | Telegram Bot -->
-          <button type="button" class="admin-bento-card tone-amber" data-admin-page="promos">
+          <button type="button" class="admin-bento-card tone-amber" data-admin-page="promos" data-pro-only="true">
             <div class="admin-bento-top">
               <span class="admin-bento-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
@@ -716,7 +756,7 @@
             </div>
           </button>
 
-          <button type="button" class="admin-bento-card tone-sky" data-admin-page="telegram">
+          <button type="button" class="admin-bento-card tone-sky" data-admin-page="telegram" data-pro-only="true">
             <div class="admin-bento-top">
               <span class="admin-bento-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"></path><path d="M22 2 11 13"></path></svg>
@@ -730,7 +770,7 @@
           </button>
 
           <!-- Row 5: Send Notification / Ad | Sent Alerts -->
-          <button type="button" class="admin-bento-card tone-coral" data-admin-page="notify">
+          <button type="button" class="admin-bento-card tone-coral" data-admin-page="notify" data-pro-only="true">
             <div class="admin-bento-top">
               <span class="admin-bento-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 11 18-5v12L3 14v-3z"></path><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"></path></svg>
@@ -742,7 +782,7 @@
             </div>
           </button>
 
-          <button type="button" class="admin-bento-card tone-gold" data-admin-page="notif-logs">
+          <button type="button" class="admin-bento-card tone-gold" data-admin-page="notif-logs" data-pro-only="true">
             <div class="admin-bento-top">
               <span class="admin-bento-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path></svg>
@@ -756,7 +796,7 @@
           </button>
 
           <!-- Row 6: Support Live (Open) | Closed Chats -->
-          <button type="button" class="admin-bento-card tone-emerald" data-admin-page="support-open">
+          <button type="button" class="admin-bento-card tone-emerald" data-admin-page="support-open" data-pro-only="true">
             <div class="admin-bento-top">
               <span class="admin-bento-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"></path><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"></path></svg>
@@ -769,7 +809,7 @@
             </div>
           </button>
 
-          <button type="button" class="admin-bento-card tone-sky" data-admin-page="support-closed">
+          <button type="button" class="admin-bento-card tone-sky" data-admin-page="support-closed" data-pro-only="true">
             <div class="admin-bento-top">
               <span class="admin-bento-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="5" x="2" y="3" rx="1"></rect><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"></path><path d="M10 12h4"></path></svg>
@@ -779,6 +819,20 @@
             <div class="admin-bento-text">
               <strong id="tile-title-support-closed">Closed Chats</strong>
               <small id="sub-admin-support-closed">0 closed</small>
+            </div>
+          </button>
+
+          <!-- Row 7: Normal Admins Manager (Pro Admin Only) -->
+          <button type="button" class="admin-bento-card tone-gold admin-bento-wide" data-admin-page="normal-admins" data-pro-only="true">
+            <div class="admin-bento-top">
+              <span class="admin-bento-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><path d="M9 12l2 2 4-4"></path></svg>
+              </span>
+              <span id="badge-admin-normal-admins" class="admin-badge-pill subtle hidden">0</span>
+            </div>
+            <div class="admin-bento-text">
+              <strong id="tile-title-normal-admins">Normal Admins</strong>
+              <small id="sub-admin-normal-admins">0 limited admins</small>
             </div>
           </button>
         </section>
@@ -880,10 +934,11 @@
                 </label>
               </div>
               <div class="two-col-grid">
-                <label class="field-label"><span>Role</span>
+                <label id="admin-cu-role-wrap" class="field-label"><span>Role</span>
                   <select id="admin-cu-role" class="keno-select">
                     <option value="player">Player</option>
-                    <option value="admin">Admin</option>
+                    <option value="normal_admin">Normal Admin (Limited)</option>
+                    <option value="admin">Admin Pro</option>
                   </select>
                 </label>
                 <label class="field-label"><span>Starting Balance (IQD)</span>
@@ -906,7 +961,7 @@
           <div class="glass-card">
             <div class="card-header-row" style="margin-bottom:10px;gap:8px;flex-wrap:wrap;">
               <h3 id="admin-balance-page-title" class="section-title" style="margin:0;">Balance Manager</h3>
-              <button id="btn-admin-reset-all-balances" class="mini-action-btn coral" type="button">Reset All → 0 IQD</button>
+              <button id="btn-admin-reset-all-balances" class="mini-action-btn coral" data-pro-only="true" type="button">Reset All → 0 IQD</button>
             </div>
             <input id="admin-bal-users-search" type="search" placeholder="Search user to add or reduce IQD..." class="apple-input" style="margin-bottom:10px;" />
             <div id="admin-bal-users-list" class="ledger-list"></div>
@@ -1056,6 +1111,35 @@
             </div>
           </div>
         </section>
+
+        <!-- SUBPAGE: NORMAL ADMINS MANAGEMENT (PRO ADMIN ONLY) -->
+        <section id="admin-page-normal-admins" class="admin-subpage hidden">
+          <div class="glass-card">
+            <h3 id="admin-na-page-title" class="section-title" style="margin-bottom:10px;">Normal Admins Manager</h3>
+
+            <div class="admin-subcard">
+              <div class="section-subtitle" id="admin-na-create-title">Create Normal Admin (Limited Wallet)</div>
+              <div class="two-col-grid">
+                <label class="field-label"><span>Username / Email</span>
+                  <input id="admin-na-username" type="text" maxlength="60" placeholder="e.g. agent1 or agent@mail.com" class="apple-input" />
+                </label>
+                <label class="field-label"><span>Password (Min 6 chars)</span>
+                  <input id="admin-na-password" type="password" maxlength="64" placeholder="••••••••" class="apple-input" />
+                </label>
+              </div>
+              <label class="field-label"><span>Initial Admin Balance Limit (IQD)</span>
+                <input id="admin-na-balance" type="number" min="0" max="1000000000" step="100000" value="5000000" class="apple-input mono" />
+              </label>
+              <div id="admin-na-feedback" class="promo-feedback hidden"></div>
+              <button id="btn-admin-create-na" class="apple-pill-btn gold small" type="button">Create Normal Admin</button>
+            </div>
+
+            <div class="card-header-row" style="margin:12px 0 10px;gap:8px;">
+              <input id="admin-na-search" type="search" placeholder="Search normal admins by name or email..." class="apple-input" style="flex:1;" />
+            </div>
+            <div id="admin-na-list" class="ledger-list"></div>
+          </div>
+        </section>
       </main>
     </section>
 
@@ -1162,6 +1246,60 @@
           <button id="btn-admin-bal-add" class="apple-pill-btn emerald small" type="button">+ Add Balance</button>
           <button id="btn-admin-bal-reduce" class="apple-pill-btn coral small" type="button">− Reduce Balance</button>
         </div>
+      </div>
+    </div>
+
+    <!-- PAST SETS / BET HISTORY MODAL -->
+    <div id="past-sets-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="past-sets-modal-title">
+      <div class="ios-sheet-dialog wide-sheet">
+        <div class="slip-header">
+          <h3 id="past-sets-modal-title" style="margin:0;">View Past Sets</h3>
+          <button id="btn-close-past-sets" class="close-btn" type="button" aria-label="Close past sets">✕</button>
+        </div>
+        <div id="past-sets-filter-row" class="filter-group" style="margin:10px 0;">
+          <button type="button" class="filter-pill active" data-sets-filter="ALL">All</button>
+          <button type="button" class="filter-pill" data-sets-filter="PENDING">Pending</button>
+          <button type="button" class="filter-pill" data-sets-filter="WIN">Win</button>
+          <button type="button" class="filter-pill" data-sets-filter="LOST">Lost</button>
+        </div>
+        <div id="past-sets-modal-list" class="ledger-list sheet-scroll-list"></div>
+      </div>
+    </div>
+
+    <!-- TRANSACTIONS MODAL (Deposits, Withdrawals, Bonuses & Admin Adjustments) -->
+    <div id="transactions-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="transactions-modal-title">
+      <div class="ios-sheet-dialog wide-sheet">
+        <div class="slip-header">
+          <h3 id="transactions-modal-title" style="margin:0;">Transactions</h3>
+          <button id="btn-close-transactions" class="close-btn" type="button" aria-label="Close transactions">✕</button>
+        </div>
+        <div id="transactions-filter-row" class="filter-group" style="margin:10px 0;flex-wrap:wrap;">
+          <button type="button" class="filter-pill active" data-tx-filter="ALL">All</button>
+          <button type="button" class="filter-pill" data-tx-filter="DEPOSIT">Deposit</button>
+          <button type="button" class="filter-pill" data-tx-filter="WITHDRAW">Withdraw</button>
+          <button type="button" class="filter-pill" data-tx-filter="BONUS">Bonus</button>
+          <button type="button" class="filter-pill" data-tx-filter="ADMIN">Admin</button>
+        </div>
+        <div id="transactions-modal-list" class="ledger-list sheet-scroll-list"></div>
+      </div>
+    </div>
+
+    <!-- PRO ADMIN: NORMAL ADMIN BALANCE LIMIT MODAL -->
+    <div id="admin-normal-bal-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="ios-sheet-dialog">
+        <div class="slip-header">
+          <h3 id="admin-na-bal-modal-title">Normal Admin Balance</h3>
+          <button id="btn-close-na-bal" class="close-btn" type="button">✕</button>
+        </div>
+        <p id="admin-na-bal-summary" class="ios-dialog-copy"></p>
+        <input id="admin-na-bal-amount" type="number" min="1000" max="1000000000" step="100000" value="5000000" placeholder="Amount (IQD)" class="ios-field mono" />
+        <input id="admin-na-bal-note" type="text" maxlength="200" placeholder="Note (optional)" class="ios-field" />
+        <div id="admin-na-bal-feedback" class="promo-feedback hidden"></div>
+        <div class="dialog-actions">
+          <button id="btn-na-bal-add" class="apple-pill-btn emerald small" type="button">+ Add Limit</button>
+          <button id="btn-na-bal-reduce" class="apple-pill-btn coral small" type="button">− Reduce Limit</button>
+        </div>
+        <button id="btn-na-bal-set" class="apple-pill-btn gold small" style="width:100%;margin-top:8px;" type="button">Set Exact Limit</button>
       </div>
     </div>
 
@@ -1345,6 +1483,6 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js?v=7"></script>
+  <script type="module" src="./app.js?v=8"></script>
 </body>
 </html>

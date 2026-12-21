@@ -94,11 +94,21 @@ const state = {
   user: null,
   profile: null,
   isAdmin: false,
+  isProAdmin: false,
+  isNormalAdmin: false,
+  adminBalance: 0,
+  adminDoc: null,
+  adminMembers: [],
+  adminNormalSearch: '',
+  naBalModalTargetUid: null,
   adminListenersAttached: false,
+  adminListenerMode: '',
   tickets: [],
   rounds: [],
   paymentMethods: [],
   walletRequests: [],
+  userBalanceLogs: [],
+  userRedeemedPromos: [],
   adminWalletRequests: [],
   adminUsers: [],
   balanceLogs: [],
@@ -147,6 +157,8 @@ const state = {
   adminReqTypeFilter: 'ALL',
   adminUserSearch: '',
   balanceModalTargetUid: null,
+  pastSetsFilter: 'ALL',
+  txFilter: 'ALL',
   telegramConfig: {
     enabled: false,
     botToken: '',
@@ -439,6 +451,16 @@ const I18N = {
     nameEmptyErr: 'Please enter a valid name.',
     nameSavedMsg: 'Display name updated!',
     roleAdminPro: 'ADMIN PRO',
+    roleAdminNormal: 'NORMAL ADMIN',
+    dashPastSetsTitle: 'View Past Sets',
+    dashPastSetsSub: 'Wins, losses & ticket details',
+    dashTransactionsTitle: 'Transactions',
+    dashTransactionsSub: 'Deposits, withdraws, bonuses & admin',
+    tileNormalAdmins: 'Normal Admins',
+    subNormalAdmins: 'limited admins',
+    normalAdminBalLabel: 'MY ADMIN BALANCE (LIMIT)',
+    normalAdminUsersLabel: 'MY CREATED USERS',
+    normalAdminLimitHint: 'You can only add funds to players you created up to your remaining admin balance.',
     dashBalance: 'IQD Balance',
     dashWinRate: 'Win Rate',
     dashBestMult: 'Best Mult',
@@ -750,6 +772,16 @@ const I18N = {
     nameEmptyErr: 'تکایە ناوێکی دروست بنووسە.',
     nameSavedMsg: 'ناو بە سەرکەوتوویی نوێکرایەوە!',
     roleAdminPro: 'ئەدمین پرۆ',
+    roleAdminNormal: 'ئەدمین نورمال',
+    dashPastSetsTitle: 'سێتەکانی پێشتر ببینە',
+    dashPastSetsSub: 'بردنەوە، دۆڕان و وردەکاری بلیتەکان',
+    dashTransactionsTitle: 'مامەڵەکان',
+    dashTransactionsSub: 'پارەدانان، ڕاکێشان، بۆنس و ئەدمین',
+    tileNormalAdmins: 'ئەدمینە ئاساییەکان',
+    subNormalAdmins: 'ئەدمینی سنووردار',
+    normalAdminBalLabel: 'باڵانسی ئەدمینەکەم (سنوور)',
+    normalAdminUsersLabel: 'بەکارهێنەرەکانم',
+    normalAdminLimitHint: 'دەتوانیت تەنها تا سنووری باڵانسی خۆت پارە بۆ ئەو یاریزانانە زیاد بکەیت کە دروستت کردوون.',
     dashBalance: 'باڵانسی دینار',
     dashWinRate: 'ڕێژەی بردنەوە',
     dashBestMult: 'باشترین لێکدان',
@@ -1061,6 +1093,16 @@ const I18N = {
     nameEmptyErr: 'تکایە ناڤەکێ دروست بنڤیسە.',
     nameSavedMsg: 'ناڤ ب سەرکەفتی هاتە نویکرن!',
     roleAdminPro: 'ئەدمین پرۆ',
+    roleAdminNormal: 'ئەدمین نورمال',
+    dashPastSetsTitle: 'سێتێن بەرێ ببینە',
+    dashPastSetsSub: 'بردن، دۆڕان و تەفاسیلێن بلێتان',
+    dashTransactionsTitle: 'مامەلە و هەژمار',
+    dashTransactionsSub: 'پارەدانان، راکێشان، بۆنس و ئەدمین',
+    tileNormalAdmins: 'ئەدمینێن نورمال',
+    subNormalAdmins: 'ئەدمینێ سنوردارکری',
+    normalAdminBalLabel: 'بەلانسا ئەدمینێ من (حەد)',
+    normalAdminUsersLabel: 'یوسەرێن من چێکرین',
+    normalAdminLimitHint: 'تو دشێی بتنێ هەتا بەلانسا خو پارەی بو وان یوسەران زێدە بکەی ئەڤێن تە چێکرین.',
     dashBalance: 'باڵانسێ دینار',
     dashWinRate: 'ڕێژا بردنێ',
     dashBestMult: 'باشترین زێدەبوون',
@@ -1372,6 +1414,16 @@ const I18N = {
     nameEmptyErr: 'يرجى إدخال اسم صحيح.',
     nameSavedMsg: 'تم تحديث الاسم بنجاح!',
     roleAdminPro: 'إدارة برو',
+    roleAdminNormal: 'أدمن عادي',
+    dashPastSetsTitle: 'عرض الجولات السابقة',
+    dashPastSetsSub: 'الربح والخسارة وتفاصيل التذاكر',
+    dashTransactionsTitle: 'المعاملات',
+    dashTransactionsSub: 'الإيداع والسحب والمكافآت وتعديلات الإدارة',
+    tileNormalAdmins: 'المدراء العاديون',
+    subNormalAdmins: 'مدراء محدودون',
+    normalAdminBalLabel: 'رصيد الأدمن (الحد)',
+    normalAdminUsersLabel: 'المستخدمون الذين أنشأتهم',
+    normalAdminLimitHint: 'يمكنك إضافة الرصيد فقط للاعبين الذين أنشأتهم وبما لا يتجاوز رصيدك المتبقي.',
     dashBalance: 'الرصيد بالدينار',
     dashWinRate: 'نسبة الفوز',
     dashBestMult: 'أعلى مضاعف',
@@ -1730,8 +1782,16 @@ function applyLanguage(lang) {
   setText('dash-lbl-winrate', t.dashWinRate);
   setText('dash-lbl-bestmult', t.dashBestMult);
   setText('dash-lbl-net', t.dashNet);
-  setText('dash-wallet-history-title', t.dashWalletHistoryTitle);
-  setText('dash-ledger-title', t.dashLedgerTitle);
+  setText('dash-btn-past-sets-title', t.dashPastSetsTitle || 'View Past Sets');
+  setText('dash-btn-past-sets-sub', t.dashPastSetsSub || 'Wins, losses & ticket details');
+  setText('past-sets-modal-title', t.dashPastSetsTitle || 'View Past Sets');
+  setText('dash-btn-transactions-title', t.dashTransactionsTitle || 'Transactions');
+  setText('dash-btn-transactions-sub', t.dashTransactionsSub || 'Deposits, withdraws, bonuses & admin');
+  setText('transactions-modal-title', t.dashTransactionsTitle || 'Transactions');
+  setText('tile-title-normal-admins', t.tileNormalAdmins || 'Normal Admins');
+  setText('normal-admin-bal-label', t.normalAdminBalLabel || 'MY ADMIN BALANCE (LIMIT)');
+  setText('normal-admin-users-label', t.normalAdminUsersLabel || 'MY CREATED USERS');
+  setText('normal-admin-limit-hint', t.normalAdminLimitHint || '');
 
   setText('install-ad-title', t.installAdTitle || 'Add NovaKeno to Home Screen');
   setText('install-ad-sub', t.installAdSub || 'Fast shortcut for iPhone & Android');
@@ -2149,6 +2209,14 @@ onAuthStateChanged(auth, async (user) => {
   state.user = user;
   state.profile = null;
   state.isAdmin = false;
+  state.isProAdmin = false;
+  state.isNormalAdmin = false;
+  state.adminBalance = 0;
+  state.adminDoc = null;
+  state.adminMembers = [];
+  state.adminListenerMode = '';
+  state.userBalanceLogs = [];
+  state.userRedeemedPromos = [];
   state.isDrawing = false;
   state.drawingRoundNumber = null;
   state.queueBalls = [];
@@ -2293,13 +2361,20 @@ async function ensureUserProfile(user) {
   const isBootAdmin = cleanEmail.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL && user.emailVerified;
   if (isBootAdmin) {
     state.isAdmin = true;
+    state.isProAdmin = true;
+    state.isNormalAdmin = false;
     document.getElementById('nav-tab-admin')?.classList.remove('hidden');
     setDoc(doc(db, 'admins', user.uid), {
       uid: user.uid,
       email: cleanEmail,
       grantedBy: user.uid,
-      createdAt: serverTimestamp()
-    }).catch(() => {});
+      adminTier: 'pro',
+      adminBalance: 0,
+      disabled: false,
+      displayName: String(state.profile?.displayName || 'Admin Pro').slice(0, 60),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    }, { merge: true }).catch(() => {});
   }
 
   if (state.pendingPromoCode) {
@@ -2341,17 +2416,154 @@ async function redeemPromoInternal(uid, code) {
   });
 }
 
-function attachAdminListeners() {
-  if (!state.isAdmin || state.adminListenersAttached) return;
-  state.adminListenersAttached = true;
+function getAdminSeenStorageKey() {
+  return `novakeno_admin_seen_${state.user?.uid || 'anon'}`;
+}
 
+function getAdminSeenCounts() {
+  try {
+    const raw = localStorage.getItem(getAdminSeenStorageKey());
+    return raw ? JSON.parse(raw) : {};
+  } catch (_) {
+    return {};
+  }
+}
+
+function setAdminSeenCount(key, count) {
+  const seen = getAdminSeenCounts();
+  seen[key] = Math.max(0, Number(count || 0));
+  try {
+    localStorage.setItem(getAdminSeenStorageKey(), JSON.stringify(seen));
+  } catch (_) {}
+}
+
+function getAdminRawBadgeCounts() {
+  const pendingDeposits = state.adminWalletRequests.filter((r) => r.type === 'DEPOSIT' && r.status === 'PENDING').length;
+  const pendingWithdraws = state.adminWalletRequests.filter((r) => r.type === 'WITHDRAW' && r.status === 'PENDING').length;
+  const openChatsCount = state.adminSupportChats.filter((c) => c.status !== 'CLOSED' && c.mode === 'LIVE').length;
+  const closedChatsCount = state.adminSupportChats.filter((c) => c.status === 'CLOSED').length;
+  const unreadSupportCount = state.adminSupportChats
+    .filter((c) => c.status !== 'CLOSED' && c.mode === 'LIVE')
+    .reduce((sum, c) => sum + Math.max(0, Number(c.unreadForAdmin || 0)), 0);
+  const normalAdminsCount = state.adminMembers.filter((m) => m.adminTier === 'normal').length;
+  return {
+    deposit: pendingDeposits,
+    withdraw: pendingWithdraws,
+    payments: state.paymentMethods.length,
+    users: state.adminUsers.length,
+    'notif-logs': state.adminNotifications.length,
+    'support-open': unreadSupportCount > 0 ? unreadSupportCount : openChatsCount,
+    'support-closed': closedChatsCount,
+    'normal-admins': normalAdminsCount
+  };
+}
+
+function getUnseenBadgeCount(key, rawVal) {
+  const seen = getAdminSeenCounts();
+  const prev = Number(seen[key] ?? -1);
+  if (prev < 0) return rawVal;
+  return rawVal > prev ? (rawVal - prev) : 0;
+}
+
+function markAdminPageSeen(page) {
+  const raw = getAdminRawBadgeCounts();
+  if (Object.prototype.hasOwnProperty.call(raw, page)) {
+    setAdminSeenCount(page, raw[page]);
+  }
+}
+
+function applyAdminRoleUi() {
+  const isPro = Boolean(state.isProAdmin);
+  const isNormal = Boolean(state.isNormalAdmin && !isPro);
+  document.querySelectorAll('[data-pro-only="true"]').forEach((el) => {
+    el.classList.toggle('hidden', !isPro);
+  });
+  const roleWrap = document.getElementById('admin-cu-role-wrap');
+  if (roleWrap) roleWrap.classList.toggle('hidden', !isPro);
+  const naCard = document.getElementById('normal-admin-wallet-card');
+  if (naCard) naCard.classList.toggle('hidden', !isNormal);
+  const balEl = document.getElementById('normal-admin-bal-value');
+  if (balEl) balEl.textContent = formatIqd(state.adminBalance || 0);
+  const usrEl = document.getElementById('normal-admin-users-value');
+  if (usrEl) usrEl.textContent = String((state.adminUsers || []).length);
+  const headingEl = document.getElementById('admin-heading');
+  const tr = I18N[currentLang] || I18N.en;
+  if (headingEl && isNormal) {
+    headingEl.textContent = tr.roleAdminNormal || 'Normal Admin';
+  }
+  const subEl = document.getElementById('admin-subheading');
+  if (subEl && isNormal) {
+    subEl.textContent = `${formatIqd(state.adminBalance || 0)} • ${(state.adminUsers || []).length} users`;
+  }
+  if (isNormal && state.adminPage !== 'hub' && state.adminPage !== 'users' && state.adminPage !== 'balance') {
+    switchAdminPage('hub');
+  }
+}
+
+function detachAdminListeners() {
+  state.adminUnsubs.forEach((u) => {
+    try { u(); } catch (_) {}
+  });
+  state.adminUnsubs = [];
+  state.adminListenersAttached = false;
+  state.adminListenerMode = '';
+}
+
+function attachAdminListeners() {
+  if (!state.isAdmin || !state.user) return;
+  const desiredMode = state.isProAdmin ? 'pro' : 'normal';
+  if (state.adminListenersAttached && state.adminListenerMode === desiredMode) return;
+  detachAdminListeners();
+  state.adminListenersAttached = true;
+  state.adminListenerMode = desiredMode;
+
+  if (desiredMode === 'normal') {
+    // Normal Admin ONLY sees users THEY created and logs THEY made
+    state.adminUnsubs.push(
+      onSnapshot(
+        query(collection(db, 'users'), where('createdByUid', '==', state.user.uid), limit(150)),
+        (snap) => {
+          state.adminUsers = snap.docs.map((d) => d.data());
+          applyAdminRoleUi();
+          renderAdminHubBadges();
+          renderAdminUsers();
+          renderAdminBalancePage();
+        },
+        () => {}
+      )
+    );
+    state.adminUnsubs.push(
+      onSnapshot(
+        query(collection(db, 'balance_logs'), where('adminUid', '==', state.user.uid), limit(50)),
+        (snap) => {
+          state.balanceLogs = snap.docs
+            .map((d) => ({ id: d.id, ...d.data() }))
+            .sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
+          renderAdminBalanceLogs();
+        },
+        () => {}
+      )
+    );
+    return;
+  }
+
+  // Pro Admin sees everything
   state.adminUnsubs.push(
-    onSnapshot(query(collection(db, 'users'), limit(120)), (snap) => {
+    onSnapshot(query(collection(db, 'users'), limit(150)), (snap) => {
       state.adminUsers = snap.docs.map((d) => d.data());
       renderAdminHubBadges();
       renderAdminUsers();
       renderAdminBalancePage();
       renderAdminNotificationUserSelect();
+      renderAdminNormalAdmins();
+    }, () => {})
+  );
+
+  state.adminUnsubs.push(
+    onSnapshot(query(collection(db, 'admins'), limit(100)), (snap) => {
+      state.adminMembers = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      renderAdminHubBadges();
+      renderAdminNormalAdmins();
     }, () => {})
   );
 
@@ -2364,7 +2576,7 @@ function attachAdminListeners() {
   );
 
   state.adminUnsubs.push(
-    onSnapshot(query(collection(db, 'balance_logs'), orderBy('createdAt', 'desc'), limit(40)), (snap) => {
+    onSnapshot(query(collection(db, 'balance_logs'), orderBy('createdAt', 'desc'), limit(50)), (snap) => {
       state.balanceLogs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
       renderAdminBalanceLogs();
     }, () => {})
@@ -2401,22 +2613,87 @@ function attachListeners(user) {
         return;
       }
       const isBoot = (user.email || '').toLowerCase() === BOOTSTRAP_ADMIN_EMAIL && user.emailVerified;
-      state.isAdmin = state.profile.role === 'admin' || isBoot;
+      if (isBoot) {
+        state.isAdmin = true;
+        state.isProAdmin = true;
+        state.isNormalAdmin = false;
+      } else if (state.profile.role === 'admin' && !state.adminDoc) {
+        const tier = state.profile.adminTier === 'normal' ? 'normal' : 'pro';
+        state.isAdmin = true;
+        state.isProAdmin = tier === 'pro';
+        state.isNormalAdmin = tier === 'normal';
+        if (tier === 'normal') state.adminBalance = Number(state.profile.adminBalance || 0);
+      }
       document.getElementById('nav-tab-admin')?.classList.toggle('hidden', !state.isAdmin);
       if (state.isAdmin) attachAdminListeners();
+      applyAdminRoleUi();
       renderAll();
     }, (err) => setBanner(err?.message || 'Profile listener error'))
   );
 
-  // Also check /admins/{uid} doc so any admin promoted by another admin gains UI access immediately
+  // Also check /admins/{uid} doc so Pro & Normal Admin tiers and limits sync live
   state.unsubs.push(
     onSnapshot(doc(db, 'admins', user.uid), (snap) => {
+      const isBoot = (user.email || '').toLowerCase() === BOOTSTRAP_ADMIN_EMAIL && user.emailVerified;
       if (snap.exists()) {
-        state.isAdmin = true;
-        document.getElementById('nav-tab-admin')?.classList.remove('hidden');
-        attachAdminListeners();
+        const d = snap.data() || {};
+        state.adminDoc = d;
+        const disabled = Boolean(d.disabled);
+        const tier = d.adminTier === 'normal' ? 'normal' : 'pro';
+        if (disabled && !isBoot) {
+          state.isAdmin = false;
+          state.isProAdmin = false;
+          state.isNormalAdmin = false;
+          detachAdminListeners();
+        } else {
+          state.isAdmin = true;
+          state.isProAdmin = isBoot || tier === 'pro';
+          state.isNormalAdmin = !state.isProAdmin && tier === 'normal';
+          state.adminBalance = Math.max(0, Number(d.adminBalance || 0));
+          attachAdminListeners();
+        }
+        document.getElementById('nav-tab-admin')?.classList.toggle('hidden', !state.isAdmin);
+        applyAdminRoleUi();
+        renderDashboard();
+      } else if (!isBoot) {
+        state.adminDoc = null;
+        if (state.profile?.role !== 'admin') {
+          state.isAdmin = false;
+          state.isProAdmin = false;
+          state.isNormalAdmin = false;
+          detachAdminListeners();
+          document.getElementById('nav-tab-admin')?.classList.add('hidden');
+        }
       }
     }, () => {})
+  );
+
+  // Player's own balance logs (Admin credits/deducts) for Transactions history
+  state.unsubs.push(
+    onSnapshot(
+      query(collection(db, 'balance_logs'), where('userId', '==', user.uid), limit(60)),
+      (snap) => {
+        state.userBalanceLogs = snap.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
+        renderDashboard();
+      },
+      () => {}
+    )
+  );
+
+  // Player's own redeemed promos / bonuses for Transactions history
+  state.unsubs.push(
+    onSnapshot(
+      query(collection(db, 'users', user.uid, 'redeemed_promos'), limit(40)),
+      (snap) => {
+        state.userRedeemedPromos = snap.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
+        renderDashboard();
+      },
+      () => {}
+    )
   );
 
   // Synced 1:1 with firestore.rules -> /users/{userId}/tickets/{ticketId}
@@ -3615,7 +3892,9 @@ async function createAdminUserDirectly() {
 
   const rawUser = (document.getElementById('admin-cu-username')?.value || '').trim();
   const password = document.getElementById('admin-cu-password')?.value || '';
-  const role = document.getElementById('admin-cu-role')?.value === 'admin' ? 'admin' : 'player';
+  const rawRole = state.isProAdmin ? (document.getElementById('admin-cu-role')?.value || 'player') : 'player';
+  const role = (rawRole === 'admin' || rawRole === 'normal_admin') ? 'admin' : 'player';
+  const adminTier = rawRole === 'normal_admin' ? 'normal' : (rawRole === 'admin' ? 'pro' : null);
   const startBal = Math.max(0, Math.min(1000000000, Math.round(Number(document.getElementById('admin-cu-balance')?.value || 0))));
 
   const email = normalizeUsernameToEmail(rawUser);
@@ -3627,6 +3906,10 @@ async function createAdminUserDirectly() {
     showFb('Password must be at least 6 characters.', false);
     return;
   }
+  if (state.isNormalAdmin && startBal > state.adminBalance) {
+    showFb(`Insufficient admin balance! Remaining limit: ${formatIqd(state.adminBalance)}`, false);
+    return;
+  }
 
   const displayName = rawUser.slice(0, 50);
   const username = (rawUser.includes('@') ? rawUser.split('@')[0] : rawUser).slice(0, 40);
@@ -3635,30 +3918,102 @@ async function createAdminUserDirectly() {
   try {
     const cred = await createUserWithEmailAndPassword(adminWorkerAuth, email, password);
     const newUid = cred.user.uid;
-    await setDoc(doc(db, 'users', newUid), {
-      userId: newUid,
-      displayName,
-      username,
-      email: email.slice(0, 120),
-      role,
-      status: 'active',
-      balance: startBal,
-      totalWagered: 0,
-      totalWon: 0,
-      gamesPlayed: 0,
-      gamesWon: 0,
-      bestMultiplier: 0,
-      createdByAdmin: true,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp()
-    });
-    if (role === 'admin') {
-      await setDoc(doc(db, 'admins', newUid), {
-        uid: newUid,
-        email: email.slice(0, 120),
-        grantedBy: state.user.uid,
-        createdAt: serverTimestamp()
+    if (state.isNormalAdmin && !state.isProAdmin) {
+      await runTransaction(db, async (tx) => {
+        const aRef = doc(db, 'admins', state.user.uid);
+        const aSnap = await tx.get(aRef);
+        const curLimit = aSnap.exists() ? Number(aSnap.data().adminBalance || 0) : 0;
+        if (startBal > curLimit) throw new Error(`Insufficient admin balance! Remaining: ${formatIqd(curLimit)}`);
+        if (startBal > 0) {
+          tx.update(aRef, {
+            adminBalance: curLimit - startBal,
+            lastTxUserId: newUid,
+            updatedAt: serverTimestamp()
+          });
+        }
+        tx.set(doc(db, 'users', newUid), {
+          userId: newUid,
+          displayName,
+          username,
+          email: email.slice(0, 120),
+          role: 'player',
+          status: 'active',
+          balance: startBal,
+          totalWagered: 0,
+          totalWon: 0,
+          gamesPlayed: 0,
+          gamesWon: 0,
+          bestMultiplier: 0,
+          createdByAdmin: true,
+          createdByUid: state.user.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
+        if (startBal > 0) {
+          tx.set(doc(collection(db, 'balance_logs')), {
+            userId: newUid,
+            userName: displayName,
+            delta: startBal,
+            balanceBefore: 0,
+            balanceAfter: startBal,
+            note: 'Starting balance (Normal Admin)',
+            adminUid: state.user.uid,
+            adminEmail: String(state.profile?.email || state.user?.email || '').slice(0, 120),
+            logType: 'USER_CREATE',
+            createdAt: serverTimestamp()
+          });
+        }
       });
+    } else {
+      const userDoc = {
+        userId: newUid,
+        displayName,
+        username,
+        email: email.slice(0, 120),
+        role,
+        status: 'active',
+        balance: role === 'admin' && adminTier === 'normal' ? 0 : startBal,
+        totalWagered: 0,
+        totalWon: 0,
+        gamesPlayed: 0,
+        gamesWon: 0,
+        bestMultiplier: 0,
+        createdByAdmin: true,
+        createdByUid: state.user.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      };
+      if (adminTier) userDoc.adminTier = adminTier;
+      if (adminTier === 'normal') userDoc.adminBalance = startBal;
+      await setDoc(doc(db, 'users', newUid), userDoc);
+      if (role === 'admin') {
+        await setDoc(doc(db, 'admins', newUid), {
+          uid: newUid,
+          email: email.slice(0, 120),
+          displayName,
+          username,
+          grantedBy: state.user.uid,
+          adminTier: adminTier || 'pro',
+          adminBalance: adminTier === 'normal' ? startBal : 0,
+          disabled: false,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
+      }
+      if (startBal > 0 && adminTier !== 'normal') {
+        await setDoc(doc(collection(db, 'balance_logs')), {
+          userId: newUid,
+          userName: displayName,
+          delta: startBal,
+          balanceBefore: 0,
+          balanceAfter: startBal,
+          note: 'Starting balance (Admin Pro)',
+          adminUid: state.user.uid,
+          adminEmail: String(state.profile?.email || state.user?.email || '').slice(0, 120),
+          logType: 'USER_CREATE',
+          createdAt: serverTimestamp()
+        });
+      }
     }
     document.getElementById('admin-cu-username').value = '';
     document.getElementById('admin-cu-password').value = '';
@@ -3666,7 +4021,7 @@ async function createAdminUserDirectly() {
   } catch (err) {
     showFb(err?.code === 'auth/email-already-in-use'
       ? 'That username/email is already registered.'
-      : (err?.message || 'Failed to create user (ensure Email/Password is enabled in Firebase Auth).'), false);
+      : (err?.message || 'Failed to create user.'), false);
   } finally {
     await signOut(adminWorkerAuth).catch(() => {});
     if (btn) btn.disabled = false;
@@ -3677,7 +4032,10 @@ function openBalanceModal(u) {
   if (!u) return;
   state.balanceModalTargetUid = u.userId;
   const sum = document.getElementById('admin-bal-user-summary');
-  if (sum) sum.textContent = `${u.displayName || 'Player'} (${u.username || u.email || u.userId}) • Current: ${formatIqd(u.balance)}`;
+  const limitNote = state.isNormalAdmin && !state.isProAdmin
+    ? ` • My Limit: ${formatIqd(state.adminBalance)}`
+    : '';
+  if (sum) sum.textContent = `${u.displayName || 'Player'} (${u.username || u.email || u.userId}) • Current: ${formatIqd(u.balance)}${limitNote}`;
   document.getElementById('admin-bal-amount').value = '5000';
   document.getElementById('admin-bal-note').value = '';
   document.getElementById('admin-bal-feedback')?.classList.add('hidden');
@@ -3708,6 +4066,52 @@ async function adjustAdminUserBalance(isAdd) {
       const uSnap = await tx.get(uRef);
       if (!uSnap.exists()) throw new Error('User profile not found');
       const uData = uSnap.data();
+
+      if (state.isNormalAdmin && !state.isProAdmin) {
+        if (uData.createdByUid !== state.user.uid) {
+          throw new Error('You can only manage players you created.');
+        }
+        const aRef = doc(db, 'admins', state.user.uid);
+        const aSnap = await tx.get(aRef);
+        const curLimit = aSnap.exists() ? Number(aSnap.data().adminBalance || 0) : 0;
+        const curBal = Number(uData.balance || 0);
+        const rawDelta = isAdd ? amt : -amt;
+        const nextBal = Math.max(0, Math.min(1000000000, curBal + rawDelta));
+        const appliedDelta = nextBal - curBal;
+        if (appliedDelta === 0) throw new Error(isAdd ? 'Maximum balance reached.' : 'User balance is already 0 IQD.');
+        if (isAdd && appliedDelta > curLimit) {
+          throw new Error(`Insufficient admin balance! Remaining limit: ${formatIqd(curLimit)}`);
+        }
+        const nextAdminLimit = curLimit - appliedDelta; // subtract when adding to user, refund exact delta when deducting
+        if (nextAdminLimit < 0) throw new Error('Admin balance limit reached (0 IQD).');
+
+        finalDelta = appliedDelta;
+        finalBal = nextBal;
+
+        tx.update(aRef, {
+          adminBalance: nextAdminLimit,
+          lastTxUserId: uid,
+          updatedAt: serverTimestamp()
+        });
+        tx.update(uRef, {
+          balance: nextBal,
+          updatedAt: serverTimestamp()
+        });
+        tx.set(doc(collection(db, 'balance_logs')), {
+          userId: uid,
+          userName: String(uData.displayName || 'Player').slice(0, 60),
+          delta: appliedDelta,
+          balanceBefore: curBal,
+          balanceAfter: nextBal,
+          note: note || (appliedDelta > 0 ? 'Normal Admin credit' : 'Normal Admin deduction'),
+          adminUid: state.user.uid,
+          adminEmail: String(state.profile?.email || state.user?.email || '').slice(0, 120),
+          logType: 'ADMIN_ADJUST',
+          createdAt: serverTimestamp()
+        });
+        return;
+      }
+
       const curBal = Number(uData.balance || 0);
       const rawDelta = isAdd ? amt : -amt;
       const nextBal = Math.max(0, Math.min(1000000000, curBal + rawDelta));
@@ -3729,9 +4133,10 @@ async function adjustAdminUserBalance(isAdd) {
         delta: appliedDelta,
         balanceBefore: curBal,
         balanceAfter: nextBal,
-        note: note || (appliedDelta > 0 ? 'Admin credit' : 'Admin deduction'),
+        note: note || (appliedDelta > 0 ? 'Admin Pro credit' : 'Admin Pro deduction'),
         adminUid: state.user.uid,
         adminEmail: String(state.profile?.email || state.user?.email || '').slice(0, 120),
+        logType: 'ADMIN_ADJUST',
         createdAt: serverTimestamp()
       });
     });
@@ -3744,7 +4149,7 @@ async function adjustAdminUserBalance(isAdd) {
 }
 
 async function resetAllUsersBalanceToZero() {
-  if (!state.isAdmin || !state.user) return;
+  if (!state.isProAdmin || !state.user) return;
   const targets = (state.adminUsers || []).filter((u) => u.role !== 'admin' && Number(u.balance || 0) > 0);
   if (!targets.length) {
     setBanner('All player balances are already 0 IQD.');
@@ -4253,7 +4658,9 @@ function renderDashboard() {
       avatarWrap.innerHTML = `<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>`;
     }
   }
-  document.getElementById('dash-role-badge').textContent = state.isAdmin ? tr.roleAdminPro : tr.roleProPlayer;
+  document.getElementById('dash-role-badge').textContent = state.isProAdmin
+    ? tr.roleAdminPro
+    : (state.isNormalAdmin ? (tr.roleAdminNormal || 'NORMAL ADMIN') : tr.roleProPlayer);
   document.getElementById('dash-balance').textContent = formatIqd(p.balance);
   const depBalEl = document.getElementById('deposit-current-balance');
   if (depBalEl) depBalEl.textContent = formatIqd(p.balance);
@@ -4272,14 +4679,7 @@ function renderDashboard() {
     });
   };
 
-  const miniWalletEl = document.getElementById('dash-wallet-history-mini');
-  if (miniWalletEl) {
-    miniWalletEl.innerHTML = state.walletRequests.length
-      ? state.walletRequests.slice(0, 6).map(renderWalletReqCard).join('')
-      : `<p class="panel-copy" style="margin:0;">${escapeHtml(tr.emptyWalletReq)}</p>`;
-    bindThumbs(miniWalletEl);
-  }
-
+  // Deposit & Withdraw histories ONLY inside their respective pages
   const depListEl = document.getElementById('deposit-history-list');
   const depToggleBtn = document.getElementById('btn-toggle-deposit-history');
   const depCountEl = document.getElementById('deposit-history-count');
@@ -4306,36 +4706,130 @@ function renderDashboard() {
     bindThumbs(wdListEl);
   }
 
-  const ledgerEl = document.getElementById('dash-ledger');
-  if (ledgerEl) {
-    if (!state.tickets.length) {
-      ledgerEl.innerHTML = `<p class="panel-copy">${escapeHtml(tr.emptyTickets)}</p>`;
-      return;
-    }
-    const pendingTickets = state.tickets.filter((t) => t.status === 'PENDING');
-    const historyTickets = state.tickets.filter((t) => t.status !== 'PENDING');
-    let html = '';
-    if (pendingTickets.length) {
-      html += `<div class="ledger-group-title">${escapeHtml(tr.pendingSetsTitle || 'Pending Sets')} (${pendingTickets.length})</div>`;
-      html += pendingTickets.map((t) => renderTicketLedgerCard(t, tr)).join('');
-    }
-    if (historyTickets.length) {
-      html += `<div class="ledger-group-title">${escapeHtml(tr.ticketHistoryTitle || 'Ticket History')} (${historyTickets.length})</div>`;
-      html += historyTickets.slice(0, 25).map((t) => renderTicketLedgerCard(t, tr)).join('');
-    }
-    ledgerEl.innerHTML = html;
+  // Modern Dashboard button counts
+  const setsCountEl = document.getElementById('dash-past-sets-count');
+  if (setsCountEl) setsCountEl.textContent = String((state.tickets || []).length);
+  const txTotalCount = (state.walletRequests || []).length + (state.userRedeemedPromos || []).length + (state.userBalanceLogs || []).length;
+  const txCountEl = document.getElementById('dash-transactions-count');
+  if (txCountEl) txCountEl.textContent = String(txTotalCount);
+
+  if (!document.getElementById('past-sets-modal')?.classList.contains('hidden')) {
+    renderPastSetsModal();
+  }
+  if (!document.getElementById('transactions-modal')?.classList.contains('hidden')) {
+    renderTransactionsModal();
   }
 }
 
+function renderPastSetsModal() {
+  const listEl = document.getElementById('past-sets-modal-list');
+  if (!listEl) return;
+  const tr = I18N[currentLang] || I18N.en;
+  const filter = state.pastSetsFilter || 'ALL';
+  const filtered = (state.tickets || []).filter((t) => {
+    if (filter === 'ALL') return true;
+    if (filter === 'PENDING') return t.status === 'PENDING';
+    if (filter === 'WIN') return t.status === 'WIN' || Number(t.payout || 0) > 0;
+    if (filter === 'LOST') return t.status !== 'PENDING' && Number(t.payout || 0) <= 0;
+    return true;
+  });
+  if (!filtered.length) {
+    listEl.innerHTML = `<p class="panel-copy" style="margin:8px 0;">${escapeHtml(tr.emptyTickets || 'No sets yet.')}</p>`;
+    return;
+  }
+  listEl.innerHTML = filtered.slice(0, 100).map((t) => renderTicketLedgerCard(t, tr)).join('');
+}
+
+function renderTransactionsModal() {
+  const listEl = document.getElementById('transactions-modal-list');
+  if (!listEl) return;
+  const tr = I18N[currentLang] || I18N.en;
+  const filter = state.txFilter || 'ALL';
+  const items = [];
+
+  (state.walletRequests || []).forEach((r) => {
+    items.push({
+      kind: r.type === 'WITHDRAW' ? 'WITHDRAW' : 'DEPOSIT',
+      ts: r.createdAt?.toMillis?.() || 0,
+      dt: formatDateTime(r.createdAt),
+      title: r.type === 'WITHDRAW' ? (tr.typeWithdraw || 'Withdraw') : (tr.typeDeposit || 'Deposit'),
+      amount: r.type === 'WITHDRAW' ? -Math.abs(Number(r.amount || 0)) : Math.abs(Number(r.amount || 0)),
+      status: r.status || 'PENDING',
+      sub: `${r.method || ''} ${r.accountNumber ? '• ' + r.accountNumber : ''}${r.adminNote ? ' • ' + r.adminNote : ''}`,
+      screenshot: r.screenshotDataUrl || r.userQrDataUrl || ''
+    });
+  });
+
+  (state.userRedeemedPromos || []).forEach((p) => {
+    items.push({
+      kind: 'BONUS',
+      ts: p.createdAt?.toMillis?.() || 0,
+      dt: formatDateTime(p.createdAt),
+      title: `Bonus • ${p.code || p.id || ''}`,
+      amount: Math.abs(Number(p.rewardCoins || 0)),
+      status: 'APPROVED',
+      sub: 'Promo Code Bonus',
+      screenshot: ''
+    });
+  });
+
+  (state.userBalanceLogs || []).forEach((l) => {
+    const d = Number(l.delta || 0);
+    items.push({
+      kind: 'ADMIN',
+      ts: l.createdAt?.toMillis?.() || 0,
+      dt: formatDateTime(l.createdAt),
+      title: d >= 0 ? 'Admin Credit' : 'Admin Deduction',
+      amount: d,
+      status: 'APPROVED',
+      sub: `${formatIqd(l.balanceBefore || 0)} → ${formatIqd(l.balanceAfter || 0)}${l.note ? ' • ' + l.note : ''}`,
+      screenshot: ''
+    });
+  });
+
+  items.sort((a, b) => b.ts - a.ts);
+  const filtered = items.filter((it) => filter === 'ALL' || it.kind === filter);
+  if (!filtered.length) {
+    listEl.innerHTML = `<p class="panel-copy" style="margin:8px 0;">${escapeHtml(tr.emptyWalletReq || 'No transactions found.')}</p>`;
+    return;
+  }
+
+  listEl.innerHTML = filtered.slice(0, 120).map((it) => {
+    const pos = it.amount >= 0;
+    const stClass = String(it.status || 'APPROVED').toLowerCase();
+    const kindColor = it.kind === 'BONUS' ? '#f0c95e' : (it.kind === 'ADMIN' ? '#38bdf8' : (pos ? '#30d158' : '#ff453a'));
+    return `
+      <div class="ledger-card">
+        <div class="card-header-row">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <strong>${escapeHtml(it.title)}</strong>
+            <span class="status-pill ${stClass}">${escapeHtml(statusLabel(it.status, tr))}</span>
+          </div>
+          <strong class="mono" style="color:${kindColor};">${pos ? '+' : '−'}${formatIqd(Math.abs(it.amount))}</strong>
+        </div>
+        <div class="muted-small" style="margin-top:4px;">${escapeHtml(it.sub)}${it.dt ? ` • ${escapeHtml(it.dt)}` : ''}</div>
+      </div>
+    `;
+  }).join('');
+}
+
 function switchAdminPage(page = 'hub') {
-  const valid = ['hub', 'deposit', 'withdraw', 'payments', 'users', 'balance', 'game', 'promos', 'telegram', 'notify', 'notif-logs', 'support-open', 'support-closed'];
-  state.adminPage = valid.includes(page) ? page : 'hub';
+  const proValid = ['hub', 'deposit', 'withdraw', 'payments', 'users', 'balance', 'game', 'promos', 'telegram', 'notify', 'notif-logs', 'support-open', 'support-closed', 'normal-admins'];
+  const normalValid = ['hub', 'users', 'balance'];
+  const allowed = state.isProAdmin ? proValid : normalValid;
+  state.adminPage = allowed.includes(page) ? page : 'hub';
+
+  // Clear notification badge counter once admin opens that section
+  if (state.adminPage !== 'hub') {
+    markAdminPageSeen(state.adminPage);
+  }
+
   const hubEl = document.getElementById('admin-hub-grid');
   const backBtn = document.getElementById('btn-admin-back-hub');
   if (hubEl) hubEl.classList.toggle('hidden', state.adminPage !== 'hub');
   if (backBtn) backBtn.classList.toggle('hidden', state.adminPage === 'hub');
   const isSupportPage = state.adminPage === 'support-open' || state.adminPage === 'support-closed';
-  ['deposit', 'withdraw', 'payments', 'users', 'balance', 'game', 'promos', 'telegram', 'notify', 'notif-logs'].forEach((p) => {
+  ['deposit', 'withdraw', 'payments', 'users', 'balance', 'game', 'promos', 'telegram', 'notify', 'notif-logs', 'normal-admins'].forEach((p) => {
     document.getElementById(`admin-page-${p}`)?.classList.toggle('hidden', p !== state.adminPage);
   });
   document.getElementById('admin-page-support')?.classList.toggle('hidden', !isSupportPage);
@@ -4355,22 +4849,34 @@ function switchAdminPage(page = 'hub') {
     renderAdminNotificationUserSelect();
   } else if (state.adminPage === 'notif-logs') {
     renderAdminNotificationsList();
+  } else if (state.adminPage === 'normal-admins') {
+    renderAdminNormalAdmins();
   } else if (isSupportPage) {
     state.adminSupportTab = state.adminPage === 'support-closed' ? 'CLOSED' : 'OPEN';
     renderAdminSupportInbox();
   }
+  renderAdminHubBadges();
 }
 
 function renderAdminHubBadges() {
   const tr = I18N[currentLang] || I18N.en;
-  const pendingDeposits = state.adminWalletRequests.filter((r) => r.type === 'DEPOSIT' && r.status === 'PENDING').length;
-  const pendingWithdraws = state.adminWalletRequests.filter((r) => r.type === 'WITHDRAW' && r.status === 'PENDING').length;
+  const raw = getAdminRawBadgeCounts();
+  const pendingDeposits = raw.deposit;
+  const pendingWithdraws = raw.withdraw;
   const openChatsCount = state.adminSupportChats.filter((c) => c.status !== 'CLOSED' && c.mode === 'LIVE').length;
-  const closedChatsCount = state.adminSupportChats.filter((c) => c.status === 'CLOSED').length;
-  const unreadSupportCount = state.adminSupportChats
-    .filter((c) => c.status !== 'CLOSED' && c.mode === 'LIVE')
-    .reduce((sum, c) => sum + Math.max(0, Number(c.unreadForAdmin || 0)), 0);
-  const totalPending = pendingDeposits + pendingWithdraws + unreadSupportCount;
+  const closedChatsCount = raw['support-closed'];
+  const normalAdminsCount = raw['normal-admins'];
+
+  const unseenDep = state.isProAdmin ? getUnseenBadgeCount('deposit', pendingDeposits) : 0;
+  const unseenWd = state.isProAdmin ? getUnseenBadgeCount('withdraw', pendingWithdraws) : 0;
+  const unseenPm = state.isProAdmin ? getUnseenBadgeCount('payments', raw.payments) : 0;
+  const unseenUsers = getUnseenBadgeCount('users', raw.users);
+  const unseenNotifs = state.isProAdmin ? getUnseenBadgeCount('notif-logs', raw['notif-logs']) : 0;
+  const unseenSupportOpen = state.isProAdmin ? getUnseenBadgeCount('support-open', raw['support-open']) : 0;
+  const unseenSupportClosed = state.isProAdmin ? getUnseenBadgeCount('support-closed', closedChatsCount) : 0;
+  const unseenNormalAdmins = state.isProAdmin ? getUnseenBadgeCount('normal-admins', normalAdminsCount) : 0;
+
+  const totalPending = state.isProAdmin ? (unseenDep + unseenWd + unseenSupportOpen) : unseenUsers;
 
   const navBadge = document.getElementById('nav-tab-admin-badge');
   if (navBadge) {
@@ -4380,33 +4886,33 @@ function renderAdminHubBadges() {
 
   const depBadge = document.getElementById('badge-admin-deposit');
   if (depBadge) {
-    depBadge.textContent = String(pendingDeposits);
-    depBadge.classList.toggle('hidden', pendingDeposits === 0);
+    depBadge.textContent = String(unseenDep);
+    depBadge.classList.toggle('hidden', unseenDep === 0);
   }
   const depSub = document.getElementById('sub-admin-deposit');
   if (depSub) depSub.textContent = `${pendingDeposits} ${tr.pendingWord || 'pending'}`;
 
   const wdBadge = document.getElementById('badge-admin-withdraw');
   if (wdBadge) {
-    wdBadge.textContent = String(pendingWithdraws);
-    wdBadge.classList.toggle('hidden', pendingWithdraws === 0);
+    wdBadge.textContent = String(unseenWd);
+    wdBadge.classList.toggle('hidden', unseenWd === 0);
   }
   const wdSub = document.getElementById('sub-admin-withdraw');
   if (wdSub) wdSub.textContent = `${pendingWithdraws} ${tr.pendingWord || 'pending'}`;
 
   const pmBadge = document.getElementById('badge-admin-payments');
   if (pmBadge) {
-    pmBadge.textContent = String(state.paymentMethods.length);
-    pmBadge.classList.toggle('hidden', state.paymentMethods.length === 0);
+    pmBadge.textContent = String(unseenPm);
+    pmBadge.classList.toggle('hidden', unseenPm === 0);
   }
 
   const uBadge = document.getElementById('badge-admin-users');
   if (uBadge) {
-    uBadge.textContent = String(state.adminUsers.length);
-    uBadge.classList.toggle('hidden', state.adminUsers.length === 0);
+    uBadge.textContent = String(unseenUsers);
+    uBadge.classList.toggle('hidden', unseenUsers === 0);
   }
   const uSub = document.getElementById('sub-admin-users');
-  if (uSub) uSub.textContent = `${state.adminUsers.length} ${tr.accountsWord || 'accounts'}`;
+  if (uSub) uSub.textContent = `${raw.users} ${tr.accountsWord || 'accounts'}`;
 
   const tgBadge = document.getElementById('badge-admin-telegram');
   if (tgBadge) {
@@ -4418,26 +4924,33 @@ function renderAdminHubBadges() {
 
   const nBadge = document.getElementById('badge-admin-notif-logs');
   if (nBadge) {
-    nBadge.textContent = String(state.adminNotifications.length);
-    nBadge.classList.toggle('hidden', state.adminNotifications.length === 0);
+    nBadge.textContent = String(unseenNotifs);
+    nBadge.classList.toggle('hidden', unseenNotifs === 0);
   }
 
   const sOpenBadge = document.getElementById('badge-admin-support-open');
   if (sOpenBadge) {
-    const showVal = unreadSupportCount > 0 ? unreadSupportCount : openChatsCount;
-    sOpenBadge.textContent = String(showVal);
-    sOpenBadge.classList.toggle('hidden', showVal === 0);
+    sOpenBadge.textContent = String(unseenSupportOpen);
+    sOpenBadge.classList.toggle('hidden', unseenSupportOpen === 0);
   }
   const sOpenSub = document.getElementById('sub-admin-support-open');
   if (sOpenSub) sOpenSub.textContent = `${openChatsCount} ${tr.subSupportOpen || 'open chats'}`;
 
   const sClosedBadge = document.getElementById('badge-admin-support-closed');
   if (sClosedBadge) {
-    sClosedBadge.textContent = String(closedChatsCount);
-    sClosedBadge.classList.toggle('hidden', closedChatsCount === 0);
+    sClosedBadge.textContent = String(unseenSupportClosed);
+    sClosedBadge.classList.toggle('hidden', unseenSupportClosed === 0);
   }
   const sClosedSub = document.getElementById('sub-admin-support-closed');
   if (sClosedSub) sClosedSub.textContent = `${closedChatsCount} ${tr.subSupportClosed || 'ended history'}`;
+
+  const naBadge = document.getElementById('badge-admin-normal-admins');
+  if (naBadge) {
+    naBadge.textContent = String(unseenNormalAdmins);
+    naBadge.classList.toggle('hidden', unseenNormalAdmins === 0);
+  }
+  const naSub = document.getElementById('sub-admin-normal-admins');
+  if (naSub) naSub.textContent = `${normalAdminsCount} ${tr.subNormalAdmins || 'limited admins'}`;
 }
 
 function renderWalletQueueList(containerEl, list, tr) {
@@ -4619,10 +5132,10 @@ function renderAdminUsers() {
         </div>
         <div class="admin-user-actions">
           <button type="button" class="mini-action-btn emerald" data-u-bal="${escapeHtml(u.userId)}">+ / − Balance</button>
-          <button type="button" class="mini-action-btn ${isBanned ? 'emerald' : 'gold'}" data-u-ban="${escapeHtml(u.userId)}">${isBanned ? 'Unban' : 'Ban'}</button>
-          <button type="button" class="mini-action-btn blue" data-u-role="${escapeHtml(u.userId)}">${isAdm ? 'Make Player' : 'Make Admin'}</button>
-          <button type="button" class="mini-action-btn" data-u-reset="${escapeHtml(u.userId)}">Reset Password</button>
-          <button type="button" class="mini-action-btn coral" data-u-del="${escapeHtml(u.userId)}">Delete</button>
+          ${state.isProAdmin ? `<button type="button" class="mini-action-btn ${isBanned ? 'emerald' : 'gold'}" data-u-ban="${escapeHtml(u.userId)}">${isBanned ? 'Unban' : 'Ban'}</button>` : ''}
+          ${state.isProAdmin ? `<button type="button" class="mini-action-btn blue" data-u-role="${escapeHtml(u.userId)}">${isAdm ? 'Make Player' : 'Make Admin'}</button>` : ''}
+          ${state.isProAdmin ? `<button type="button" class="mini-action-btn" data-u-reset="${escapeHtml(u.userId)}">Reset Password</button>` : ''}
+          ${state.isProAdmin ? `<button type="button" class="mini-action-btn coral" data-u-del="${escapeHtml(u.userId)}">Delete</button>` : ''}
         </div>
       </div>
     `;
@@ -4634,6 +5147,210 @@ function renderAdminUsers() {
   listEl.querySelectorAll('[data-u-role]').forEach((b) => b.addEventListener('click', () => toggleRoleAdminUser(byId.get(b.dataset.uRole))));
   listEl.querySelectorAll('[data-u-reset]').forEach((b) => b.addEventListener('click', () => resetPasswordAdminUser(byId.get(b.dataset.uReset))));
   listEl.querySelectorAll('[data-u-del]').forEach((b) => b.addEventListener('click', () => deleteAdminUser(byId.get(b.dataset.uDel))));
+}
+
+function renderAdminNormalAdmins() {
+  const listEl = document.getElementById('admin-na-list');
+  if (!listEl || !state.isProAdmin) return;
+  const q = (state.adminNormalSearch || '').trim().toLowerCase();
+  const list = (state.adminMembers || [])
+    .filter((m) => m.adminTier === 'normal')
+    .filter((m) => {
+      if (!q) return true;
+      return (
+        String(m.displayName || '').toLowerCase().includes(q) ||
+        String(m.username || '').toLowerCase().includes(q) ||
+        String(m.email || '').toLowerCase().includes(q)
+      );
+    });
+
+  if (!list.length) {
+    listEl.innerHTML = '<p class="panel-copy" style="margin:0;">No normal admins yet. Create one above.</p>';
+    return;
+  }
+
+  listEl.innerHTML = list.map((m) => {
+    const createdCount = (state.adminUsers || []).filter((u) => u.createdByUid === m.uid).length;
+    const isOff = Boolean(m.disabled);
+    return `
+      <div class="ledger-card">
+        <div class="card-header-row">
+          <strong>${escapeHtml(m.displayName || m.username || 'Normal Admin')}</strong>
+          <strong class="gold-label mono">${formatIqd(m.adminBalance || 0)}</strong>
+        </div>
+        <div class="card-header-row" style="margin-top:4px;">
+          <span class="muted-small">${escapeHtml(m.email || '')} • ${createdCount} users created</span>
+          <span class="status-pill ${isOff ? 'banned' : 'active'}">${isOff ? 'DISABLED' : 'ACTIVE'}</span>
+        </div>
+        <div class="admin-user-actions">
+          <button type="button" class="mini-action-btn emerald" data-na-bal="${escapeHtml(m.uid)}">+ / − Limit</button>
+          <button type="button" class="mini-action-btn ${isOff ? 'emerald' : 'gold'}" data-na-toggle="${escapeHtml(m.uid)}">${isOff ? 'Enable' : 'Disable'}</button>
+          <button type="button" class="mini-action-btn coral" data-na-del="${escapeHtml(m.uid)}">Remove</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  const byUid = new Map(list.map((m) => [m.uid, m]));
+  listEl.querySelectorAll('[data-na-bal]').forEach((b) => b.addEventListener('click', () => openNormalAdminBalanceModal(byUid.get(b.dataset.naBal))));
+  listEl.querySelectorAll('[data-na-toggle]').forEach((b) => b.addEventListener('click', () => toggleNormalAdminDisabled(byUid.get(b.dataset.naToggle))));
+  listEl.querySelectorAll('[data-na-del]').forEach((b) => b.addEventListener('click', () => deleteNormalAdminDoc(byUid.get(b.dataset.naDel))));
+}
+
+async function createNormalAdminAccount() {
+  if (!state.isProAdmin || !state.user) return;
+  const fb = document.getElementById('admin-na-feedback');
+  const btn = document.getElementById('btn-admin-create-na');
+  const showFb = (msg, ok) => {
+    if (!fb) return;
+    fb.textContent = msg;
+    fb.style.color = ok ? '#30d158' : '#ff453a';
+    fb.classList.remove('hidden');
+  };
+  const rawUser = (document.getElementById('admin-na-username')?.value || '').trim();
+  const password = document.getElementById('admin-na-password')?.value || '';
+  const limitAmt = Math.max(0, Math.min(1000000000, Math.round(Number(document.getElementById('admin-na-balance')?.value || 0))));
+  const email = normalizeUsernameToEmail(rawUser);
+  if (rawUser.length < 2 || !email) {
+    showFb('Enter a valid username or email.', false);
+    return;
+  }
+  if (password.length < 6) {
+    showFb('Password must be at least 6 characters.', false);
+    return;
+  }
+  const displayName = rawUser.slice(0, 50);
+  const username = (rawUser.includes('@') ? rawUser.split('@')[0] : rawUser).slice(0, 40);
+  if (btn) btn.disabled = true;
+  try {
+    const cred = await createUserWithEmailAndPassword(adminWorkerAuth, email, password);
+    const newUid = cred.user.uid;
+    await setDoc(doc(db, 'users', newUid), {
+      userId: newUid,
+      displayName,
+      username,
+      email: email.slice(0, 120),
+      role: 'admin',
+      adminTier: 'normal',
+      adminBalance: limitAmt,
+      status: 'active',
+      balance: 0,
+      totalWagered: 0,
+      totalWon: 0,
+      gamesPlayed: 0,
+      gamesWon: 0,
+      bestMultiplier: 0,
+      createdByAdmin: true,
+      createdByUid: state.user.uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+    await setDoc(doc(db, 'admins', newUid), {
+      uid: newUid,
+      email: email.slice(0, 120),
+      displayName,
+      username,
+      grantedBy: state.user.uid,
+      adminTier: 'normal',
+      adminBalance: limitAmt,
+      disabled: false,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+    document.getElementById('admin-na-username').value = '';
+    document.getElementById('admin-na-password').value = '';
+    showFb(`Normal Admin "${displayName}" created with limit ${formatIqd(limitAmt)}!`, true);
+  } catch (err) {
+    showFb(err?.code === 'auth/email-already-in-use'
+      ? 'That username/email is already registered.'
+      : (err?.message || 'Failed to create normal admin.'), false);
+  } finally {
+    await signOut(adminWorkerAuth).catch(() => {});
+    if (btn) btn.disabled = false;
+  }
+}
+
+function openNormalAdminBalanceModal(m) {
+  if (!m) return;
+  state.naBalModalTargetUid = m.uid;
+  const sum = document.getElementById('admin-na-bal-summary');
+  if (sum) sum.textContent = `${m.displayName || m.email} • Current Limit: ${formatIqd(m.adminBalance || 0)}`;
+  document.getElementById('admin-na-bal-amount').value = '5000000';
+  document.getElementById('admin-na-bal-note').value = '';
+  document.getElementById('admin-na-bal-feedback')?.classList.add('hidden');
+  document.getElementById('admin-normal-bal-modal')?.classList.remove('hidden');
+}
+
+async function adjustNormalAdminBalance(mode) {
+  const fb = document.getElementById('admin-na-bal-feedback');
+  const showFb = (msg, ok) => {
+    if (!fb) return;
+    fb.textContent = msg;
+    fb.style.color = ok ? '#30d158' : '#ff453a';
+    fb.classList.remove('hidden');
+  };
+  const uid = state.naBalModalTargetUid;
+  const amt = Math.round(Number(document.getElementById('admin-na-bal-amount')?.value || 0));
+  const note = (document.getElementById('admin-na-bal-note')?.value || '').trim().slice(0, 200);
+  if (!state.isProAdmin || !uid || amt < 0 || (mode !== 'set' && amt <= 0)) {
+    showFb('Enter a valid amount.', false);
+    return;
+  }
+  try {
+    let nextLimit = 0;
+    await runTransaction(db, async (tx) => {
+      const aRef = doc(db, 'admins', uid);
+      const aSnap = await tx.get(aRef);
+      if (!aSnap.exists()) throw new Error('Normal admin record not found');
+      const cur = Number(aSnap.data().adminBalance || 0);
+      nextLimit = mode === 'set' ? amt : (mode === 'add' ? cur + amt : Math.max(0, cur - amt));
+      nextLimit = Math.max(0, Math.min(1000000000, nextLimit));
+      const delta = nextLimit - cur;
+      if (delta === 0) throw new Error('No balance change.');
+      tx.update(aRef, { adminBalance: nextLimit, updatedAt: serverTimestamp() });
+      tx.set(doc(collection(db, 'balance_logs')), {
+        userId: uid,
+        userName: String(aSnap.data().displayName || aSnap.data().email || 'Normal Admin').slice(0, 60),
+        delta,
+        balanceBefore: cur,
+        balanceAfter: nextLimit,
+        note: note || `Admin Pro limit ${mode}`,
+        adminUid: state.user.uid,
+        adminEmail: String(state.profile?.email || state.user?.email || '').slice(0, 120),
+        logType: 'ADMIN_LIMIT',
+        createdAt: serverTimestamp()
+      });
+    });
+    document.getElementById('admin-normal-bal-modal')?.classList.add('hidden');
+    setBanner(`Normal Admin limit updated → ${formatIqd(nextLimit)}`);
+  } catch (err) {
+    showFb(err?.message || 'Failed to update limit', false);
+  }
+}
+
+async function toggleNormalAdminDisabled(m) {
+  if (!state.isProAdmin || !m) return;
+  try {
+    await updateDoc(doc(db, 'admins', m.uid), {
+      disabled: !m.disabled,
+      updatedAt: serverTimestamp()
+    });
+    setBanner(`${m.displayName || m.email} ${!m.disabled ? 'disabled' : 'enabled'}.`);
+  } catch (err) {
+    setBanner(err?.message || 'Update failed');
+  }
+}
+
+async function deleteNormalAdminDoc(m) {
+  if (!state.isProAdmin || !m) return;
+  if (!window.confirm(`Remove normal admin "${m.displayName || m.email}"?`)) return;
+  try {
+    await deleteDoc(doc(db, 'admins', m.uid));
+    await updateDoc(doc(db, 'users', m.uid), { role: 'player', adminTier: null, adminBalance: 0, updatedAt: serverTimestamp() }).catch(() => {});
+    setBanner(`Removed normal admin "${m.displayName || m.email}".`);
+  } catch (err) {
+    setBanner(err?.message || 'Remove failed');
+  }
 }
 
 function renderAdminBalanceLogs() {
@@ -5971,6 +6688,56 @@ document.querySelectorAll('#admin-wd-status-filters [data-wd-status]').forEach((
 document.getElementById('admin-users-search')?.addEventListener('input', (e) => {
   state.adminUserSearch = e.target.value || '';
   renderAdminUsers();
+});
+document.getElementById('admin-na-search')?.addEventListener('input', (e) => {
+  state.adminNormalSearch = e.target.value || '';
+  renderAdminNormalAdmins();
+});
+document.getElementById('btn-admin-create-na')?.addEventListener('click', createNormalAdminAccount);
+document.getElementById('btn-close-na-bal')?.addEventListener('click', () => {
+  document.getElementById('admin-normal-bal-modal')?.classList.add('hidden');
+});
+document.getElementById('admin-normal-bal-modal')?.addEventListener('click', (e) => {
+  if (e.target.id === 'admin-normal-bal-modal') e.target.classList.add('hidden');
+});
+document.getElementById('btn-na-bal-add')?.addEventListener('click', () => adjustNormalAdminBalance('add'));
+document.getElementById('btn-na-bal-reduce')?.addEventListener('click', () => adjustNormalAdminBalance('reduce'));
+document.getElementById('btn-na-bal-set')?.addEventListener('click', () => adjustNormalAdminBalance('set'));
+
+document.getElementById('btn-open-past-sets')?.addEventListener('click', () => {
+  renderPastSetsModal();
+  document.getElementById('past-sets-modal')?.classList.remove('hidden');
+});
+document.getElementById('btn-close-past-sets')?.addEventListener('click', () => {
+  document.getElementById('past-sets-modal')?.classList.add('hidden');
+});
+document.getElementById('past-sets-modal')?.addEventListener('click', (e) => {
+  if (e.target.id === 'past-sets-modal') e.target.classList.add('hidden');
+});
+document.querySelectorAll('#past-sets-filter-row [data-sets-filter]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    state.pastSetsFilter = btn.dataset.setsFilter;
+    document.querySelectorAll('#past-sets-filter-row .filter-pill').forEach((b) => b.classList.toggle('active', b === btn));
+    renderPastSetsModal();
+  });
+});
+
+document.getElementById('btn-open-transactions')?.addEventListener('click', () => {
+  renderTransactionsModal();
+  document.getElementById('transactions-modal')?.classList.remove('hidden');
+});
+document.getElementById('btn-close-transactions')?.addEventListener('click', () => {
+  document.getElementById('transactions-modal')?.classList.add('hidden');
+});
+document.getElementById('transactions-modal')?.addEventListener('click', (e) => {
+  if (e.target.id === 'transactions-modal') e.target.classList.add('hidden');
+});
+document.querySelectorAll('#transactions-filter-row [data-tx-filter]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    state.txFilter = btn.dataset.txFilter;
+    document.querySelectorAll('#transactions-filter-row .filter-pill').forEach((b) => b.classList.toggle('active', b === btn));
+    renderTransactionsModal();
+  });
 });
 document.getElementById('admin-bal-users-search')?.addEventListener('input', (e) => {
   state.adminBalSearch = e.target.value || '';

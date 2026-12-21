@@ -332,6 +332,12 @@ private fun AuthenticatedNovaShell(
 
     val profileState by viewModel.userProfileState.collectAsStateWithLifecycle()
     val isAdmin by viewModel.isAdmin.collectAsStateWithLifecycle()
+    val isProAdmin by viewModel.isProAdmin.collectAsStateWithLifecycle()
+    val isNormalAdmin by viewModel.isNormalAdmin.collectAsStateWithLifecycle()
+    val normalAdminBalance by viewModel.normalAdminBalance.collectAsStateWithLifecycle()
+    val adminMembersState by viewModel.adminMembersState.collectAsStateWithLifecycle()
+    val userBalanceLogs by viewModel.userBalanceLogsState.collectAsStateWithLifecycle()
+    val userRedeemedPromos by viewModel.userRedeemedPromosState.collectAsStateWithLifecycle()
     val ticketsState by viewModel.ticketsState.collectAsStateWithLifecycle()
     val roundsState by viewModel.recentRoundsState.collectAsStateWithLifecycle()
     val gameConfig by viewModel.gameConfig.collectAsStateWithLifecycle()
@@ -548,6 +554,13 @@ private fun AuthenticatedNovaShell(
                         viewModel = viewModel,
                         profileState = profileState,
                         isAdmin = isAdmin,
+                        currentUserUid = user.uid,
+                        isProAdmin = isProAdmin,
+                        isNormalAdmin = isNormalAdmin,
+                        normalAdminBalance = normalAdminBalance,
+                        adminMembersState = adminMembersState,
+                        userBalanceLogs = userBalanceLogs,
+                        userRedeemedPromos = userRedeemedPromos,
                         ticketsState = ticketsState,
                         roundsState = roundsState,
                         walletRequestsState = walletRequestsState,
@@ -650,6 +663,13 @@ private fun AuthenticatedNovaShell(
                         viewModel = viewModel,
                         profileState = profileState,
                         isAdmin = isAdmin,
+                        currentUserUid = user.uid,
+                        isProAdmin = isProAdmin,
+                        isNormalAdmin = isNormalAdmin,
+                        normalAdminBalance = normalAdminBalance,
+                        adminMembersState = adminMembersState,
+                        userBalanceLogs = userBalanceLogs,
+                        userRedeemedPromos = userRedeemedPromos,
                         ticketsState = ticketsState,
                         roundsState = roundsState,
                         walletRequestsState = walletRequestsState,
@@ -813,6 +833,13 @@ private fun TabContent(
     viewModel: NovaKenoViewModel,
     profileState: com.example.model.UiState<com.example.model.UserProfile?>,
     isAdmin: Boolean,
+    currentUserUid: String = "",
+    isProAdmin: Boolean = isAdmin,
+    isNormalAdmin: Boolean = false,
+    normalAdminBalance: Long = 0L,
+    adminMembersState: com.example.model.UiState<List<com.example.model.AdminMember>> = com.example.model.UiState.Success(emptyList()),
+    userBalanceLogs: List<com.example.model.BalanceLog> = emptyList(),
+    userRedeemedPromos: List<com.example.model.RedeemedPromo> = emptyList(),
     ticketsState: com.example.model.UiState<List<com.example.model.KenoTicket>>,
     roundsState: com.example.model.UiState<List<com.example.model.KenoRound>>,
     walletRequestsState: com.example.model.UiState<List<com.example.model.WalletRequest>>,
@@ -879,6 +906,9 @@ private fun TabContent(
             walletRequestsState = walletRequestsState,
             paymentMethods = paymentMethods,
             isAdmin = isAdmin,
+            isNormalAdmin = isNormalAdmin,
+            balanceLogs = userBalanceLogs,
+            redeemedPromos = userRedeemedPromos,
             supportUnreadCount = userSupportUnreadCount,
             onOpenSupportChat = onOpenSupportChat,
             onSubmitDeposit = viewModel::submitDepositRequest,
@@ -910,6 +940,14 @@ private fun TabContent(
             supportChatsState = adminSupportChatsState,
             selectedSupportChatId = selectedAdminChatId,
             selectedSupportMessages = selectedAdminSupportMessages,
+            currentAdminUid = currentUserUid,
+            isProAdmin = isProAdmin,
+            isNormalAdmin = isNormalAdmin,
+            normalAdminBalance = normalAdminBalance,
+            adminMembersState = adminMembersState,
+            onAdjustNormalAdminLimit = viewModel::adjustNormalAdminLimit,
+            onToggleNormalAdminDisabled = viewModel::toggleNormalAdminDisabled,
+            onRemoveNormalAdmin = viewModel::removeNormalAdmin,
             onSelectSupportChat = viewModel::selectAdminSupportChat,
             onSendSupportReply = viewModel::adminReplySupportChat,
             onEndSupportChat = viewModel::adminEndSupportChat,

@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.NovaSupportAiAgent
 import com.example.data.NovaKenoRepository
+import com.example.model.AdminMember
 import com.example.model.AppNotification
 import com.example.model.BalanceLog
 import com.example.model.BetType
@@ -15,6 +16,7 @@ import com.example.model.KenoTicket
 import com.example.model.LiveTicketLuck
 import com.example.model.PaymentMethod
 import com.example.model.PromoCode
+import com.example.model.RedeemedPromo
 import com.example.model.StagedTicketDraft
 import com.example.model.SupportChat
 import com.example.model.SupportMessage
@@ -81,12 +83,50 @@ class NovaKenoViewModel(
         repository.observeUserProfile(currentUserId)
             .toUiStateFlow("Failed to load player profile")
 
-    val isAdmin: StateFlow<Boolean> =
-        repository.observeIsAdmin(currentUserId, userEmail)
+    val adminMemberState: StateFlow<AdminMember?> =
+        repository.observeAdminMember(currentUserId, userEmail)
             .catch { error ->
                 if (error is CancellationException) throw error
-                emit(false)
+                emit(null)
             }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = if (userEmail.equals(NovaKenoRepository.BOOTSTRAP_ADMIN_EMAIL, ignoreCase = true)) {
+                    AdminMember(id = currentUserId, email = userEmail, adminTier = "pro", disabled = false)
+                } else null
+            )
+
+    val isProAdmin: StateFlow<Boolean> =
+        adminMemberState.map { member ->
+            val bootstrapPro = userEmail.equals(NovaKenoRepository.BOOTSTRAP_ADMIN_EMAIL, ignoreCase = true)
+            bootstrapPro || (member != null && !member.disabled && member.adminTier != "normal")
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = userEmail.equals(NovaKenoRepository.BOOTSTRAP_ADMIN_EMAIL, ignoreCase = true)
+        )
+
+    val isNormalAdmin: StateFlow<Boolean> =
+        adminMemberState.map { member ->
+            val bootstrapPro = userEmail.equals(NovaKenoRepository.BOOTSTRAP_ADMIN_EMAIL, ignoreCase = true)
+            !bootstrapPro && member != null && !member.disabled && member.adminTier == "normal"
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = false
+        )
+
+    val normalAdminBalance: StateFlow<Long> =
+        adminMemberState.map { member -> (member?.adminBalance ?: 0L).coerceAtLeast(0L) }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = 0L
+            )
+
+    val isAdmin: StateFlow<Boolean> =
+        combine(isProAdmin, isNormalAdmin) { pro, normal -> pro || normal }
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
@@ -96,6 +136,30 @@ class NovaKenoViewModel(
     val ticketsState: StateFlow<UiState<List<KenoTicket>>> =
         repository.observeUserTickets(currentUserId)
             .toUiStateFlow("Failed to load Keno tickets")
+
+    val userBalanceLogsState: StateFlow<List<BalanceLog>> =
+        repository.observeUserBalanceLogs(currentUserId)
+            .catch { error ->
+                if (error is CancellationException) throw error
+                emit(emptyList())
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = emptyList()
+            )
+
+    val userRedeemedPromosState: StateFlow<List<RedeemedPromo>> =
+        repository.observeUserRedeemedPromos(currentUserId)
+            .catch { error ->
+                if (error is CancellationException) throw error
+                emit(emptyList())
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = emptyList()
+            )
 
     val recentRoundsState: StateFlow<UiState<List<KenoRound>>> =
         repository.observeRecentRounds()
@@ -114,9 +178,9 @@ class NovaKenoViewModel(
                 initialValue = GameConfig()
             )
 
-    val adminUsersState: StateFlow<UiState<List<UserProfile>>> =
-        isAdmin.flatMapLatest { admin ->
-            if (admin) repository.observeAllUsers().toUiStateFlow("Failed to load users")
+    val adminMembersState: StateFlow<UiState<List<AdminMember>>> =
+        isProAdmin.flatMapLatest { pro ->
+            if (pro) repository.observeAllAdmins().toUiStateFlow("Failed to load normal admins")
             else flowOf(UiState.Success(emptyList()))
         }.stateIn(
             scope = viewModelScope,
@@ -124,9 +188,28 @@ class NovaKenoViewModel(
             initialValue = UiState.Loading
         )
 
+    val adminUsersState: StateFlow<UiState<List<UserProfile>>> =
+        combine(isProAdmin, isNormalAdmin) { pro, normal ->
+            when {
+                pro -> "pro"
+                normal -> "normal"
+                else -> "none"
+            }
+        }.flatMapLatest { tier ->
+            when (tier) {
+                "pro" -> repository.observeAllUsers().toUiStateFlow("Failed to load users")
+                "normal" -> repository.observeUsersCreatedBy(currentUserId).toUiStateFlow("Failed to load users")
+                else -> flowOf(UiState.Success(emptyList()))
+            }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = UiState.Loading
+        )
+
     val adminPromoCodesState: StateFlow<UiState<List<PromoCode>>> =
-        isAdmin.flatMapLatest { admin ->
-            if (admin) repository.observePromoCodes().toUiStateFlow("Failed to load promo codes")
+        isProAdmin.flatMapLatest { pro ->
+            if (pro) repository.observePromoCodes().toUiStateFlow("Failed to load promo codes")
             else flowOf(UiState.Success(emptyList()))
         }.stateIn(
             scope = viewModelScope,
@@ -151,8 +234,8 @@ class NovaKenoViewModel(
             )
 
     val adminWalletRequestsState: StateFlow<UiState<List<WalletRequest>>> =
-        isAdmin.flatMapLatest { admin ->
-            if (admin) repository.observeAllWalletRequests().toUiStateFlow("Failed to load wallet queue")
+        isProAdmin.flatMapLatest { pro ->
+            if (pro) repository.observeAllWalletRequests().toUiStateFlow("Failed to load wallet queue")
             else flowOf(UiState.Success(emptyList()))
         }.stateIn(
             scope = viewModelScope,
@@ -161,9 +244,18 @@ class NovaKenoViewModel(
         )
 
     val adminBalanceLogsState: StateFlow<UiState<List<BalanceLog>>> =
-        isAdmin.flatMapLatest { admin ->
-            if (admin) repository.observeBalanceLogs().toUiStateFlow("Failed to load balance logs")
-            else flowOf(UiState.Success(emptyList()))
+        combine(isProAdmin, isNormalAdmin) { pro, normal ->
+            when {
+                pro -> "pro"
+                normal -> "normal"
+                else -> "none"
+            }
+        }.flatMapLatest { tier ->
+            when (tier) {
+                "pro" -> repository.observeBalanceLogs().toUiStateFlow("Failed to load balance logs")
+                "normal" -> repository.observeAdminOwnBalanceLogs(currentUserId).toUiStateFlow("Failed to load balance logs")
+                else -> flowOf(UiState.Success(emptyList()))
+            }
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
@@ -195,8 +287,8 @@ class NovaKenoViewModel(
             )
 
     val adminNotificationsState: StateFlow<UiState<List<AppNotification>>> =
-        isAdmin.flatMapLatest { admin ->
-            if (admin) repository.observeAllNotifications().toUiStateFlow("Failed to load sent notifications")
+        isProAdmin.flatMapLatest { pro ->
+            if (pro) repository.observeAllNotifications().toUiStateFlow("Failed to load sent notifications")
             else flowOf(UiState.Success(emptyList()))
         }.stateIn(
             scope = viewModelScope,
@@ -231,8 +323,8 @@ class NovaKenoViewModel(
             )
 
     val adminSupportChatsState: StateFlow<UiState<List<SupportChat>>> =
-        isAdmin.flatMapLatest { admin ->
-            if (admin) repository.observeAllSupportChats().toUiStateFlow("Failed to load support chats")
+        isProAdmin.flatMapLatest { pro ->
+            if (pro) repository.observeAllSupportChats().toUiStateFlow("Failed to load support chats")
             else flowOf(UiState.Success(emptyList()))
         }.stateIn(
             scope = viewModelScope,
@@ -244,8 +336,8 @@ class NovaKenoViewModel(
     val selectedAdminChatId: StateFlow<String> = _selectedAdminChatId.asStateFlow()
 
     val selectedAdminSupportMessagesState: StateFlow<List<SupportMessage>> =
-        combine(isAdmin, _selectedAdminChatId) { admin, chatId ->
-            if (admin && chatId.isNotBlank()) chatId else ""
+        combine(isProAdmin, _selectedAdminChatId) { pro, chatId ->
+            if (pro && chatId.isNotBlank()) chatId else ""
         }.flatMapLatest { chatId ->
             if (chatId.isBlank()) flowOf(emptyList())
             else repository.observeSupportMessages(chatId).catch { error ->
@@ -933,9 +1025,49 @@ class NovaKenoViewModel(
         onResult: (Boolean, String) -> Unit
     ) {
         viewModelScope.launch {
-            repository.adminAdjustUserBalanceDelta(targetUid, delta, note)
+            val enforceLimit = isNormalAdmin.value && !isProAdmin.value
+            repository.adminAdjustUserBalanceDelta(
+                targetUid = targetUid,
+                delta = delta,
+                note = note,
+                enforceNormalAdminLimit = enforceLimit
+            )
                 .onSuccess { newBal -> onResult(true, "Balance updated: ${formatIqd(newBal)}") }
                 .onFailure { err -> onResult(false, err.message ?: "Failed to adjust balance") }
+        }
+    }
+
+    fun adjustNormalAdminLimit(
+        targetAdminUid: String,
+        mode: String,
+        amount: Long,
+        note: String,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        viewModelScope.launch {
+            repository.adjustNormalAdminLimit(targetAdminUid, mode, amount, note)
+                .onSuccess { nextLimit -> onResult(true, "Limit updated: ${formatIqd(nextLimit)}") }
+                .onFailure { err -> onResult(false, err.message ?: "Failed to update limit") }
+        }
+    }
+
+    fun toggleNormalAdminDisabled(
+        targetAdminUid: String,
+        disabled: Boolean,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        viewModelScope.launch {
+            repository.toggleNormalAdminDisabled(targetAdminUid, disabled)
+                .onSuccess { onResult(true, if (disabled) "Admin disabled" else "Admin enabled") }
+                .onFailure { err -> onResult(false, err.message ?: "Failed to update admin status") }
+        }
+    }
+
+    fun removeNormalAdmin(targetAdminUid: String, onResult: (Boolean, String) -> Unit) {
+        viewModelScope.launch {
+            repository.removeNormalAdmin(targetAdminUid)
+                .onSuccess { onResult(true, "Normal admin removed") }
+                .onFailure { err -> onResult(false, err.message ?: "Failed to remove admin") }
         }
     }
 

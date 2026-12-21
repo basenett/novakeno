@@ -555,19 +555,19 @@ fun KenoLiveStudioStage(
                 }
             }
 
-            // Single 3-icon Studio Control Dock (Mute, Tube Zoom, Fullscreen) masking baked-in corner icons
+            // Compact 4-icon Studio Control Dock (Mute, Tube Zoom, Quality, Fullscreen)
             Surface(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(bottom = 3.dp),
-                shape = RoundedCornerShape(topStart = 14.dp),
-                color = Color(0xFF0A0D13).copy(alpha = 0.95f),
-                border = BorderStroke(1.dp, StudioBrassGold.copy(alpha = 0.45f))
+                    .padding(bottom = 2.dp),
+                shape = RoundedCornerShape(topStart = 10.dp),
+                color = Color(0xFF0A0D13).copy(alpha = 0.88f),
+                border = BorderStroke(0.75.dp, StudioBrassGold.copy(alpha = 0.42f))
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(0.dp),
-                    modifier = Modifier.padding(horizontal = 2.dp, vertical = 1.dp)
+                    modifier = Modifier.padding(horizontal = 0.dp, vertical = 0.dp)
                 ) {
                     IconButton(
                         onClick = onToggleMute,
@@ -579,7 +579,7 @@ fun KenoLiveStudioStage(
                             imageVector = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
                             contentDescription = "Mute / Unmute Sound",
                             tint = if (isMuted) Color.White.copy(alpha = 0.50f) else StudioBrassGold,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(15.dp)
                         )
                     }
                     IconButton(
@@ -592,7 +592,7 @@ fun KenoLiveStudioStage(
                             imageVector = if (showZoomedPip) Icons.Rounded.ZoomIn else Icons.Rounded.Videocam,
                             contentDescription = "Zoom Ball Tube",
                             tint = if (showZoomedPip) StudioBrassGold else Color.White.copy(alpha = 0.90f),
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(15.dp)
                         )
                     }
                     Box {
@@ -606,7 +606,7 @@ fun KenoLiveStudioStage(
                                 imageVector = Icons.Rounded.Settings,
                                 contentDescription = "Video Quality",
                                 tint = StudioBrassGold,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(15.dp)
                             )
                         }
                         DropdownMenu(
@@ -650,7 +650,7 @@ fun KenoLiveStudioStage(
                             imageVector = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
                             contentDescription = "Fullscreen Live Game",
                             tint = if (isFullscreen) StudioBrassGold else Color.White.copy(alpha = 0.90f),
-                            modifier = Modifier.size(19.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }
@@ -918,14 +918,14 @@ fun KenoLiveStudioStage(
                         Surface(
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
-                                .padding(bottom = 3.dp),
-                            shape = RoundedCornerShape(topStart = 14.dp),
-                            color = Color(0xFF0A0D13).copy(alpha = 0.96f),
-                            border = BorderStroke(1.dp, StudioBrassGold.copy(alpha = 0.55f))
+                                .padding(bottom = 2.dp),
+                            shape = RoundedCornerShape(topStart = 10.dp),
+                            color = Color(0xFF0A0D13).copy(alpha = 0.90f),
+                            border = BorderStroke(0.75.dp, StudioBrassGold.copy(alpha = 0.45f))
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                modifier = Modifier.padding(horizontal = 2.dp, vertical = 0.dp)
                             ) {
                                 IconButton(
                                     onClick = onToggleMute,
@@ -935,7 +935,7 @@ fun KenoLiveStudioStage(
                                         imageVector = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
                                         contentDescription = "Mute / Unmute Sound",
                                         tint = if (isMuted) Color.White.copy(alpha = 0.50f) else StudioBrassGold,
-                                        modifier = Modifier.size(20.dp)
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 }
                                 IconButton(
@@ -946,7 +946,7 @@ fun KenoLiveStudioStage(
                                         imageVector = if (showZoomedPip) Icons.Rounded.ZoomIn else Icons.Rounded.Videocam,
                                         contentDescription = "Zoom Ball Tube",
                                         tint = if (showZoomedPip) StudioBrassGold else Color.White.copy(alpha = 0.90f),
-                                        modifier = Modifier.size(20.dp)
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 }
                                 Box {
@@ -958,7 +958,7 @@ fun KenoLiveStudioStage(
                                             imageVector = Icons.Rounded.Settings,
                                             contentDescription = "Video Quality",
                                             tint = StudioBrassGold,
-                                            modifier = Modifier.size(20.dp)
+                                            modifier = Modifier.size(16.dp)
                                         )
                                     }
                                     DropdownMenu(
@@ -1000,7 +1000,7 @@ fun KenoLiveStudioStage(
                                         imageVector = Icons.Rounded.FullscreenExit,
                                         contentDescription = "Exit Fullscreen",
                                         tint = StudioBrassGold,
-                                        modifier = Modifier.size(22.dp)
+                                        modifier = Modifier.size(17.dp)
                                     )
                                 }
                             }

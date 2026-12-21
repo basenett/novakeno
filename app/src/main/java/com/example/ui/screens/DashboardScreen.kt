@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.AccountCircle
@@ -47,10 +48,12 @@ import androidx.compose.material.icons.rounded.ConfirmationNumber
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material.icons.rounded.Toll
 import androidx.compose.material3.AlertDialog
@@ -91,10 +94,15 @@ import kotlinx.coroutines.withContext
 import com.example.localization.AppLanguage
 import com.example.localization.NovaStrings
 import com.example.localization.stringsFor
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.example.model.BalanceLog
 import com.example.model.BetType
 import com.example.model.KenoPayoutEngine
 import com.example.model.KenoTicket
 import com.example.model.PaymentMethod
+import com.example.model.RedeemedPromo
 import com.example.model.UiState
 import com.example.model.UserProfile
 import com.example.model.WalletMethod
@@ -140,6 +148,9 @@ fun DashboardScreen(
     walletRequestsState: UiState<List<WalletRequest>>,
     paymentMethods: List<PaymentMethod>,
     isAdmin: Boolean,
+    isNormalAdmin: Boolean = false,
+    balanceLogs: List<BalanceLog> = emptyList(),
+    redeemedPromos: List<RedeemedPromo> = emptyList(),
     supportUnreadCount: Int = 0,
     onOpenSupportChat: () -> Unit = {},
     onSubmitDeposit: (String?, String, Long, String, String, String?, (Boolean, String) -> Unit) -> Unit,
@@ -150,7 +161,8 @@ fun DashboardScreen(
 ) {
     val strings = remember(language) { stringsFor(language) }
     var currentPage by remember { mutableStateOf(DashboardPage.OVERVIEW) }
-    var filter by remember { mutableStateOf(TicketFilter.ALL) }
+    var showPastSetsModal by remember { mutableStateOf(false) }
+    var showTransactionsModal by remember { mutableStateOf(false) }
     var showPromoDialog by remember { mutableStateOf(false) }
     var showEditNameDialog by remember { mutableStateOf(false) }
     var depositHistoryExpanded by remember { mutableStateOf(false) }
@@ -164,12 +176,8 @@ fun DashboardScreen(
     val tickets = (ticketsState as? UiState.Success)?.data.orEmpty()
     val walletRequests = (walletRequestsState as? UiState.Success)?.data.orEmpty()
 
-    val filteredTickets = remember(tickets, filter) {
-        when (filter) {
-            TicketFilter.ALL -> tickets
-            TicketFilter.WINS -> tickets.filter { it.payout > 0L }
-            TicketFilter.LOSSES -> tickets.filter { it.payout == 0L }
-        }
+    val totalTxCount = remember(walletRequests, balanceLogs, redeemedPromos) {
+        walletRequests.size + balanceLogs.size + redeemedPromos.size
     }
 
     val profitCurve = remember(tickets) {
@@ -458,15 +466,25 @@ fun DashboardScreen(
                                         }
                                     }
 
+                                    val roleBadgeLabel = when {
+                                        isNormalAdmin -> strings.proFeatures.normalAdminBadge
+                                        isAdmin -> strings.adminProBadge
+                                        else -> strings.proPlayerBadge
+                                    }
+                                    val roleBadgeColor = when {
+                                        isNormalAdmin -> AppleCyan
+                                        isAdmin -> AppleGold
+                                        else -> AppleEmerald
+                                    }
                                     Surface(
                                         shape = RoundedCornerShape(50),
-                                        color = (if (isAdmin) AppleGold else AppleEmerald).copy(alpha = 0.16f),
-                                        border = BorderStroke(1.dp, if (isAdmin) AppleGold else AppleEmerald)
+                                        color = roleBadgeColor.copy(alpha = 0.16f),
+                                        border = BorderStroke(1.dp, roleBadgeColor)
                                     ) {
                                         Text(
-                                            text = if (isAdmin) strings.adminProBadge else strings.proPlayerBadge,
+                                            text = roleBadgeLabel,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = if (isAdmin) AppleGold else AppleEmerald,
+                                            color = roleBadgeColor,
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                         )
                                     }
@@ -746,28 +764,27 @@ fun DashboardScreen(
                     }
                 }
 
-                // Recent Wallet Activity Summary
+                // Modern Action Buttons: View Past Sets & Transactions
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = strings.dashWalletHistoryTitle,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ModernDashboardActionCard(
+                            title = strings.proFeatures.dashPastSetsTitle,
+                            subtitle = strings.proFeatures.dashPastSetsSub,
+                            count = tickets.size,
+                            icon = Icons.Rounded.History,
+                            accent = AppleGold,
+                            tag = "dashboard_open_past_sets_button",
+                            onClick = { showPastSetsModal = true }
                         )
-                        if (walletRequests.isEmpty()) {
-                            AppleGlassCard(contentPadding = 14.dp) {
-                                Text(
-                                    text = strings.noWalletHistory,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        } else {
-                            walletRequests.take(3).forEach { req ->
-                                WalletRequestRowCard(req, strings)
-                                Spacer(Modifier.height(6.dp))
-                            }
-                        }
+                        ModernDashboardActionCard(
+                            title = strings.proFeatures.dashTransactionsTitle,
+                            subtitle = strings.proFeatures.dashTransactionsSub,
+                            count = totalTxCount,
+                            icon = Icons.Rounded.ReceiptLong,
+                            accent = AppleEmerald,
+                            tag = "dashboard_open_transactions_button",
+                            onClick = { showTransactionsModal = true }
+                        )
                     }
                 }
 
@@ -810,70 +827,28 @@ fun DashboardScreen(
                         AppleProfitChart(netValues = profitCurve, emptyText = strings.profitChartEmpty)
                     }
                 }
-
-                // Ticket Ledger Header
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            text = "${strings.dashLedgerTitle} (${filteredTickets.size})",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        AppleSegmentedControl(
-                            items = TicketFilter.entries,
-                            selectedItem = filter,
-                            labelFor = { tf ->
-                                when (tf) {
-                                    TicketFilter.ALL -> strings.filterAll
-                                    TicketFilter.WINS -> strings.filterWins
-                                    TicketFilter.LOSSES -> strings.filterMisses
-                                }
-                            },
-                            onSelect = { filter = it },
-                            tagPrefix = "ticket_filter"
-                        )
-                    }
-                }
-
-                when (ticketsState) {
-                    is UiState.Loading -> {
-                        item {
-                            Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator()
-                            }
-                        }
-                    }
-
-                    is UiState.Error -> {
-                        item {
-                            AppleGlassCard {
-                                Text(ticketsState.message, color = MaterialTheme.colorScheme.error)
-                            }
-                        }
-                    }
-
-                    is UiState.Success -> {
-                        if (filteredTickets.isEmpty()) {
-                            item {
-                                AppleGlassCard {
-                                    Text(
-                                        text = strings.noTicketsInFilter,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        } else {
-                            items(filteredTickets, key = { it.id }) { ticket ->
-                                TicketLedgerCard(ticket, strings)
-                            }
-                        }
-                    }
-                }
             }
         }
 
         item { Spacer(Modifier.height(16.dp)) }
+    }
+
+    if (showPastSetsModal) {
+        PastSetsModalDialog(
+            strings = strings,
+            ticketsState = ticketsState,
+            onDismiss = { showPastSetsModal = false }
+        )
+    }
+
+    if (showTransactionsModal) {
+        TransactionsModalDialog(
+            strings = strings,
+            walletRequests = walletRequests,
+            balanceLogs = balanceLogs,
+            redeemedPromos = redeemedPromos,
+            onDismiss = { showTransactionsModal = false }
+        )
     }
 
     if (showPromoDialog) {
@@ -1622,6 +1597,438 @@ private fun WalletHistoryToggleButton(
                 contentDescription = title,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+    }
+}
+
+@Composable
+private fun ModernDashboardActionCard(
+    title: String,
+    subtitle: String,
+    count: Int,
+    icon: ImageVector,
+    accent: Color,
+    tag: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        color = accent.copy(alpha = 0.11f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.42f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .minimumInteractiveComponentSize()
+            .testTag(tag)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(accent.copy(alpha = 0.22f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = title,
+                        tint = accent,
+                        modifier = Modifier.size(23.dp)
+                    )
+                }
+                Column {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = accent.copy(alpha = 0.24f)
+                ) {
+                    Text(
+                        text = count.toString(),
+                        fontFamily = JetBrainsMonoFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        color = accent,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                    )
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = title,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+private enum class PastSetsFilter { ALL, PENDING, WIN, LOST }
+
+@Composable
+private fun PastSetsModalDialog(
+    strings: NovaStrings,
+    ticketsState: UiState<List<KenoTicket>>,
+    onDismiss: () -> Unit
+) {
+    var filter by remember { mutableStateOf(PastSetsFilter.ALL) }
+    val allTickets = (ticketsState as? UiState.Success)?.data.orEmpty()
+    val filtered = remember(allTickets, filter) {
+        when (filter) {
+            PastSetsFilter.ALL -> allTickets
+            PastSetsFilter.PENDING -> allTickets.filter { it.status == "PENDING" }
+            PastSetsFilter.WIN -> allTickets.filter { it.status != "PENDING" && it.payout > 0L }
+            PastSetsFilter.LOST -> allTickets.filter { it.status != "PENDING" && it.payout == 0L }
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, AppleGold.copy(alpha = 0.35f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 24.dp)
+                .heightIn(max = 640.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${strings.proFeatures.dashPastSetsTitle} (${filtered.size})",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = strings.closeBtn)
+                    }
+                }
+
+                AppleSegmentedControl(
+                    items = PastSetsFilter.entries,
+                    selectedItem = filter,
+                    labelFor = { pf ->
+                        when (pf) {
+                            PastSetsFilter.ALL -> strings.filterAll
+                            PastSetsFilter.PENDING -> strings.proFeatures.pastSetsFilterPending
+                            PastSetsFilter.WIN -> strings.filterWins
+                            PastSetsFilter.LOST -> strings.filterMisses
+                        }
+                    },
+                    onSelect = { filter = it },
+                    tagPrefix = "past_sets_filter"
+                )
+
+                when (ticketsState) {
+                    is UiState.Loading -> {
+                        Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator()
+                        }
+                    }
+
+                    is UiState.Error -> {
+                        Text(ticketsState.message, color = MaterialTheme.colorScheme.error)
+                    }
+
+                    is UiState.Success -> {
+                        if (filtered.isEmpty()) {
+                            Box(Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = strings.proFeatures.pastSetsEmpty,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.weight(1f, fill = false),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(filtered, key = { it.id }) { ticket ->
+                                    TicketLedgerCard(ticket, strings)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private enum class UnifiedTxFilter { ALL, DEPOSIT, WITHDRAW, BONUS, ADMIN }
+
+private data class UnifiedTxItem(
+    val id: String,
+    val category: UnifiedTxFilter,
+    val title: String,
+    val subtitle: String,
+    val amountDelta: Long,
+    val statusBadge: String,
+    val accent: Color,
+    val sortSeconds: Long
+)
+
+@Composable
+private fun TransactionsModalDialog(
+    strings: NovaStrings,
+    walletRequests: List<WalletRequest>,
+    balanceLogs: List<BalanceLog>,
+    redeemedPromos: List<RedeemedPromo>,
+    onDismiss: () -> Unit
+) {
+    var filter by remember { mutableStateOf(UnifiedTxFilter.ALL) }
+    val dateFmt = remember { SimpleDateFormat("dd MMM • HH:mm", Locale.US) }
+
+    val allItems = remember(walletRequests, balanceLogs, redeemedPromos, strings) {
+        val list = mutableListOf<UnifiedTxItem>()
+        walletRequests.forEach { req ->
+            val isDep = req.type == WalletRequestType.DEPOSIT.id
+            val ts = req.createdAt?.seconds ?: 0L
+            val timeText = req.createdAt?.toDate()?.let { dateFmt.format(it) }.orEmpty()
+            val statusColor = when (req.status) {
+                "APPROVED" -> AppleEmerald
+                "REJECTED" -> AppleCoral
+                else -> AppleGold
+            }
+            list.add(
+                UnifiedTxItem(
+                    id = "wr_${req.id}",
+                    category = if (isDep) UnifiedTxFilter.DEPOSIT else UnifiedTxFilter.WITHDRAW,
+                    title = "${if (isDep) strings.typeDeposit else strings.typeWithdraw} • ${req.method}",
+                    subtitle = listOf(timeText, req.accountNumber).filter { it.isNotBlank() }.joinToString(" • "),
+                    amountDelta = if (isDep) req.amount else -req.amount,
+                    statusBadge = when (req.status) {
+                        "APPROVED" -> strings.statusApproved
+                        "REJECTED" -> strings.statusRejected
+                        else -> strings.statusPending
+                    },
+                    accent = statusColor,
+                    sortSeconds = ts
+                )
+            )
+        }
+        redeemedPromos.forEach { promo ->
+            val ts = promo.createdAt?.seconds ?: 0L
+            val timeText = promo.createdAt?.toDate()?.let { dateFmt.format(it) }.orEmpty()
+            list.add(
+                UnifiedTxItem(
+                    id = "pr_${promo.id}",
+                    category = UnifiedTxFilter.BONUS,
+                    title = "${strings.proFeatures.txFilterBonus} • ${promo.code}",
+                    subtitle = timeText,
+                    amountDelta = promo.rewardCoins,
+                    statusBadge = strings.proFeatures.txFilterBonus,
+                    accent = AppleGold,
+                    sortSeconds = ts
+                )
+            )
+        }
+        balanceLogs.forEach { log ->
+            val ts = log.createdAt?.seconds ?: 0L
+            val timeText = log.createdAt?.toDate()?.let { dateFmt.format(it) }.orEmpty()
+            val isBonus = log.logType == "BONUS"
+            val isPos = log.delta >= 0L
+            list.add(
+                UnifiedTxItem(
+                    id = "bl_${log.id}",
+                    category = if (isBonus) UnifiedTxFilter.BONUS else UnifiedTxFilter.ADMIN,
+                    title = log.note.ifBlank { strings.proFeatures.txFilterAdmin },
+                    subtitle = timeText,
+                    amountDelta = log.delta,
+                    statusBadge = if (isBonus) strings.proFeatures.txFilterBonus else strings.proFeatures.txFilterAdmin,
+                    accent = if (isPos) AppleEmerald else AppleCoral,
+                    sortSeconds = ts
+                )
+            )
+        }
+        list.sortedByDescending { it.sortSeconds }
+    }
+
+    val filtered = remember(allItems, filter) {
+        if (filter == UnifiedTxFilter.ALL) allItems else allItems.filter { it.category == filter }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, AppleEmerald.copy(alpha = 0.35f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 24.dp)
+                .heightIn(max = 640.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${strings.proFeatures.dashTransactionsTitle} (${filtered.size})",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = strings.closeBtn)
+                    }
+                }
+
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    UnifiedTxFilter.entries.forEach { tf ->
+                        val selected = tf == filter
+                        val label = when (tf) {
+                            UnifiedTxFilter.ALL -> strings.proFeatures.txFilterAll
+                            UnifiedTxFilter.DEPOSIT -> strings.proFeatures.txFilterDeposit
+                            UnifiedTxFilter.WITHDRAW -> strings.proFeatures.txFilterWithdraw
+                            UnifiedTxFilter.BONUS -> strings.proFeatures.txFilterBonus
+                            UnifiedTxFilter.ADMIN -> strings.proFeatures.txFilterAdmin
+                        }
+                        Surface(
+                            onClick = { filter = tf },
+                            shape = RoundedCornerShape(50),
+                            color = if (selected) AppleEmerald else MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, if (selected) AppleEmerald else MaterialTheme.colorScheme.outline),
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (filtered.isEmpty()) {
+                    Box(Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = strings.proFeatures.txEmpty,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.weight(1f, fill = false),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(filtered, key = { it.id }) { item ->
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                                border = BorderStroke(1.dp, item.accent.copy(alpha = 0.35f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Surface(
+                                                shape = RoundedCornerShape(50),
+                                                color = item.accent.copy(alpha = 0.18f)
+                                            ) {
+                                                Text(
+                                                    text = item.statusBadge,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = item.accent,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                            Text(
+                                                text = item.title,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                        if (item.subtitle.isNotBlank()) {
+                                            Spacer(Modifier.height(3.dp))
+                                            Text(
+                                                text = item.subtitle,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = if (item.amountDelta >= 0L) "+${formatIqd(item.amountDelta)}" else "-${formatIqd(-item.amountDelta)}",
+                                        fontFamily = JetBrainsMonoFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                        color = if (item.amountDelta >= 0L) AppleEmerald else AppleCoral
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
