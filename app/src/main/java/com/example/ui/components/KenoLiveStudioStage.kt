@@ -296,6 +296,7 @@ fun KenoLiveStudioStage(
     onToggleMute: () -> Unit = {},
     onBallLaunch: (Int) -> Unit = {},
     onBallTubeDrop: (Int) -> Unit = {},
+    onBallAnnounce: (Int) -> Unit = {},
     onBallLand: (Int) -> Unit = {},
     onSettledBallsChange: (List<Int>) -> Unit = {},
     modifier: Modifier = Modifier
@@ -343,7 +344,9 @@ fun KenoLiveStudioStage(
         }
 
         var dropFired = false
+        var announceFired = false
         var landFired = false
+        val ballNumToAnnounce = revealedBalls.lastOrNull()
         onBallLaunch(ballOrder)
         travelProgress.snapTo(0f)
         travelProgress.animateTo(
@@ -353,6 +356,10 @@ fun KenoLiveStudioStage(
             if (!dropFired && value >= 0.36f) {
                 dropFired = true
                 onBallTubeDrop(ballOrder)
+            }
+            if (!announceFired && ballNumToAnnounce != null && value >= 0.72f) {
+                announceFired = true
+                onBallAnnounce(ballNumToAnnounce)
             }
             if (!landFired && value >= STUDIO_BALL_REVEAL_THRESHOLD) {
                 landFired = true

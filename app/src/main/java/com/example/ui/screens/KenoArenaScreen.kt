@@ -289,6 +289,12 @@ fun KenoArenaScreen(
                     },
                     onBallLaunch = { audioEngine.playBallLaunch() },
                     onBallTubeDrop = { order -> audioEngine.playBallReveal(order) },
+                    onBallAnnounce = { ballNum ->
+                        audioEngine.announceBallNumber(
+                            number = ballNum,
+                            roundKey = (arenaState.drawingRoundNumber ?: arenaState.globalRoundNumber).toString()
+                        )
+                    },
                     onBallLand = { audioEngine.playBallClack() },
                     onSettledBallsChange = { newList ->
                         val prevSize = settledDrawnBalls.size
@@ -777,16 +783,14 @@ private fun SelectNumbersSection(
 
                     Column(verticalArrangement = Arrangement.spacedBy(if (isNarrow) 3.dp else 4.dp)) {
                         for (rowIdx in 0 until 8) {
-                            val rowColor = when (rowIdx) {
-                                0 -> Color(0xFF1CA81C) // 1..10 Green (Ball 2)
-                                1 -> Color(0xFF7EC412) // 11..20 Lime (Ball 9)
-                                2 -> Color(0xFF00A8C6) // 21..30 Cyan (Ball 4)
-                                3 -> Color(0xFF1B3AD6) // 31..40 Royal Blue (Ball 6)
-                                4 -> Color(0xFFD9B212) // 41..50 Yellow (Ball 3)
-                                5 -> Color(0xFFE86400) // 51..60 Orange (Ball 7)
-                                6 -> Color(0xFFC81A20) // 61..70 Crimson Red (Ball 1)
-                                else -> Color(0xFFC81A7E) // 71..80 Magenta (Ball 5)
+                            val isEvenRow = rowIdx % 2 == 0
+                            val rowColor = if (isEvenRow) Color(0xFF1F2D3E) else Color(0xFF214656)
+                            val rowBorder = if (isEvenRow) {
+                                Color(0xFF94B3D6).copy(alpha = 0.24f)
+                            } else {
+                                Color(0xFF74C0D6).copy(alpha = 0.28f)
                             }
+                            val rowDotColor = if (isEvenRow) Color(0xFF4E6E92) else Color(0xFF4A8FA3)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(cellGap),
@@ -816,7 +820,7 @@ private fun SelectNumbersSection(
                                                     isHit -> AppleGold
                                                     isSelected -> KenoGoldButton
                                                     isDrawn -> Color.White
-                                                    else -> Color.Black.copy(alpha = 0.25f)
+                                                    else -> rowBorder
                                                 },
                                                 shape = RoundedCornerShape(5.dp)
                                             )
@@ -849,7 +853,7 @@ private fun SelectNumbersSection(
                                         modifier = Modifier
                                             .size(if (isNarrow) 7.dp else 8.dp)
                                             .clip(CircleShape)
-                                            .background(rowColor.copy(alpha = 0.7f))
+                                            .background(rowDotColor.copy(alpha = 0.92f))
                                     )
                                 }
                             }

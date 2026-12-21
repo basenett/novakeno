@@ -34,8 +34,8 @@ import {
   getGenerativeModel,
   GoogleAIBackend
 } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-ai.js';
-import { KenoStudioRenderer } from './keno-studio.js?v=8';
-import { KenoAudioEngine } from './audio.js?v=5';
+import { KenoStudioRenderer } from './keno-studio.js?v=9';
+import { KenoAudioEngine } from './audio.js?v=6';
 
 // Global runtime guards so stray Safari/audio/font errors never crash or destabilize the game
 window.addEventListener('unhandledrejection', (ev) => {
@@ -2302,6 +2302,10 @@ onAuthStateChanged(auth, async (user) => {
         studioRenderer = new KenoStudioRenderer(studioCanvas, {
           onBallLaunch: () => {
             kenoAudio.playBallLaunch();
+          },
+          onBallAnnounce: (_announcedCount, ballNum) => {
+            if (!state.isDrawing || !state.queueBalls.length) return;
+            kenoAudio.announceBallNumber(ballNum, String(state.drawingRoundNumber || state.globalRoundNumber || ''));
           },
           onRevealChange: (revealedCount, ballNum) => {
             if (!state.isDrawing || !state.queueBalls.length) return;

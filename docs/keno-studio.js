@@ -302,6 +302,7 @@ export class KenoStudioRenderer {
     if (!isDrawing) {
       this.queueBalls = [];
       this.revealedCount = 0;
+      this.announcedCount = 0;
       this.landedCount = 0;
       this.lastQueueLen = 0;
       this.lastQueueRound = roundNumber ?? null;
@@ -310,6 +311,7 @@ export class KenoStudioRenderer {
       if (roundChanged || nextQueue.length < this.lastQueueLen) {
         this.lastQueueLen = 0;
         this.revealedCount = 0;
+        this.announcedCount = 0;
         this.landedCount = 0;
         this.finishNotifiedForRound = null;
         this.lastQueueRound = roundNumber ?? null;
@@ -319,6 +321,9 @@ export class KenoStudioRenderer {
         if (nextQueue.length > 1 && this.revealedCount < nextQueue.length - 1) {
           this.revealedCount = nextQueue.length - 1;
           this.callbacks.onRevealChange?.(this.revealedCount, nextQueue[this.revealedCount - 1]);
+        }
+        if (nextQueue.length > 1 && this.announcedCount < nextQueue.length - 1) {
+          this.announcedCount = nextQueue.length - 1;
         }
         this.lastQueueLen = nextQueue.length;
         this.travelStartMs = performance.now();
@@ -659,6 +664,10 @@ export class KenoStudioRenderer {
         : 1;
 
       if (this.isDrawing && this.queueBalls.length > 0) {
+        if ((this.announcedCount || 0) < this.queueBalls.length && travelProgress >= 0.72) {
+          this.announcedCount = this.queueBalls.length;
+          this.callbacks.onBallAnnounce?.(this.announcedCount, this.queueBalls[this.announcedCount - 1]);
+        }
         if (this.landedCount < this.queueBalls.length && travelProgress >= 0.91) {
           this.landedCount = this.queueBalls.length;
           this.callbacks.onBallLand?.(this.landedCount, this.queueBalls[this.landedCount - 1]);

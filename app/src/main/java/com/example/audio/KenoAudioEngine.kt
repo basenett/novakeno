@@ -5,6 +5,7 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.media.MediaPlayer
+import android.os.Build
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
@@ -33,9 +34,11 @@ import kotlin.random.Random
 class KenoAudioEngine {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var musicPlayer: MediaPlayer? = null
+    private var voicePlayer: MediaPlayer? = null
     private var drumTrack: AudioTrack? = null
     private var initJob: Job? = null
     private var duckFallbackJob: Job? = null
+    private var voiceStopJob: Job? = null
 
     private var tts: TextToSpeech? = null
 
@@ -101,7 +104,25 @@ class KenoAudioEngine {
             }
         }
 
-        // Initialize English-only natural female TTS announcer
+        // Initialize real studio female English voice sprite (en-US-AvaNeural, numbers 1..80)
+        if (voicePlayer == null) {
+            runCatching {
+                val player = MediaPlayer.create(appContext, R.raw.keno_voices_en)
+                if (player != null) {
+                    player.setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+                    )
+                    player.isLooping = false
+                    player.setVolume(1.0f, 1.0f)
+                    voicePlayer = player
+                }
+            }
+        }
+
+        // Initialize English-only natural female TTS announcer (emergency fallback only)
         if (tts == null) {
             runCatching {
                 tts = TextToSpeech(appContext) { status ->
@@ -206,12 +227,12 @@ class KenoAudioEngine {
         syncDrumPlayback()
     }
 
-    private fun duckForSpeech(speaking: Boolean) {
+    private fun duckForSpeech(speaking: Boolean, holdMs: Long = 1050L) {
         isSpeechDucking = speaking
         duckFallbackJob?.cancel()
         if (speaking) {
             duckFallbackJob = scope.launch {
-                delay(2200L)
+                delay(holdMs.coerceIn(450L, 2400L))
                 isSpeechDucking = false
                 applyVolumes()
             }
@@ -227,20 +248,58 @@ class KenoAudioEngine {
     }
 
     private fun stopSpeech() {
+        voiceStopJob?.cancel()
+        runCatching {
+            voicePlayer?.let {
+                if (it.isPlaying) it.pause()
+            }
+        }
         duckForSpeech(false)
         runCatching { tts?.stop() }
     }
 
     fun announceBallNumber(number: Int, roundKey: String = "") {
-        if (isReleased || !isActive || isMuted || !ttsReady) return
+        if (isReleased || !isActive || isMuted) return
         if (number !in 1..80) return
         val key = "${roundKey}_$number"
         if (key == lastAnnouncedKey) return
         lastAnnouncedKey = key
 
+        // Primary: studio-recorded en-US-AvaNeural female voice sprite (100% realistic, consistent, instant)
+        val player = voicePlayer
+        val range = VOICE_SPRITE_OFFSETS[number]
+        if (player != null && range != null) {
+            val (startMs, durMs) = range
+            voiceStopJob?.cancel()
+            val played = runCatching {
+                duckForSpeech(true, durMs + 160L)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    player.seekTo(startMs.toLong(), MediaPlayer.SEEK_CLOSEST)
+                } else {
+                    player.seekTo(startMs)
+                }
+                player.setVolume(1.0f, 1.0f)
+                if (!player.isPlaying) {
+                    player.start()
+                }
+                voiceStopJob = scope.launch {
+                    delay(durMs + 90L)
+                    runCatching {
+                        if (voicePlayer?.isPlaying == true) voicePlayer?.pause()
+                    }
+                    duckForSpeech(false)
+                }
+                true
+            }.getOrDefault(false)
+            if (played) return
+            duckForSpeech(false)
+        }
+
+        // Emergency fallback: device English female TTS only if sprite failed to load
+        if (!ttsReady) return
         val engine = tts ?: return
         runCatching {
-            duckForSpeech(true)
+            duckForSpeech(true, 1600L)
             engine.speak(number.toString(), TextToSpeech.QUEUE_FLUSH, null, "ball_$key")
         }.onFailure {
             duckForSpeech(false)
@@ -399,11 +458,17 @@ class KenoAudioEngine {
         isDrawingActive = false
         initJob?.cancel()
         duckFallbackJob?.cancel()
+        voiceStopJob?.cancel()
         runCatching {
             tts?.stop()
             tts?.shutdown()
         }
         tts = null
+        runCatching {
+            voicePlayer?.stop()
+            voicePlayer?.release()
+        }
+        voicePlayer = null
         runCatching {
             musicPlayer?.stop()
             musicPlayer?.release()
@@ -561,9 +626,33 @@ class KenoAudioEngine {
 
     companion object {
         private const val SAMPLE_RATE = 22050
-        private const val BASE_MUSIC_VOLUME = 0.94f
-        private const val DUCK_MUSIC_VOLUME = 0.30f
-        private const val BASE_DRUM_VOLUME = 0.88f
-        private const val DUCK_DRUM_VOLUME = 0.28f
+        private const val BASE_MUSIC_VOLUME = 0.88f
+        private const val DUCK_MUSIC_VOLUME = 0.18f
+        private const val BASE_DRUM_VOLUME = 0.82f
+        private const val DUCK_DRUM_VOLUME = 0.14f
+
+        // Exact (startMs, durationMs) offsets inside R.raw.keno_voices_en (en-US-AvaNeural)
+        private val VOICE_SPRITE_OFFSETS: Map<Int, Pair<Int, Long>> = mapOf(
+            1 to (0 to 403L), 2 to (643 to 395L), 3 to (1278 to 457L), 4 to (1974 to 346L),
+            5 to (2561 to 432L), 6 to (3233 to 473L), 7 to (3946 to 535L), 8 to (4721 to 318L),
+            9 to (5278 to 515L), 10 to (6033 to 395L), 11 to (6668 to 591L), 12 to (7499 to 420L),
+            13 to (8159 to 590L), 14 to (8989 to 616L), 15 to (9845 to 618L), 16 to (10703 to 678L),
+            17 to (11621 to 778L), 18 to (12639 to 610L), 19 to (13489 to 720L), 20 to (14449 to 508L),
+            21 to (15198 to 727L), 22 to (16165 to 721L), 23 to (17126 to 727L), 24 to (18093 to 705L),
+            25 to (19038 to 718L), 26 to (19996 to 786L), 27 to (21022 to 788L), 28 to (22049 to 521L),
+            29 to (22811 to 766L), 30 to (23817 to 406L), 31 to (24463 to 669L), 32 to (25371 to 684L),
+            33 to (26295 to 673L), 34 to (27209 to 681L), 35 to (28130 to 705L), 36 to (29075 to 723L),
+            37 to (30038 to 748L), 38 to (31027 to 447L), 39 to (31713 to 727L), 40 to (32680 to 389L),
+            41 to (33309 to 618L), 42 to (34167 to 652L), 43 to (35059 to 650L), 44 to (35949 to 605L),
+            45 to (36794 to 624L), 46 to (37658 to 709L), 47 to (38608 to 731L), 48 to (39579 to 425L),
+            49 to (40244 to 697L), 50 to (41181 to 450L), 51 to (41871 to 695L), 52 to (42806 to 678L),
+            53 to (43724 to 715L), 54 to (44679 to 724L), 55 to (45643 to 668L), 56 to (46550 to 726L),
+            57 to (47517 to 729L), 58 to (48485 to 466L), 59 to (49191 to 718L), 60 to (50149 to 550L),
+            61 to (50939 to 744L), 62 to (51923 to 741L), 63 to (52904 to 785L), 64 to (53929 to 768L),
+            65 to (54937 to 779L), 66 to (55955 to 851L), 67 to (57046 to 850L), 68 to (58137 to 555L),
+            69 to (58931 to 777L), 70 to (59948 to 590L), 71 to (60778 to 780L), 72 to (61798 to 777L),
+            73 to (62816 to 797L), 74 to (63853 to 781L), 75 to (64873 to 794L), 76 to (65907 to 849L),
+            77 to (66996 to 889L), 78 to (68125 to 599L), 79 to (68963 to 833L), 80 to (70036 to 392L)
+        )
     }
 }

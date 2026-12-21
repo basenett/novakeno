@@ -1292,14 +1292,18 @@ body.light-mode .install-toast-close {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
 }
 
-.studio-ball.c0 { background: radial-gradient(circle at 28% 26%, #6aff6a 0%, #1ca81c 55%, #074207 100%); }
-.studio-ball.c1 { background: radial-gradient(circle at 28% 26%, #d2ff66 0%, #8ad614 55%, #396104 100%); }
-.studio-ball.c2 { background: radial-gradient(circle at 28% 26%, #70f5ff 0%, #00b8d4 55%, #004f5e 100%); }
-.studio-ball.c3 { background: radial-gradient(circle at 28% 26%, #7596ff 0%, #1b3ad6 55%, #081459 100%); }
-.studio-ball.c4 { background: radial-gradient(circle at 28% 26%, #fff275 0%, #e0ba14 55%, #665104 100%); }
-.studio-ball.c5 { background: radial-gradient(circle at 28% 26%, #ffb066 0%, #f56a00 55%, #6b2a00 100%); }
-.studio-ball.c6 { background: radial-gradient(circle at 28% 26%, #ff666b 0%, #d6181f 55%, #5d0508 100%); }
-.studio-ball.c7 { background: radial-gradient(circle at 28% 26%, #ff75ce 0%, #d81b8a 55%, #5e0639 100%); }
+.studio-ball.c0,
+.studio-ball.c2,
+.studio-ball.c4,
+.studio-ball.c6 {
+  background: radial-gradient(circle at 28% 26%, #5a7a9e 0%, #1f2d3e 56%, #0c141e 100%);
+}
+.studio-ball.c1,
+.studio-ball.c3,
+.studio-ball.c5,
+.studio-ball.c7 {
+  background: radial-gradient(circle at 28% 26%, #539bb0 0%, #214656 56%, #0b1e26 100%);
+}
 
 .studio-ball.hit {
   box-shadow: 0 0 0 2.5px var(--emerald), 0 0 8px rgba(48, 209, 88, 0.7);
@@ -1395,14 +1399,22 @@ body.light-mode .install-toast-close {
   line-height: 1; display: inline-flex; align-items: center; justify-content: center;
   cursor: pointer;
 }
-.keno-cell.r0 { background: #1ca81c; }
-.keno-cell.r1 { background: #7ec412; }
-.keno-cell.r2 { background: #00a8c6; }
-.keno-cell.r3 { background: #1b3ad6; }
-.keno-cell.r4 { background: #d9b212; color: #111; }
-.keno-cell.r5 { background: #e86400; }
-.keno-cell.r6 { background: #c81a20; }
-.keno-cell.r7 { background: #c81a7e; }
+.keno-cell.r0,
+.keno-cell.r2,
+.keno-cell.r4,
+.keno-cell.r6 {
+  background: #1f2d3e;
+  border-color: rgba(148, 179, 214, 0.24);
+  color: #f5f7fb;
+}
+.keno-cell.r1,
+.keno-cell.r3,
+.keno-cell.r5,
+.keno-cell.r7 {
+  background: #214656;
+  border-color: rgba(116, 192, 214, 0.28);
+  color: #f5f7fb;
+}
 .keno-cell.selected { background: #fff !important; color: #000 !important; border: 2px solid var(--gold); }
 .keno-cell.hit { background: var(--emerald) !important; color: #000 !important; border: 2px solid var(--gold); }
 .keno-cell.drawn { border: 2px solid #fff; }
@@ -1412,7 +1424,8 @@ body.light-mode .install-toast-close {
   border: 1.5px solid #434a59; background: transparent; cursor: pointer;
   display: flex; align-items: center; justify-content: center; justify-self: center;
 }
-.row-circle-btn span { width: 8px; height: 8px; border-radius: 50%; background: var(--gold); opacity: 0.75; }
+.row-circle-btn span { width: 8px; height: 8px; border-radius: 50%; background: #4e6e92; opacity: 0.92; }
+.keno-row:nth-child(even) .row-circle-btn span { background: #4a8fa3; }
 
 .confirm-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .keno-pill-btn {
@@ -4362,7 +4375,7 @@ body.light-mode #tab-arena .medal {
 }
 
 body.light-mode #tab-arena .keno-cell.r4 {
-  color: #111111;
+  color: #f5f7fb;
 }
 
 body.light-mode #tab-arena .odds-cell.gray,
