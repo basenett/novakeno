@@ -9,10 +9,24 @@
  *   and auto-fitting RTL/LTR TOTAL sum inside the gold-framed PiP zoom panel
  */
 
-// Unified Full HD glossy obsidian-black lottery ball palette (matches the dark ball style everywhere)
-const GLOBE_BALL_PALETTE = ['#6484a6', '#1b2736', '#090f17'];
-const TUBE_BALL_PALETTE = ['#6e90b5', '#182330', '#070b11'];
-const SPOTLIGHT_RUBY_PALETTE = ['#789bc2', '#182330', '#060a0f'];
+// Authentic 8-color glossy Full HD lottery ball palettes mapped by number range (1..10 .. 71..80)
+const KENO_BALL_PALETTES = [
+  ['#6aff6a', '#1ca81c', '#074207'], // 1..10 Green
+  ['#d2ff66', '#8ad614', '#396104'], // 11..20 Lime
+  ['#70f5ff', '#00b8d4', '#004f5e'], // 21..30 Cyan
+  ['#7596ff', '#1b3ad6', '#081459'], // 31..40 Royal Blue
+  ['#fff275', '#e0ba14', '#665104'], // 41..50 Gold Yellow
+  ['#ffb066', '#f56a00', '#6b2a00'], // 51..60 Orange
+  ['#ff666b', '#d6181f', '#5d0508'], // 61..70 Crimson Red
+  ['#ff75ce', '#d81b8a', '#5e0639']  // 71..80 Magenta
+];
+
+function ballPaletteForNumber(num) {
+  const n = Number(num);
+  if (!Number.isFinite(n) || n < 1) return KENO_BALL_PALETTES[6];
+  const idx = Math.floor(Math.max(0, Math.min(79, n - 1)) / 10);
+  return KENO_BALL_PALETTES[idx];
+}
 
 // Pixel-calibrated S-tube centerline in normalized [0..1] coordinates on studio_bg.jpg (1206x636)
 const RAW_TUBE_ANCHORS = [
@@ -527,12 +541,11 @@ export class KenoStudioRenderer {
       drawShadow = false,
       glowColor = null,
       inGlobe = false,
-      shade = 1.0 // 0.65 (back/bottom dark) .. 1.0 (front bright)
+      shade = 1.0, // 0.65 (back/bottom dark) .. 1.0 (front bright)
+      paletteNum = null
     } = options;
 
-    const pal = isSpotlight
-      ? SPOTLIGHT_RUBY_PALETTE
-      : (inGlobe ? GLOBE_BALL_PALETTE : TUBE_BALL_PALETTE);
+    const pal = ballPaletteForNumber(paletteNum != null ? paletteNum : num);
     const [hi, base, deep] = pal;
 
     ctx.save();
@@ -933,7 +946,8 @@ export class KenoStudioRenderer {
           this.drawLotteryBall(ctx, bx - dx * 1.9, by - dy * 1.9, drawR * 0.94, null, b.rot, {
             inGlobe: true,
             depthAlpha: 0.20,
-            shade: shade * 0.85
+            shade: shade * 0.85,
+            paletteNum: b.num
           });
         }
       }

@@ -113,16 +113,15 @@ private data class BallShadePalette(
     val deep: Color
 )
 
-private val RUBY_STUDIO_PALETTE = BallShadePalette(
-    highlight = Color(0xFF6E90B5),
-    base = Color(0xFF182330),
-    deep = Color(0xFF070B11)
-)
-
-private val RUBY_SPOTLIGHT_PALETTE = BallShadePalette(
-    highlight = Color(0xFF789BC2),
-    base = Color(0xFF182330),
-    deep = Color(0xFF060A0F)
+private val KENO_BALL_PALETTES = listOf(
+    BallShadePalette(Color(0xFF6AFF6A), Color(0xFF1CA81C), Color(0xFF074207)), // 1..10 Green
+    BallShadePalette(Color(0xFFD2FF66), Color(0xFF8AD614), Color(0xFF396104)), // 11..20 Lime
+    BallShadePalette(Color(0xFF70F5FF), Color(0xFF00B8D4), Color(0xFF004F5E)), // 21..30 Cyan
+    BallShadePalette(Color(0xFF7596FF), Color(0xFF1B3AD6), Color(0xFF081459)), // 31..40 Royal Blue
+    BallShadePalette(Color(0xFFFFF275), Color(0xFFE0BA14), Color(0xFF665104)), // 41..50 Gold Yellow
+    BallShadePalette(Color(0xFFFFB066), Color(0xFFF56A00), Color(0xFF6B2A00)), // 51..60 Orange
+    BallShadePalette(Color(0xFFFF666B), Color(0xFFD6181F), Color(0xFF5D0508)), // 61..70 Crimson Red
+    BallShadePalette(Color(0xFFFF75CE), Color(0xFFD81B8A), Color(0xFF5E0639))  // 71..80 Magenta
 )
 
 private enum class StudioStreamQuality(val label: String, val badge: String) {
@@ -152,11 +151,12 @@ private fun detectAutoStudioQuality(context: Context): StudioStreamQuality {
 }
 
 /**
- * Glossy ruby-crimson ball palette matching the uploaded live studio videos.
- * (The 80-number picker grid keeps its classic 8-row colors!)
+ * Authentic 8-color glossy Full HD lottery ball palette mapped by number range (1..10 .. 71..80).
+ * (The 80-number picker grid in KenoArenaScreen stays in its calm 2-color design.)
  */
 private fun paletteForKenoNumber(number: Int): BallShadePalette {
-    return RUBY_STUDIO_PALETTE
+    val idx = ((number - 1).coerceIn(0, 79)) / 10
+    return KENO_BALL_PALETTES[idx]
 }
 
 // Pixel-calibrated S-tube centerline matching docs/keno-studio.js & keno_studio_real_bg.jpg (1206x636)
@@ -1638,7 +1638,7 @@ private fun DrawScope.drawRealisticMultiFaceKenoBall(
     drawShadow: Boolean = false,
     cache: StudioCanvasCache
 ) {
-    val pal = if (isSpotlight) RUBY_SPOTLIGHT_PALETTE else paletteForKenoNumber(number)
+    val pal = paletteForKenoNumber(number)
 
     if (drawShadow) {
         drawOval(

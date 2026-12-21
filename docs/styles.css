@@ -1292,16 +1292,14 @@ body.light-mode .install-toast-close {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.34), inset 0 0 0 0.5px rgba(190, 204, 222, 0.65);
 }
 
-.studio-ball.c0,
-.studio-ball.c1,
-.studio-ball.c2,
-.studio-ball.c3,
-.studio-ball.c4,
-.studio-ball.c5,
-.studio-ball.c6,
-.studio-ball.c7 {
-  background: radial-gradient(circle at 28% 26%, #6e90b5 0%, #182330 48%, #070b11 100%);
-}
+.studio-ball.c0 { background: radial-gradient(circle at 28% 26%, #6aff6a 0%, #1ca81c 54%, #074207 100%); }
+.studio-ball.c1 { background: radial-gradient(circle at 28% 26%, #d2ff66 0%, #8ad614 54%, #396104 100%); }
+.studio-ball.c2 { background: radial-gradient(circle at 28% 26%, #70f5ff 0%, #00b8d4 54%, #004f5e 100%); }
+.studio-ball.c3 { background: radial-gradient(circle at 28% 26%, #7596ff 0%, #1b3ad6 54%, #081459 100%); }
+.studio-ball.c4 { background: radial-gradient(circle at 28% 26%, #fff275 0%, #e0ba14 54%, #665104 100%); }
+.studio-ball.c5 { background: radial-gradient(circle at 28% 26%, #ffb066 0%, #f56a00 54%, #6b2a00 100%); }
+.studio-ball.c6 { background: radial-gradient(circle at 28% 26%, #ff666b 0%, #d6181f 54%, #5d0508 100%); }
+.studio-ball.c7 { background: radial-gradient(circle at 28% 26%, #ff75ce 0%, #d81b8a 54%, #5e0639 100%); }
 
 .studio-ball.hit {
   box-shadow: 0 0 0 2.5px var(--emerald), 0 0 8px rgba(48, 209, 88, 0.7);

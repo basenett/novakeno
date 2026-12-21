@@ -34,7 +34,7 @@ import {
   getGenerativeModel,
   GoogleAIBackend
 } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-ai.js';
-import { KenoStudioRenderer } from './keno-studio.js?v=10';
+import { KenoStudioRenderer } from './keno-studio.js?v=11';
 import { KenoAudioEngine } from './audio.js?v=6';
 
 // Global runtime guards so stray Safari/audio/font errors never crash or destabilize the game
