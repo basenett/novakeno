@@ -1263,9 +1263,9 @@ body.light-mode .install-toast-close {
   position: relative;
   aspect-ratio: 1;
   border-radius: 50%;
-  background: radial-gradient(circle at 28% 26%, #ff6a6e 0%, #d6181f 55%, #5d0508 100%);
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  box-shadow: inset -2px -3px 5px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.5);
+  background: radial-gradient(circle at 28% 26%, #6e90b5 0%, #182330 48%, #070b11 100%);
+  border: 1px solid rgba(220, 232, 248, 0.38);
+  box-shadow: inset -2px -3px 5px rgba(0, 0, 0, 0.62), inset 1px 1px 2px rgba(255, 255, 255, 0.18), 0 2px 6px rgba(0, 0, 0, 0.56);
   display: flex; align-items: center; justify-content: center;
   overflow: hidden;
 }
@@ -1273,36 +1273,34 @@ body.light-mode .install-toast-close {
 .studio-ball::before {
   content: '';
   position: absolute;
-  top: 10%; left: 16%;
-  width: 32%; height: 20%;
+  top: 9%; left: 15%;
+  width: 34%; height: 22%;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(255,255,255,0.75) 0%, rgba(255,255,255,0) 75%);
+  background: radial-gradient(circle, rgba(255,255,255,0.82) 0%, rgba(255,255,255,0) 74%);
   pointer-events: none;
 }
 
 .studio-ball span {
-  width: 60%; height: 60%;
+  width: 61%; height: 61%;
   border-radius: 50%;
-  background: #fafafa;
-  color: #121216;
+  background: #ffffff;
+  color: #0c1017;
   font-family: 'JetBrains Mono', monospace;
   font-size: clamp(7.5px, 2.5vw, 10px);
   font-weight: 800;
   display: flex; align-items: center; justify-content: center;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.34), inset 0 0 0 0.5px rgba(190, 204, 222, 0.65);
 }
 
 .studio-ball.c0,
-.studio-ball.c2,
-.studio-ball.c4,
-.studio-ball.c6 {
-  background: radial-gradient(circle at 28% 26%, #5a7a9e 0%, #1f2d3e 56%, #0c141e 100%);
-}
 .studio-ball.c1,
+.studio-ball.c2,
 .studio-ball.c3,
+.studio-ball.c4,
 .studio-ball.c5,
+.studio-ball.c6,
 .studio-ball.c7 {
-  background: radial-gradient(circle at 28% 26%, #539bb0 0%, #214656 56%, #0b1e26 100%);
+  background: radial-gradient(circle at 28% 26%, #6e90b5 0%, #182330 48%, #070b11 100%);
 }
 
 .studio-ball.hit {

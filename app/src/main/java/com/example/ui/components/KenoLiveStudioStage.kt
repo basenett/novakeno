@@ -114,15 +114,15 @@ private data class BallShadePalette(
 )
 
 private val RUBY_STUDIO_PALETTE = BallShadePalette(
-    highlight = Color(0xFFD92B48),
-    base = Color(0xFF9C0F26),
-    deep = Color(0xFF38040D)
+    highlight = Color(0xFF6E90B5),
+    base = Color(0xFF182330),
+    deep = Color(0xFF070B11)
 )
 
 private val RUBY_SPOTLIGHT_PALETTE = BallShadePalette(
-    highlight = Color(0xFFFF2E4C),
-    base = Color(0xFFD40C24),
-    deep = Color(0xFF5C020E)
+    highlight = Color(0xFF789BC2),
+    base = Color(0xFF182330),
+    deep = Color(0xFF060A0F)
 )
 
 private enum class StudioStreamQuality(val label: String, val badge: String) {
@@ -1674,15 +1674,21 @@ private fun DrawScope.drawRealisticMultiFaceKenoBall(
         val label = if (showDigits && radius >= 4.0f) number.toString() else null
 
         if (isSpotlight) {
-            val discR = radius * 0.54f
+            val discR = radius * 0.56f
             drawCircle(
                 color = Color.White.copy(alpha = glassDepthAlpha),
                 radius = discR,
                 center = center
             )
+            drawCircle(
+                color = Color(0xFFC8D4E4).copy(alpha = 0.72f * glassDepthAlpha),
+                radius = discR,
+                center = center,
+                style = Stroke(width = (radius * 0.025f).coerceAtLeast(0.7f))
+            )
             if (label != null) {
                 val paint = cache.numberPaint
-                paint.textSize = discR * 1.26f
+                paint.textSize = discR * 1.28f
                 paint.alpha = (glassDepthAlpha * 255).roundToInt().coerceIn(0, 255)
                 paint.getTextBounds(label, 0, label.length, cache.textBounds)
                 drawContext.canvas.nativeCanvas.drawText(
@@ -1693,18 +1699,18 @@ private fun DrawScope.drawRealisticMultiFaceKenoBall(
                 )
                 paint.alpha = 255
             }
-            // Soft upper glossy highlight crescent
+            // Crisp upper glossy studio highlight crescent
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color.White.copy(alpha = 0.42f * glassDepthAlpha), Color.Transparent),
-                    center = Offset(center.x - radius * 0.16f, center.y - radius * 0.56f),
+                    colors = listOf(Color.White.copy(alpha = 0.52f * glassDepthAlpha), Color.Transparent),
+                    center = Offset(center.x - radius * 0.18f, center.y - radius * 0.58f),
                     radius = radius * 0.62f
                 ),
                 radius = radius * 0.62f,
-                center = Offset(center.x - radius * 0.16f, center.y - radius * 0.56f)
+                center = Offset(center.x - radius * 0.18f, center.y - radius * 0.58f)
             )
         } else {
-            // Exact 5-window rotating ruby lottery ball matching crop_52_tube.jpg & crop_55_spot.jpg
+            // Exact 5-window rotating Full HD obsidian-black lottery ball
             val tiltDeg = (sin(rotationRad) * 16f)
             val shiftX = sin(rotationRad * 0.9f) * radius * 0.09f
             val shiftY = cos(rotationRad * 0.7f) * radius * 0.06f
@@ -1714,26 +1720,26 @@ private fun DrawScope.drawRealisticMultiFaceKenoBall(
             drawFaceDisc(center.x - radius * 0.72f, center.y + radius * 0.04f + shiftY, radius * 0.18f, radius * 0.30f, -90f + tiltDeg * 0.3f, label, radius * 0.28f, glassDepthAlpha, cache)
             drawFaceDisc(center.x + radius * 0.72f, center.y - radius * 0.04f - shiftY, radius * 0.18f, radius * 0.30f, 90f + tiltDeg * 0.3f, label, radius * 0.28f, glassDepthAlpha, cache)
 
-            val discR = radius * 0.40f
+            val discR = radius * 0.41f
             drawFaceDisc(center.x + shiftX * 0.4f, center.y + shiftY * 0.4f, discR, discR, tiltDeg * 0.22f, label, discR * 1.24f, glassDepthAlpha, cache)
 
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color.White.copy(alpha = 0.70f * glassDepthAlpha), Color.Transparent),
+                    colors = listOf(Color.White.copy(alpha = 0.78f * glassDepthAlpha), Color.Transparent),
                     center = Offset(center.x - radius * 0.34f, center.y - radius * 0.38f),
-                    radius = radius * 0.48f
+                    radius = radius * 0.46f
                 ),
-                radius = radius * 0.48f,
+                radius = radius * 0.46f,
                 center = Offset(center.x - radius * 0.34f, center.y - radius * 0.38f)
             )
         }
     }
 
     drawCircle(
-        color = if (isMatchedRing) AppleEmerald else Color.White.copy(alpha = if (isSpotlight) 0.16f else 0.24f),
+        color = if (isMatchedRing) AppleEmerald else Color(0xFFDCE8F8).copy(alpha = if (isSpotlight) 0.42f else 0.34f),
         radius = radius,
         center = center,
-        style = Stroke(width = if (isMatchedRing) 2.dp.toPx() else (if (isSpotlight) 0.8f else 0.6f).dp.toPx())
+        style = Stroke(width = if (isMatchedRing) 2.dp.toPx() else (if (isSpotlight) 1.0f else 0.7f).dp.toPx())
     )
 }
 

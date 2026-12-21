@@ -9,10 +9,10 @@
  *   and auto-fitting RTL/LTR TOTAL sum inside the gold-framed PiP zoom panel
  */
 
-// Rich photorealistic deep ruby-crimson shades (less harsh/flat inside the frosted glass dome!)
-const GLOBE_BALL_PALETTE = ['#d92b48', '#9c0f26', '#38040d'];
-const TUBE_BALL_PALETTE = ['#eb3450', '#bc112b', '#470511'];
-const SPOTLIGHT_RUBY_PALETTE = ['#ff2e4c', '#d40c24', '#5c020e'];
+// Unified Full HD glossy obsidian-black lottery ball palette (matches the dark ball style everywhere)
+const GLOBE_BALL_PALETTE = ['#6484a6', '#1b2736', '#090f17'];
+const TUBE_BALL_PALETTE = ['#6e90b5', '#182330', '#070b11'];
+const SPOTLIGHT_RUBY_PALETTE = ['#789bc2', '#182330', '#060a0f'];
 
 // Pixel-calibrated S-tube centerline in normalized [0..1] coordinates on studio_bg.jpg (1206x636)
 const RAW_TUBE_ANCHORS = [
@@ -60,7 +60,7 @@ const QUALITY_WIDTH_MAP = {
   '360p': 640,
   '480p': 854,
   '720p': IS_MOBILE_DEVICE ? 960 : 1280,
-  '4k': IS_MOBILE_DEVICE ? 1280 : 1920
+  '4k': IS_MOBILE_DEVICE ? 1440 : 1920
 };
 
 function traceRoundRectPath(ctx, x, y, w, h, r) {
@@ -511,7 +511,7 @@ export class KenoStudioRenderer {
 
     if (num != null && Math.min(rx, ry) >= 2.2) {
       ctx.direction = 'ltr';
-      ctx.fillStyle = '#181a1f';
+      ctx.fillStyle = '#0c1017';
       ctx.font = `800 ${Math.max(4, scaleFont)}px "Plus Jakarta Sans", "JetBrains Mono", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -560,40 +560,44 @@ export class KenoStudioRenderer {
     ctx.clip();
 
     const grad = isSpotlight
-      ? ctx.createRadialGradient(x - r * 0.26, y - r * 0.34, r * 0.06, x, y, r * 1.18)
-      : ctx.createRadialGradient(x - r * 0.28, y - r * 0.32, r * 0.08, x, y, r * 1.28);
+      ? ctx.createRadialGradient(x - r * 0.28, y - r * 0.34, r * 0.05, x, y, r * 1.16)
+      : ctx.createRadialGradient(x - r * 0.28, y - r * 0.32, r * 0.06, x, y, r * 1.24);
     grad.addColorStop(0, hi);
-    grad.addColorStop(0.56, base);
+    grad.addColorStop(0.46, base);
     grad.addColorStop(1, deep);
     ctx.fillStyle = grad;
     ctx.fillRect(x - r, y - r, r * 2, r * 2);
 
     if (isSpotlight) {
-      const discR = r * 0.54;
+      const discR = r * 0.56;
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
       ctx.arc(x, y, discR, 0, Math.PI * 2);
       ctx.fill();
 
+      ctx.strokeStyle = 'rgba(200, 212, 228, 0.72)';
+      ctx.lineWidth = Math.max(0.7, r * 0.025);
+      ctx.stroke();
+
       if (num != null && r >= 4.0) {
         ctx.direction = 'ltr';
-        ctx.fillStyle = '#111216';
-        ctx.font = `800 ${Math.max(8, Math.round(discR * 1.26))}px "Plus Jakarta Sans", "JetBrains Mono", sans-serif`;
+        ctx.fillStyle = '#0c1017';
+        ctx.font = `800 ${Math.max(8, Math.round(discR * 1.28))}px "Plus Jakarta Sans", "JetBrains Mono", sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(String(num), x, y + r * 0.02);
       }
 
-      const topGlare = ctx.createRadialGradient(x - r * 0.16, y - r * 0.56, 0, x - r * 0.16, y - r * 0.56, r * 0.62);
-      topGlare.addColorStop(0, 'rgba(255,255,255,0.42)');
+      const topGlare = ctx.createRadialGradient(x - r * 0.18, y - r * 0.58, 0, x - r * 0.18, y - r * 0.58, r * 0.62);
+      topGlare.addColorStop(0, 'rgba(255,255,255,0.52)');
       topGlare.addColorStop(1, 'rgba(255,255,255,0)');
       ctx.fillStyle = topGlare;
       ctx.beginPath();
-      ctx.arc(x - r * 0.16, y - r * 0.56, r * 0.62, 0, Math.PI * 2);
+      ctx.arc(x - r * 0.18, y - r * 0.58, r * 0.62, 0, Math.PI * 2);
       ctx.fill();
     } else {
-      const ringColor = inGlobe ? 'rgba(155, 160, 168, 0.85)' : '#a8aeb8';
-      const faceColor = inGlobe ? 'rgba(232, 234, 238, 0.92)' : '#f2f4f7';
+      const ringColor = inGlobe ? 'rgba(182, 198, 218, 0.85)' : '#c2cedd';
+      const faceColor = inGlobe ? 'rgba(244, 247, 252, 0.96)' : '#ffffff';
       const tilt = Math.sin(rotationRad) * 0.30;
       const shiftX = Math.sin(rotationRad * 0.9) * r * 0.10;
       const shiftY = Math.cos(rotationRad * 0.7) * r * 0.07;
@@ -604,42 +608,42 @@ export class KenoStudioRenderer {
       this.drawFaceDisc(ctx, x - r * 0.72, y + r * 0.04 + shiftY, r * 0.18, r * 0.30, -Math.PI * 0.5 + tilt * 0.3, label, r * 0.28, ringColor, faceColor);
       this.drawFaceDisc(ctx, x + r * 0.72, y - r * 0.04 - shiftY, r * 0.18, r * 0.30, Math.PI * 0.5 + tilt * 0.3, label, r * 0.28, ringColor, faceColor);
 
-      const discR = r * 0.40;
+      const discR = r * 0.41;
       this.drawFaceDisc(ctx, x + shiftX * 0.4, y + shiftY * 0.4, discR, discR, tilt * 0.22, label, Math.round(discR * 1.24), ringColor, faceColor);
 
       // Ambient occlusion darkening for back/lower balls so pile looks heavy & genuinely 3D inside glass!
       if (shade < 0.99) {
-        ctx.fillStyle = `rgba(18, 8, 12, ${(1 - shade) * 0.68})`;
+        ctx.fillStyle = `rgba(4, 7, 12, ${(1 - shade) * 0.62})`;
         ctx.fillRect(x - r, y - r, r * 2, r * 2);
       }
 
-      const glare = ctx.createRadialGradient(x - r * 0.34, y - r * 0.38, 0, x - r * 0.34, y - r * 0.38, r * 0.48);
-      glare.addColorStop(0, `rgba(255,255,255,${inGlobe ? 0.52 * shade : 0.70})`);
+      const glare = ctx.createRadialGradient(x - r * 0.34, y - r * 0.38, 0, x - r * 0.34, y - r * 0.38, r * 0.46);
+      glare.addColorStop(0, `rgba(255,255,255,${inGlobe ? 0.58 * shade : 0.78})`);
       glare.addColorStop(1, 'rgba(255,255,255,0)');
       ctx.fillStyle = glare;
       ctx.beginPath();
-      ctx.arc(x - r * 0.34, y - r * 0.38, r * 0.48, 0, Math.PI * 2);
+      ctx.arc(x - r * 0.34, y - r * 0.38, r * 0.46, 0, Math.PI * 2);
       ctx.fill();
     }
 
     ctx.restore();
 
-    // Whisper-thin dark contact outline on globe balls so they never look like bright floating stickers!
+    // Crisp cool-white glass rim outline so obsidian-black balls render razor-sharp Full HD everywhere
     if (inGlobe) {
-      ctx.strokeStyle = 'rgba(20, 6, 10, 0.38)';
-      ctx.lineWidth = Math.max(0.6, r * 0.05);
+      ctx.strokeStyle = 'rgba(216, 228, 245, 0.26)';
+      ctx.lineWidth = Math.max(0.65, r * 0.055);
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.stroke();
     } else if (!isSpotlight) {
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
-      ctx.lineWidth = Math.max(0.6, r * 0.045);
+      ctx.strokeStyle = 'rgba(220, 232, 248, 0.38)';
+      ctx.lineWidth = Math.max(0.7, r * 0.05);
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.stroke();
     } else {
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
-      ctx.lineWidth = Math.max(0.8, r * 0.025);
+      ctx.strokeStyle = 'rgba(220, 232, 248, 0.42)';
+      ctx.lineWidth = Math.max(1.0, r * 0.032);
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.stroke();
