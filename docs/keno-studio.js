@@ -45,13 +45,37 @@ const GLOBE_BALL_R = 0.0079;
 const TUBE_BALL_R = 0.0074;
 const TUBE_MASK_WIDTH = 0.0176;
 
+const IS_MOBILE_DEVICE = (() => {
+  try {
+    const ua = String(navigator.userAgent || '');
+    const touchMac = /Macintosh/i.test(ua) && Number(navigator.maxTouchPoints || 0) > 1;
+    return /iPhone|iPad|iPod|Android|Mobile|Silk|Opera Mini/i.test(ua) || touchMac;
+  } catch (_) {
+    return false;
+  }
+})();
+
 const QUALITY_WIDTH_MAP = {
-  off: 854,
+  off: 640,
   '360p': 640,
   '480p': 854,
-  '720p': 1280,
-  '4k': 2560
+  '720p': IS_MOBILE_DEVICE ? 960 : 1280,
+  '4k': IS_MOBILE_DEVICE ? 1280 : 1920
 };
+
+function traceRoundRectPath(ctx, x, y, w, h, r) {
+  const rad = Math.max(0, Math.min(r, w * 0.5, h * 0.5));
+  if (typeof ctx.roundRect === 'function') {
+    ctx.roundRect(x, y, w, h, rad);
+    return;
+  }
+  ctx.moveTo(x + rad, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rad);
+  ctx.arcTo(x + w, y + h, x, y + h, rad);
+  ctx.arcTo(x, y + h, x, y, rad);
+  ctx.arcTo(x, y, x + w, y, rad);
+  ctx.closePath();
+}
 
 export function detectAutoStudioQuality() {
   try {
@@ -63,9 +87,11 @@ export function detectAutoStudioQuality() {
       if (eff.includes('2g')) return '360p';
       if (eff === '3g' || (dl > 0 && dl < 2.0)) return '480p';
       if (dl >= 2.0 && dl < 6.0) return '720p';
-      if (eff === '4g' || dl >= 6.0) return '4k';
     }
+    const devMem = Number(navigator.deviceMemory || 0);
+    if (devMem > 0 && devMem <= 3) return '480p';
   } catch (_) {}
+  if (IS_MOBILE_DEVICE) return '720p';
   const dpr = window.devicePixelRatio || 1;
   return dpr >= 2 ? '4k' : '720p';
 }
@@ -146,8 +172,10 @@ export class KenoStudioRenderer {
     this.pipTubeCtx = this.pipTubeCanvas.getContext('2d');
 
     this.bgImage = new Image();
+    this.bgImage.decoding = 'async';
     this.bgLoaded = false;
     this.bgImage.onload = () => { this.bgLoaded = true; };
+    this.bgImage.onerror = () => { this.bgLoaded = false; };
     this.bgImage.src = './assets/studio_bg.jpg';
 
     this.queueBalls = [];
@@ -164,8 +192,13 @@ export class KenoStudioRenderer {
     this.landedCount = 0;
     this.finishNotifiedForRound = null;
     this.lastFrameMs = performance.now();
+    this.lastDrawMs = 0;
     this.timeSec = 0;
     this.running = true;
+    this.isActive = true;
+    this.pageHidden = false;
+    this.rafId = 0;
+    this.errorCount = 0;
 
     this.polyCache = null;
 
@@ -195,11 +228,42 @@ export class KenoStudioRenderer {
         freq: 1.7 + r2 * 2.1
       };
     });
+    // Pre-allocated sort buffer (zero per-frame array allocation / GC spikes)
+    this.sortedBalls = [...this.simBalls];
+
+    this.onPageHide = () => { this.pageHidden = true; };
+    this.onPageShow = () => {
+      this.pageHidden = false;
+      this.lastFrameMs = performance.now();
+    };
+    window.addEventListener('pagehide', this.onPageHide, { passive: true });
+    window.addEventListener('pageshow', this.onPageShow, { passive: true });
 
     this.applyCanvasResolution();
 
     this.loop = this.loop.bind(this);
-    requestAnimationFrame(this.loop);
+    this.rafId = requestAnimationFrame(this.loop);
+  }
+
+  setActive(active) {
+    const next = Boolean(active);
+    if (this.isActive === next) return;
+    this.isActive = next;
+    if (next) {
+      this.lastFrameMs = performance.now();
+    }
+  }
+
+  destroy() {
+    this.running = false;
+    if (this.rafId) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = 0;
+    }
+    try {
+      window.removeEventListener('pagehide', this.onPageHide);
+      window.removeEventListener('pageshow', this.onPageShow);
+    } catch (_) {}
   }
 
   setQuality(mode = 'auto') {
@@ -216,7 +280,9 @@ export class KenoStudioRenderer {
   }
 
   applyCanvasResolution() {
-    const targetW = QUALITY_WIDTH_MAP[this.resolvedQuality] || 1280;
+    const maxW = IS_MOBILE_DEVICE ? 1280 : 1920;
+    const rawW = QUALITY_WIDTH_MAP[this.resolvedQuality] || (IS_MOBILE_DEVICE ? 960 : 1280);
+    const targetW = Math.min(maxW, Math.max(480, rawW));
     const targetH = Math.round(targetW * this.aspectRatio);
     if (this.canvas.width !== targetW || this.canvas.height !== targetH) {
       this.canvas.width = targetW;
@@ -225,7 +291,7 @@ export class KenoStudioRenderer {
     }
     try {
       this.ctx.imageSmoothingEnabled = true;
-      this.ctx.imageSmoothingQuality = (this.resolvedQuality === '4k' || this.resolvedQuality === '720p') ? 'high' : 'medium';
+      this.ctx.imageSmoothingQuality = (!IS_MOBILE_DEVICE && (this.resolvedQuality === '4k' || this.resolvedQuality === '720p')) ? 'high' : 'medium';
     } catch (_) {}
   }
 
@@ -577,41 +643,59 @@ export class KenoStudioRenderer {
 
   loop(nowMs) {
     if (!this.running) return;
-    const dt = Math.min(0.032, Math.max(0.004, (nowMs - this.lastFrameMs) / 1000));
-    this.lastFrameMs = nowMs;
-    this.timeSec += dt;
+    try {
+      const dt = Math.min(0.032, Math.max(0.004, (nowMs - this.lastFrameMs) / 1000));
+      this.lastFrameMs = nowMs;
 
-    this.stepGlobePhysics(dt);
+      const hidden = this.pageHidden || document.hidden;
+      const canDraw = !hidden && this.isActive;
+      if (canDraw || this.isDrawing) {
+        this.timeSec += dt;
+        this.stepGlobePhysics(dt);
+      }
 
-    const travelProgress = this.isDrawing && this.travelStartMs > 0
-      ? Math.min(1, (nowMs - this.travelStartMs) / this.travelDurationMs)
-      : 1;
+      const travelProgress = this.isDrawing && this.travelStartMs > 0
+        ? Math.min(1, (nowMs - this.travelStartMs) / this.travelDurationMs)
+        : 1;
 
-    if (this.isDrawing && this.queueBalls.length > 0) {
-      if (this.landedCount < this.queueBalls.length && travelProgress >= 0.91) {
-        this.landedCount = this.queueBalls.length;
-        this.callbacks.onBallLand?.(this.landedCount, this.queueBalls[this.landedCount - 1]);
+      if (this.isDrawing && this.queueBalls.length > 0) {
+        if (this.landedCount < this.queueBalls.length && travelProgress >= 0.91) {
+          this.landedCount = this.queueBalls.length;
+          this.callbacks.onBallLand?.(this.landedCount, this.queueBalls[this.landedCount - 1]);
+        }
+        if (this.revealedCount < this.queueBalls.length && travelProgress >= 0.91) {
+          this.revealedCount = this.queueBalls.length;
+          this.callbacks.onRevealChange?.(this.revealedCount, this.queueBalls[this.revealedCount - 1]);
+        }
+        if (
+          this.queueBalls.length >= 20 &&
+          this.revealedCount >= 20 &&
+          travelProgress >= 0.96 &&
+          this.roundNumber != null &&
+          this.finishNotifiedForRound !== this.roundNumber
+        ) {
+          this.finishNotifiedForRound = this.roundNumber;
+          this.callbacks.onRoundAnimationComplete?.(this.roundNumber);
+        }
       }
-      if (this.revealedCount < this.queueBalls.length && travelProgress >= 0.91) {
-        this.revealedCount = this.queueBalls.length;
-        this.callbacks.onRevealChange?.(this.revealedCount, this.queueBalls[this.revealedCount - 1]);
+
+      if (canDraw) {
+        const minDrawIntervalMs = IS_MOBILE_DEVICE
+          ? (this.isDrawing ? 32 : 52)
+          : (this.isDrawing ? 16 : 33);
+        if (nowMs - this.lastDrawMs >= minDrawIntervalMs) {
+          this.lastDrawMs = nowMs;
+          this.draw(travelProgress);
+        }
       }
-      if (
-        this.queueBalls.length >= 20 &&
-        this.revealedCount >= 20 &&
-        travelProgress >= 0.96 &&
-        this.roundNumber != null &&
-        this.finishNotifiedForRound !== this.roundNumber
-      ) {
-        this.finishNotifiedForRound = this.roundNumber;
-        this.callbacks.onRoundAnimationComplete?.(this.roundNumber);
-      }
+      this.errorCount = 0;
+    } catch (_) {
+      this.errorCount += 1;
     }
 
-    if (!document.hidden) {
-      this.draw(travelProgress);
+    if (this.running && this.errorCount < 30) {
+      this.rafId = requestAnimationFrame(this.loop);
     }
-    requestAnimationFrame(this.loop);
   }
 
   traceTubePath(ctx, pts) {
@@ -690,7 +774,7 @@ export class KenoStudioRenderer {
     // Dual warm studio ceiling-lamp reflections
     ctx.fillStyle = 'rgba(255, 252, 240, 0.42)';
     ctx.beginPath();
-    ctx.roundRect(cx - r * 0.20, cy - r * 0.36, r * 0.16, r * 0.13, r * 0.03);
+    traceRoundRectPath(ctx, cx - r * 0.20, cy - r * 0.36, r * 0.16, r * 0.13, r * 0.03);
     ctx.fill();
 
     ctx.fillStyle = 'rgba(255, 252, 240, 0.52)';
@@ -814,8 +898,9 @@ export class KenoStudioRenderer {
       ctx.fillRect(globeCx - globeR, globeCy - globeR, globeR * 2, globeR * 2);
     }
 
-    // Sort balls back-to-front by z-depth for authentic 3D sphere volume
-    const sortedBalls = [...this.simBalls].sort((a, b) => a.z - b.z);
+    // Sort balls back-to-front by z-depth for authentic 3D sphere volume (reuse pre-allocated buffer)
+    this.sortedBalls.sort((a, b) => a.z - b.z);
+    const sortedBalls = this.sortedBalls;
     for (let i = 0; i < sortedBalls.length; i++) {
       const b = sortedBalls[i];
       const bx = globeCx + b.x * globeR;
@@ -940,7 +1025,7 @@ export class KenoStudioRenderer {
 
       ctx.save();
       ctx.beginPath();
-      ctx.roundRect(pipL, pipT, pipW, pipH, cornerR);
+      traceRoundRectPath(ctx, pipL, pipT, pipW, pipH, cornerR);
       ctx.clip();
 
       if (this.bgLoaded) {
@@ -1064,8 +1149,10 @@ export class KenoStudioRenderer {
         ctx.save();
         ctx.direction = 'ltr';
         ctx.textBaseline = 'middle';
-        ctx.shadowColor = 'rgba(0, 0, 0, 0.90)';
-        ctx.shadowBlur = Math.max(4, Math.round(pipH * 0.018));
+        if (!IS_MOBILE_DEVICE) {
+          ctx.shadowColor = 'rgba(0, 0, 0, 0.90)';
+          ctx.shadowBlur = Math.max(4, Math.round(pipH * 0.018));
+        }
 
         let labelW = 0;
         let sumW = 0;
@@ -1110,7 +1197,7 @@ export class KenoStudioRenderer {
       ctx.strokeStyle = borderGrad;
       ctx.lineWidth = Math.max(1.8, Math.round(h * 0.0040));
       ctx.beginPath();
-      ctx.roundRect(pipL, pipT, pipW, pipH, cornerR);
+      traceRoundRectPath(ctx, pipL, pipT, pipW, pipH, cornerR);
       ctx.stroke();
     }
   }

@@ -34,8 +34,23 @@ import {
   getGenerativeModel,
   GoogleAIBackend
 } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-ai.js';
-import { KenoStudioRenderer } from './keno-studio.js?v=7';
+import { KenoStudioRenderer } from './keno-studio.js?v=8';
 import { KenoAudioEngine } from './audio.js?v=5';
+
+// Global runtime guards so stray Safari/audio/font errors never crash or destabilize the game
+window.addEventListener('unhandledrejection', (ev) => {
+  try {
+    console.warn('NovaKeno unhandled rejection:', ev?.reason?.message || ev?.reason);
+    ev.preventDefault?.();
+  } catch (_) {}
+});
+window.addEventListener('error', (ev) => {
+  try {
+    if (ev?.message && !String(ev.message).includes('Script error')) {
+      console.warn('NovaKeno runtime warning:', ev.message);
+    }
+  } catch (_) {}
+});
 
 // Shared Firebase Project & Named Firestore Database (synced 1:1 with NovaKeno Android!)
 const FIREBASE_CONFIG = {
@@ -261,8 +276,12 @@ async function toggleStudioFullscreen() {
 }
 
 function syncAudioState() {
-  kenoAudio.setArenaActive(Boolean(state.user) && state.activeNavTab === 'arena');
+  const arenaActive = Boolean(state.user) && state.activeNavTab === 'arena';
+  kenoAudio.setArenaActive(arenaActive);
   kenoAudio.setDrawingActive(Boolean(state.isDrawing));
+  try {
+    studioRenderer?.setActive?.(arenaActive);
+  } catch (_) {}
 }
 
 function escapeHtml(str) {
@@ -2277,36 +2296,46 @@ onAuthStateChanged(auth, async (user) => {
   }
 
   if (!studioRenderer) {
-    studioRenderer = new KenoStudioRenderer(document.getElementById('keno-studio-canvas'), {
-      onBallLaunch: () => {
-        kenoAudio.playBallLaunch();
-      },
-      onRevealChange: (revealedCount, ballNum) => {
-        if (!state.isDrawing || !state.queueBalls.length) return;
-        const prevCount = state.revealedBalls.length;
-        state.revealedBalls = state.queueBalls.slice(0, revealedCount);
-        state.lastPopBall = ballNum;
-        if (revealedCount > prevCount) {
-          kenoAudio.playBallReveal(revealedCount);
-          // Announce only the newly landed ball (avoid spamming pre-settled balls when joining mid-draw)
-          if (revealedCount === prevCount + 1) {
-            kenoAudio.announceBallNumber(ballNum, String(state.drawingRoundNumber || state.globalRoundNumber || ''));
+    try {
+      const studioCanvas = document.getElementById('keno-studio-canvas');
+      if (studioCanvas) {
+        studioRenderer = new KenoStudioRenderer(studioCanvas, {
+          onBallLaunch: () => {
+            kenoAudio.playBallLaunch();
+          },
+          onRevealChange: (revealedCount, ballNum) => {
+            if (!state.isDrawing || !state.queueBalls.length) return;
+            const prevCount = state.revealedBalls.length;
+            state.revealedBalls = state.queueBalls.slice(0, revealedCount);
+            state.lastPopBall = ballNum;
+            if (revealedCount > prevCount) {
+              kenoAudio.playBallReveal(revealedCount);
+              // Announce only the newly landed ball (avoid spamming pre-settled balls when joining mid-draw)
+              if (revealedCount === prevCount + 1) {
+                kenoAudio.announceBallNumber(ballNum, String(state.drawingRoundNumber || state.globalRoundNumber || ''));
+              }
+            }
+            renderStudioAndActiveSets();
+            renderKenoGrid();
+          },
+          onBallLand: () => {
+            kenoAudio.playBallClack();
+          },
+          onRoundAnimationComplete: async (roundNum) => {
+            if (settledRoundsDone.has(Number(roundNum))) return;
+            const balls = await ensureGlobalRoundNumbers(roundNum);
+            if (balls && balls.length === 20) {
+              await settlePendingTickets(roundNum, balls, state.config.happyHourMultiplier || 1.0);
+            }
           }
-        }
-        renderStudioAndActiveSets();
-        renderKenoGrid();
-      },
-      onBallLand: () => {
-        kenoAudio.playBallClack();
-      },
-      onRoundAnimationComplete: async (roundNum) => {
-        if (settledRoundsDone.has(Number(roundNum))) return;
-        const balls = await ensureGlobalRoundNumbers(roundNum);
-        if (balls && balls.length === 20) {
-          await settlePendingTickets(roundNum, balls, state.config.happyHourMultiplier || 1.0);
-        }
+        });
+        studioRenderer.setActive?.(state.activeNavTab === 'arena');
       }
-    });
+    } catch (err) {
+      console.warn('Studio canvas init skipped safely:', err?.message || err);
+    }
+  } else {
+    studioRenderer.setActive?.(state.activeNavTab === 'arena');
   }
   updateStudioDockUi();
 
@@ -2981,8 +3010,17 @@ async function syncLiveClockTick() {
   }
 }
 
-setInterval(() => {
-  syncLiveClockTick();
+let clockTickInFlight = false;
+setInterval(async () => {
+  if (clockTickInFlight || document.hidden) return;
+  clockTickInFlight = true;
+  try {
+    await syncLiveClockTick();
+  } catch (err) {
+    console.warn('Clock tick error ignored safely:', err?.message || err);
+  } finally {
+    clockTickInFlight = false;
+  }
 }, 1000);
 
 async function settlePendingTickets(roundNum, balls, boost) {
@@ -7179,7 +7217,7 @@ let installAdTimerId = null;
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {});
   });
 }
 

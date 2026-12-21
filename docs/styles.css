@@ -4420,6 +4420,17 @@ body.light-mode #transactions-modal .muted-small {
   color: #475569;
 }
 
+/* --- MOBILE / iOS SAFARI STABILITY: avoid giant fixed-background GPU layer crash-reloads --- */
+@media (hover: none), (max-width: 1024px) {
+  html.auth-active,
+  body.auth-active,
+  html.light-mode.auth-active,
+  body.light-mode.auth-active,
+  body:not(.auth-active):not(.light-mode) {
+    background-attachment: scroll !important;
+  }
+}
+
 
 
 
