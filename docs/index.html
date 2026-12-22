@@ -21,7 +21,7 @@
   <link rel="preload" as="image" href="./assets/studio_bg.jpg" />
   <link rel="preload" as="audio" href="./assets/keno_music.mp3?v=5" />
   <link rel="preload" as="audio" href="./assets/keno_voices_en.mp3?v=1" />
-  <link rel="stylesheet" href="./styles.css?v=13" />
+  <link rel="stylesheet" href="./styles.css?v=15" />
 </head>
 <body class="auth-active">
   <div id="app-root">
@@ -138,9 +138,9 @@
         <!-- 5. Tiny readable footer: "18+ · Play responsibly · Terms · Privacy" -->
         <footer class="ios-tiny-footer">
           <span id="footer-age-prefix">18+ · Play responsibly · </span>
-          <button id="btn-open-terms" class="ios-footer-link" type="button">Terms</button>
+          <a href="./terms.html" id="btn-open-terms" class="ios-footer-link" target="_blank" rel="noopener">Terms</a>
           <span> · </span>
-          <button id="btn-open-privacy" class="ios-footer-link" type="button">Privacy</button>
+          <a href="./privacy.html" id="btn-open-privacy" class="ios-footer-link" target="_blank" rel="noopener">Privacy</a>
         </footer>
       </div>
     </section>
@@ -178,6 +178,10 @@
             <span id="arena-balance" class="wallet-value">0 IQD</span>
           </div>
           <div class="wallet-actions">
+            <button id="btn-open-rules" class="rules-info-btn tappable" type="button" aria-label="Game rules and payout table" title="Rules">
+              <span aria-hidden="true">i</span>
+              <span id="btn-open-rules-label">Rules</span>
+            </button>
             <button id="btn-open-promo" class="pill-chip gold">PROMO</button>
           </div>
         </div>
@@ -332,6 +336,16 @@
           </div>
         </section>
 
+        <!-- BOTTOM HISTORY: BET HISTORY / LAST RESULTS / LAST WINS -->
+        <section class="keno-card">
+          <div class="sub-tabs" id="history-tabs">
+            <button id="tab-history-bets" class="sub-tab active" data-history="bets">BET HISTORY</button>
+            <button id="tab-history-results" class="sub-tab" data-history="results">LAST RESULTS</button>
+            <button id="tab-history-wins" class="sub-tab" data-history="wins">LAST WINS</button>
+          </div>
+          <div id="history-content"></div>
+        </section>
+
         <!-- ADDITIONAL OUTCOMES: TABLE / ODDS / STATS -->
         <section class="keno-card">
           <div class="sub-tabs" id="outcome-tabs">
@@ -342,15 +356,13 @@
           <div id="outcome-content"></div>
         </section>
 
-        <!-- BOTTOM HISTORY: BET HISTORY / LAST RESULTS / LAST WINS -->
-        <section class="keno-card">
-          <div class="sub-tabs" id="history-tabs">
-            <button id="tab-history-bets" class="sub-tab active" data-history="bets">BET HISTORY</button>
-            <button id="tab-history-results" class="sub-tab" data-history="results">LAST RESULTS</button>
-            <button id="tab-history-wins" class="sub-tab" data-history="wins">LAST WINS</button>
-          </div>
-          <div id="history-content"></div>
-        </section>
+        <footer class="app-legal-footer">
+          <span id="arena-footer-age">18+ · Play responsibly</span>
+          <span> · </span>
+          <a href="./terms.html" class="app-footer-link" target="_blank" rel="noopener" data-legal-link="terms">Terms</a>
+          <span> · </span>
+          <a href="./privacy.html" class="app-footer-link" target="_blank" rel="noopener" data-legal-link="privacy">Privacy</a>
+        </footer>
       </main>
 
       <!-- DASHBOARD VIEW -->
@@ -424,7 +436,7 @@
               </div>
               <div class="support-hero-copy">
                 <strong id="dash-support-title">Customer Support</strong>
-                <small id="dash-support-sub">24/7 AI Assistant &amp; Live Support</small>
+                <small id="dash-support-sub">24/7 Live Admin Support</small>
               </div>
             </div>
             <div class="support-hero-right">
@@ -631,6 +643,13 @@
             <div id="withdraw-history-list" class="ledger-list hidden" style="margin-top:10px;"></div>
           </div>
         </div>
+        <footer class="app-legal-footer">
+          <span id="dash-footer-age">18+ · Play responsibly</span>
+          <span> · </span>
+          <a href="./terms.html" class="app-footer-link" target="_blank" rel="noopener" data-legal-link="terms">Terms</a>
+          <span> · </span>
+          <a href="./privacy.html" class="app-footer-link" target="_blank" rel="noopener" data-legal-link="privacy">Privacy</a>
+        </footer>
       </main>
 
       <!-- ADMIN PRO VIEW -->
@@ -979,8 +998,8 @@
           <div class="glass-card">
             <h3 id="admin-game-page-title" class="section-title" style="margin-bottom:10px;">Live Game Settings</h3>
             <div class="admin-form">
-              <label class="field-label"><span id="admin-lbl-duration">Round Cycle Duration (30s - 300s):</span> <span id="admin-dur-val">180s</span>
-                <input id="admin-duration-range" type="range" min="30" max="300" value="180" />
+              <label class="field-label"><span id="admin-lbl-duration">Round Cycle Duration (60s - 300s):</span> <span id="admin-dur-val">180s</span>
+                <input id="admin-duration-range" type="range" min="60" max="300" value="180" />
               </label>
               <label class="field-label"><span id="admin-lbl-boost">Pro Boost Multiplier</span>
                 <select id="admin-boost-select" class="keno-select">
@@ -988,6 +1007,48 @@
                   <option value="1.1">1.10x</option><option value="1.15">1.15x</option>
                 </select>
               </label>
+              <div class="admin-config-grid">
+                <label class="field-label"><span>Min Stake (IQD)</span>
+                  <input id="cfg-min-stake" type="number" inputmode="numeric" min="100" class="apple-input mono" />
+                </label>
+                <label class="field-label"><span>Max Stake / Slip (IQD)</span>
+                  <input id="cfg-max-stake" type="number" inputmode="numeric" min="100" class="apple-input mono" />
+                </label>
+                <label class="field-label"><span>Max Sets / User / Round</span>
+                  <input id="cfg-max-bets-round" type="number" inputmode="numeric" min="1" max="500" class="apple-input mono" />
+                </label>
+                <label class="field-label"><span>Max Stake / User / Round</span>
+                  <input id="cfg-max-stake-round" type="number" inputmode="numeric" min="1000" class="apple-input mono" />
+                </label>
+                <label class="field-label"><span>Max Payout / User / Round</span>
+                  <input id="cfg-max-payout-user" type="number" inputmode="numeric" min="1000" class="apple-input mono" />
+                </label>
+                <label class="field-label"><span>Max Payout / Round (All)</span>
+                  <input id="cfg-max-payout-round" type="number" inputmode="numeric" min="1000" class="apple-input mono" />
+                </label>
+                <label class="field-label"><span>Target RTP (0.10 - 0.99)</span>
+                  <input id="cfg-target-rtp" type="number" step="0.01" min="0.1" max="0.99" class="apple-input mono" />
+                </label>
+                <label class="field-label"><span>Ball Reveal Seconds</span>
+                  <input id="cfg-ball-reveal" type="number" inputmode="numeric" min="1" max="10" class="apple-input mono" />
+                </label>
+                <label class="field-label"><span>Min Deposit (IQD)</span>
+                  <input id="cfg-min-deposit" type="number" inputmode="numeric" min="500" class="apple-input mono" />
+                </label>
+                <label class="field-label"><span>Min Withdraw (IQD)</span>
+                  <input id="cfg-min-withdraw" type="number" inputmode="numeric" min="500" class="apple-input mono" />
+                </label>
+                <label class="field-label"><span>Max Wallet Request (IQD)</span>
+                  <input id="cfg-max-wallet" type="number" inputmode="numeric" min="1000" class="apple-input mono" />
+                </label>
+                <label class="field-label"><span>Support Contact Email</span>
+                  <input id="cfg-contact-email" type="email" class="apple-input" />
+                </label>
+              </div>
+              <label class="field-label"><span>Payout Table JSON (picks 1..10 → hits: multiplier)</span>
+                <textarea id="cfg-payout-json" rows="6" class="apple-input mono cfg-json-area" dir="ltr" spellcheck="false"></textarea>
+              </label>
+              <div id="cfg-rtp-preview" class="cfg-rtp-preview mono"></div>
               <button id="btn-admin-save-config" class="apple-pill-btn primary">Save Live Settings</button>
             </div>
           </div>
@@ -1163,26 +1224,32 @@
 
         <div class="stake-box">
           <div class="stake-stepper">
-            <button id="btn-stake-minus" class="step-btn">−</button>
+            <button id="btn-stake-minus" type="button" class="step-btn tappable" aria-label="Decrease stake">−</button>
             <div class="stake-center">
-              <strong id="slip-stake-display" class="mono">1,000 IQD</strong>
-              <small id="slip-stake-range">(Min 1,000 - 250,000 IQD)</small>
+              <div class="stake-input-wrap" dir="ltr">
+                <input id="slip-stake-input" type="text" inputmode="numeric" autocomplete="off" value="1,000" class="stake-numeric-input mono" aria-label="Stake amount in IQD" />
+                <span class="stake-currency">IQD</span>
+              </div>
+              <span id="slip-stake-display" class="sr-only">1,000 IQD</span>
+              <small id="slip-stake-range">(Min 1,000 - 50,000 IQD)</small>
             </div>
-            <button id="btn-stake-plus" class="step-btn">+</button>
+            <button id="btn-stake-plus" type="button" class="step-btn tappable" aria-label="Increase stake">+</button>
           </div>
           <div class="quick-stake-chips">
-            <button class="q-chip" data-add-stake="1000">+1K</button>
-            <button class="q-chip" data-add-stake="2000">+2K</button>
-            <button class="q-chip" data-add-stake="5000">+5K</button>
-            <button class="q-chip" data-add-stake="10000">+10K</button>
+            <button type="button" class="q-chip tappable" data-add-stake="1000">+1K</button>
+            <button type="button" class="q-chip tappable" data-add-stake="2000">+2K</button>
+            <button type="button" class="q-chip tappable" data-add-stake="5000">+5K</button>
+            <button type="button" class="q-chip tappable" data-add-stake="10000">+10K</button>
           </div>
+          <div id="slip-remaining-hint" class="slip-remaining-hint muted-small"></div>
+          <div id="slip-cap-note" class="slip-cap-note"></div>
           <div id="slip-error-msg" class="slip-error hidden" role="alert"></div>
           <div class="slip-footer">
             <div>
               <div id="slip-total-stake" class="muted-small">Total Stake: 1,000 IQD</div>
               <div id="slip-max-win" class="emerald-small">Max Win: 0 IQD</div>
             </div>
-            <button id="btn-place-all-bets" class="place-bet-btn" type="button">PLACE A BET</button>
+            <button id="btn-place-all-bets" class="place-bet-btn tappable" type="button">PLACE A BET</button>
           </div>
         </div>
       </div>
@@ -1340,6 +1407,44 @@
       </div>
     </div>
 
+    <!-- RULES BOTTOM SHEET MODAL -->
+    <div id="rules-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="rules-modal-title">
+      <div class="ios-sheet-dialog rules-sheet-dialog">
+        <div class="slip-header">
+          <h3 id="rules-modal-title">Game Rules &amp; Limits</h3>
+          <button id="btn-close-rules" class="close-btn" type="button" aria-label="Close rules">✕</button>
+        </div>
+        <div id="rules-modal-body" class="rules-modal-body"></div>
+        <div class="rules-sheet-actions">
+          <a href="./terms.html" id="rules-full-terms-link" class="apple-pill-btn subtle" target="_blank" rel="noopener">Full Terms</a>
+          <a href="./privacy.html" id="rules-privacy-link" class="apple-pill-btn subtle" target="_blank" rel="noopener">Privacy</a>
+          <button id="btn-done-rules" class="apple-pill-btn primary" type="button">Got it</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- FIRST-TIME 18+ & TERMS ACCEPTANCE MODAL -->
+    <div id="terms-accept-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="terms-accept-title">
+      <div class="promo-dialog glass-card terms-accept-dialog">
+        <h3 id="terms-accept-title">18+ &amp; Terms Acceptance</h3>
+        <p id="terms-accept-copy" class="panel-copy">Before placing your first bet, please confirm that you are at least 18 years old and accept the NovaKeno Terms &amp; Conditions and Privacy Policy.</p>
+        <label class="terms-check-row">
+          <input id="terms-accept-checkbox" type="checkbox" />
+          <span id="terms-accept-label">I am 18+ and accept the Terms</span>
+        </label>
+        <div class="terms-accept-links">
+          <a href="./terms.html" target="_blank" rel="noopener" data-legal-link="terms">Terms</a>
+          <span>·</span>
+          <a href="./privacy.html" target="_blank" rel="noopener" data-legal-link="privacy">Privacy</a>
+        </div>
+        <div id="terms-accept-error" class="slip-error hidden" role="alert"></div>
+        <div class="dialog-actions">
+          <button id="btn-cancel-terms-accept" class="keno-pill-btn dark" type="button">Cancel</button>
+          <button id="btn-confirm-terms-accept" class="keno-pill-btn gold" type="button">Confirm &amp; Continue</button>
+        </div>
+      </div>
+    </div>
+
     <!-- INSTALL WEB APP / HOME SCREEN SHORTCUT MODAL (SAMSUNG & IPHONE) -->
     <div id="install-app-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="install-modal-title">
       <div class="ios-sheet-dialog">
@@ -1430,16 +1535,15 @@
               </svg>
             </div>
             <div class="support-modal-brand-text">
-              <h3 id="support-modal-title">NovaKeno Support</h3>
+              <h3 id="support-modal-title">Live Support</h3>
               <div class="support-head-pills">
-                <span id="support-mode-pill" class="admin-badge-pill subtle">AI ASSISTANT</span>
+                <span id="support-mode-pill" class="admin-badge-pill subtle">LIVE SUPPORT</span>
                 <span id="support-status-pill" class="admin-badge-pill subtle">OPEN</span>
               </div>
             </div>
           </div>
           <div class="support-head-actions">
             <button id="btn-user-end-support" type="button" class="apple-pill-btn coral small support-inline-btn hidden">End Chat</button>
-            <button id="btn-connect-live-support" type="button" class="apple-pill-btn emerald small support-inline-btn">Live Agent</button>
             <button id="btn-close-support-chat" class="close-btn support-close-icon-btn" type="button" aria-label="Close support chat">✕</button>
           </div>
         </div>
@@ -1448,10 +1552,8 @@
 
         <div id="support-messages-list" class="support-messages-box"></div>
 
-        <div id="support-typing-indicator" class="support-typing hidden">AI Assistant is replying…</div>
-
         <div class="support-composer">
-          <input id="support-chat-input" type="text" maxlength="2000" dir="auto" class="apple-input" placeholder="Ask about Keno, deposits, or type 'live agent'..." />
+          <input id="support-chat-input" type="text" maxlength="2000" dir="auto" class="apple-input" placeholder="Write a message to Live Admin Support..." />
           <button id="btn-send-support-msg" type="button" class="apple-pill-btn primary support-send-btn">Send</button>
         </div>
       </div>
@@ -1485,6 +1587,6 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js?v=13"></script>
+  <script type="module" src="./app.js?v=15"></script>
 </body>
 </html>

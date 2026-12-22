@@ -3,12 +3,12 @@ package com.example.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.ai.NovaSupportAiAgent
 import com.example.data.NovaKenoRepository
 import com.example.model.AdminMember
 import com.example.model.AppNotification
 import com.example.model.BalanceLog
 import com.example.model.BetType
+import com.example.model.BetValidationResult
 import com.example.model.GameConfig
 import com.example.model.KenoPayoutEngine
 import com.example.model.KenoRound
@@ -64,7 +64,11 @@ data class ArenaUiState(
     val isDrawing: Boolean = false,
     val revealedBalls: List<Int> = emptyList(),
     val statusBanner: String? = null,
-    val isBusy: Boolean = false
+    val isBusy: Boolean = false,
+    val optimisticBalance: Long? = null,
+    val lastObservedRound: Long? = null,
+    val showTermsAcceptModal: Boolean = false,
+    val pendingTermsDrafts: List<StagedTicketDraft>? = null
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -443,14 +447,28 @@ class NovaKenoViewModel(
         viewModelScope.launch {
             while (true) {
                 val cfg = gameConfig.value
-                val duration = cfg.roundDurationSeconds.coerceIn(30, 300)
+                val duration = cfg.roundDurationSeconds.coerceIn(60, 300)
+                val revealMs = cfg.ballRevealSeconds.coerceIn(1, 10) * 1000L
                 val nowMs = System.currentTimeMillis()
                 val cycleMs = duration * 1000L
                 val roundNum = (nowMs / cycleMs) + 839850L
                 val elapsedMs = nowMs % cycleMs
                 val remaining = (duration - (elapsedMs / 1000L).toInt()).coerceAtLeast(1)
 
-                val drawWindowMs = minOf(20L * DRAW_BALL_INTERVAL_MS, maxOf(20_000L, (duration - 4L) * 1000L))
+                val prevRound = _arenaState.value.lastObservedRound
+                val roundChanged = prevRound != null && prevRound != roundNum
+                if (roundChanged) {
+                    _arenaState.value = _arenaState.value.copy(
+                        selectedNumbers = emptySet(),
+                        stake = cfg.minStake,
+                        lastObservedRound = roundNum
+                    )
+                } else if (prevRound == null) {
+                    _arenaState.value = _arenaState.value.copy(lastObservedRound = roundNum)
+                }
+
+                // 20 balls x ballRevealSeconds (default 3s = 60s draw window inside 180s cycle)
+                val drawWindowMs = minOf(20L * revealMs, maxOf(20_000L, (duration - 4L) * 1000L))
                 val ballIntervalMs = (drawWindowMs / 20L).coerceAtLeast(1000L)
                 val justClosedRound = roundNum - 1L
                 val autoDrawActive = cfg.autoDrawEnabled && !cfg.maintenanceMode
@@ -509,7 +527,8 @@ class NovaKenoViewModel(
                                 currentProfile = profile,
                                 roundNumber = rNum,
                                 drawnNumbers = balls,
-                                boostMultiplier = cfg.happyHourMultiplier
+                                boostMultiplier = cfg.happyHourMultiplier,
+                                config = cfg
                             )
                             settleRes.onSuccess { totalWon ->
                                 if (totalWon > 0L) {
@@ -587,14 +606,19 @@ class NovaKenoViewModel(
     }
 
     fun adjustStake(delta: Long) {
-        val next = (_arenaState.value.stake + delta)
-            .coerceIn(KenoPayoutEngine.MIN_STAKE_IQD, KenoPayoutEngine.MAX_STAKE_IQD)
-        _arenaState.value = _arenaState.value.copy(stake = next)
+        val cfg = gameConfig.value
+        val bal = (userProfileState.value as? UiState.Success)?.data?.balance ?: cfg.maxStake
+        val upper = if (bal >= cfg.minStake) minOf(cfg.maxStake, bal) else cfg.maxStake
+        val next = (_arenaState.value.stake + delta).coerceIn(cfg.minStake, upper)
+        val updated = _arenaState.value.stagedDrafts.map { it.copy(stake = next) }
+        _arenaState.value = _arenaState.value.copy(stake = next, stagedDrafts = updated)
     }
 
     fun setStakeExact(amount: Long) {
-        val clamped = amount.coerceIn(KenoPayoutEngine.MIN_STAKE_IQD, KenoPayoutEngine.MAX_STAKE_IQD)
-        _arenaState.value = _arenaState.value.copy(stake = clamped)
+        val cfg = gameConfig.value
+        val clamped = amount.coerceIn(cfg.minStake, cfg.maxStake)
+        val updated = _arenaState.value.stagedDrafts.map { it.copy(stake = clamped) }
+        _arenaState.value = _arenaState.value.copy(stake = clamped, stagedDrafts = updated)
     }
 
     fun toggleOneClickBet(enabled: Boolean) {
@@ -608,18 +632,17 @@ class NovaKenoViewModel(
             setBanner("Select 1 to 10 numbers first")
             return
         }
-        val boost = gameConfig.value.happyHourMultiplier
-        val maxMult = KenoPayoutEngine.maxMultiplierFor(picks.size, state.betType, boost)
+        val cfg = gameConfig.value
+        val maxMult = KenoPayoutEngine.maxMultiplierFor(picks.size, state.betType, cfg.happyHourMultiplier, cfg)
         val draft = StagedTicketDraft(
             localId = UUID.randomUUID().toString(),
             selectedNumbers = picks,
             betType = state.betType,
-            stake = state.stake.coerceAtLeast(KenoPayoutEngine.MIN_STAKE_IQD),
+            stake = state.stake.coerceIn(cfg.minStake, cfg.maxStake),
             maxMultiplier = maxMult
         )
 
         if (state.oneClickBet) {
-            // Immediately place this single set on the active round!
             placeSpecificDrafts(listOf(draft))
             return
         }
@@ -633,14 +656,14 @@ class NovaKenoViewModel(
 
     fun addAnotherRandomSetToSlip() {
         val state = _arenaState.value
+        val cfg = gameConfig.value
         val picks = KenoPayoutEngine.quickPick(state.randomCount)
-        val boost = gameConfig.value.happyHourMultiplier
-        val maxMult = KenoPayoutEngine.maxMultiplierFor(picks.size, state.betType, boost)
+        val maxMult = KenoPayoutEngine.maxMultiplierFor(picks.size, state.betType, cfg.happyHourMultiplier, cfg)
         val draft = StagedTicketDraft(
             localId = UUID.randomUUID().toString(),
             selectedNumbers = picks,
             betType = state.betType,
-            stake = state.stake.coerceAtLeast(KenoPayoutEngine.MIN_STAKE_IQD),
+            stake = state.stake.coerceIn(cfg.minStake, cfg.maxStake),
             maxMultiplier = maxMult
         )
         _arenaState.value = state.copy(
@@ -667,9 +690,29 @@ class NovaKenoViewModel(
     }
 
     fun updateStagedDraftsStake(newStake: Long) {
-        val clamped = newStake.coerceIn(KenoPayoutEngine.MIN_STAKE_IQD, KenoPayoutEngine.MAX_STAKE_IQD)
+        val cfg = gameConfig.value
+        val clamped = newStake.coerceIn(cfg.minStake, cfg.maxStake)
         val updated = _arenaState.value.stagedDrafts.map { it.copy(stake = clamped) }
         _arenaState.value = _arenaState.value.copy(stake = clamped, stagedDrafts = updated)
+    }
+
+    fun dismissTermsAcceptModal() {
+        _arenaState.value = _arenaState.value.copy(showTermsAcceptModal = false, pendingTermsDrafts = null)
+    }
+
+    fun acceptTermsAndContinue(onError: (String) -> Unit = {}) {
+        viewModelScope.launch {
+            val res = repository.saveTermsAccepted(currentUserId)
+            res.onSuccess {
+                val pending = _arenaState.value.pendingTermsDrafts
+                _arenaState.value = _arenaState.value.copy(showTermsAcceptModal = false, pendingTermsDrafts = null)
+                if (!pending.isNullOrEmpty()) {
+                    placeSpecificDrafts(pending, skipTermsCheck = true)
+                }
+            }.onFailure { err ->
+                onError(err.message ?: "Could not save acceptance")
+            }
+        }
     }
 
     fun placeAllStagedBets() {
@@ -681,7 +724,7 @@ class NovaKenoViewModel(
         placeSpecificDrafts(drafts)
     }
 
-    private fun placeSpecificDrafts(drafts: List<StagedTicketDraft>) {
+    private fun placeSpecificDrafts(drafts: List<StagedTicketDraft>, skipTermsCheck: Boolean = false) {
         val profile = (userProfileState.value as? UiState.Success)?.data ?: run {
             setBanner("Loading player profile…")
             return
@@ -691,33 +734,72 @@ class NovaKenoViewModel(
             setBanner("Studio is in Maintenance Mode")
             return
         }
+        if (!skipTermsCheck && profile.termsAcceptedAt == null) {
+            _arenaState.value = _arenaState.value.copy(
+                showTermsAcceptModal = true,
+                pendingTermsDrafts = drafts
+            )
+            return
+        }
         val state = _arenaState.value
         if (state.isBusy) return
 
-        val totalStake = drafts.sumOf { it.stake }
-        if (profile.balance < totalStake) {
-            setBanner("Insufficient balance (Need ${formatIqd(totalStake)}). Redeem a promo code!")
+        val existingTickets = (ticketsState.value as? UiState.Success)?.data.orEmpty()
+            .filter { it.roundNumber == state.globalRoundNumber && it.status != "CANCELLED" }
+        val existingCount = existingTickets.size
+        val existingStake = existingTickets.sumOf { it.stake }
+        val check = KenoPayoutEngine.validateBetPlacement(
+            config = cfg,
+            drafts = drafts,
+            existingRoundBetsCount = existingCount,
+            existingRoundStake = existingStake,
+            balance = profile.balance
+        )
+        if (check is BetValidationResult.Invalid) {
+            val msg = when (check.code) {
+                "MIN_STAKE" -> "Minimum stake per slip is ${formatIqd(cfg.minStake)}."
+                "MAX_STAKE" -> "Maximum stake per slip is ${formatIqd(cfg.maxStake)}."
+                "MAX_SETS_PER_ROUND" -> "Sorry, you cannot buy more than ${cfg.maxBetsPerUserPerRound} sets."
+                "MAX_STAKE_PER_ROUND" -> "Round limit (${formatIqd(cfg.maxStakePerUserPerRound)}) exceeded. You can still bet ${formatIqd(check.remainingStake)} or ${check.remainingSets} more sets."
+                "INSUFFICIENT_BALANCE" -> "Insufficient balance (Need ${formatIqd(check.required)}). You can still bet ${formatIqd(check.remainingStake)} or ${check.remainingSets} more sets."
+                else -> "Invalid bet selection."
+            }
+            setBanner(msg)
             return
         }
 
+        val totalStake = (check as BetValidationResult.Valid).totalStake
+        val optimisticNext = (profile.balance - totalStake).coerceAtLeast(0L)
+
         viewModelScope.launch {
-            _arenaState.value = _arenaState.value.copy(isBusy = true, statusBanner = null)
+            _arenaState.value = _arenaState.value.copy(
+                isBusy = true,
+                statusBanner = null,
+                optimisticBalance = optimisticNext
+            )
             val res = repository.placeMultiTicketsForRound(
                 uid = currentUserId,
                 currentProfile = profile,
                 roundNumber = state.globalRoundNumber,
-                drafts = drafts
+                drafts = drafts,
+                config = cfg
             )
             res.onSuccess { count ->
+                // Clear board picks, highlights, counter & typed stake after confirmed purchase
                 _arenaState.value = _arenaState.value.copy(
                     isBusy = false,
                     stagedDrafts = emptyList(),
+                    selectedNumbers = emptySet(),
+                    stake = cfg.minStake,
                     isBetSlipOpen = false,
+                    optimisticBalance = null,
                     statusBanner = "$count set(s) locked for Round KN${state.globalRoundNumber}!"
                 )
             }.onFailure { err ->
+                // Roll back optimistic balance; keep user picks intact!
                 _arenaState.value = _arenaState.value.copy(
                     isBusy = false,
+                    optimisticBalance = null,
                     statusBanner = err.message ?: "Could not place bet(s)"
                 )
             }
@@ -765,13 +847,27 @@ class NovaKenoViewModel(
         maintenanceMode: Boolean,
         onResult: (Boolean, String) -> Unit
     ) {
-        viewModelScope.launch {
-            repository.saveGameConfig(
+        saveAdminFullConfig(
+            gameConfig.value.copy(
                 roundDurationSeconds = durationSeconds,
                 happyHourMultiplier = happyHourMultiplier,
                 autoDrawEnabled = autoDrawEnabled,
                 proModeBannerText = bannerText,
                 maintenanceMode = maintenanceMode
+            ),
+            onResult
+        )
+    }
+
+    fun saveAdminFullConfig(config: GameConfig, onResult: (Boolean, String) -> Unit) {
+        viewModelScope.launch {
+            repository.saveGameConfig(
+                roundDurationSeconds = config.roundDurationSeconds,
+                happyHourMultiplier = config.happyHourMultiplier,
+                autoDrawEnabled = config.autoDrawEnabled,
+                proModeBannerText = config.proModeBannerText,
+                maintenanceMode = config.maintenanceMode,
+                extraConfig = config
             ).onSuccess {
                 onResult(true, "Live Pro settings saved")
             }.onFailure {
@@ -1138,9 +1234,7 @@ class NovaKenoViewModel(
         val userEmailVal = profile?.email?.ifBlank { userEmail } ?: userEmail
         val userAvatar = profile?.avatarUrl ?: avatarUrl
         val currentChat = userSupportChatState.value
-        val wasClosed = currentChat?.status == "CLOSED"
-        val wasLive = currentChat?.mode == "LIVE" && !wasClosed
-        val priorMessages = visibleHistory ?: userSupportMessagesState.value
+        val wasNewOrClosed = currentChat == null || currentChat.status == "CLOSED"
 
         _supportErrorState.value = null
         viewModelScope.launch {
@@ -1150,66 +1244,47 @@ class NovaKenoViewModel(
                 userEmail = userEmailVal,
                 avatarUrl = userAvatar,
                 text = cleanText,
-                wasClosed = wasClosed,
-                wasLive = wasLive
+                wasClosed = wasNewOrClosed,
+                wasLive = true
             )
-            sendRes.onFailure { err ->
-                _supportErrorState.value = err.message ?: "Failed to send message."
-                return@launch
-            }
-
-            if (wasLive) {
-                // Already connected with Live Admin Desk; do not overwrite with AI response
-                return@launch
-            }
-
-            if (NovaSupportAiAgent.isUserRequestingLiveAgent(cleanText)) {
-                escalateSupportInternal(
-                    userName = userName,
-                    userEmailVal = userEmailVal,
-                    userAvatar = userAvatar,
-                    reasonMessage = cleanText,
-                    liveConnectedMessage = liveConnectedMessage
-                )
-                return@launch
-            }
-
-            // Tier 1: Firebase AI Logic automatic reply
-            _supportAiLoadingState.value = true
-            try {
-                val aiRes = NovaSupportAiAgent.reply(
-                    history = priorMessages,
-                    userText = cleanText
-                )
-                repository.appendSupportMessage(
-                    chatId = currentUserId,
-                    senderUid = "novakeno_ai",
-                    senderRole = "AI",
-                    senderName = "NovaKeno AI",
-                    text = aiRes.replyText,
-                    updateLastMessage = true,
-                    incrementUserUnread = false
-                ).onFailure { err ->
-                    _supportErrorState.value = err.message ?: "Failed to save AI reply."
-                }
-                if (aiRes.escalateToLive) {
-                    escalateSupportInternal(
+            sendRes.onSuccess {
+                if (wasNewOrClosed) {
+                    dispatchTelegramSupportAlert(
                         userName = userName,
                         userEmailVal = userEmailVal,
-                        userAvatar = userAvatar,
-                        reasonMessage = cleanText,
-                        liveConnectedMessage = liveConnectedMessage
+                        userId = currentUserId,
+                        messageText = cleanText
                     )
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e(TAG, "Support AI Assistant error", e)
-                _supportErrorState.value = e.localizedMessage
-                    ?: "AI Assistant unavailable. Tap Live Agent to reach support."
-            } finally {
-                _supportAiLoadingState.value = false
+            }.onFailure { err ->
+                _supportErrorState.value = err.message ?: "Failed to send message."
             }
+        }
+    }
+
+    fun cancelPendingTicket(
+        ticket: com.example.model.KenoTicket,
+        onResult: (Boolean, String) -> Unit = { _, _ -> }
+    ) {
+        viewModelScope.launch {
+            val dur = gameConfig.value.roundDurationSeconds.coerceIn(30, 300)
+            repository.cancelPendingTicket(currentUserId, ticket.id, dur)
+                .onSuccess { refunded ->
+                    val msg = "Ticket cancelled & ${formatIqd(refunded)} refunded!"
+                    setBanner(msg)
+                    onResult(true, msg)
+                }
+                .onFailure { err ->
+                    val msg = err.message ?: "Could not cancel ticket."
+                    setBanner(msg)
+                    onResult(false, msg)
+                }
+        }
+    }
+
+    fun syncNotifsReadAtMs(readAtMs: Long) {
+        viewModelScope.launch {
+            repository.updateNotifsReadAtMs(currentUserId, readAtMs)
         }
     }
 

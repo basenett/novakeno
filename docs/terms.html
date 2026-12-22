@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Terms &amp; Conditions — NovaKeno</title>
+  <link rel="icon" type="image/png" href="./assets/app_icon_192.png" />
+  <style>
+    :root { --bg:#090b12; --card:#131722; --border:#252c3e; --gold:#f4c44e; --text:#eef2f9; --muted:#9aa4b8; --accent:#2997ff; }
+    * { box-sizing:border-box; touch-action:manipulation; }
+    body { margin:0; padding:24px 16px 64px; background:radial-gradient(circle at top,#141d34 0%,var(--bg) 60%); color:var(--text); font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; line-height:1.68; }
+    .wrap { max-width:860px; margin:0 auto; }
+    .topbar { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:18px; }
+    .brand { display:flex; align-items:center; gap:10px; text-decoration:none; color:var(--text); font-weight:800; font-size:18px; }
+    .brand img { width:36px; height:36px; border-radius:10px; }
+    .langs { display:flex; gap:6px; flex-wrap:wrap; }
+    .lang-btn { border:1px solid var(--border); background:#181e2c; color:var(--text); padding:6px 11px; border-radius:999px; font-size:12px; font-weight:700; cursor:pointer; min-height:36px; }
+    .lang-btn.active { background:var(--gold); color:#12151c; border-color:var(--gold); }
+    .card { background:rgba(19,23,34,0.94); border:1px solid var(--border); border-radius:20px; padding:24px 22px; }
+    h1 { margin:0 0 6px; font-size:26px; color:var(--gold); }
+    h2 { margin:24px 0 8px; font-size:17px; color:#ffffff; border-bottom:1px solid rgba(255,255,255,0.08); padding-bottom:6px; }
+    p, li { font-size:14px; color:#d7deeb; }
+    ul { padding-inline-start:20px; }
+    .meta { color:var(--muted); font-size:13px; margin-bottom:18px; }
+    .kpi-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:10px; margin:14px 0; }
+    .kpi { background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.09); border-radius:12px; padding:12px; }
+    .kpi small { display:block; color:var(--muted); font-size:11px; margin-bottom:3px; }
+    .kpi strong { color:var(--gold); font-size:14px; font-family:'JetBrains Mono',monospace; }
+    .tbl-wrap { overflow-x:auto; border:1px solid var(--border); border-radius:12px; margin:12px 0; }
+    table { width:100%; border-collapse:collapse; font-size:12px; }
+    th, td { padding:8px 10px; border-bottom:1px solid rgba(255,255,255,0.07); text-align:start; }
+    th { background:rgba(255,255,255,0.05); color:var(--gold); }
+    .callout { padding:12px 14px; border-radius:12px; background:rgba(244,196,78,0.1); border:1px solid rgba(244,196,78,0.3); color:#f8df94; font-size:13px; }
+    .nav-footer { margin-top:24px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; font-size:13px; }
+    a { color:var(--accent); text-decoration:none; }
+    a:hover { text-decoration:underline; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="topbar">
+      <a class="brand" href="./index.html"><img src="./assets/app_icon_192.png" alt="NovaKeno" />NovaKeno</a>
+      <div class="langs" role="group" aria-label="Language switcher">
+        <button type="button" class="lang-btn" data-lang="en">EN</button>
+        <button type="button" class="lang-btn" data-lang="ckb">کوردی (سۆرانی)</button>
+        <button type="button" class="lang-btn" data-lang="kmr">کوردی (بادینی)</button>
+        <button type="button" class="lang-btn" data-lang="ar">العربية</button>
+      </div>
+    </header>
+    <main class="card" id="legal-content"></main>
+    <footer class="nav-footer">
+      <a href="./index.html" id="back-link">← Back to NovaKeno</a>
+      <div><a href="./privacy.html" id="other-link">Privacy Policy</a></div>
+    </footer>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
+    import { getFirestore, doc, getDoc } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
+    import { DEFAULT_GAME_CONFIG, normalizeGameConfig, formatIqdConfig, formatNumConfig, calculateAllRtps } from './keno-config.js?v=15';
+
+    let cfg = normalizeGameConfig(DEFAULT_GAME_CONFIG);
+    let lang = (localStorage.getItem('novakeno_lang') || new URLSearchParams(location.search).get('lang') || 'en');
+    if (!['en', 'ckb', 'kmr', 'ar'].includes(lang)) lang = 'en';
+
+    const copy = {
+      en: {
+        dir: 'ltr', title: 'Terms & Conditions', back: '← Back to NovaKeno', other: 'Privacy Policy',
+        updated: (d) => `Last updated: ${d} · Effective immediately for novvabet.com and the NovaKeno Android app.`,
+        s1: '1. Eligibility & Account Rules',
+        s1b: (c) => `NovaKeno is strictly restricted to individuals who are at least 18 years old. By registering or placing any bet, you confirm your age and accept these Terms. You are responsible for safeguarding your account credentials. Contact ${c.contactEmail} for account support.`,
+        s2: '2. Live Keno Rules & Limits',
+        s2b: (c) => `Each round selects 20 unique random numbers out of 80 using cryptographically strong randomness. Balls are revealed one at a time every ${c.ballRevealSeconds} seconds (${20 * c.ballRevealSeconds}s draw inside a ${c.roundDurationSeconds}s cycle). All limits are read live from the active configuration:`,
+        s3: '3. Payout Table & Target RTP',
+        s3b: (c) => `System and group bets evaluate every combination using the same payout table below. Target Return-to-Player (RTP) is ${(c.targetRtp * 100).toFixed(0)}%.`,
+        s4: '4. Payout Cap & Proportional Reduction',
+        s4b: (c) => `Total payouts are first capped per user at ${formatIqdConfig(c.maxPayoutPerUserPerRound)} per round. If the combined winning payouts across all players in one draw exceed ${formatIqdConfig(c.maxPayoutPerRound)}, every winning payout is scaled proportionally (rounded down to whole IQD). Original payout, reduction percentage, and final paid amount are recorded transparently in bet history.`,
+        s5: '5. Bet Cancellation & Deposits / Withdrawals',
+        s5b: (c) => `Pending bets may be cancelled with an automatic full refund strictly more than 5 seconds before the draw begins. Minimum deposit is ${formatIqdConfig(c.minDepositIqd)}, minimum withdrawal is ${formatIqdConfig(c.minWithdrawIqd)}, and maximum single wallet request is ${formatIqdConfig(c.maxWalletIqd)}.`,
+        s6: '6. Responsible Play & Prohibited Conduct',
+        s6b: () => 'Play strictly for entertainment and never wager more than you can afford to lose. Automated bots, multi-account abuse, tampering with clients, or exploiting bugs are strictly prohibited and may result in suspension.',
+        s7: '7. Contact & Changes',
+        s7b: (c) => `We may update these Terms and live game configuration at any time; updates take effect when published here. Questions: ${c.contactEmail}.`,
+        kpi: ['Min / Max Slip', 'Max Sets / Round', 'Max Stake / User', 'Max Payout / User', 'Max Payout / Draw', 'Target RTP'],
+        cols: ['Picks', 'Hits → Multiplier', 'Exact RTP']
+      },
+      ckb: {
+        dir: 'rtl', title: 'مەرج و ڕێساکان', back: '→ گەڕانەوە بۆ NovaKeno', other: 'سیاسەتی نهێنی',
+        updated: (d) => `دوایین نوێکردنەوە: ${d} · بەردەست بۆ novvabet.com و ئەپی ئەندرۆید.`,
+        s1: '١. مەرجی تەمەن و هەژمار',
+        s1b: (c) => `NovaKeno تەنها بۆ کەسانی تەمەن ١٨ ساڵ یان زیاترە. بە دانانی هەر گرەوێک، تەمەن و ڕازیبوونت پشتڕاست دەکەیتەوە. پەیوەندی: ${c.contactEmail}.`,
+        s2: '٢. یاسا و سنوورەکانی کینۆی لایف',
+        s2b: (c) => `هەر گەڕێک ٢٠ ژمارەی هەڕەمەکی لە ٨٠ هەڵدەبژێرێت (${c.ballRevealSeconds} چرکە بۆ هەر تۆپێک = ${20 * c.ballRevealSeconds} چرکە کێشان لە خولی ${c.roundDurationSeconds} چرکەیی).`,
+        s3: '٣. خشتەی بردنەوە و RTP',
+        s3b: (c) => `گرەوی سیستەم/گرووپ هەمان خشتەی خوارەوە بۆ هەر تێکەڵەیەک بەکاردێنێت. ڕێژەی RTP ی ئامانج ${(c.targetRtp * 100).toFixed(0)}% ـە.`,
+        s4: '٤. سنووری زۆرترین بردنەوە و کەمکردنەوەی ڕێژەیی',
+        s4b: (c) => `زۆرترین بردنەوە بۆ هەر بەکارهێنەرێک ${formatIqdConfig(c.maxPayoutPerUserPerRound)} ـە لە هەر گەڕێکدا. ئەگەر کۆی هەموو بردنەوەکانی گەڕێک لە ${formatIqdConfig(c.maxPayoutPerRound)} زیاتر بوو، هەموو بردنەوەکان بە ڕێژەی هاوسەنگ کەم دەکرێنەوە و بڕی بنەڕەتی و کەمکراوە لە مێژوو نیشان دەدرێن.`,
+        s5: '٥. هەڵوەشاندنەوەی گرەو و پارەدانان / ڕاکێشان',
+        s5b: (c) => `گرەوی چاوەڕوان تا زیاتر لە ٥ چرکە پێش دەستپێکردنی کێشان دەتوانرێت هەڵبوەشێنرێتەوە. کەمترین پارەدانان ${formatIqdConfig(c.minDepositIqd)}، کەمترین ڕاکێشان ${formatIqdConfig(c.minWithdrawIqd)}، زۆرترین داواکاری ${formatIqdConfig(c.maxWalletIqd)}.`,
+        s6: '٦. یاریی بەرپرسیارانە',
+        s6b: () => 'بۆ چێژ وەرگرتن یاری بکە. بۆت و ساختەکاری و دەستکاری ئەپ بە تەواوی قەدەغەن.',
+        s7: '٧. پەیوەندی',
+        s7b: (c) => `ئەگەر پرسیارت هەیە، پەیوەندی بکە بە: ${c.contactEmail}.`,
+        kpi: ['کەمترین / زۆرترین', 'زۆرترین سێت', 'زۆرترین گرەو/کەس', 'زۆرترین بردنەوە/کەس', 'زۆرترین بردنەوە/گەڕ', 'RTP'],
+        cols: ['هەڵبژاردە', 'بەرکەوتن → چەند جارە', 'RTP']
+      },
+      kmr: {
+        dir: 'rtl', title: 'مەرج و یاسا', back: '→ زڤڕین بۆ NovaKeno', other: 'پاراستنا نهێنیان',
+        updated: (d) => `دویماهی نوی کرن: ${d} · بۆ novvabet.com و ئەپا ئاندرۆید.`,
+        s1: '١. مەرجێ تەمەنی و هەژمارێ',
+        s1b: (c) => `NovaKeno تنێ بۆ کەسێن ١٨+ سالانە. ب گرەوکرنێ تو تەمەن و مەرجان قەبوول دکەی. پەیوەندی: ${c.contactEmail}.`,
+        s2: '٢. یاسا و سنوورێن یاریێ',
+        s2b: (c) => `هەر گەڕەک ٢٠ ژماران ژ ٨٠ هەلدبژێریت (${c.ballRevealSeconds} چرکە بۆ هەر تەپکەکێ = ${20 * c.ballRevealSeconds} چرکە د گەڕا ${c.roundDurationSeconds} چرکەییدا).`,
+        s3: '٣. خشتێ خەلاتان و RTP',
+        s3b: (c) => `گرەوێن سیستەم/گرووپ هەمان خشتەی بکاردهێنن. RTP یا ئارمانج ${(c.targetRtp * 100).toFixed(0)}% یە.`,
+        s4: '٤. سنوورێ بردنێ و کێمکرنا رێژەیی',
+        s4b: (c) => `زۆرترین بردن بۆ هەر کەسەکێ ${formatIqdConfig(c.maxPayoutPerUserPerRound)} یە. ئەگەر کۆمێ خەلاتێن هەمی یاریزانان د گەڕەکێدا ژ ${formatIqdConfig(c.maxPayoutPerRound)} زێدەتر بیت ب شێوێ رێژەیی دێ هێتە کێمکرن.`,
+        s5: '٥. کانسلکرن و پارەدانان / ڕاکێشان',
+        s5b: (c) => `گرەوا ل هێڤیێ تا پتر ژ ٥ چرکان بەری دەسپێکرنا گەڕێ دشێت بهێتە کانسلکرن. کێمترین پارەدانان ${formatIqdConfig(c.minDepositIqd)}، کێمترین ڕاکێشان ${formatIqdConfig(c.minWithdrawIqd)}، زۆرترین داخواز ${formatIqdConfig(c.maxWalletIqd)}.`,
+        s6: '٦. یاریا ب بەرپرسیاری',
+        s6b: () => 'ب بەرپرسیاری یاری بکە. بکارئینانا بۆتان و دەستکاریا سیستەمی یا قەدەغەیە.',
+        s7: '٧. پەیوەندی',
+        s7b: (c) => `بۆ هەر پسیارەکێ: ${c.contactEmail}.`,
+        kpi: ['کێمترین / زۆرترین', 'زۆرترین سێت', 'زۆرترین گرەو/کەس', 'زۆرترین خەلات/کەس', 'زۆرترین خەلات/گەڕ', 'RTP'],
+        cols: ['هەلبژاردن', 'بەرکەتن → لێکدەر', 'RTP']
+      },
+      ar: {
+        dir: 'rtl', title: 'الشروط والأحكام', back: '→ العودة إلى NovaKeno', other: 'سياسة الخصوصية',
+        updated: (d) => `آخر تحديث: ${d} · ساري على novvabet.com وتطبيق أندرويد.`,
+        s1: '١. الأهلية والحساب',
+        s1b: (c) => `NovaKeno مخصص حصرياً لمن هم بعمر 18 عاماً فأكثر. بوضع أي رهان فإنك تؤكد أهليتك وموافقتك على هذه الشروط. للتواصل: ${c.contactEmail}.`,
+        s2: '٢. قواعد وحدود كينو المباشر',
+        s2b: (c) => `يتم سحب ٢٠ رقماً عشوائياً من أصل ٨٠ كل جولة (${c.ballRevealSeconds} ثوانٍ لكل كرة = ${20 * c.ballRevealSeconds} ثانية ضمن دورة ${c.roundDurationSeconds} ثانية).`,
+        s3: '٣. جدول الأرباح ونسبة RTP',
+        s3b: (c) => `رهانات النظام/المجموعة تستخدم نفس الجدول لكل تركيبة. نسبة RTP المستهدفة هي ${(c.targetRtp * 100).toFixed(0)}%.`,
+        s4: '٤. سقف الأرباح والتخفيض التناسبي',
+        s4b: (c) => `الحد الأقصى للربح لكل لاعب في الجولة هو ${formatIqdConfig(c.maxPayoutPerUserPerRound)}. إذا تجاوز إجمالي جوائز جميع اللاعبين في السحب الواحد ${formatIqdConfig(c.maxPayoutPerRound)}، يتم تخفيض الأرباح بالتناسب (مع التقريب للأسفل) وتظهر التفاصيل في السجل.`,
+        s5: '٥. الإلغاء والإيداع والسحب',
+        s5b: (c) => `يمكن إلغاء الرهانات المعلقة واسترداد كامل المبلغ قبل بدء السحب بأكثر من 5 ثوانٍ. الحد الأدنى للإيداع ${formatIqdConfig(c.minDepositIqd)}، والسحب ${formatIqdConfig(c.minWithdrawIqd)}، والحد الأقصى للطلب الواحد ${formatIqdConfig(c.maxWalletIqd)}.`,
+        s6: '٦. اللعب المسؤول',
+        s6b: () => 'العب بمسؤولية وللترفيه فقط. يُمنع استخدام البوتات أو التلاعب بالنظام أو إنشاء حسابات متعددة.',
+        s7: '٧. التواصل',
+        s7b: (c) => `للاستفسارات: ${c.contactEmail}.`,
+        kpi: ['أدنى / أقصى قسيمة', 'أقصى مجموعات', 'أقصى رهان/لاعب', 'أقصى ربح/لاعب', 'أقصى ربح/جولة', 'RTP'],
+        cols: ['الاختيارات', 'المطابقات → المضاعف', 'RTP']
+      }
+    };
+
+    function render() {
+      const t = copy[lang] || copy.en;
+      document.documentElement.lang = lang;
+      document.documentElement.dir = t.dir;
+      document.querySelectorAll('.lang-btn').forEach((b) => b.classList.toggle('active', b.dataset.lang === lang));
+      document.getElementById('back-link').textContent = t.back;
+      document.getElementById('other-link').textContent = t.other;
+      const rtps = calculateAllRtps(cfg.payoutTable);
+      const rows = Array.from({ length: 10 }, (_, i) => i + 1).map((n) => {
+        const list = Object.entries(cfg.payoutTable[n] || {}).sort((a, b) => Number(a[0]) - Number(b[0])).map(([k, v]) => `${k}: <strong>${v}x</strong>`).join(' · ');
+        return `<tr><td><strong>${n}</strong></td><td dir="ltr">${list}</td><td dir="ltr">${(rtps[n] * 100).toFixed(2)}%</td></tr>`;
+      }).join('');
+      document.getElementById('legal-content').innerHTML = `
+        <h1>${t.title}</h1>
+        <p class="meta">${t.updated(cfg.termsUpdatedDate)}</p>
+        <h2>${t.s1}</h2><p>${t.s1b(cfg)}</p>
+        <h2>${t.s2}</h2><p>${t.s2b(cfg)}</p>
+        <div class="kpi-grid">
+          <div class="kpi"><small>${t.kpi[0]}</small><strong>${formatNumConfig(cfg.minStake)} – ${formatNumConfig(cfg.maxStake)} IQD</strong></div>
+          <div class="kpi"><small>${t.kpi[1]}</small><strong>${cfg.maxBetsPerUserPerRound}</strong></div>
+          <div class="kpi"><small>${t.kpi[2]}</small><strong>${formatIqdConfig(cfg.maxStakePerUserPerRound)}</strong></div>
+          <div class="kpi"><small>${t.kpi[3]}</small><strong>${formatIqdConfig(cfg.maxPayoutPerUserPerRound)}</strong></div>
+          <div class="kpi"><small>${t.kpi[4]}</small><strong>${formatIqdConfig(cfg.maxPayoutPerRound)}</strong></div>
+          <div class="kpi"><small>${t.kpi[5]}</small><strong>${(cfg.targetRtp * 100).toFixed(0)}%</strong></div>
+        </div>
+        <h2>${t.s3}</h2><p>${t.s3b(cfg)}</p>
+        <div class="tbl-wrap"><table><thead><tr><th>${t.cols[0]}</th><th>${t.cols[1]}</th><th>${t.cols[2]}</th></tr></thead><tbody>${rows}</tbody></table></div>
+        <h2>${t.s4}</h2><p class="callout">${t.s4b(cfg)}</p>
+        <h2>${t.s5}</h2><p>${t.s5b(cfg)}</p>
+        <h2>${t.s6}</h2><p>${t.s6b(cfg)}</p>
+        <h2>${t.s7}</h2><p>${t.s7b(cfg)}</p>
+      `;
+    }
+
+    document.querySelectorAll('.lang-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        lang = b.dataset.lang;
+        localStorage.setItem('novakeno_lang', lang);
+        render();
+      });
+    });
+
+    render();
+
+    // Sync live admin-edited config from Firestore (public non-sensitive read)
+    try {
+      const fbApp = initializeApp({
+        apiKey: 'AIzaSyAf9mQBCfIHebfTYDw15zVCxwosoHyy3ck',
+        authDomain: 'gen-lang-client-0573799413.firebaseapp.com',
+        projectId: 'gen-lang-client-0573799413',
+        storageBucket: 'gen-lang-client-0573799413.firebasestorage.app',
+        messagingSenderId: '197618615495',
+        appId: '1:197618615495:android:d64f3b061560bbb9adeae2'
+      });
+      const db = getFirestore(fbApp, 'ai-studio-android-novakeno-7555865c-4673-42f0-989a-4a9311007d84');
+      const snap = await getDoc(doc(db, 'game_config', 'live_settings'));
+      if (snap.exists()) {
+        cfg = normalizeGameConfig({ ...DEFAULT_GAME_CONFIG, ...snap.data() });
+        render();
+      }
+    } catch (_) {}
+  </script>
+</body>
+</html>

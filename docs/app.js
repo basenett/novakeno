@@ -29,13 +29,37 @@ import {
   runTransaction,
   serverTimestamp
 } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
-import {
-  getAI,
-  getGenerativeModel,
-  GoogleAIBackend
-} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-ai.js';
-import { KenoStudioRenderer } from './keno-studio.js?v=11';
+import { KenoStudioRenderer } from './keno-studio.js?v=12';
 import { KenoAudioEngine } from './audio.js?v=6';
+import {
+  DEFAULT_GAME_CONFIG,
+  normalizeGameConfig,
+  formatIqdConfig,
+  formatNumConfig,
+  calculateAllRtps,
+  getMultiplier,
+  getMaxMultiplier,
+  calcCappedMaxWin,
+  validateBetPlacement,
+  settleRoundPayouts
+} from './keno-config.js?v=15';
+
+// iOS Safari double-tap zoom guard (never blocks inputs or scrollable containers)
+(function installDoubleTapGuard() {
+  let lastTouchEnd = 0;
+  document.addEventListener('touchend', (ev) => {
+    const target = ev.target;
+    if (!target || typeof target.closest !== 'function') return;
+    if (target.closest('input, textarea, select, [contenteditable="true"], .rules-modal-body, .legal-modal-body, .staged-list, .ledger-list, .support-messages-box, .keno-grid-scroll')) {
+      return;
+    }
+    const now = Date.now();
+    if (now - lastTouchEnd > 0 && now - lastTouchEnd < 300) {
+      ev.preventDefault();
+    }
+    lastTouchEnd = now;
+  }, { passive: false });
+})();
 
 // Global runtime guards so stray Safari/audio/font errors never crash or destabilize the game
 window.addEventListener('unhandledrejection', (ev) => {
@@ -64,30 +88,9 @@ const FIREBASE_CONFIG = {
 const FIRESTORE_DB_ID = 'ai-studio-android-novakeno-7555865c-4673-42f0-989a-4a9311007d84';
 const BOOTSTRAP_ADMIN_EMAIL = 'rayanitawfiq@gmail.com';
 const USERNAME_SYNTHETIC_DOMAIN = 'novakeno.app';
-const MIN_STAKE_IQD = 1000;
-const MAX_STAKE_IQD = 250000;
-const MAX_PAYOUT_PER_TICKET_IQD = 25000000;
+// Single source of truth live limits & odds come from keno-config.js + Firestore /game_config/live_settings
 const MAX_BOOST_MULTIPLIER = 1.15;
-const MIN_DEPOSIT_IQD = 2000;
-const MIN_WITHDRAW_IQD = 10000;
-const MAX_WALLET_IQD = 5000000;
-const DRAW_BALL_INTERVAL_MS = 2700;
-
-// Calibrated Casino Keno Odds (~78%-84% RTP => 16%-22% House Edge across Spots 1..10)
-const SYSTEM_ODDS = {
-  1: { 1: 3.3 },
-  2: { 1: 1, 2: 7.5 },
-  3: { 2: 2.2, 3: 37 },
-  4: { 2: 1.2, 3: 6.5, 4: 90 },
-  5: { 3: 3, 4: 26, 5: 420 },
-  6: { 3: 1.6, 4: 8.5, 5: 85, 6: 950 },
-  7: { 0: 0.5, 4: 4.5, 5: 30, 6: 250, 7: 2800 },
-  8: { 0: 0.8, 4: 1.8, 5: 10.5, 6: 85, 7: 850, 8: 8000 },
-  9: { 0: 1.2, 5: 5.5, 6: 40, 7: 340, 8: 3000, 9: 22000 },
-  10: { 0: 1.8, 5: 3, 6: 18, 7: 135, 8: 950, 9: 6500, 10: 50000 }
-};
-const ALL_IN_ODDS = { 1: 3.3, 2: 13.5, 3: 58, 4: 265, 5: 1250, 6: 6200, 7: 33500, 8: 188000, 9: 1120000, 10: 7200000 };
-const NONE_IN_ODDS = { 1: 1.1, 2: 1.48, 3: 1.98, 4: 2.68, 5: 3.65, 6: 5.0, 7: 6.8, 8: 9.2, 9: 12.5, 10: 17.5 };
+const getCfg = () => state.config || DEFAULT_GAME_CONFIG;
 
 const app = initializeApp(FIREBASE_CONFIG);
 const auth = getAuth(app);
@@ -134,13 +137,11 @@ const state = {
   notificationsSyncedOwn: false,
   notificationsSyncedAll: false,
   notifToastTimer: null,
-  config: {
-    roundDurationSeconds: 180,
-    happyHourMultiplier: 1.0,
-    autoDrawEnabled: true,
-    proModeBannerText: 'LIVE 3-MINUTE KENO STUDIO',
-    maintenanceMode: false
-  },
+  config: normalizeGameConfig(DEFAULT_GAME_CONFIG),
+  lastObservedRound: null,
+  displayedBalance: 0,
+  balAnimRaf: null,
+  pendingTermsDrafts: null,
   globalRoundNumber: 839859,
   drawingRoundNumber: null,
   secondsRemaining: 180,
@@ -200,7 +201,6 @@ const state = {
   adminSupportMessages: [],
   adminSupportTab: 'OPEN',
   adminSupportSearch: '',
-  supportAiBusy: false,
   supportThreadUnsub: null,
   adminThreadUnsub: null,
   unsubs: [],
@@ -296,11 +296,28 @@ function formatIqd(amount) {
   return `${Number(amount || 0).toLocaleString('en-US')} IQD`;
 }
 
+const PRO_ADMIN_MAX_BALANCE_IQD = 100000000000;
+
+function secureRandomInt(maxExclusive) {
+  if (maxExclusive <= 1) return 0;
+  if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+    const arr = new Uint32Array(1);
+    const limit = Math.floor(0x100000000 / maxExclusive) * maxExclusive;
+    let val = 0;
+    do {
+      window.crypto.getRandomValues(arr);
+      val = arr[0];
+    } while (val >= limit);
+    return val % maxExclusive;
+  }
+  return Math.floor(Math.random() * maxExclusive);
+}
+
 function drawTwentyInOrder() {
   const pool = Array.from({ length: 80 }, (_, i) => i + 1);
   const out = [];
   for (let i = 0; i < 20; i++) {
-    const idx = Math.floor(Math.random() * pool.length);
+    const idx = secureRandomInt(pool.length);
     out.push(pool.splice(idx, 1)[0]);
   }
   return out;
@@ -313,25 +330,196 @@ function clampBoost(boost = 1) {
 
 function calcTicketPayout(stake, mult) {
   if (!mult || mult <= 0 || !stake || stake <= 0) return 0;
-  return Math.min(MAX_PAYOUT_PER_TICKET_IQD, Math.round(Number(stake) * Number(mult)));
+  return calcCappedMaxWin(getCfg(), stake, mult);
 }
 
 function maxMultiplierFor(picksCount, betType, boost = 1) {
-  const safeBoost = clampBoost(boost);
-  let base = 0;
-  if (betType === 'SYSTEM') base = Math.max(0, ...Object.values(SYSTEM_ODDS[picksCount] || { 0: 0 }));
-  else if (betType === 'ALL_IN') base = ALL_IN_ODDS[picksCount] || 0;
-  else base = NONE_IN_ODDS[picksCount] || 0;
-  return Math.round(Math.min(7200000, base * safeBoost) * 100) / 100;
+  return getMaxMultiplier(getCfg(), picksCount, betType, clampBoost(boost));
 }
 
 function calcMultiplier(picksCount, hits, betType, boost = 1, finished = true) {
-  const safeBoost = clampBoost(boost);
-  let base = 0;
-  if (betType === 'SYSTEM') base = (SYSTEM_ODDS[picksCount] && SYSTEM_ODDS[picksCount][hits]) || 0;
-  else if (betType === 'ALL_IN') base = hits === picksCount ? (ALL_IN_ODDS[picksCount] || 0) : 0;
-  else base = finished && hits === 0 ? (NONE_IN_ODDS[picksCount] || 0) : 0;
-  return Math.round(Math.min(7200000, base * safeBoost) * 100) / 100;
+  return getMultiplier(getCfg(), picksCount, hits, betType, clampBoost(boost), finished);
+}
+
+const RULES_I18N = {
+  en: {
+    rulesBtn: 'Rules',
+    rulesTitle: 'Game Rules & Limits',
+    fullTerms: 'Full Terms',
+    gotIt: 'Got it',
+    ageFooter: '18+ · Play responsibly',
+    termsAcceptTitle: '18+ & Terms Acceptance',
+    termsAcceptCopy: 'Before placing your first bet, confirm that you are 18+ and accept the NovaKeno Terms & Conditions and Privacy Policy.',
+    termsAcceptLabel: 'I am 18+ and accept the Terms',
+    termsAcceptErr: 'Please check the box to confirm you are 18+ and accept the Terms.',
+    confirmContinue: 'Confirm & Continue',
+    capNote: (c) => `Total payouts per draw across all players are capped at ${formatIqdConfig(c.maxPayoutPerRound)}. If exceeded, winning payouts are scaled proportionally (rounded down).`,
+    stakeRange: (c) => `(Min ${formatNumConfig(c.minStake)} – ${formatNumConfig(c.maxStake)} IQD)`,
+    remainingHint: (remAmt, remSets) => `Remaining this round: ${formatIqdConfig(remAmt)} or ${remSets} sets`,
+    errMinStake: (c) => `Minimum stake per slip is ${formatIqdConfig(c.minStake)}.`,
+    errMaxStake: (c) => `Maximum stake per slip is ${formatIqdConfig(c.maxStake)}.`,
+    errMaxSets: (c) => `Sorry, you cannot buy more than ${c.maxBetsPerUserPerRound} sets.`,
+    errMaxRoundStake: (c, remAmt, remSets) => `Round limit (${formatIqdConfig(c.maxStakePerUserPerRound)}) exceeded. You can still bet ${formatIqdConfig(remAmt)} or ${remSets} more sets.`,
+    errLowBal: (req, remAmt, remSets) => `Insufficient balance (need ${formatIqdConfig(req)}). Remaining allowance this round: ${formatIqdConfig(remAmt)} or ${remSets} sets.`,
+    reducedLine: (raw, pct, paid) => `Original win: ${formatIqdConfig(raw)} • Pool cap reduction: -${pct}% • Paid: ${formatIqdConfig(paid)}`,
+    kpiMinMax: 'Slip Min / Max',
+    kpiSets: 'Max Sets / Round',
+    kpiRoundStake: 'Max Stake / User',
+    kpiUserCap: 'Max Payout / User',
+    kpiRoundCap: 'Max Payout / Draw',
+    kpiRtp: 'Target RTP',
+    kpiReveal: 'Draw Timing',
+    picksCol: 'Picks',
+    multsCol: 'Hits → Multiplier',
+    rulesIntro: (c) => `Each draw selects 20 random numbers out of 80 (${c.ballRevealSeconds}s per ball = ${20 * c.ballRevealSeconds}s draw inside a ${c.roundDurationSeconds}s cycle). System/group bets evaluate every combination using the same payout table.`
+  },
+  ckb: {
+    rulesBtn: 'یاساکان',
+    rulesTitle: 'یاسا و سنوورەکانی یاری',
+    fullTerms: 'مەرجی تەواو',
+    gotIt: 'باشە',
+    ageFooter: '١٨+ · بە بەرپرسیاری یاری بکە',
+    termsAcceptTitle: 'تەمەنی ١٨+ و پەسەندکردنی مەرجەکان',
+    termsAcceptCopy: 'پێش دانانی یەکەم گرەو، دڵنیا ببەرەوە کە تەمەنت ١٨ ساڵ یان زیاترە و مەرج و سیاسەتی نهێنی NovaKeno پەسەند دەکەیت.',
+    termsAcceptLabel: 'تەمەنم ١٨+ ساڵە و مەرجەکان پەسەند دەکەم',
+    termsAcceptErr: 'تکایە چوارگۆشەکە هەڵبژێرە بۆ پەسەندکردنی تەمەنی ١٨+ و مەرجەکان.',
+    confirmContinue: 'دڵنیاکردنەوە و بەردەوامبوون',
+    capNote: (c) => `کۆی پارەی بردنەوە بۆ هەموو یاریزانان لە هەر گەڕێکدا سنووردارە بە ${formatIqdConfig(c.maxPayoutPerRound)}. ئەگەر زیاتر بوو، بە شێوەی ڕێژەیی کەم دەکرێتەوە.`,
+    stakeRange: (c) => `(${formatNumConfig(c.minStake)} – ${formatNumConfig(c.maxStake)} دینار)`,
+    remainingHint: (remAmt, remSets) => `ماوەی ئەم گەڕە: ${formatIqdConfig(remAmt)} یان ${remSets} سێت`,
+    errMinStake: (c) => `کەمترین بڕی هەر سێتێک ${formatIqdConfig(c.minStake)} ـە.`,
+    errMaxStake: (c) => `زۆرترین بڕی هەر سێتێک ${formatIqdConfig(c.maxStake)} ـە.`,
+    errMaxSets: (c) => `ببورە، ناتوانیت لە ${c.maxBetsPerUserPerRound} سێت زیاتر بکڕیت.`,
+    errMaxRoundStake: (c, remAmt, remSets) => `سنووری گەڕ (${formatIqdConfig(c.maxStakePerUserPerRound)}) تێپەڕێنرا. دەتوانیت هێشتا ${formatIqdConfig(remAmt)} یان ${remSets} سێتی تر بکڕیت.`,
+    errLowBal: (req, remAmt, remSets) => `باڵانس بەش ناکات (پێویستە ${formatIqdConfig(req)}). ماوەی ڕێگەپێدراو: ${formatIqdConfig(remAmt)} یان ${remSets} سێت.`,
+    reducedLine: (raw, pct, paid) => `بردنەوەی بنەڕەتی: ${formatIqdConfig(raw)} • کەمکردنەوەی سنوور: -${pct}% • وەرگیراو: ${formatIqdConfig(paid)}`,
+    kpiMinMax: 'کەمترین / زۆرترین',
+    kpiSets: 'زۆرترین سێت',
+    kpiRoundStake: 'زۆرترین گرەوی بەکارهێنەر',
+    kpiUserCap: 'زۆرترین بردنەوە/بەکارهێنەر',
+    kpiRoundCap: 'زۆرترین بردنەوە/گەڕ',
+    kpiRtp: 'ڕێژەی RTP',
+    kpiReveal: 'کاتی دەرکەوتنی تۆپ',
+    picksCol: 'هەڵبژاردە',
+    multsCol: 'بەرکەوتن → چەند جارە',
+    rulesIntro: (c) => `لە هەر گەڕێکدا ٢٠ ژمارە لە ٨٠ هەڵدەبژێردرێت (${c.ballRevealSeconds} چرکە بۆ هەر تۆپێک = ${20 * c.ballRevealSeconds} چرکە کێشان لە خولی ${c.roundDurationSeconds} چرکەیی).`
+  },
+  kmr: {
+    rulesBtn: 'یاسا',
+    rulesTitle: 'یاسا و سنوورێت یاریێ',
+    fullTerms: 'مەرجێن تەمام',
+    gotIt: 'باشە',
+    ageFooter: '١٨+ · ب بەرپرسیاری یاری بکە',
+    termsAcceptTitle: '١٨+ و قەبوولکرنا مەرجان',
+    termsAcceptCopy: 'بەری یەکەم گرەوا خۆ پشتراست بکە کو تەمەنێ تە ١٨+ سالە و تو مەرج و سیاسەتا نهێنی یا NovaKeno قەبوول دکەی.',
+    termsAcceptLabel: 'تەمەنێ من ١٨+ سالە و مەرجان قەبوول دکەم',
+    termsAcceptErr: 'هیڤییە چارگۆشەیێ هەلبژێرە بۆ پشتراستکرنا ١٨+ و مەرجان.',
+    confirmContinue: 'پشتراستکرن و بەردەوامبوون',
+    capNote: (c) => `کۆمێ خەلاتێن هەمی یاریزانان د هەر گەڕەکێدا ل ${formatIqdConfig(c.maxPayoutPerRound)} راوەستیایە. ئەگەر زێدەتر بیت ب رێژەیی دێ هێتە کێمکرن.`,
+    stakeRange: (c) => `(${formatNumConfig(c.minStake)} – ${formatNumConfig(c.maxStake)} دینار)`,
+    remainingHint: (remAmt, remSets) => `ماوێ ڤێ گەڕێ: ${formatIqdConfig(remAmt)} یان ${remSets} سێت`,
+    errMinStake: (c) => `کێمترین گرەو بۆ هەر سێتەکێ ${formatIqdConfig(c.minStake)} یە.`,
+    errMaxStake: (c) => `زۆرترین گرەو بۆ هەر سێتەکێ ${formatIqdConfig(c.maxStake)} یە.`,
+    errMaxSets: (c) => `ببورە، تو نەشێی ژ ${c.maxBetsPerUserPerRound} سێتان پتر بکڕی.`,
+    errMaxRoundStake: (c, remAmt, remSets) => `سنوورێ گەڕێ (${formatIqdConfig(c.maxStakePerUserPerRound)}) تێپەڕ بوو. تو هێشتا دشێی ${formatIqdConfig(remAmt)} یان ${remSets} سێتێن دی بکڕی.`,
+    errLowBal: (req, remAmt, remSets) => `باڵانس تێرێ ناکەت (پێدڤی ب ${formatIqdConfig(req)}). ماوێ ڤێ گەڕێ: ${formatIqdConfig(remAmt)} یان ${remSets} سێت.`,
+    reducedLine: (raw, pct, paid) => `بردنا ئەسلی: ${formatIqdConfig(raw)} • کێمکرنا سنووری: -${pct}% • وەرگرتی: ${formatIqdConfig(paid)}`,
+    kpiMinMax: 'کێمترین / زۆرترین',
+    kpiSets: 'زۆرترین سێت',
+    kpiRoundStake: 'زۆرترین گرەو/کەس',
+    kpiUserCap: 'زۆرترین خەلات/کەس',
+    kpiRoundCap: 'زۆرترین خەلات/گەڕ',
+    kpiRtp: 'ڕێژا RTP',
+    kpiReveal: 'دەمێ تەپکان',
+    picksCol: 'هەلبژاردن',
+    multsCol: 'بەرکەتن → لێکدەر',
+    rulesIntro: (c) => `ل هەر گەڕەکێدا ٢٠ ژمارە ژ ٨٠ دهێنە دەرئێخستن (${c.ballRevealSeconds} چرکە بۆ هەر تەپکەکێ = ${20 * c.ballRevealSeconds} چرکە د گەڕا ${c.roundDurationSeconds} چرکەییدا).`
+  },
+  ar: {
+    rulesBtn: 'القواعد',
+    rulesTitle: 'قواعد وحدود اللعبة',
+    fullTerms: 'الشروط الكاملة',
+    gotIt: 'حسناً',
+    ageFooter: '١٨+ · العب بمسؤولية',
+    termsAcceptTitle: '١٨+ والموافقة على الشروط',
+    termsAcceptCopy: 'قبل وضع رهانك الأول، يرجى التأكيد أن عمرك 18 عاماً أو أكثر وأنك توافق على شروط NovaKeno وسياسة الخصوصية.',
+    termsAcceptLabel: 'عمري 18+ وأوافق على الشروط',
+    termsAcceptErr: 'يرجى تحديد المربع لتأكيد أن عمرك 18+ والموافقة على الشروط.',
+    confirmContinue: 'تأكيد ومتابعة',
+    capNote: (c) => `الحد الأقصى لإجمالي الجوائز لجميع اللاعبين في كل جولة هو ${formatIqdConfig(c.maxPayoutPerRound)}. إذا تجاوز الإجمالي هذا الحد، يتم تقليل الجوائز بالتناسب (مع التقريب للأسفل).`,
+    stakeRange: (c) => `(${formatNumConfig(c.minStake)} – ${formatNumConfig(c.maxStake)} د.ع)`,
+    remainingHint: (remAmt, remSets) => `المتبقي لهذه الجولة: ${formatIqdConfig(remAmt)} أو ${remSets} مجموعات`,
+    errMinStake: (c) => `الحد الأدنى لكل قسيمة هو ${formatIqdConfig(c.minStake)}.`,
+    errMaxStake: (c) => `الحد الأقصى لكل قسيمة هو ${formatIqdConfig(c.maxStake)}.`,
+    errMaxSets: (c) => `عذراً، لا يمكنك شراء أكثر من ${c.maxBetsPerUserPerRound} مجموعة.`,
+    errMaxRoundStake: (c, remAmt, remSets) => `تم تجاوز حد الجولة (${formatIqdConfig(c.maxStakePerUserPerRound)}). لا يزال بإمكانك الرهان بمبلغ ${formatIqdConfig(remAmt)} أو ${remSets} مجموعات إضافية.`,
+    errLowBal: (req, remAmt, remSets) => `الرصيد غير كافٍ (المطلوب ${formatIqdConfig(req)}). الحد المتبقي في هذه الجولة: ${formatIqdConfig(remAmt)} أو ${remSets} مجموعات.`,
+    reducedLine: (raw, pct, paid) => `الربح الأصلي: ${formatIqdConfig(raw)} • تخفيض الحد: -${pct}% • المدفوع: ${formatIqdConfig(paid)}`,
+    kpiMinMax: 'الحد الأدنى / الأقصى',
+    kpiSets: 'أقصى مجموعات',
+    kpiRoundStake: 'أقصى رهان/لاعب',
+    kpiUserCap: 'أقصى ربح/لاعب',
+    kpiRoundCap: 'أقصى ربح/جولة',
+    kpiRtp: 'نسبة RTP',
+    kpiReveal: 'توقيت الكرات',
+    picksCol: 'الاختيارات',
+    multsCol: 'المطابقات → المضاعف',
+    rulesIntro: (c) => `يتم سحب ٢٠ رقماً عشوائياً من ٨٠ في كل جولة (${c.ballRevealSeconds} ثوانٍ لكل كرة = ${20 * c.ballRevealSeconds} ثانية ضمن دورة ${c.roundDurationSeconds} ثانية).`
+  }
+};
+const rTr = () => RULES_I18N[currentLang] || RULES_I18N.en;
+
+function getUserRoundTotals(roundNum) {
+  const rn = Number(roundNum);
+  const matching = state.tickets.filter((t) => Number(t.roundNumber) === rn && t.status !== 'CANCELLED');
+  return {
+    count: matching.length,
+    stake: matching.reduce((s, t) => s + Number(t.stake || 0), 0)
+  };
+}
+
+function animateDisplayedBalance(targetBal) {
+  const target = Math.max(0, Math.round(Number(targetBal || 0)));
+  const els = [
+    document.getElementById('arena-balance'),
+    document.getElementById('dash-top-balance')
+  ].filter(Boolean);
+  if (!els.length) return;
+  const start = Number.isFinite(state.displayedBalance) ? state.displayedBalance : target;
+  if (state.balAnimRaf) {
+    cancelAnimationFrame(state.balAnimRaf);
+    state.balAnimRaf = null;
+  }
+  if (start === target) {
+    els.forEach((el) => { el.textContent = formatIqd(target); });
+    return;
+  }
+  const cls = target > start ? 'bal-up' : 'bal-down';
+  els.forEach((el) => el.classList.add(cls));
+  const startTime = performance.now();
+  const duration = 380;
+  const step = (now) => {
+    const t = Math.min(1, (now - startTime) / duration);
+    const eased = 1 - Math.pow(1 - t, 3);
+    const val = Math.round(start + (target - start) * eased);
+    els.forEach((el) => { el.textContent = formatIqd(val); });
+    if (t < 1) {
+      state.balAnimRaf = requestAnimationFrame(step);
+    } else {
+      state.displayedBalance = target;
+      state.balAnimRaf = null;
+      setTimeout(() => els.forEach((el) => el.classList.remove('bal-up', 'bal-down')), 280);
+    }
+  };
+  state.balAnimRaf = requestAnimationFrame(step);
+}
+
+function clearBoardSelectionAndStake() {
+  state.selectedNumbers.clear();
+  const cfg = getCfg();
+  state.stake = cfg.minStake;
+  const input = document.getElementById('slip-stake-input');
+  if (input) input.value = formatNumConfig(cfg.minStake);
 }
 
 function setBanner(msg) {
@@ -651,7 +839,7 @@ const I18N = {
     notifWdRejectedTitle: 'Withdrawal Rejected',
     notifWdRejectedBody: 'Your withdrawal of {amount} ({method}) was rejected and refunded to your balance.',
     dashSupportTitle: 'Customer Support',
-    dashSupportSub: 'AI Assistant & 24/7 Live Support',
+    dashSupportSub: '24/7 Live Admin Support',
     dashSupportCta: 'Chat Now',
     tileSupportOpen: 'Support Live',
     tileSupportClosed: 'Closed Chats',
@@ -661,25 +849,25 @@ const I18N = {
     supportTabOpenLabel: 'Open Chats',
     supportTabClosedLabel: 'Closed Chats',
     supportEndChatBtn: 'End Chat',
-    supportModalTitle: 'NovaKeno Support',
-    supportLiveAgentBtn: 'Live Agent',
-    supportModeAi: 'AI ASSISTANT',
+    supportModalTitle: 'Live Support',
     supportModeLive: 'LIVE SUPPORT',
     supportStatusOpen: 'OPEN',
     supportStatusClosed: 'CLOSED',
-    supportInputPlaceholder: "Ask about Keno, deposits, or type 'live agent'...",
+    supportInputPlaceholder: 'Write a message to Live Admin Support...',
     supportAdminReplyPlaceholder: 'Write reply to player...',
     supportSendBtn: 'Send',
-    supportAiTyping: 'AI Assistant is replying…',
-    supportLiveConnectedMsg: 'You are now connected with Agent Live Chat Support. Please ask your question.',
+    supportLiveConnectedMsg: 'You are now connected with Live Admin Support. Please write your message.',
     supportChatClosedMsg: 'This support chat has been ended by support. Send a message anytime to reopen.',
     supportUserClosedMsg: 'This support chat has been ended. Send a message anytime to reopen.',
-    supportSenderSupport: 'Support',
-    supportSenderAi: 'AI Support',
-    supportEmptyMessages: 'Ask our AI Support anything about NovaKeno, or tap Live Agent to speak with our team.',
+    supportSenderSupport: 'Live Support',
+    supportEmptyMessages: 'Send a message to talk directly with our Live Admin Support team.',
     supportNoOpenChats: 'No open support conversations.',
     supportNoClosedChats: 'No closed support conversations yet.',
-    supportSelectChatHint: 'Select a user conversation to view messages and reply.'
+    supportSelectChatHint: 'Select a user conversation to view messages and reply.',
+    statusCancelled: 'CANCELLED',
+    cancelBetBtn: 'Cancel',
+    cancelLockedHint: 'Locked (5s)',
+    cancelRefundSuccess: (amt) => `Ticket cancelled & ${amt} refunded!`
   },
   ckb: {
     dir: 'rtl',
@@ -972,7 +1160,7 @@ const I18N = {
     notifWdRejectedTitle: 'ڕاکێشان ڕەتکرایەوە',
     notifWdRejectedBody: 'داواکاری ڕاکێشانەکەت بە بڕی {amount} ({method}) ڕەتکرایەوە و گەڕێندرایەوە سەر باڵانسەکەت.',
     dashSupportTitle: 'پشتگیری کڕیار',
-    dashSupportSub: 'یاریدەدەری AI و چاتی ڕاستەوخۆ',
+    dashSupportSub: 'چاتی ڕاستەوخۆ لەگەڵ ئەدمین ٢٤/٧',
     dashSupportCta: 'دەستپێبکە',
     tileSupportOpen: 'پشتگیری ڕاستەوخۆ',
     tileSupportClosed: 'چاتە داخراوەکان',
@@ -982,25 +1170,25 @@ const I18N = {
     supportTabOpenLabel: 'چاتە کراوەکان',
     supportTabClosedLabel: 'چاتە داخراوەکان',
     supportEndChatBtn: 'کۆتایی هێنان',
-    supportModalTitle: 'پشتگیری NovaKeno',
-    supportLiveAgentBtn: 'چاتی ڕاستەوخۆ',
-    supportModeAi: 'یاریدەدەری AI',
+    supportModalTitle: 'پشتگیری ڕاستەوخۆ',
     supportModeLive: 'پشتگیری ڕاستەوخۆ',
     supportStatusOpen: 'کراوە',
     supportStatusClosed: 'داخراو',
-    supportInputPlaceholder: 'پرسیار بکە یان بنووسە «چاتی ڕاستەوخۆ»...',
+    supportInputPlaceholder: 'نامە بنووسە بۆ پشتگیری ڕاستەوخۆی ئەدمین...',
     supportAdminReplyPlaceholder: 'وەڵام بۆ یاریزان بنووسە...',
     supportSendBtn: 'ناردن',
-    supportAiTyping: 'یاریدەدەری AI خەریکە وەڵام دەداتەوە…',
     supportLiveConnectedMsg: 'ئێستا پەیوەندیت بە پشتگیری ڕاستەوخۆی ئەدمینەوە هەیە. تکایە پرسیارەکەت بنووسە.',
     supportChatClosedMsg: 'ئەم چاتە لەلایەن تیمی پشتگیرییەوە داخرا. هەر کاتێک نامە بنێریت دووبارە دەکرێتەوە.',
     supportUserClosedMsg: 'ئەم چاتە کۆتایی هات. هەر کاتێک نامە بنێریت دووبارە دەکرێتەوە.',
-    supportSenderSupport: 'سەپۆرت',
-    supportSenderAi: 'ژیری دەستکردی کینۆ',
-    supportEmptyMessages: 'هەر پرسیارێکت دەربارەی NovaKeno هەیە لە ژیری دەستکردی کینۆ بپرسە یان داوای چاتی ڕاستەوخۆ بکە.',
+    supportSenderSupport: 'پشتگیری ڕاستەوخۆ',
+    supportEmptyMessages: 'نامە بنێرە بۆ گفتوگۆکردن ڕاستەوخۆ لەگەڵ تیمی پشتگیری ئەدمین.',
     supportNoOpenChats: 'هیچ چاتێکی کراوە نییە.',
     supportNoClosedChats: 'هیچ چاتێکی داخراو نییە.',
-    supportSelectChatHint: 'گفتوگۆی بەکارهێنەرێک هەڵبژێرە بۆ بینین و وەڵامدانەوە.'
+    supportSelectChatHint: 'گفتوگۆی بەکارهێنەرێک هەڵبژێرە بۆ بینین و وەڵامدانەوە.',
+    statusCancelled: 'هەڵوەشایەوە',
+    cancelBetBtn: 'هەڵوەشاندنەوە',
+    cancelLockedHint: 'داخرا (٥چ)',
+    cancelRefundSuccess: (amt) => `بلیتەکە هەڵوەشایەوە و ${amt} گەڕێندرایەوە!`
   },
   kmr: {
     dir: 'rtl',
@@ -1293,7 +1481,7 @@ const I18N = {
     notifWdRejectedTitle: 'پارەکێشان هاتە ڕەتکرن',
     notifWdRejectedBody: 'داخوازیا پارەکێشانا تە ب بڕێ {amount} ({method}) هاتە ڕەتکرن و بو بالانسێ تە زڤڕی.',
     dashSupportTitle: 'پشتگیری و سەپۆرت',
-    dashSupportSub: 'یاریدەدەرێ AI و چاتێ لایڤ',
+    dashSupportSub: 'ئاخفتن دگەل سەپۆرتا لایڤ یا ئەدمینی',
     dashSupportCta: 'ئاخفتن',
     tileSupportOpen: 'سەپۆرتا لایڤ',
     tileSupportClosed: 'چاتێن گرتی',
@@ -1303,25 +1491,25 @@ const I18N = {
     supportTabOpenLabel: 'چاتێن ڤەکری',
     supportTabClosedLabel: 'چاتێن گرتی',
     supportEndChatBtn: 'گرتنا چاتی',
-    supportModalTitle: 'سەپۆرتا NovaKeno',
-    supportLiveAgentBtn: 'چاتێ لایڤ',
-    supportModeAi: 'یاریدەدەرێ AI',
+    supportModalTitle: 'سەپۆرتا لایڤ',
     supportModeLive: 'سەپۆرتا لایڤ',
     supportStatusOpen: 'ڤەکری',
     supportStatusClosed: 'گرتی',
-    supportInputPlaceholder: 'پسیار بکە یان بنڤیسە «چاتێ لایڤ»...',
+    supportInputPlaceholder: 'نامە بنڤیسە بو سەپۆرتا لایڤ یا ئەدمینی...',
     supportAdminReplyPlaceholder: 'بەرسڤا یاریزانی بنڤیسە...',
     supportSendBtn: 'هنارتن',
-    supportAiTyping: 'یاریدەدەرێ AI بەرسڤ ددەت…',
-    supportLiveConnectedMsg: 'نوکە تۆ دگەل چاتێ لایڤ یێ سەپۆرتێ هاتیە گرێدان. تکایە پسیارا خو بکە.',
+    supportLiveConnectedMsg: 'نوکە تو دگەل سەپۆرتا لایڤ یا ئەدمینی گرێدایی. هیڤیدارین پسیارا خو بنڤیسە.',
     supportChatClosedMsg: 'ئەڤ چاتە ژ لایێ سەپۆرتێ ڤە هاتە گرتن. هەر دەمێ نامەیەکێ بهنێری دێ ڤەبیتەڤە.',
     supportUserClosedMsg: 'ئەڤ چاتە ب دوماهی هات. هەر دەمێ نامەیەکێ بهنێری دێ ڤەبیتەڤە.',
-    supportSenderSupport: 'سەپۆرت',
-    supportSenderAi: 'ژیریا دەسکردا کینویێ',
-    supportEmptyMessages: 'پسیارا خو دەربارەی NovaKeno ژ ژیریا دەسکردا کینویێ بکە یان چاتێ لایڤ بخوازە.',
+    supportSenderSupport: 'سەپۆرتا لایڤ',
+    supportEmptyMessages: 'نامەیەکێ بنڤیسە دا ڕاستەوخۆ دگەل سەپۆرتا لایڤ یا ئەدمینی باخڤی.',
     supportNoOpenChats: 'چ چاتێن ڤەکری نینن.',
     supportNoClosedChats: 'چ چاتێن گرتی نینن.',
-    supportSelectChatHint: 'چاتێ یوسەرەکی هەلبژێرە بۆ دیتن و بەرسڤدانێ.'
+    supportSelectChatHint: 'چاتێ یوسەرەکی هەلبژێرە بۆ دیتن و بەرسڤدانێ.',
+    statusCancelled: 'کانسل بوو',
+    cancelBetBtn: 'کانسل',
+    cancelLockedHint: 'گرتی (٥چ)',
+    cancelRefundSuccess: (amt) => `سێت هاتە کانسلکرن و ${amt} زڤڕی!`
   },
   ar: {
     dir: 'rtl',
@@ -1614,7 +1802,7 @@ const I18N = {
     notifWdRejectedTitle: 'تم رفض السحب',
     notifWdRejectedBody: 'تم رفض طلب السحب بمبلغ {amount} ({method}) وتم إرجاع المبلغ إلى رصيدك.',
     dashSupportTitle: 'الدعم الفني',
-    dashSupportSub: 'مساعد ذكي ودردشة مباشرة',
+    dashSupportSub: 'دعم مباشر مع الأدمن ٢٤/٧',
     dashSupportCta: 'تحدث الآن',
     tileSupportOpen: 'الدعم المباشر',
     tileSupportClosed: 'المحادثات المغلقة',
@@ -1624,25 +1812,25 @@ const I18N = {
     supportTabOpenLabel: 'المحادثات المفتوحة',
     supportTabClosedLabel: 'المحادثات المغلقة',
     supportEndChatBtn: 'إنهاء المحادثة',
-    supportModalTitle: 'دعم NovaKeno',
-    supportLiveAgentBtn: 'دعم مباشر',
-    supportModeAi: 'مساعد ذكي AI',
+    supportModalTitle: 'الدعم المباشر',
     supportModeLive: 'دعم مباشر',
     supportStatusOpen: 'مفتوحة',
     supportStatusClosed: 'مغلقة',
-    supportInputPlaceholder: 'اسأل عن كينو أو الإيداع أو اكتب «دعم مباشر»...',
+    supportInputPlaceholder: 'اكتب رسالتك لفريق الدعم المباشر...',
     supportAdminReplyPlaceholder: 'اكتب ردك للاعب...',
     supportSendBtn: 'إرسال',
-    supportAiTyping: 'المساعد الذكي يكتب الرد…',
     supportLiveConnectedMsg: 'أنت الآن متصل بموظف الدعم المباشر. تفضل بطرح سؤالك.',
     supportChatClosedMsg: 'تم إنهاء هذه المحادثة من قبل فريق الدعم. أرسل رسالة في أي وقت لإعادة فتحها.',
     supportUserClosedMsg: 'تم إنهاء هذه المحادثة. أرسل رسالة في أي وقت لإعادة فتحها.',
-    supportSenderSupport: 'الدعم',
-    supportSenderAi: 'دعم كينو الذكي',
-    supportEmptyMessages: 'اسأل دعم كينو الذكي أي سؤال حول NovaKeno أو اضغط دعم مباشر للتواصل مع فريقنا.',
+    supportSenderSupport: 'الدعم المباشر',
+    supportEmptyMessages: 'أرسل رسالة للتحدث مباشرة مع فريق الدعم المباشر.',
     supportNoOpenChats: 'لا توجد محادثات دعم مفتوحة.',
     supportNoClosedChats: 'لا توجد محادثات مغلقة بعد.',
-    supportSelectChatHint: 'اختر محادثة مستخدم لعرض الرسائل والرد.'
+    supportSelectChatHint: 'اختر محادثة مستخدم لعرض الرسائل والرد.',
+    statusCancelled: 'ملغي',
+    cancelBetBtn: 'إلغاء',
+    cancelLockedHint: 'مغلق (٥ث)',
+    cancelRefundSuccess: (amt) => `تم إلغاء التذكرة وإرجاع ${amt}!`
   }
 };
 
@@ -1712,6 +1900,7 @@ function statusLabel(st, t) {
   if (s === 'REJECTED') return t.statusRejected;
   if (s === 'WIN') return t.statusWin || 'WIN';
   if (s === 'LOST') return t.statusLost || 'LOST';
+  if (s === 'CANCELLED') return t.statusCancelled || 'CANCELLED';
   return t.statusPending;
 }
 
@@ -1779,7 +1968,20 @@ function applyLanguage(lang) {
   setText('tab-history-wins', t.tabLastWins);
   setText('btn-add-another-set', t.addAnotherSet);
   setText('slip-one-click-label', t.oneClickBet);
-  setText('slip-stake-range', t.stakeRangeHint);
+  setText('slip-stake-range', rTr().stakeRange(getCfg()));
+  setText('btn-open-rules-label', rTr().rulesBtn);
+  setText('arena-footer-age', rTr().ageFooter);
+  setText('dash-footer-age', rTr().ageFooter);
+  setText('rules-modal-title', rTr().rulesTitle);
+  setText('rules-full-terms-link', rTr().fullTerms);
+  setText('btn-done-rules', rTr().gotIt);
+  setText('terms-accept-title', rTr().termsAcceptTitle);
+  setText('terms-accept-copy', rTr().termsAcceptCopy);
+  setText('terms-accept-label', rTr().termsAcceptLabel);
+  setText('btn-confirm-terms-accept', rTr().confirmContinue);
+  setText('slip-cap-note', rTr().capNote(getCfg()));
+  document.querySelectorAll('[data-legal-link="terms"]').forEach((el) => { el.textContent = t.terms; });
+  document.querySelectorAll('[data-legal-link="privacy"]').forEach((el) => { el.textContent = t.privacy; });
   if (!state.isPlacingBet) setText('btn-place-all-bets', t.placeBetBtn);
   setText('promo-modal-title', t.promoModalTitle);
   setText('promo-modal-copy', t.promoModalCopy);
@@ -1912,27 +2114,25 @@ function applyLanguage(lang) {
   setText('notif-modal-title', t.notifModalTitle || 'Notifications');
   setText('btn-mark-all-notifs-read', t.markAllReadBtn || 'Mark all read');
 
-  // Support Chat localization
+  // Support Chat localization (Live Admin Support only)
   setText('dash-support-title', t.dashSupportTitle || 'Customer Support');
-  setText('dash-support-sub', t.dashSupportSub || 'AI Assistant & 24/7 Live Support');
+  setText('dash-support-sub', t.dashSupportSub || '24/7 Live Admin Support');
   setText('dash-support-cta', t.dashSupportCta || 'Chat Now');
   setText('tile-title-support-open', t.tileSupportOpen || 'Support Live');
   setText('tile-title-support-closed', t.tileSupportClosed || 'Closed Chats');
   setText('admin-support-title', t.adminSupportTitle || 'Customer Support Desk');
   setText('btn-admin-end-chat', t.supportEndChatBtn || 'End Chat');
   setText('btn-user-end-support', t.supportEndChatBtn || 'End Chat');
-  setText('support-modal-title', t.supportModalTitle || 'NovaKeno Support');
-  setText('btn-connect-live-support', t.supportLiveAgentBtn || 'Live Agent');
+  setText('support-modal-title', t.supportModalTitle || 'Live Support');
   setText('btn-send-support-msg', t.supportSendBtn || 'Send');
   setText('btn-admin-send-support', t.supportSendBtn || 'Send');
-  setText('support-typing-indicator', t.supportAiTyping || 'AI Assistant is replying…');
   const sInp = document.getElementById('support-chat-input');
   if (sInp && t.supportInputPlaceholder) sInp.placeholder = t.supportInputPlaceholder;
   const aSInp = document.getElementById('admin-support-reply-input');
   if (aSInp && t.supportAdminReplyPlaceholder) aSInp.placeholder = t.supportAdminReplyPlaceholder;
   const tabOpen = document.getElementById('tab-support-open');
   if (tabOpen) {
-    const cOpen = state.adminSupportChats.filter((c) => c.status !== 'CLOSED' && c.mode === 'LIVE').length;
+    const cOpen = state.adminSupportChats.filter((c) => c.status !== 'CLOSED').length;
     tabOpen.innerHTML = `${escapeHtml(t.supportTabOpenLabel || 'Open Chats')} (<span id="count-support-open">${cOpen}</span>)`;
   }
   const tabClosed = document.getElementById('tab-support-closed');
@@ -2202,8 +2402,85 @@ function openLegalModal(type) {
   modal.classList.remove('hidden');
 }
 
-document.getElementById('btn-open-terms')?.addEventListener('click', () => openLegalModal('terms'));
-document.getElementById('btn-open-privacy')?.addEventListener('click', () => openLegalModal('privacy'));
+function renderRulesSheet() {
+  const body = document.getElementById('rules-modal-body');
+  if (!body) return;
+  const c = getCfg();
+  const rt = rTr();
+  const rtps = calculateAllRtps(c.payoutTable);
+  const rowsHtml = Array.from({ length: 10 }, (_, i) => i + 1).map((n) => {
+    const row = c.payoutTable[n] || {};
+    const entries = Object.entries(row)
+      .sort((a, b) => Number(a[0]) - Number(b[0]))
+      .map(([k, m]) => `${k}: <strong>${m}x</strong>`)
+      .join(' · ');
+    return `<tr><td class="mono"><strong>${n}</strong></td><td dir="ltr">${entries}</td><td class="mono">${(rtps[n] * 100).toFixed(2)}%</td></tr>`;
+  }).join('');
+  body.innerHTML = `
+    <p style="margin:0 0 8px;">${escapeHtml(rt.rulesIntro(c))}</p>
+    <div class="rules-kpi-grid">
+      <div class="rules-kpi-card"><small>${escapeHtml(rt.kpiMinMax)}</small><strong class="mono">${formatNumConfig(c.minStake)} – ${formatNumConfig(c.maxStake)} IQD</strong></div>
+      <div class="rules-kpi-card"><small>${escapeHtml(rt.kpiSets)}</small><strong class="mono">${c.maxBetsPerUserPerRound}</strong></div>
+      <div class="rules-kpi-card"><small>${escapeHtml(rt.kpiRoundStake)}</small><strong class="mono">${formatIqdConfig(c.maxStakePerUserPerRound)}</strong></div>
+      <div class="rules-kpi-card"><small>${escapeHtml(rt.kpiUserCap)}</small><strong class="mono">${formatIqdConfig(c.maxPayoutPerUserPerRound)}</strong></div>
+      <div class="rules-kpi-card"><small>${escapeHtml(rt.kpiRoundCap)}</small><strong class="mono">${formatIqdConfig(c.maxPayoutPerRound)}</strong></div>
+      <div class="rules-kpi-card"><small>${escapeHtml(rt.kpiRtp)} / ${escapeHtml(rt.kpiReveal)}</small><strong class="mono">${(c.targetRtp * 100).toFixed(0)}% · ${c.ballRevealSeconds}s</strong></div>
+    </div>
+    <p class="slip-cap-note" style="margin-bottom:10px;">${escapeHtml(rt.capNote(c))}</p>
+    <div class="rules-table-wrap">
+      <table class="rules-payout-table">
+        <thead><tr><th>${escapeHtml(rt.picksCol)}</th><th>${escapeHtml(rt.multsCol)}</th><th>RTP</th></tr></thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+    </div>
+  `;
+}
+
+function openRulesModal() {
+  renderRulesSheet();
+  document.getElementById('rules-modal')?.classList.remove('hidden');
+}
+
+document.getElementById('btn-open-rules')?.addEventListener('click', openRulesModal);
+document.getElementById('btn-close-rules')?.addEventListener('click', () => document.getElementById('rules-modal')?.classList.add('hidden'));
+document.getElementById('btn-done-rules')?.addEventListener('click', () => document.getElementById('rules-modal')?.classList.add('hidden'));
+
+document.getElementById('btn-cancel-terms-accept')?.addEventListener('click', () => {
+  state.pendingTermsDrafts = null;
+  document.getElementById('terms-accept-modal')?.classList.add('hidden');
+});
+document.getElementById('btn-confirm-terms-accept')?.addEventListener('click', async () => {
+  const cb = document.getElementById('terms-accept-checkbox');
+  const errEl = document.getElementById('terms-accept-error');
+  if (!cb?.checked) {
+    if (errEl) {
+      errEl.textContent = rTr().termsAcceptErr;
+      errEl.classList.remove('hidden');
+    }
+    return;
+  }
+  errEl?.classList.add('hidden');
+  try {
+    await updateDoc(doc(db, 'users', state.user.uid), {
+      termsAcceptedAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+    if (state.profile) state.profile.termsAcceptedAt = { seconds: Math.floor(Date.now() / 1000) };
+    document.getElementById('terms-accept-modal')?.classList.add('hidden');
+    const pending = state.pendingTermsDrafts;
+    state.pendingTermsDrafts = null;
+    if (pending && pending.length) {
+      await placeDrafts(pending);
+    }
+  } catch (err) {
+    if (errEl) {
+      errEl.textContent = err?.message || 'Could not save acceptance.';
+      errEl.classList.remove('hidden');
+    }
+  }
+});
+
+// Keep href links navigating directly to /terms.html and /privacy.html; close modal button stays wired
 document.getElementById('btn-close-legal')?.addEventListener('click', () => document.getElementById('legal-modal')?.classList.add('hidden'));
 document.getElementById('btn-accept-legal')?.addEventListener('click', () => document.getElementById('legal-modal')?.classList.add('hidden'));
 
@@ -2267,7 +2544,6 @@ onAuthStateChanged(auth, async (user) => {
   state.adminSupportChats = [];
   state.selectedAdminChatId = '';
   state.adminSupportMessages = [];
-  state.supportAiBusy = false;
   document.getElementById('app-live-notif-toast')?.classList.add('hidden');
   document.getElementById('support-chat-modal')?.classList.add('hidden');
 
@@ -2473,10 +2749,10 @@ function setAdminSeenCount(key, count) {
 function getAdminRawBadgeCounts() {
   const pendingDeposits = state.adminWalletRequests.filter((r) => r.type === 'DEPOSIT' && r.status === 'PENDING').length;
   const pendingWithdraws = state.adminWalletRequests.filter((r) => r.type === 'WITHDRAW' && r.status === 'PENDING').length;
-  const openChatsCount = state.adminSupportChats.filter((c) => c.status !== 'CLOSED' && c.mode === 'LIVE').length;
+  const openChatsCount = state.adminSupportChats.filter((c) => c.status !== 'CLOSED').length;
   const closedChatsCount = state.adminSupportChats.filter((c) => c.status === 'CLOSED').length;
   const unreadSupportCount = state.adminSupportChats
-    .filter((c) => c.status !== 'CLOSED' && c.mode === 'LIVE')
+    .filter((c) => c.status !== 'CLOSED')
     .reduce((sum, c) => sum + Math.max(0, Number(c.unreadForAdmin || 0)), 0);
   const normalAdminsCount = state.adminMembers.filter((m) => m.adminTier === 'normal').length;
   return {
@@ -2808,13 +3084,13 @@ function attachListeners(user) {
     )
   );
 
-  // Synced 1:1 with firestore.rules -> /game_config/live_settings
+  // Synced 1:1 with firestore.rules -> /game_config/live_settings (single source of truth)
   state.unsubs.push(
     onSnapshot(doc(db, 'game_config', 'live_settings'), (snap) => {
-      if (snap.exists()) {
-        state.config = { ...state.config, ...snap.data() };
-        renderAll();
-      }
+      state.config = normalizeGameConfig(snap.exists() ? { ...DEFAULT_GAME_CONFIG, ...snap.data() } : DEFAULT_GAME_CONFIG);
+      state.stake = Math.max(state.config.minStake, Math.min(state.config.maxStake, state.stake));
+      populateAdminConfigInputs();
+      renderAll();
     })
   );
 
@@ -2926,12 +3202,22 @@ async function ensureGlobalRoundNumbers(roundNum) {
 
 async function syncLiveClockTick() {
   if (!state.user) return;
-  const dur = Math.max(30, Math.min(300, Number(state.config.roundDurationSeconds || 180)));
+  const cfg = getCfg();
+  const dur = Math.max(60, Math.min(300, Number(cfg.roundDurationSeconds || 180)));
+  const revealMs = Math.max(1000, Math.min(10000, Number(cfg.ballRevealSeconds || 3) * 1000));
   const nowMs = Date.now();
   const cycleMs = dur * 1000;
   const currentRound = Math.floor(nowMs / cycleMs) + 839850;
   const elapsedMs = nowMs % cycleMs;
   const rem = Math.max(1, dur - Math.floor(elapsedMs / 1000));
+
+  // Auto-clear selected board when a brand-new round starts
+  if (state.lastObservedRound != null && state.lastObservedRound !== currentRound) {
+    clearBoardSelectionAndStake();
+    renderKenoGrid();
+    renderBetSlipControls();
+  }
+  state.lastObservedRound = currentRound;
 
   state.globalRoundNumber = currentRound;
   state.secondsRemaining = rem;
@@ -2942,10 +3228,11 @@ async function syncLiveClockTick() {
   if (cdEl) cdEl.textContent = `${mins}:${secs}`;
 
   // Continuous live draw broadcast runs during [0 .. drawWindowMs) for justClosedRound (currentRound - 1)
-  const drawWindowMs = Math.min(20 * DRAW_BALL_INTERVAL_MS, Math.max(20000, (dur - 4) * 1000));
+  // Default: 20 balls x 3s = 60s draw inside 180s cycle (120s betting & result)
+  const drawWindowMs = Math.min(20 * revealMs, Math.max(20000, (dur - 4) * 1000));
   const ballIntervalMs = drawWindowMs / 20;
   const justClosedRound = currentRound - 1;
-  const autoDrawActive = state.config.autoDrawEnabled !== false && !state.config.maintenanceMode;
+  const autoDrawActive = cfg.autoDrawEnabled !== false && !cfg.maintenanceMode;
 
   if (autoDrawActive && elapsedMs < drawWindowMs) {
     const targetBallCount = Math.min(20, Math.floor(elapsedMs / ballIntervalMs) + 1);
@@ -2992,6 +3279,9 @@ async function syncLiveClockTick() {
   if (pillEl) pillEl.textContent = `KENO KN${state.drawingRoundNumber || currentRound}`;
 
   renderRoundLockBanner();
+  if (state.secondsRemaining <= 6 && state.tickets.some((t) => t.status === 'PENDING')) {
+    renderHistorySection();
+  }
 
   // Settle PENDING tickets ONLY after their round finishes drawing ALL 20 numbers
   const pendingFinishedRounds = new Set(
@@ -3034,76 +3324,77 @@ async function settlePendingTickets(roundNum, balls, boost) {
   if (pending.length === 0) return;
 
   settlingRoundsInFlight.add(rNum);
-  const ballSet = new Set(balls);
+  const cfg = getCfg();
   let totalPayout = 0;
 
   try {
-    await runTransaction(db, async (tx) => {
-      // ALL READS FIRST (Firestore transaction requirement — fixes multi-set settlement!)
-      const userRef = doc(db, 'users', state.user.uid);
-      const roundRef = doc(db, 'keno_rounds', `round_${rNum}`);
-      const ticketRefs = pending.map((t) => doc(db, 'users', state.user.uid, 'tickets', t.id));
+    // Pre-compute proportional capped settlement across this user's tickets for the round
+    const settledPlan = settleRoundPayouts(cfg, pending, balls, clampBoost(boost));
+    const planById = new Map(settledPlan.items.map((item) => [item.id, item]));
 
-      const [uSnap, roundSnap, ...tSnaps] = await Promise.all([
-        tx.get(userRef),
-        tx.get(roundRef),
-        ...ticketRefs.map((ref) => tx.get(ref))
-      ]);
+    for (const t of pending) {
+      let ticketPayout = 0;
+      await runTransaction(db, async (tx) => {
+        const userRef = doc(db, 'users', state.user.uid);
+        const roundRef = doc(db, 'keno_rounds', `round_${rNum}`);
+        const ticketRef = doc(db, 'users', state.user.uid, 'tickets', t.id);
 
-      if (!uSnap.exists()) return;
-      if (!roundSnap.exists() || roundSnap.data().status !== 'COMPLETED') return;
+        const [uSnap, roundSnap, tSnap] = await Promise.all([
+          tx.get(userRef),
+          tx.get(roundRef),
+          tx.get(ticketRef)
+        ]);
 
-      const uData = uSnap.data();
-      const curBal = Number(uData.balance || 0);
-      let wins = 0;
-      let playedCount = 0;
-      let bestMult = Number(uData.bestMultiplier || 0);
-      const ticketUpdates = [];
+        if (!uSnap.exists() || !tSnap.exists()) return;
+        if (tSnap.data().status !== 'PENDING') return;
+        if (!roundSnap.exists() || roundSnap.data().status !== 'COMPLETED') return;
 
-      tSnaps.forEach((tSnap, idx) => {
-        if (!tSnap.exists() || tSnap.data().status !== 'PENDING') return;
-        const tData = tSnap.data();
-        const picks = Array.isArray(tData.selectedNumbers) ? tData.selectedNumbers : [];
-        const matched = picks.filter((n) => ballSet.has(n));
-        const mult = calcMultiplier(picks.length, matched.length, tData.betType || 'SYSTEM', boost, true);
-        const payout = calcTicketPayout(tData.stake, mult);
+        const uData = uSnap.data();
+        const tData = { id: t.id, ...tSnap.data() };
+        const authBalls = Array.isArray(roundSnap.data().drawnNumbers) && roundSnap.data().drawnNumbers.length === 20
+          ? roundSnap.data().drawnNumbers
+          : balls;
+
+        // Re-evaluate against authoritative drawnNumbers and apply user cap from config
+        const planned = planById.get(t.id) || settleRoundPayouts(cfg, [tData], authBalls, clampBoost(boost)).items[0];
+        const payout = Math.min(cfg.maxPayoutPerUserPerRound, Math.max(0, Math.floor(planned.finalPayout)));
+        const rawPayout = Math.max(0, Math.round(planned.rawPayout));
+        const reductionPercent = rawPayout > 0 && payout < rawPayout
+          ? Math.round(((rawPayout - payout) / rawPayout) * 10000) / 100
+          : 0;
+        const mult = planned.multiplier;
+        const matched = planned.matchedNumbers;
         const finalStatus = payout > 0 ? 'WIN' : 'LOST';
+        const curBal = Number(uData.balance || 0);
+        const bestMult = Math.max(Number(uData.bestMultiplier || 0), mult);
+        ticketPayout = payout;
 
-        totalPayout += payout;
-        playedCount++;
-        if (payout > 0) wins++;
-        if (mult > bestMult) bestMult = mult;
-
-        ticketUpdates.push({
-          ref: ticketRefs[idx],
-          payload: {
-            drawnNumbers: balls,
-            matchedNumbers: matched,
-            multiplier: mult,
-            payout,
-            status: finalStatus,
-            updatedAt: serverTimestamp()
-          }
+        tx.update(ticketRef, {
+          drawnNumbers: authBalls,
+          matchedNumbers: matched,
+          multiplier: mult,
+          payout,
+          rawPayout,
+          reductionPercent,
+          status: finalStatus,
+          updatedAt: serverTimestamp()
         });
-      });
 
-      // ALL WRITES AFTER ALL READS
-      ticketUpdates.forEach(({ ref, payload }) => tx.update(ref, payload));
-
-      if (playedCount > 0) {
         const userPatch = {
-          balance: totalPayout > 0 ? Math.min(1000000000, curBal + totalPayout) : curBal,
-          gamesPlayed: Number(uData.gamesPlayed || 0) + playedCount,
-          gamesWon: Number(uData.gamesWon || 0) + wins,
+          gamesPlayed: Number(uData.gamesPlayed || 0) + 1,
+          gamesWon: Number(uData.gamesWon || 0) + (payout > 0 ? 1 : 0),
           bestMultiplier: bestMult,
           updatedAt: serverTimestamp()
         };
-        if (totalPayout > 0) {
-          userPatch.totalWon = Number(uData.totalWon || 0) + totalPayout;
+        if (payout > 0) {
+          userPatch.balance = Math.min(PRO_ADMIN_MAX_BALANCE_IQD, curBal + payout);
+          userPatch.totalWon = Number(uData.totalWon || 0) + payout;
+          userPatch.lastSettledTicketId = t.id;
         }
         tx.update(userRef, userPatch);
-      }
-    });
+      });
+      totalPayout += ticketPayout;
+    }
 
     settledRoundsDone.add(rNum);
     if (totalPayout > 0) {
@@ -3119,11 +3410,13 @@ async function settlePendingTickets(roundNum, balls, boost) {
   }
 }
 
-// --- MULTI-SET BETTING (100% ALIGNED WITH firestore.rules & PER-ROUND LOCKING) ---
+// --- MULTI-SET BETTING (CONFIG-DRIVEN LIMITS + OPTIMISTIC BALANCE + AUTO-CLEAR + TERMS GATE) ---
 async function placeDrafts(drafts) {
   if (state.isPlacingBet) return;
   setSlipError(null);
   const tr = I18N[currentLang] || I18N.en;
+  const rt = rTr();
+  const cfg = getCfg();
 
   if (!state.user) {
     setSlipError(tr.errSignInFirst);
@@ -3141,8 +3434,16 @@ async function placeDrafts(drafts) {
     setSlipError('Account is currently suspended.');
     return;
   }
-  if (state.config.maintenanceMode) {
+  if (cfg.maintenanceMode) {
     setSlipError(tr.errMaintenance);
+    return;
+  }
+  if (!state.profile.termsAcceptedAt) {
+    state.pendingTermsDrafts = drafts.slice();
+    const cb = document.getElementById('terms-accept-checkbox');
+    if (cb) cb.checked = false;
+    document.getElementById('terms-accept-error')?.classList.add('hidden');
+    document.getElementById('terms-accept-modal')?.classList.remove('hidden');
     return;
   }
   if (drafts.length === 0) {
@@ -3153,36 +3454,44 @@ async function placeDrafts(drafts) {
   const sanitizedDrafts = drafts.map((d) => ({
     ...d,
     selectedNumbers: [...new Set(d.selectedNumbers)].filter((n) => n >= 1 && n <= 80).sort((a, b) => a - b),
-    stake: Math.round(Number(d.stake || MIN_STAKE_IQD)),
+    stake: Math.round(Number(d.stake || cfg.minStake)),
     betType: ['SYSTEM', 'ALL_IN', 'NONE_IN'].includes(d.betType) ? d.betType : 'SYSTEM'
   }));
 
-  for (const d of sanitizedDrafts) {
-    if (d.selectedNumbers.length < 1 || d.selectedNumbers.length > 10) {
-      setSlipError(tr.errSetCountRange);
-      return;
-    }
-    if (d.stake < MIN_STAKE_IQD || d.stake > MAX_STAKE_IQD) {
-      setSlipError(tr.errStakeRange);
-      return;
-    }
-  }
+  let betRound = getTargetBetRound();
+  const totals = getUserRoundTotals(betRound);
+  const check = validateBetPlacement(cfg, {
+    drafts: sanitizedDrafts,
+    existingRoundBetsCount: totals.count,
+    existingRoundStake: totals.stake,
+    balance: Number(state.profile.balance || 0)
+  });
 
-  const totalStake = sanitizedDrafts.reduce((s, d) => s + d.stake, 0);
-  if (Number(state.profile.balance || 0) < totalStake) {
-    const msg = tr.errInsufficientNeed(formatIqd(totalStake));
+  if (!check.ok) {
+    let msg = tr.errBetFailed;
+    if (check.code === 'INVALID_PICKS') msg = tr.errSetCountRange;
+    else if (check.code === 'MIN_STAKE') msg = rt.errMinStake(cfg);
+    else if (check.code === 'MAX_STAKE') msg = rt.errMaxStake(cfg);
+    else if (check.code === 'MAX_SETS_PER_ROUND') msg = rt.errMaxSets(cfg);
+    else if (check.code === 'MAX_STAKE_PER_ROUND') msg = rt.errMaxRoundStake(cfg, check.remainingStake, check.remainingSets);
+    else if (check.code === 'INSUFFICIENT_BALANCE') msg = rt.errLowBal(check.required, check.remainingStake, check.remainingSets);
     setSlipError(msg);
     setBanner(msg);
     return;
   }
 
-  let betRound = getTargetBetRound();
+  const totalStake = check.totalStake;
+  const previousBalance = Number(state.profile.balance || 0);
   const btn = document.getElementById('btn-place-all-bets');
   state.isPlacingBet = true;
   if (btn) {
     btn.disabled = true;
     btn.textContent = tr.placingBtn;
   }
+
+  // Optimistic instant balance deduction with animated count down
+  state.profile.balance = Math.max(0, previousBalance - totalStake);
+  animateDisplayedBalance(state.profile.balance);
 
   try {
     await runTransaction(db, async (tx) => {
@@ -3194,12 +3503,35 @@ async function placeDrafts(drafts) {
       const uData = uSnap.data();
       if (uData.status !== 'active') throw new Error('Account is currently suspended.');
       const bal = Number(uData.balance || 0);
-      if (bal < totalStake) throw new Error(tr.errInsufficientNeed(formatIqd(totalStake)));
+      if (bal < totalStake) throw new Error(rt.errLowBal(totalStake, check.remainingStake, check.remainingSets));
 
       // Server-side round lock check: if chosen round already started drawing or completed, auto-assign NEXT round ID!
       if (rSnap.exists() && rSnap.data().status !== 'OPEN') {
         betRound = betRound + 1;
       }
+
+      const rsRef = doc(db, 'users', state.user.uid, 'round_stats', `round_${betRound}`);
+      const rsSnap = await tx.get(rsRef);
+      const prevBets = rsSnap.exists() ? Number(rsSnap.data().betsCount || 0) : 0;
+      const prevStake = rsSnap.exists() ? Number(rsSnap.data().totalStake || 0) : 0;
+      const nextBets = prevBets + sanitizedDrafts.length;
+      const nextStake = prevStake + totalStake;
+
+      if (nextBets > cfg.maxBetsPerUserPerRound) {
+        throw new Error(rt.errMaxSets(cfg));
+      }
+      if (nextStake > cfg.maxStakePerUserPerRound) {
+        const remAmt = Math.max(0, cfg.maxStakePerUserPerRound - prevStake);
+        const remSets = Math.max(0, cfg.maxBetsPerUserPerRound - prevBets);
+        throw new Error(rt.errMaxRoundStake(cfg, remAmt, remSets));
+      }
+
+      tx.set(rsRef, {
+        roundNumber: betRound,
+        betsCount: nextBets,
+        totalStake: nextStake,
+        updatedAt: serverTimestamp()
+      });
 
       tx.update(uRef, {
         balance: Math.max(0, bal - totalStake),
@@ -3220,6 +3552,11 @@ async function placeDrafts(drafts) {
           multiplier: 0,
           betType: d.betType,
           payout: 0,
+          rawPayout: 0,
+          reductionPercent: 0,
+          combinations: Number(d.combinations || 1),
+          stakePerCombo: Number(d.stakePerCombo || d.stake),
+          groupSize: Number(d.groupSize || 0),
           status: 'PENDING',
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp()
@@ -3227,12 +3564,17 @@ async function placeDrafts(drafts) {
       });
     });
 
+    // Confirmed purchase: clear board picks, counter, highlights & typed stake field
     state.stagedDrafts = [];
+    clearBoardSelectionAndStake();
     document.getElementById('bet-slip-modal')?.classList.add('hidden');
     setSlipError(null);
     setBanner(tr.msgSetsLocked(sanitizedDrafts.length, betRound));
     renderAll();
   } catch (e) {
+    // Roll back optimistic balance on failure; keep user's picks on board!
+    state.profile.balance = previousBalance;
+    animateDisplayedBalance(previousBalance);
     const msg = e?.message || tr.errBetFailed;
     setSlipError(msg);
     setBanner(msg);
@@ -3498,7 +3840,8 @@ async function submitDepositRequest() {
     showFb(tr.chooseMethodFirst || 'Please select a payment method first.', false);
     return;
   }
-  if (amt < MIN_DEPOSIT_IQD || amt > MAX_WALLET_IQD) {
+  const walletCfg = getCfg();
+  if (amt < walletCfg.minDepositIqd || amt > walletCfg.maxWalletIqd) {
     showFb(tr.errDepositRange, false);
     return;
   }
@@ -3515,7 +3858,7 @@ async function submitDepositRequest() {
   try {
     const reqRef = doc(collection(db, 'wallet_requests'));
     const safeSender = senderName || (state.profile.displayName || 'Nova Player').slice(0, 80);
-    const safeSent = Math.max(0, Math.min(MAX_WALLET_IQD, amountSent || amt));
+    const safeSent = Math.max(0, Math.min(walletCfg.maxWalletIqd, amountSent || amt));
     const shotDataUrl = state.depositScreenshotDataUrl || '';
     await setDoc(reqRef, {
       userId: state.user.uid,
@@ -3590,7 +3933,8 @@ async function submitWithdrawRequest() {
     showFb(tr.chooseMethodFirst || 'Please select a payment method first.', false);
     return;
   }
-  if (amt < MIN_WITHDRAW_IQD || amt > MAX_WALLET_IQD) {
+  const walletCfg = getCfg();
+  if (amt < walletCfg.minWithdrawIqd || amt > walletCfg.maxWalletIqd) {
     showFb(tr.errWithdrawRange, false);
     return;
   }
@@ -3694,7 +4038,7 @@ async function resolveAdminWalletRequest(reqId, nextStatus, adminNoteRaw = '') {
       if (shouldCreditUser && uSnap.exists() && deltaAmt > 0) {
         const uData = uSnap.data();
         const curBal = Number(uData.balance || 0);
-        const nextBal = Math.min(1000000000, curBal + deltaAmt);
+        const nextBal = Math.min(PRO_ADMIN_MAX_BALANCE_IQD, curBal + deltaAmt);
         const appliedDelta = nextBal - curBal;
         tx.update(uRef, {
           balance: nextBal,
@@ -3937,7 +4281,7 @@ async function createAdminUserDirectly() {
   const rawRole = state.isProAdmin ? (document.getElementById('admin-cu-role')?.value || 'player') : 'player';
   const role = (rawRole === 'admin' || rawRole === 'normal_admin') ? 'admin' : 'player';
   const adminTier = rawRole === 'normal_admin' ? 'normal' : (rawRole === 'admin' ? 'pro' : null);
-  const startBal = Math.max(0, Math.min(1000000000, Math.round(Number(document.getElementById('admin-cu-balance')?.value || 0))));
+  const startBal = Math.max(0, Math.min(PRO_ADMIN_MAX_BALANCE_IQD, Math.round(Number(document.getElementById('admin-cu-balance')?.value || 0))));
 
   const email = normalizeUsernameToEmail(rawUser);
   if (rawUser.length < 2 || !email) {
@@ -4118,7 +4462,7 @@ async function adjustAdminUserBalance(isAdd) {
         const curLimit = aSnap.exists() ? Number(aSnap.data().adminBalance || 0) : 0;
         const curBal = Number(uData.balance || 0);
         const rawDelta = isAdd ? amt : -amt;
-        const nextBal = Math.max(0, Math.min(1000000000, curBal + rawDelta));
+        const nextBal = Math.max(0, Math.min(PRO_ADMIN_MAX_BALANCE_IQD, curBal + rawDelta));
         const appliedDelta = nextBal - curBal;
         if (appliedDelta === 0) throw new Error(isAdd ? 'Maximum balance reached.' : 'User balance is already 0 IQD.');
         if (isAdd && appliedDelta > curLimit) {
@@ -4156,7 +4500,7 @@ async function adjustAdminUserBalance(isAdd) {
 
       const curBal = Number(uData.balance || 0);
       const rawDelta = isAdd ? amt : -amt;
-      const nextBal = Math.max(0, Math.min(1000000000, curBal + rawDelta));
+      const nextBal = Math.max(0, Math.min(PRO_ADMIN_MAX_BALANCE_IQD, curBal + rawDelta));
       const appliedDelta = nextBal - curBal;
       if (appliedDelta === 0) throw new Error(isAdd ? 'Maximum balance reached.' : 'User balance is already 0 IQD.');
 
@@ -4321,14 +4665,14 @@ async function deleteAdminUser(u) {
 // --- RENDERERS ---
 function renderAll() {
   if (!state.profile) return;
-  const balEl = document.getElementById('arena-balance');
-  if (balEl) balEl.textContent = formatIqd(state.profile.balance);
+  animateDisplayedBalance(state.profile.balance);
   renderStudioAndActiveSets();
   renderKenoGrid();
   renderBetSlipControls();
   renderOutcomeSection();
   renderHistorySection();
   renderDashboard();
+  renderUserNotificationsUi();
 }
 
 function renderStudioAndActiveSets() {
@@ -4515,13 +4859,30 @@ function renderBetSlipControls() {
     slipChip.textContent = tr.slipChip(state.stagedDrafts.length);
   }
 
+  const cfg = getCfg();
+  const rt = rTr();
   document.getElementById('slip-title').textContent = tr.slipTitle(state.stagedDrafts.length);
   document.getElementById('slip-stake-display').textContent = formatIqd(state.stake);
+  const stakeInput = document.getElementById('slip-stake-input');
+  if (stakeInput && document.activeElement !== stakeInput) {
+    stakeInput.value = formatNumConfig(state.stake);
+  }
+  const rangeEl = document.getElementById('slip-stake-range');
+  if (rangeEl) rangeEl.textContent = rt.stakeRange(cfg);
+  const totals = getUserRoundTotals(targetRound);
+  const remSets = Math.max(0, cfg.maxBetsPerUserPerRound - totals.count);
+  const remAmt = Math.max(0, cfg.maxStakePerUserPerRound - totals.stake);
+  const remHintEl = document.getElementById('slip-remaining-hint');
+  if (remHintEl) remHintEl.textContent = rt.remainingHint(remAmt, remSets);
+  const capNoteEl = document.getElementById('slip-cap-note');
+  if (capNoteEl) capNoteEl.textContent = rt.capNote(cfg);
+
   const total = state.stagedDrafts.reduce((s, d) => s + Number(d.stake || 0), 0);
-  const maxWin = state.stagedDrafts.reduce((s, d) => {
-    const m = maxMultiplierFor(d.selectedNumbers.length, d.betType, state.config.happyHourMultiplier);
-    return s + calcTicketPayout(d.stake || 0, m);
+  const rawMaxWin = state.stagedDrafts.reduce((s, d) => {
+    const m = maxMultiplierFor(d.selectedNumbers.length, d.betType, cfg.happyHourMultiplier);
+    return s + Math.round(Number(d.stake || 0) * m);
   }, 0);
+  const maxWin = Math.min(rawMaxWin, cfg.maxPayoutPerUserPerRound);
   document.getElementById('slip-total-stake').textContent = tr.totalStakeLabel(formatIqd(total));
   document.getElementById('slip-max-win').textContent = tr.maxWinLabel(formatIqd(maxWin));
 
@@ -4548,6 +4909,7 @@ function renderBetSlipControls() {
 
 function renderOutcomeSection() {
   const tr = I18N[currentLang] || I18N.en;
+  const cfg = getCfg();
   const el = document.getElementById('outcome-content');
   if (!el) return;
   if (state.outcomeTab === 'table') {
@@ -4556,7 +4918,7 @@ function renderOutcomeSection() {
     for (let hits = 0; hits <= 10; hits++) {
       html += `<div class="odds-row"><span>${hits}</span>`;
       for (let picks = 1; picks <= 10; picks++) {
-        const m = SYSTEM_ODDS[picks]?.[hits];
+        const m = cfg.payoutTable[picks]?.[hits];
         const cls = m == null ? '' : hits % 2 === 1 ? 'gold' : 'gray';
         html += `<div class="odds-cell ${cls}">${m ?? ''}</div>`;
       }
@@ -4567,8 +4929,8 @@ function renderOutcomeSection() {
     el.innerHTML = Array.from({ length: 10 }, (_, i) => i + 1).map((n) => `
       <div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid #262a34;font-size:12px;">
         <strong>${n} ${escapeHtml(tr.ballsWord)}</strong>
-        <span class="gold-label">${escapeHtml(tr.allLabel)}: ${ALL_IN_ODDS[n]}x</span>
-        <span class="emerald-text">${escapeHtml(tr.noneLabel)}: ${NONE_IN_ODDS[n]}x</span>
+        <span class="gold-label">${escapeHtml(tr.allLabel)}: ${cfg.allInOdds[n]}x</span>
+        <span class="emerald-text">${escapeHtml(tr.noneLabel)}: ${cfg.noneInOdds[n]}x</span>
       </div>
     `).join('');
   } else {
@@ -4581,8 +4943,61 @@ function renderOutcomeSection() {
   }
 }
 
+function getSecondsUntilRoundDraw(roundNum) {
+  const dur = Math.max(30, Math.min(300, Number(state.config.roundDurationSeconds || 180)));
+  const endMs = (Number(roundNum) - 839850 + 1) * dur * 1000;
+  return Math.floor((endMs - Date.now()) / 1000);
+}
+
+function canCancelTicket(t) {
+  if (!t || t.status !== 'PENDING') return false;
+  return getSecondsUntilRoundDraw(t.roundNumber) > 5;
+}
+
+async function cancelPendingTicket(ticketId) {
+  if (!state.user || !ticketId) return;
+  const tr = I18N[currentLang] || I18N.en;
+  try {
+    let refundedStake = 0;
+    await runTransaction(db, async (tx) => {
+      const uRef = doc(db, 'users', state.user.uid);
+      const tRef = doc(db, 'users', state.user.uid, 'tickets', ticketId);
+      const [uSnap, tSnap] = await Promise.all([tx.get(uRef), tx.get(tRef)]);
+      if (!uSnap.exists() || !tSnap.exists()) throw new Error('Ticket not found.');
+      const tData = tSnap.data();
+      if (tData.status !== 'PENDING') throw new Error('Only pending tickets can be cancelled.');
+      const secsLeft = getSecondsUntilRoundDraw(tData.roundNumber);
+      if (secsLeft <= 5) throw new Error('Too late to cancel (draw starts in under 5 seconds).');
+      const rRef = doc(db, 'keno_rounds', `round_${tData.roundNumber}`);
+      const rSnap = await tx.get(rRef);
+      if (rSnap.exists() && rSnap.data().status !== 'OPEN') {
+        throw new Error('Round draw has already started.');
+      }
+      const stake = Number(tData.stake || 0);
+      const curBal = Number(uSnap.data().balance || 0);
+      refundedStake = stake;
+      tx.update(tRef, {
+        status: 'CANCELLED',
+        updatedAt: serverTimestamp()
+      });
+      tx.update(uRef, {
+        balance: curBal + stake,
+        lastCancelledTicketId: ticketId,
+        updatedAt: serverTimestamp()
+      });
+    });
+    const msg = typeof tr.cancelRefundSuccess === 'function'
+      ? tr.cancelRefundSuccess(formatIqd(refundedStake))
+      : `Ticket cancelled & ${formatIqd(refundedStake)} refunded!`;
+    setBanner(msg);
+  } catch (err) {
+    setBanner(err?.message || 'Could not cancel ticket.');
+  }
+}
+
 function getTicketDisplayStatus(t) {
   if (t.status === 'PENDING') return 'PENDING';
+  if (t.status === 'CANCELLED') return 'CANCELLED';
   if (t.status === 'WIN' || t.status === 'LOST') return t.status;
   return Number(t.payout || 0) > 0 ? 'WIN' : 'LOST';
 }
@@ -4598,6 +5013,15 @@ function renderHistorySection() {
         const stCls = st.toLowerCase();
         const hitsCount = (t.matchedNumbers || []).length;
         const pickCount = (t.selectedNumbers || []).length;
+        const isPending = st === 'PENDING';
+        const secsLeft = isPending ? getSecondsUntilRoundDraw(t.roundNumber) : 0;
+        const cancellable = isPending && secsLeft > 5;
+        const cancelHtml = isPending
+          ? `<button type="button" class="cancel-bet-btn" data-cancel-ticket="${escapeHtml(t.id)}" ${cancellable ? '' : 'disabled'}>${escapeHtml(cancellable ? (tr.cancelBetBtn || 'Cancel') : (tr.cancelLockedHint || 'Locked (5s)'))}</button>`
+          : '';
+        const reducedHtml = st === 'WIN' && Number(t.reductionPercent || 0) > 0 && Number(t.rawPayout || 0) > Number(t.payout || 0)
+          ? `<div class="payout-reduction-note">${escapeHtml(rTr().reducedLine(t.rawPayout, t.reductionPercent, t.payout))}</div>`
+          : '';
         return `
           <div class="ledger-card">
             <div class="card-header-row">
@@ -4606,12 +5030,17 @@ function renderHistorySection() {
             </div>
             <div class="card-header-row" style="margin-top:5px;">
               <span class="muted-small">${(t.selectedNumbers || []).join(', ')} • ${escapeHtml(tr.hitsWord)}: ${hitsCount}/${pickCount}</span>
-              <strong class="mono ${st === 'WIN' ? 'emerald-text' : st === 'LOST' ? '' : 'gold-label'}">${st === 'PENDING' ? formatIqd(t.stake) : st === 'WIN' ? `+${formatIqd(t.payout)}` : `0 IQD`}</strong>
+              <strong class="mono ${st === 'WIN' ? 'emerald-text' : st === 'LOST' || st === 'CANCELLED' ? '' : 'gold-label'}">${st === 'PENDING' || st === 'CANCELLED' ? formatIqd(t.stake) : st === 'WIN' ? `+${formatIqd(t.payout)}` : `0 IQD`}</strong>
             </div>
+            ${reducedHtml}
+            ${cancelHtml ? `<div class="card-header-row" style="margin-top:8px;justify-content:flex-end;">${cancelHtml}</div>` : ''}
           </div>
         `;
       }).join('')
       : `<p class="panel-copy">${escapeHtml(tr.emptyBets)}</p>`;
+    el.querySelectorAll('[data-cancel-ticket]').forEach((btn) => {
+      btn.addEventListener('click', () => cancelPendingTicket(btn.dataset.cancelTicket));
+    });
   } else if (state.historyTab === 'results') {
     el.innerHTML = state.rounds.slice(0, 6).map((r) => `
       <div class="ledger-card">
@@ -4660,11 +5089,16 @@ function renderTicketLedgerCard(t, tr) {
   const hitsCount = (t.matchedNumbers || []).length;
   const picksCount = (t.selectedNumbers || []).length;
   const matchedSet = new Set(t.matchedNumbers || []);
-  const amountText = st === 'PENDING'
+  const amountText = st === 'PENDING' || st === 'CANCELLED'
     ? formatIqd(t.stake)
     : st === 'WIN'
       ? `+${formatIqd(t.payout)}`
       : '0 IQD';
+  const isPending = st === 'PENDING';
+  const cancellable = isPending && canCancelTicket(t);
+  const cancelHtml = isPending
+    ? `<button type="button" class="cancel-bet-btn" data-cancel-ticket="${escapeHtml(t.id)}" ${cancellable ? '' : 'disabled'}>${escapeHtml(cancellable ? (tr.cancelBetBtn || 'Cancel') : (tr.cancelLockedHint || 'Locked (5s)'))}</button>`
+    : '';
 
   return `
     <div class="ledger-card">
@@ -4674,11 +5108,15 @@ function renderTicketLedgerCard(t, tr) {
       </div>
       <div class="card-header-row" style="margin-top:6px;">
         <span class="muted-small">${escapeHtml(tr.hitsWord)}: ${hitsCount}/${picksCount} • Stake: ${formatIqd(t.stake)}</span>
-        <strong class="mono ${st === 'WIN' ? 'emerald-text' : st === 'LOST' ? '' : 'gold-label'}">${amountText}</strong>
+        <strong class="mono ${st === 'WIN' ? 'emerald-text' : st === 'LOST' || st === 'CANCELLED' ? '' : 'gold-label'}">${amountText}</strong>
       </div>
       <div class="mini-nums-row">
         ${(t.selectedNumbers || []).map((n) => `<span class="mini-num ${matchedSet.has(n) ? 'hit' : ''}">${n}</span>`).join('')}
       </div>
+      ${st === 'WIN' && Number(t.reductionPercent || 0) > 0 && Number(t.rawPayout || 0) > Number(t.payout || 0)
+        ? `<div class="payout-reduction-note">${escapeHtml(rTr().reducedLine(t.rawPayout, t.reductionPercent, t.payout))}</div>`
+        : ''}
+      ${cancelHtml ? `<div class="card-header-row" style="margin-top:8px;justify-content:flex-end;">${cancelHtml}</div>` : ''}
     </div>
   `;
 }
@@ -4772,7 +5210,7 @@ function renderPastSetsModal() {
     if (filter === 'ALL') return true;
     if (filter === 'PENDING') return t.status === 'PENDING';
     if (filter === 'WIN') return t.status === 'WIN' || Number(t.payout || 0) > 0;
-    if (filter === 'LOST') return t.status !== 'PENDING' && Number(t.payout || 0) <= 0;
+    if (filter === 'LOST') return t.status !== 'PENDING' && t.status !== 'CANCELLED' && Number(t.payout || 0) <= 0;
     return true;
   });
   if (!filtered.length) {
@@ -4780,6 +5218,9 @@ function renderPastSetsModal() {
     return;
   }
   listEl.innerHTML = filtered.slice(0, 100).map((t) => renderTicketLedgerCard(t, tr)).join('');
+  listEl.querySelectorAll('[data-cancel-ticket]').forEach((btn) => {
+    btn.addEventListener('click', () => cancelPendingTicket(btn.dataset.cancelTicket));
+  });
 }
 
 function renderTransactionsModal() {
@@ -4905,7 +5346,7 @@ function renderAdminHubBadges() {
   const raw = getAdminRawBadgeCounts();
   const pendingDeposits = raw.deposit;
   const pendingWithdraws = raw.withdraw;
-  const openChatsCount = state.adminSupportChats.filter((c) => c.status !== 'CLOSED' && c.mode === 'LIVE').length;
+  const openChatsCount = state.adminSupportChats.filter((c) => c.status !== 'CLOSED').length;
   const closedChatsCount = raw['support-closed'];
   const normalAdminsCount = raw['normal-admins'];
 
@@ -5251,7 +5692,7 @@ async function createNormalAdminAccount() {
   };
   const rawUser = (document.getElementById('admin-na-username')?.value || '').trim();
   const password = document.getElementById('admin-na-password')?.value || '';
-  const limitAmt = Math.max(0, Math.min(1000000000, Math.round(Number(document.getElementById('admin-na-balance')?.value || 0))));
+  const limitAmt = Math.max(0, Math.min(PRO_ADMIN_MAX_BALANCE_IQD, Math.round(Number(document.getElementById('admin-na-balance')?.value || 0))));
   const email = normalizeUsernameToEmail(rawUser);
   if (rawUser.length < 2 || !email) {
     showFb('Enter a valid username or email.', false);
@@ -5346,7 +5787,7 @@ async function adjustNormalAdminBalance(mode) {
       if (!aSnap.exists()) throw new Error('Normal admin record not found');
       const cur = Number(aSnap.data().adminBalance || 0);
       nextLimit = mode === 'set' ? amt : (mode === 'add' ? cur + amt : Math.max(0, cur - amt));
-      nextLimit = Math.max(0, Math.min(1000000000, nextLimit));
+      nextLimit = Math.max(0, Math.min(PRO_ADMIN_MAX_BALANCE_IQD, nextLimit));
       const delta = nextLimit - cur;
       if (delta === 0) throw new Error('No balance change.');
       tx.update(aRef, { adminBalance: nextLimit, updatedAt: serverTimestamp() });
@@ -5549,9 +5990,48 @@ function getIdSetFromStorage(prefix) {
 
 function saveIdSetToStorage(prefix, set) {
   try {
-    const arr = Array.from(set).slice(-120);
+    const arr = Array.from(set).slice(-300);
     localStorage.setItem(getNotifStorageKey(prefix), JSON.stringify(arr));
   } catch (_) {}
+}
+
+function getNotifsReadAtMs() {
+  const profileMs = Math.max(0, Number(state.profile?.notifsReadAtMs || 0));
+  let localMs = 0;
+  try {
+    localMs = Math.max(0, Number(localStorage.getItem(getNotifStorageKey('read_notifs_at_ms')) || 0));
+  } catch (_) {}
+  return Math.max(profileMs, localMs);
+}
+
+function saveNotifsReadAtMs(tsMs) {
+  const safeMs = Math.max(getNotifsReadAtMs(), Math.floor(Number(tsMs || 0)));
+  try {
+    localStorage.setItem(getNotifStorageKey('read_notifs_at_ms'), String(safeMs));
+  } catch (_) {}
+  if (state.profile) state.profile.notifsReadAtMs = safeMs;
+  if (state.user) {
+    updateDoc(doc(db, 'users', state.user.uid), {
+      notifsReadAtMs: safeMs,
+      updatedAt: serverTimestamp()
+    }).catch(() => {});
+  }
+  return safeMs;
+}
+
+function getNotifCreatedMs(n) {
+  const ts = n?.createdAt;
+  if (!ts) return 0;
+  if (typeof ts.toMillis === 'function') return ts.toMillis();
+  if (typeof ts.seconds === 'number') return ts.seconds * 1000 + Math.floor((ts.nanoseconds || 0) / 1e6);
+  return 0;
+}
+
+function isNotifRead(n, readSet, readAtMs) {
+  if (!n || !n.id) return true;
+  if (readSet.has(n.id)) return true;
+  const ms = getNotifCreatedMs(n);
+  return readAtMs > 0 && ms > 0 && ms <= readAtMs;
 }
 
 function localizeNotifBadge(rawBadge, category, walletStatus, tr) {
@@ -5660,19 +6140,20 @@ function mergeAndNotifyUserAlerts(canTriggerPopup = false) {
 
   const known = getIdSetFromStorage('known_notifs');
   const read = getIdSetFromStorage('read_notifs');
+  const readAtMs = getNotifsReadAtMs();
 
   if (!canTriggerPopup && known.size === 0 && merged.length) {
-    // First ever load on this browser: show toast only for unread alerts created in last 10 minutes
+    // First load on this browser: never pop up already-read alerts; toast only genuinely unread alerts from last 10 minutes
     const nowMs = Date.now();
     const freshUnread = merged.find((n) => {
-      const ms = n.createdAt?.toMillis?.() || 0;
-      return !read.has(n.id) && ms > 0 && nowMs - ms < 10 * 60 * 1000;
+      const ms = getNotifCreatedMs(n);
+      return !isNotifRead(n, read, readAtMs) && ms > 0 && nowMs - ms < 10 * 60 * 1000;
     });
     merged.forEach((n) => known.add(n.id));
     saveIdSetToStorage('known_notifs', known);
     if (freshUnread) showLiveNotifToast(freshUnread);
   } else {
-    const newOnes = merged.filter((n) => !known.has(n.id));
+    const newOnes = merged.filter((n) => !known.has(n.id) && !isNotifRead(n, read, readAtMs));
     if (newOnes.length) {
       newOnes.forEach((n) => known.add(n.id));
       saveIdSetToStorage('known_notifs', known);
@@ -5686,6 +6167,9 @@ function mergeAndNotifyUserAlerts(canTriggerPopup = false) {
           } catch (_) {}
         }
       }
+    } else {
+      merged.forEach((n) => known.add(n.id));
+      saveIdSetToStorage('known_notifs', known);
     }
   }
 
@@ -5695,8 +6179,9 @@ function mergeAndNotifyUserAlerts(canTriggerPopup = false) {
 function renderUserNotificationsUi() {
   const tr = I18N[currentLang] || I18N.en;
   const read = getIdSetFromStorage('read_notifs');
+  const readAtMs = getNotifsReadAtMs();
   const list = state.notifications || [];
-  const unreadCount = list.filter((n) => !read.has(n.id)).length;
+  const unreadCount = list.filter((n) => !isNotifRead(n, read, readAtMs)).length;
 
   const badge = document.getElementById('nav-notif-badge');
   if (badge) {
@@ -5712,7 +6197,7 @@ function renderUserNotificationsUi() {
   }
 
   listEl.innerHTML = list.map((n) => {
-    const isUnread = !read.has(n.id);
+    const isUnread = !isNotifRead(n, read, readAtMs);
     const dt = formatDateTime(n.createdAt);
     const loc = localizeNotification(n);
     const stClass = n.walletStatus === 'APPROVED'
@@ -5872,116 +6357,7 @@ async function deleteAdminNotification(id) {
   }
 }
 
-// --- CUSTOMER SUPPORT CHAT (AI ASSISTANT + LIVE AGENT ESCALATION + TELEGRAM + ADMIN DESK) ---
-const SUPPORT_ESCALATE_MARKER = '[ESCALATE_LIVE]';
-const SUPPORT_SYSTEM_INSTRUCTION = `You are NovaKeno AI Support Assistant — a friendly, concise, accurate first-tier helper inside the NovaKeno Android app and website.
-Reply in the exact language the user writes in (English, Kurdish Sorani, Kurdish Badini, or Arabic). Keep replies short, helpful, and easy to read (2-5 short lines).
-Everything you know about NovaKeno:
-- Live Keno Studio: 80-ball synchronized draws every 3 minutes (admin-adjustable 30s–300s). 20 balls drawn per round with realistic studio sound/music (mutable via sound icon).
-- Bet Modes: SYSTEM BET (pick 1–10 numbers, hits pay according to calibrated odds table ~78%-84% RTP), ALL TO BE DRAWN (ALL_IN, all selected must hit), ALL NOT TO BE DRAWN (NONE_IN, 0 hits win).
-- Limits: Stake 1,000 IQD to 250,000 IQD per set. Max payout per ticket 25,000,000 IQD. Pro Boost multiplier up to 1.15x.
-- Deposits: Min 2,000 IQD, Max 5,000,000 IQD. Dashboard → Deposit → pick amount & admin-configured payment method (e.g. FIB, ZainCash, AsiaHawala) → transfer → upload receipt screenshot (required) → Submit. Admin approves and balance updates immediately.
-- Withdrawals: Min 10,000 IQD, Max 5,000,000 IQD. Dashboard → Withdraw → pick payout method, enter account holder name & wallet/phone number (optional QR image) → Submit. Funds are held immediately and refunded automatically if rejected.
-- Promo Codes: Tap PROMO in Arena or Dashboard to redeem bonus IQD codes once per user.
-- Languages & Theme: Supports English, Kurdish Sorani (سۆرانی), Kurdish Badini (بادینی), and Arabic (عربي) plus Dark / Light mode in Dashboard.
-- Notifications: Bell icon shows real-time Deposit/Withdraw status updates, promos, and admin ads.
-- Web App Shortcut: Installable on iPhone Safari (Share → Add to Home Screen) and Samsung/Android Chrome (Menu → Install app / Add to Home screen). No APK download button is needed on the website.
-- Age & Responsible Play: Strictly 18+.
-- IMPORTANT ESCALATION RULE: You are an AI Assistant, NOT a live human agent. If the user explicitly asks to talk to a human, admin, agent, or live chat support, OR reports a missing deposit/withdrawal dispute or account ban/password issue requiring manual admin review, briefly acknowledge them and end your message with the exact marker ${SUPPORT_ESCALATE_MARKER}. Never invent fake balances, fake transaction IDs, or claim to have modified their account.`;
-
-const LIVE_AGENT_KEYWORDS = [
-  'live chat', 'live agent', 'live support', 'human', 'real person', 'admin', 'staff', 'operator',
-  'چاتی لایڤ', 'چاتی ڕاستەوخۆ', 'پشتگیری ڕاستەوخۆ', 'سەپۆرتا لایڤ', 'ئەدمین', 'ئادمین', 'کەسێک', 'مڕاجع',
-  'دعم مباشر', 'دردشة مباشرة', 'موظف', 'ادمن', 'أدمن', 'انسان', 'إنسان'
-];
-
-let webAiClient = null;
-let webAiPrimaryModel = null;
-let webAiFallbackModel = null;
-
-function getWebAiModels() {
-  if (!webAiClient) {
-    webAiClient = getAI(app, { backend: new GoogleAIBackend() });
-  }
-  if (!webAiPrimaryModel) {
-    webAiPrimaryModel = getGenerativeModel(webAiClient, {
-      model: 'gemini-4-hydrogen',
-      systemInstruction: SUPPORT_SYSTEM_INSTRUCTION,
-      generationConfig: {
-        temperature: 0.4,
-        maxOutputTokens: 600,
-        thinkingConfig: { thinkingLevel: 'LOW' }
-      }
-    });
-  }
-  if (!webAiFallbackModel) {
-    webAiFallbackModel = getGenerativeModel(webAiClient, {
-      model: 'gemini-3.5-flash-lite',
-      systemInstruction: SUPPORT_SYSTEM_INSTRUCTION,
-      generationConfig: {
-        temperature: 0.4,
-        maxOutputTokens: 600,
-        thinkingConfig: { thinkingLevel: 'MINIMAL' }
-      }
-    });
-  }
-  return { primary: webAiPrimaryModel, fallback: webAiFallbackModel };
-}
-
-function isUserRequestingLiveAgent(text) {
-  const lower = String(text || '').toLowerCase();
-  return LIVE_AGENT_KEYWORDS.some((kw) => lower.includes(kw));
-}
-
-function isTransientWebAiError(err) {
-  const msg = String(err?.message || '').toLowerCase();
-  if (msg.includes('app check') || /\b(400|401|403)\b/.test(msg)) return false;
-  return (
-    err?.name === 'AbortError' ||
-    /\b(429|503|504)\b/.test(msg) ||
-    msg.includes('timeout') ||
-    msg.includes('quota') ||
-    msg.includes('unavailable') ||
-    msg.includes('overloaded') ||
-    msg.includes('rate limit')
-  );
-}
-
-async function runModelWithTimeout(model, history, userText, timeoutMs) {
-  const chat = model.startChat({ history });
-  let timerId = null;
-  const timeoutPromise = new Promise((_, reject) => {
-    timerId = setTimeout(() => {
-      const e = new Error('AI response timed out');
-      e.name = 'AbortError';
-      reject(e);
-    }, timeoutMs);
-  });
-  try {
-    const result = await Promise.race([chat.sendMessage(userText), timeoutPromise]);
-    return String(result?.response?.text?.() || '').trim();
-  } finally {
-    if (timerId) clearTimeout(timerId);
-  }
-}
-
-async function askNovaAiWeb(priorMessages, userText) {
-  const history = (priorMessages || [])
-    .filter((m) => m.senderRole === 'USER' || m.senderRole === 'AI')
-    .slice(-12)
-    .map((m) => ({
-      role: m.senderRole === 'USER' ? 'user' : 'model',
-      parts: [{ text: String(m.text || '').slice(0, 1200) }]
-    }));
-  const { primary, fallback } = getWebAiModels();
-  try {
-    return await runModelWithTimeout(primary, history, userText, 25000);
-  } catch (err) {
-    if (!isTransientWebAiError(err)) throw err;
-    console.warn('Primary AI model failed transiently, falling back:', err?.message || err);
-    return await runModelWithTimeout(fallback, history, userText, 35000);
-  }
-}
+// --- CUSTOMER SUPPORT CHAT (LIVE ADMIN SUPPORT DESK + TELEGRAM ALERTS) ---
 
 function getInitials(name) {
   const parts = String(name || 'P').trim().split(/\s+/).filter(Boolean);
@@ -6030,10 +6406,9 @@ function getSupportSenderLabel(m, isViewerAdmin) {
   const tr = I18N[currentLang] || I18N.en;
   const role = String(m.senderRole || 'USER').toUpperCase();
   if (role === 'SYSTEM') return '';
-  if (role === 'AI') return tr.supportSenderAi || 'AI Support';
   if (role === 'ADMIN') {
-    if (!isViewerAdmin) return tr.supportSenderSupport || 'Support';
-    return m.senderName || tr.supportSenderSupport || 'Support';
+    if (!isViewerAdmin) return tr.supportSenderSupport || 'Live Support';
+    return m.senderName || tr.supportSenderSupport || 'Live Support';
   }
   return m.senderName || m.senderRole || '';
 }
@@ -6147,38 +6522,29 @@ function renderUserSupportUi() {
 
   const modePill = document.getElementById('support-mode-pill');
   const statusPill = document.getElementById('support-status-pill');
-  const liveBtn = document.getElementById('btn-connect-live-support');
   const endUserBtn = document.getElementById('btn-user-end-support');
-  const typingEl = document.getElementById('support-typing-indicator');
   const sendBtn = document.getElementById('btn-send-support-msg');
 
-  const isLive = !isFreshReset && chat?.mode === 'LIVE' && chat?.status !== 'CLOSED';
   const isClosed = !isFreshReset && chat?.status === 'CLOSED';
   if (modePill) {
-    modePill.textContent = isLive ? (tr.supportModeLive || 'LIVE SUPPORT') : (tr.supportModeAi || 'AI ASSISTANT');
-    modePill.className = `status-pill ${isLive ? 'approved' : 'active'}`;
+    modePill.textContent = tr.supportModeLive || 'LIVE SUPPORT';
+    modePill.className = 'status-pill approved';
   }
   if (statusPill) {
     statusPill.textContent = isClosed ? (tr.supportStatusClosed || 'CLOSED') : (tr.supportStatusOpen || 'OPEN');
     statusPill.className = `status-pill ${isClosed ? 'rejected' : 'player'}`;
   }
-  if (liveBtn) {
-    liveBtn.classList.toggle('hidden', isLive && !isClosed);
-  }
   if (endUserBtn) {
     endUserBtn.classList.toggle('hidden', !chat || isClosed || isFreshReset || visibleMsgs.length === 0);
   }
-  if (typingEl) {
-    typingEl.classList.toggle('hidden', !state.supportAiBusy);
-  }
   if (sendBtn) {
-    sendBtn.disabled = state.supportAiBusy;
+    sendBtn.disabled = false;
   }
 
   renderSupportMessagesInto(
     document.getElementById('support-messages-list'),
-    visibleMsgs,
-    tr.supportEmptyMessages || 'Ask our AI Support anything about NovaKeno, or tap Live Agent to speak with our team.',
+    visibleMsgs.filter((m) => String(m.senderRole || '').toUpperCase() !== 'AI'),
+    tr.supportEmptyMessages || 'Send a message to talk directly with our Live Admin Support team.',
     false
   );
 }
@@ -6197,13 +6563,13 @@ async function endUserSupportChat() {
       chatId: uid,
       senderUid: uid,
       senderRole: 'SYSTEM',
-      senderName: 'Support',
+      senderName: 'Live Support',
       text: endText,
       createdAt: serverTimestamp()
     });
     await updateDoc(doc(db, 'support_chats', uid), {
       status: 'CLOSED',
-      mode: 'AI',
+      mode: 'LIVE',
       lastMessage: endText.slice(0, 200),
       lastSenderRole: 'SYSTEM',
       unreadForAdmin: 0,
@@ -6234,13 +6600,13 @@ async function ensureUserSupportDoc(initialText = '') {
       userEmail: email,
       avatarUrl: avatarUrl ? String(avatarUrl).slice(0, 500) : null,
       platform: 'Web',
-      mode: 'AI',
+      mode: 'LIVE',
       status: 'OPEN',
       lastMessage: String(initialText || '').slice(0, 200),
       lastSenderRole: 'USER',
       unreadForAdmin: 0,
       unreadForUser: 0,
-      liveRequestedAt: null,
+      liveRequestedAt: serverTimestamp(),
       closedAt: null,
       closedByUid: null,
       createdAt: serverTimestamp(),
@@ -6262,53 +6628,6 @@ async function markSupportReadForUser() {
   } catch (_) {}
 }
 
-async function escalateSupportToLive(reasonText = '') {
-  if (!state.user) return;
-  const tr = I18N[currentLang] || I18N.en;
-  setSupportError('');
-  const uid = state.user.uid;
-  const wasAlreadyLiveOpen = !state.supportSessionCleared && state.supportChat?.mode === 'LIVE' && state.supportChat?.status === 'OPEN';
-  state.supportSessionCleared = false;
-  const ref = await ensureUserSupportDoc(reasonText);
-  if (!ref) return;
-
-  const connectedText = tr.supportLiveConnectedMsg || 'You are now connected with Agent Live Chat Support. Please ask your question.';
-  await updateDoc(ref, {
-    userName: String(state.profile?.displayName || state.user.displayName || 'Nova Player').slice(0, 80),
-    userEmail: String(state.profile?.email || state.user.email || '').slice(0, 120),
-    avatarUrl: (state.profile?.avatarUrl || state.user.photoURL) ? String(state.profile?.avatarUrl || state.user.photoURL).slice(0, 500) : null,
-    platform: 'Web',
-    mode: 'LIVE',
-    status: 'OPEN',
-    lastMessage: connectedText.slice(0, 200),
-    lastSenderRole: 'SYSTEM',
-    unreadForAdmin: Math.max(1, Number(state.supportChat?.unreadForAdmin || 0) + 1),
-    unreadForUser: 0,
-    liveRequestedAt: serverTimestamp(),
-    closedAt: null,
-    closedByUid: null,
-    updatedAt: serverTimestamp()
-  });
-
-  if (!wasAlreadyLiveOpen) {
-    await setDoc(doc(collection(db, 'support_chats', uid, 'messages')), {
-      chatId: uid,
-      senderUid: uid,
-      senderRole: 'SYSTEM',
-      senderName: 'NovaKeno Support',
-      text: connectedText,
-      createdAt: serverTimestamp()
-    });
-    dispatchTelegramSupportAlert({
-      platform: 'Web',
-      userName: state.profile?.displayName || state.user.displayName || 'Nova Player',
-      userEmail: state.profile?.email || state.user.email || '',
-      userId: uid,
-      question: reasonText || 'Player requested Live Chat Support.'
-    });
-  }
-}
-
 async function sendUserSupportMessage(forcedText = '') {
   if (!state.user) return;
   const inputEl = document.getElementById('support-chat-input');
@@ -6318,31 +6637,25 @@ async function sendUserSupportMessage(forcedText = '') {
   setSupportError('');
 
   const uid = state.user.uid;
-  const tr = I18N[currentLang] || I18N.en;
-  const priorMessages = [...getVisibleUserSupportMessages()];
-  const wasClosed = state.supportSessionCleared || state.supportChat?.status === 'CLOSED';
-  const wasLive = state.supportChat?.mode === 'LIVE' && !wasClosed;
-  const wantsLive = isUserRequestingLiveAgent(raw);
+  const wasNewOrClosed = !state.supportChat || state.supportSessionCleared || state.supportChat?.status === 'CLOSED';
   const displayName = String(state.profile?.displayName || state.user.displayName || 'Nova Player').slice(0, 80);
   state.supportSessionCleared = false;
 
   try {
     const ref = await ensureUserSupportDoc(raw);
-    const nextMode = wasClosed ? 'AI' : (wasLive ? 'LIVE' : 'AI');
-    const nextUnreadAdmin = nextMode === 'LIVE'
-      ? Math.max(0, Number(state.supportChat?.unreadForAdmin || 0)) + 1
-      : 0;
+    const nextUnreadAdmin = Math.max(0, Number(state.supportChat?.unreadForAdmin || 0)) + 1;
     await updateDoc(ref, {
       userName: displayName,
       userEmail: String(state.profile?.email || state.user.email || '').slice(0, 120),
       avatarUrl: (state.profile?.avatarUrl || state.user.photoURL) ? String(state.profile?.avatarUrl || state.user.photoURL).slice(0, 500) : null,
       platform: 'Web',
-      mode: nextMode,
+      mode: 'LIVE',
       status: 'OPEN',
       lastMessage: raw.slice(0, 200),
       lastSenderRole: 'USER',
       unreadForAdmin: nextUnreadAdmin,
       unreadForUser: 0,
+      liveRequestedAt: serverTimestamp(),
       closedAt: null,
       closedByUid: null,
       updatedAt: serverTimestamp()
@@ -6357,47 +6670,16 @@ async function sendUserSupportMessage(forcedText = '') {
       createdAt: serverTimestamp()
     });
 
-    if (wasLive) {
-      return;
-    }
-    if (wantsLive) {
-      await escalateSupportToLive(raw);
-      return;
-    }
-
-    // Call Firebase AI Logic Assistant
-    state.supportAiBusy = true;
-    renderUserSupportUi();
-    try {
-      const rawReply = await askNovaAiWeb(priorMessages, raw);
-      const shouldEscalate = rawReply.includes(SUPPORT_ESCALATE_MARKER);
-      const cleanReply = rawReply.replaceAll(SUPPORT_ESCALATE_MARKER, '').trim();
-      if (cleanReply) {
-        await setDoc(doc(collection(db, 'support_chats', uid, 'messages')), {
-          chatId: uid,
-          senderUid: uid,
-          senderRole: 'AI',
-          senderName: 'NovaKeno AI',
-          text: cleanReply.slice(0, 1800),
-          createdAt: serverTimestamp()
-        });
-        await updateDoc(ref, {
-          lastMessage: cleanReply.slice(0, 200),
-          lastSenderRole: 'AI',
-          updatedAt: serverTimestamp()
-        });
-      }
-      if (shouldEscalate) {
-        await escalateSupportToLive(raw);
-      }
-    } catch (aiErr) {
-      setSupportError(aiErr?.message || 'AI Assistant could not respond right now. Tap Live Agent for human support.');
-    } finally {
-      state.supportAiBusy = false;
-      renderUserSupportUi();
+    if (wasNewOrClosed) {
+      dispatchTelegramSupportAlert({
+        platform: 'Web',
+        userName: displayName,
+        userEmail: state.profile?.email || state.user.email || '',
+        userId: uid,
+        question: raw
+      });
     }
   } catch (err) {
-    state.supportAiBusy = false;
     setSupportError(err?.message || 'Could not send support message.');
     renderUserSupportUi();
   }
@@ -6466,7 +6748,7 @@ function renderAdminSupportThread() {
   if (nameEl) nameEl.textContent = chat.userName || 'Player';
   const metaEl = document.getElementById('admin-support-active-meta');
   if (metaEl) {
-    metaEl.textContent = `${chat.userEmail || ''} • ${chat.platform || 'Web'} • ${chat.mode || 'AI'} • ${chat.status || 'OPEN'}`;
+    metaEl.textContent = `${chat.userEmail || ''} • ${chat.platform || 'Web'} • LIVE • ${chat.status || 'OPEN'}`;
   }
 
   const endBtn = document.getElementById('btn-admin-end-chat');
@@ -6477,7 +6759,7 @@ function renderAdminSupportThread() {
 
   renderSupportMessagesInto(
     document.getElementById('admin-support-messages'),
-    state.adminSupportMessages,
+    state.adminSupportMessages.filter((m) => String(m.senderRole || '').toUpperCase() !== 'AI'),
     tr.supportSelectChatHint || 'No messages yet.',
     true
   );
@@ -6485,7 +6767,7 @@ function renderAdminSupportThread() {
 
 function renderAdminSupportInbox() {
   const tr = I18N[currentLang] || I18N.en;
-  const openChats = state.adminSupportChats.filter((c) => c.status !== 'CLOSED' && c.mode === 'LIVE');
+  const openChats = state.adminSupportChats.filter((c) => c.status !== 'CLOSED');
   const closedChats = state.adminSupportChats.filter((c) => c.status === 'CLOSED');
 
   const cOpenEl = document.getElementById('count-support-open');
@@ -6533,7 +6815,7 @@ function renderAdminSupportInbox() {
             </div>
             <div class="support-user-preview" dir="auto">${escapeHtml(c.lastMessage || '')}</div>
             <div class="support-user-pills">
-              <span class="status-pill ${c.mode === 'LIVE' ? 'approved' : 'active'}">${escapeHtml(c.mode || 'AI')}</span>
+              <span class="status-pill approved">LIVE</span>
               <span class="status-pill player">${escapeHtml(c.platform || 'Web')}</span>
             </div>
           </div>
@@ -6598,7 +6880,7 @@ async function endAdminSupportChat() {
     });
     await updateDoc(doc(db, 'support_chats', chatId), {
       status: 'CLOSED',
-      mode: 'AI',
+      mode: 'LIVE',
       lastMessage: endText.slice(0, 200),
       lastSenderRole: 'SYSTEM',
       unreadForAdmin: 0,
@@ -6813,8 +7095,19 @@ document.getElementById('notifications-modal')?.addEventListener('click', (e) =>
 });
 document.getElementById('btn-mark-all-notifs-read')?.addEventListener('click', () => {
   const read = getIdSetFromStorage('read_notifs');
-  (state.notifications || []).forEach((n) => read.add(n.id));
+  const known = getIdSetFromStorage('known_notifs');
+  let maxMs = Date.now();
+  (state.notifications || []).forEach((n) => {
+    if (n && n.id) {
+      read.add(n.id);
+      known.add(n.id);
+      const ms = getNotifCreatedMs(n);
+      if (ms > maxMs) maxMs = ms;
+    }
+  });
   saveIdSetToStorage('read_notifs', read);
+  saveIdSetToStorage('known_notifs', known);
+  saveNotifsReadAtMs(maxMs);
   renderUserNotificationsUi();
 });
 document.getElementById('btn-dismiss-live-notif')?.addEventListener('click', () => {
@@ -6858,21 +7151,12 @@ document.getElementById('btn-close-support-chat')?.addEventListener('click', () 
   syncSupportFullscreenBodyLock();
 });
 document.getElementById('btn-user-end-support')?.addEventListener('click', endUserSupportChat);
-document.getElementById('btn-connect-live-support')?.addEventListener('click', () => {
-  escalateSupportToLive('Player tapped Live Agent button.');
-});
 document.getElementById('btn-send-support-msg')?.addEventListener('click', () => sendUserSupportMessage());
 document.getElementById('support-chat-input')?.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();
     sendUserSupportMessage();
   }
-});
-document.querySelectorAll('#support-quick-chips [data-support-prompt]').forEach((btn) => {
-  btn.addEventListener('click', () => sendUserSupportMessage(btn.dataset.supportPrompt));
-});
-document.querySelectorAll('#support-quick-chips [data-support-action="live"]').forEach((btn) => {
-  btn.addEventListener('click', () => escalateSupportToLive('Player tapped Talk to Live Support chip.'));
 });
 
 document.querySelectorAll('#admin-support-tabs [data-support-tab]').forEach((btn) => {
@@ -7124,21 +7408,46 @@ document.getElementById('btn-add-another-set')?.addEventListener('click', () => 
   document.getElementById('btn-quick-random')?.click();
   document.getElementById('btn-confirm-set')?.click();
 });
-document.getElementById('btn-stake-minus')?.addEventListener('click', () => {
-  state.stake = Math.max(MIN_STAKE_IQD, state.stake - 1000);
-  state.stagedDrafts.forEach((d) => { d.stake = state.stake; });
+function applyStakeValue(nextVal, syncInput = true) {
+  const cfg = getCfg();
+  const bal = Number(state.profile?.balance || 0);
+  const maxAllowed = bal >= cfg.minStake ? Math.min(cfg.maxStake, bal) : cfg.maxStake;
+  const clamped = Math.max(cfg.minStake, Math.min(maxAllowed, Math.round(Number(nextVal) || cfg.minStake)));
+  state.stake = clamped;
+  state.stagedDrafts.forEach((d) => { d.stake = clamped; });
+  const input = document.getElementById('slip-stake-input');
+  if (syncInput && input) input.value = formatNumConfig(clamped);
+  renderBetSlipControls();
+}
+
+const stakeNumericInput = document.getElementById('slip-stake-input');
+stakeNumericInput?.addEventListener('input', (e) => {
+  const digits = String(e.target.value || '').replace(/\D+/g, '');
+  if (!digits) {
+    e.target.value = '';
+    return;
+  }
+  const num = Number(digits);
+  const cfg = getCfg();
+  const capped = Math.min(cfg.maxStake, num);
+  e.target.value = formatNumConfig(capped);
+  state.stake = capped;
+  state.stagedDrafts.forEach((d) => { d.stake = capped; });
   renderBetSlipControls();
 });
+stakeNumericInput?.addEventListener('blur', () => {
+  applyStakeValue(state.stake, true);
+});
+
+document.getElementById('btn-stake-minus')?.addEventListener('click', () => {
+  applyStakeValue(state.stake - 1000, true);
+});
 document.getElementById('btn-stake-plus')?.addEventListener('click', () => {
-  state.stake = Math.min(MAX_STAKE_IQD, state.stake + 1000);
-  state.stagedDrafts.forEach((d) => { d.stake = state.stake; });
-  renderBetSlipControls();
+  applyStakeValue(state.stake + 1000, true);
 });
 document.querySelectorAll('[data-add-stake]').forEach((btn) => {
   btn.addEventListener('click', () => {
-    state.stake = Math.min(MAX_STAKE_IQD, state.stake + Number(btn.dataset.addStake));
-    state.stagedDrafts.forEach((d) => { d.stake = state.stake; });
-    renderBetSlipControls();
+    applyStakeValue(state.stake + Number(btn.dataset.addStake), true);
   });
 });
 document.getElementById('btn-place-all-bets')?.addEventListener('click', () => placeDrafts(state.stagedDrafts));
@@ -7179,21 +7488,90 @@ document.getElementById('btn-redeem-promo')?.addEventListener('click', async () 
   }
 });
 
+function renderAdminRtpPreview(table) {
+  const el = document.getElementById('cfg-rtp-preview');
+  if (!el) return;
+  try {
+    const rtps = calculateAllRtps(table);
+    el.textContent = 'Exact RTP per pick count:\n' + Array.from({ length: 10 }, (_, i) => i + 1)
+      .map((n) => `${n}p:${(rtps[n] * 100).toFixed(2)}%`)
+      .join('  ');
+  } catch (_) {
+    el.textContent = 'Invalid payout table JSON';
+  }
+}
+
+function populateAdminConfigInputs() {
+  const c = getCfg();
+  const setVal = (id, v) => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.value = v; };
+  setVal('admin-duration-range', String(c.roundDurationSeconds));
+  const dv = document.getElementById('admin-dur-val');
+  if (dv) dv.textContent = `${c.roundDurationSeconds}s`;
+  setVal('admin-boost-select', String(c.happyHourMultiplier));
+  setVal('cfg-min-stake', String(c.minStake));
+  setVal('cfg-max-stake', String(c.maxStake));
+  setVal('cfg-max-bets-round', String(c.maxBetsPerUserPerRound));
+  setVal('cfg-max-stake-round', String(c.maxStakePerUserPerRound));
+  setVal('cfg-max-payout-user', String(c.maxPayoutPerUserPerRound));
+  setVal('cfg-max-payout-round', String(c.maxPayoutPerRound));
+  setVal('cfg-target-rtp', String(c.targetRtp));
+  setVal('cfg-ball-reveal', String(c.ballRevealSeconds));
+  setVal('cfg-min-deposit', String(c.minDepositIqd));
+  setVal('cfg-min-withdraw', String(c.minWithdrawIqd));
+  setVal('cfg-max-wallet', String(c.maxWalletIqd));
+  setVal('cfg-contact-email', String(c.contactEmail));
+  setVal('cfg-payout-json', JSON.stringify(c.payoutTable, null, 2));
+  renderAdminRtpPreview(c.payoutTable);
+}
+
 // Admin save settings & create promo (aligned 1:1 with firestore.rules -> /game_config/live_settings)
 const durRange = document.getElementById('admin-duration-range');
 durRange?.addEventListener('input', () => { document.getElementById('admin-dur-val').textContent = `${durRange.value}s`; });
+document.getElementById('cfg-payout-json')?.addEventListener('input', (e) => {
+  try {
+    renderAdminRtpPreview(JSON.parse(e.target.value));
+  } catch (_) {
+    const el = document.getElementById('cfg-rtp-preview');
+    if (el) el.textContent = 'Invalid JSON syntax';
+  }
+});
 document.getElementById('btn-admin-save-config')?.addEventListener('click', async () => {
   const tr = I18N[currentLang] || I18N.en;
   try {
+    let parsedTable = getCfg().payoutTable;
+    const jsonEl = document.getElementById('cfg-payout-json');
+    if (jsonEl && jsonEl.value.trim()) {
+      parsedTable = JSON.parse(jsonEl.value);
+    }
+    const nextCfg = normalizeGameConfig({
+      ...getCfg(),
+      roundDurationSeconds: Number(durRange?.value || 180),
+      happyHourMultiplier: clampBoost(document.getElementById('admin-boost-select')?.value || 1),
+      minStake: Number(document.getElementById('cfg-min-stake')?.value),
+      maxStake: Number(document.getElementById('cfg-max-stake')?.value),
+      maxBetsPerUserPerRound: Number(document.getElementById('cfg-max-bets-round')?.value),
+      maxStakePerUserPerRound: Number(document.getElementById('cfg-max-stake-round')?.value),
+      maxPayoutPerUserPerRound: Number(document.getElementById('cfg-max-payout-user')?.value),
+      maxPayoutPerRound: Number(document.getElementById('cfg-max-payout-round')?.value),
+      targetRtp: Number(document.getElementById('cfg-target-rtp')?.value),
+      ballRevealSeconds: Number(document.getElementById('cfg-ball-reveal')?.value),
+      minDepositIqd: Number(document.getElementById('cfg-min-deposit')?.value),
+      minWithdrawIqd: Number(document.getElementById('cfg-min-withdraw')?.value),
+      maxWalletIqd: Number(document.getElementById('cfg-max-wallet')?.value),
+      contactEmail: String(document.getElementById('cfg-contact-email')?.value || 'support@novvabet.com').trim(),
+      payoutTable: parsedTable
+    });
     await setDoc(doc(db, 'game_config', 'live_settings'), {
-      roundDurationSeconds: Number(durRange.value),
-      happyHourMultiplier: clampBoost(document.getElementById('admin-boost-select').value),
+      ...nextCfg,
       autoDrawEnabled: true,
-      proModeBannerText: state.config.proModeBannerText || 'LIVE 3-MINUTE KENO STUDIO',
       maintenanceMode: false,
+      termsUpdatedDate: new Date().toISOString().slice(0, 10),
       updatedByUid: state.user.uid,
       updatedAt: serverTimestamp()
     }, { merge: true });
+    state.config = nextCfg;
+    populateAdminConfigInputs();
+    renderAll();
     setBanner(tr.msgAdminSaved);
   } catch (err) {
     setBanner(err?.message || 'Failed to save config');

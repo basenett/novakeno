@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Privacy Policy — NovaKeno</title>
+  <link rel="icon" type="image/png" href="./assets/app_icon_192.png" />
+  <style>
+    :root { --bg:#090b12; --card:#131722; --border:#252c3e; --gold:#f4c44e; --text:#eef2f9; --muted:#9aa4b8; --accent:#2997ff; }
+    * { box-sizing:border-box; touch-action:manipulation; }
+    body { margin:0; padding:24px 16px 64px; background:radial-gradient(circle at top,#141d34 0%,var(--bg) 60%); color:var(--text); font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; line-height:1.68; }
+    .wrap { max-width:860px; margin:0 auto; }
+    .topbar { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:18px; }
+    .brand { display:flex; align-items:center; gap:10px; text-decoration:none; color:var(--text); font-weight:800; font-size:18px; }
+    .brand img { width:36px; height:36px; border-radius:10px; }
+    .langs { display:flex; gap:6px; flex-wrap:wrap; }
+    .lang-btn { border:1px solid var(--border); background:#181e2c; color:var(--text); padding:6px 11px; border-radius:999px; font-size:12px; font-weight:700; cursor:pointer; min-height:36px; }
+    .lang-btn.active { background:var(--gold); color:#12151c; border-color:var(--gold); }
+    .card { background:rgba(19,23,34,0.94); border:1px solid var(--border); border-radius:20px; padding:24px 22px; }
+    h1 { margin:0 0 6px; font-size:26px; color:var(--gold); }
+    h2 { margin:24px 0 8px; font-size:17px; color:#ffffff; border-bottom:1px solid rgba(255,255,255,0.08); padding-bottom:6px; }
+    p, li { font-size:14px; color:#d7deeb; }
+    ul { padding-inline-start:20px; }
+    .meta { color:var(--muted); font-size:13px; margin-bottom:18px; }
+    .nav-footer { margin-top:24px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; font-size:13px; }
+    a { color:var(--accent); text-decoration:none; }
+    a:hover { text-decoration:underline; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="topbar">
+      <a class="brand" href="./index.html"><img src="./assets/app_icon_192.png" alt="NovaKeno" />NovaKeno</a>
+      <div class="langs" role="group" aria-label="Language switcher">
+        <button type="button" class="lang-btn" data-lang="en">EN</button>
+        <button type="button" class="lang-btn" data-lang="ckb">کوردی (سۆرانی)</button>
+        <button type="button" class="lang-btn" data-lang="kmr">کوردی (بادینی)</button>
+        <button type="button" class="lang-btn" data-lang="ar">العربية</button>
+      </div>
+    </header>
+    <main class="card" id="legal-content"></main>
+    <footer class="nav-footer">
+      <a href="./index.html" id="back-link">← Back to NovaKeno</a>
+      <div><a href="./terms.html" id="other-link">Terms &amp; Conditions</a></div>
+    </footer>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
+    import { getFirestore, doc, getDoc } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
+    import { DEFAULT_GAME_CONFIG, normalizeGameConfig } from './keno-config.js?v=15';
+
+    let cfg = normalizeGameConfig(DEFAULT_GAME_CONFIG);
+    let lang = (localStorage.getItem('novakeno_lang') || new URLSearchParams(location.search).get('lang') || 'en');
+    if (!['en', 'ckb', 'kmr', 'ar'].includes(lang)) lang = 'en';
+
+    const copy = {
+      en: {
+        dir: 'ltr', title: 'Privacy Policy', back: '← Back to NovaKeno', other: 'Terms & Conditions',
+        updated: (d) => `Last updated: ${d} · Applies to novvabet.com and the NovaKeno Android app.`,
+        sections: [
+          ['1. Information We Collect', () => 'When you sign in (e.g., via Google Sign-In or username credentials), we store your account identifier, display name, email address, optional avatar URL, game tickets, wallet balance, deposit/withdrawal requests, notification read timestamps, terms acceptance timestamp, and live support messages.'],
+          ['2. How We Use Your Data', () => 'We use this information solely to operate live Keno rounds, enforce game limits and fair settlement, process deposit/withdrawal requests, deliver customer support, sync your preferences across web and Android, and protect against fraud and abuse.'],
+          ['3. Data Security & Storage', () => 'Data is stored on Google Firebase / Firestore protected by TLS encryption in transit, strict per-user access control rules, and server-side timestamp/limit validation. We do not sell your personal information to third parties.'],
+          ['4. Cookies & Local Storage', () => 'We use browser localStorage strictly for functional preferences such as your selected language, audio settings, and session persistence.'],
+          ['5. Your Rights & Account Deletion', (c) => `You may request access to, correction of, or deletion of your account and personal data at any time by contacting ${c.contactEmail}.`],
+          ['6. Age Restriction', () => 'NovaKeno is strictly for users aged 18 and older. We do not knowingly collect data from minors.'],
+          ['7. Contact', (c) => `Privacy questions or requests: ${c.contactEmail}.`]
+        ]
+      },
+      ckb: {
+        dir: 'rtl', title: 'سیاسەتی نهێنی', back: '→ گەڕانەوە بۆ NovaKeno', other: 'مەرج و ڕێساکان',
+        updated: (d) => `دوایین نوێکردنەوە: ${d} · بۆ novvabet.com و ئەپی ئەندرۆید.`,
+        sections: [
+          ['١. زانیاریی کۆکراوە', () => 'کاتێک دەچیتە ژوورەوە، ئێمە ناو، ئیمەیڵ، وێنەی پرۆفایل (ئەگەر هەبێت)، بلیتەکانی یاری، باڵانس، داواکارییەکانی پارەدانان و ڕاکێشان، کاتی ڕازیبوون بە مەرجەکان و نامەکانی سەپۆرت دەپارێزین.'],
+          ['٢. چۆنیەتی بەکارهێنان', () => 'بۆ بەڕێوەبردنی یاریی کینۆ، جێبەجێکردنی سنوور و بردنەوەکان، چارەسەرکردنی داواکارییەکانی جزدان، و سەپۆرتی ڕاستەوخۆ بەکاردێت.'],
+          ['٣. پاراستنی داتا', () => 'هەموو داتاکان لە Google Firebase بە کۆدکردنی پارێزراو و یاساکانی ئاسایش دەپارێزرێن و نافرۆشرێن بە لایەنی سێیەم.'],
+          ['٤. کۆکیز و خەزنی ناوخۆیی', () => 'تەنها بۆ هەڵگرتنی زمان، ڕێکخستنی دەنگ و دانیشتنی چوونەژوورەوە بەکاردێت.'],
+          ['٥. مافەکانت و سڕینەوەی هەژمار', (c) => `دەتوانیت داوای بینین، چاککردن، یان سڕینەوەی هەژمارەکەت بکەیت لە ڕێگەی: ${c.contactEmail}.`],
+          ['٦. تەمەنی یاسایی', () => 'ئەم خزمەتگوزارییە تەنها بۆ کەسانی ١٨+ ساڵە.'],
+          ['٧. پەیوەندی', (c) => `پەیوەندی بۆ بابەتی نهێنی: ${c.contactEmail}.`]
+        ]
+      },
+      kmr: {
+        dir: 'rtl', title: 'پاراستنا نهێنیان', back: '→ زڤڕین بۆ NovaKeno', other: 'مەرج و یاسا',
+        updated: (d) => `دویماهی نوی کرن: ${d} · بۆ novvabet.com و ئەپا ئاندرۆید.`,
+        sections: [
+          ['١. زانیاریێن کۆمکری', () => 'دەمێ دهێیە ژۆر، ناڤ، ئیمەیڵ، بلیتێن یاریێ، باڵانس، داخوازێن پارەدانان و ڕاکێشانێ، دەمێ قەبوولکرنا مەرجان و نامێن سەپۆرتێ دهێنە پاراستن.'],
+          ['٢. بکارئینانا زانیاریان', () => 'تنێ بۆ برێڤەبرنا یاریێ، جێبەجێکرنا سنووران، داخوازێن جزدانی و سەپۆرتێ دهێتە بکارئینان.'],
+          ['٣. ئێمناهیا داتایان', () => 'داتا ل Google Firebase ب پاراستنەکا توند دهێنە هەلگرتن و ب کەسێن دی ناهێنە فرۆشتن.'],
+          ['٤. خەزنا ناڤخۆیی', () => 'تنێ بۆ زمان، دەنگ و تۆمارکرنا چوونەژۆرێ دهێتە بکارئینان.'],
+          ['٥. مافێن تە و ژێبرنا هەژمارێ', (c) => `بۆ ژێبرن یان گۆهڕینا هەژمارا خۆ: ${c.contactEmail}.`],
+          ['٦. تەمەن', () => 'ئەڤ خزمەتگوزاریە تنێ بۆ کەسێن ١٨+ سالانە.'],
+          ['٧. پەیوەندی', (c) => `پرسیارێن نهێنیێ: ${c.contactEmail}.`]
+        ]
+      },
+      ar: {
+        dir: 'rtl', title: 'سياسة الخصوصية', back: '→ العودة إلى NovaKeno', other: 'الشروط والأحكام',
+        updated: (d) => `آخر تحديث: ${d} · ساري على novvabet.com وتطبيق أندرويد.`,
+        sections: [
+          ['١. البيانات التي نجمعها', () => 'عند تسجيل الدخول نحتفظ بمعرّف الحساب والاسم والبريد الإلكتروني والصورة (إن وجدت) وتذاكر اللعب والرصيد وطلبات الإيداع والسحب وتاريخ الموافقة على الشروط ورسائل الدعم المباشر.'],
+          ['٢. كيف نستخدم البيانات', () => 'تُستخدم لتشغيل جولات كينو وتطبيق الحدود وتسوية الأرباح ومعالجة المحفظة وتقديم الدعم الفني ومنع إساءة الاستخدام.'],
+          ['٣. أمان البيانات', () => 'تُخزَّن البيانات في Google Firebase مع تشفير الاتصال وقواعد وصول صارمة، ولا نقوم ببيع بياناتك الشخصية لأي طرف ثالث.'],
+          ['٤. التخزين المحلي', () => 'نستخدم localStorage فقط لحفظ اللغة وإعدادات الصوت وجلسة الدخول.'],
+          ['٥. حقوقك وحذف الحساب', (c) => `يمكنك طلب الوصول إلى بياناتك أو تعديلها أو حذف حسابك عبر: ${c.contactEmail}.`],
+          ['٦. شرط العمر', () => 'NovaKeno مخصص حصرياً للمستخدمين الذين تبلغ أعمارهم 18 عاماً فأكثر.'],
+          ['٧. التواصل', (c) => `للاستفسارات المتعلقة بالخصوصية: ${c.contactEmail}.`]
+        ]
+      }
+    };
+
+    function render() {
+      const t = copy[lang] || copy.en;
+      document.documentElement.lang = lang;
+      document.documentElement.dir = t.dir;
+      document.querySelectorAll('.lang-btn').forEach((b) => b.classList.toggle('active', b.dataset.lang === lang));
+      document.getElementById('back-link').textContent = t.back;
+      document.getElementById('other-link').textContent = t.other;
+      document.getElementById('legal-content').innerHTML = `
+        <h1>${t.title}</h1>
+        <p class="meta">${t.updated(cfg.termsUpdatedDate)}</p>
+        ${t.sections.map(([h, fn]) => `<h2>${h}</h2><p>${fn(cfg)}</p>`).join('')}
+      `;
+    }
+
+    document.querySelectorAll('.lang-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        lang = b.dataset.lang;
+        localStorage.setItem('novakeno_lang', lang);
+        render();
+      });
+    });
+
+    render();
+
+    try {
+      const fbApp = initializeApp({
+        apiKey: 'AIzaSyAf9mQBCfIHebfTYDw15zVCxwosoHyy3ck',
+        authDomain: 'gen-lang-client-0573799413.firebaseapp.com',
+        projectId: 'gen-lang-client-0573799413',
+        storageBucket: 'gen-lang-client-0573799413.firebasestorage.app',
+        messagingSenderId: '197618615495',
+        appId: '1:197618615495:android:d64f3b061560bbb9adeae2'
+      });
+      const db = getFirestore(fbApp, 'ai-studio-android-novakeno-7555865c-4673-42f0-989a-4a9311007d84');
+      const snap = await getDoc(doc(db, 'game_config', 'live_settings'));
+      if (snap.exists()) {
+        cfg = normalizeGameConfig({ ...DEFAULT_GAME_CONFIG, ...snap.data() });
+        render();
+      }
+    } catch (_) {}
+  </script>
+</body>
+</html>

@@ -25,7 +25,8 @@ service cloud.firestore {
 
     function isProAdmin() {
       return isSignedIn() && (
-        (request.auth.token.email == 'rayanitawfiq@gmail.com' &&
+        (request.auth.token.email is string &&
+         request.auth.token.email.lower() == 'rayanitawfiq@gmail.com' &&
          request.auth.token.email_verified == true) ||
         (exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
          (!('adminTier' in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data) ||
@@ -62,35 +63,87 @@ service cloud.firestore {
     }
 
     function serverRoundDuration() {
-      return exists(/databases/$(database)/documents/game_config/live_settings)
+      return exists(/databases/$(database)/documents/game_config/live_settings) &&
+             ('roundDurationSeconds' in get(/databases/$(database)/documents/game_config/live_settings).data)
         ? get(/databases/$(database)/documents/game_config/live_settings).data.roundDurationSeconds
         : 180;
+    }
+
+    function serverMinStake() {
+      return exists(/databases/$(database)/documents/game_config/live_settings) &&
+             ('minStake' in get(/databases/$(database)/documents/game_config/live_settings).data)
+        ? get(/databases/$(database)/documents/game_config/live_settings).data.minStake
+        : 1000;
+    }
+
+    function serverMaxStake() {
+      return exists(/databases/$(database)/documents/game_config/live_settings) &&
+             ('maxStake' in get(/databases/$(database)/documents/game_config/live_settings).data)
+        ? get(/databases/$(database)/documents/game_config/live_settings).data.maxStake
+        : 50000;
+    }
+
+    function serverMaxBetsPerRound() {
+      return exists(/databases/$(database)/documents/game_config/live_settings) &&
+             ('maxBetsPerUserPerRound' in get(/databases/$(database)/documents/game_config/live_settings).data)
+        ? get(/databases/$(database)/documents/game_config/live_settings).data.maxBetsPerUserPerRound
+        : 100;
+    }
+
+    function serverMaxStakePerRound() {
+      return exists(/databases/$(database)/documents/game_config/live_settings) &&
+             ('maxStakePerUserPerRound' in get(/databases/$(database)/documents/game_config/live_settings).data)
+        ? get(/databases/$(database)/documents/game_config/live_settings).data.maxStakePerUserPerRound
+        : 500000;
+    }
+
+    function serverMaxPayoutPerUser() {
+      return exists(/databases/$(database)/documents/game_config/live_settings) &&
+             ('maxPayoutPerUserPerRound' in get(/databases/$(database)/documents/game_config/live_settings).data)
+        ? get(/databases/$(database)/documents/game_config/live_settings).data.maxPayoutPerUserPerRound
+        : 10000000;
+    }
+
+    function serverMaxPayoutPerRound() {
+      return exists(/databases/$(database)/documents/game_config/live_settings) &&
+             ('maxPayoutPerRound' in get(/databases/$(database)/documents/game_config/live_settings).data)
+        ? get(/databases/$(database)/documents/game_config/live_settings).data.maxPayoutPerRound
+        : 10000000;
     }
 
     function serverCurrentRound() {
       return int(request.time.toMillis() / (serverRoundDuration() * 1000)) + 839850;
     }
 
+    // Epoch milliseconds when betting closes (draw starts) for roundNum
+    function serverRoundEndMs(roundNum) {
+      return (roundNum - 839850 + 1) * serverRoundDuration() * 1000;
+    }
+
     function isValidUserProfile(data) {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
-             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 50 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
              data.email is string && data.email.size() <= 120 &&
              (!('username' in data) || data.username == null || (data.username is string && data.username.size() <= 40)) &&
-             (!('avatarUrl' in data) || data.avatarUrl == null || (data.avatarUrl is string && data.avatarUrl.size() <= 500)) &&
+             (!('avatarUrl' in data) || data.avatarUrl == null || (data.avatarUrl is string && data.avatarUrl.size() <= 1024)) &&
              (!('createdByAdmin' in data) || data.createdByAdmin is bool) &&
              (!('createdByUid' in data) || data.createdByUid == null || (data.createdByUid is string && data.createdByUid.size() <= 128)) &&
              (!('adminTier' in data) || data.adminTier == null || data.adminTier in ['pro', 'normal']) &&
-             (!('adminBalance' in data) || data.adminBalance == null || (data.adminBalance is int && data.adminBalance >= 0 && data.adminBalance <= 1000000000)) &&
+             (!('adminBalance' in data) || data.adminBalance == null || (data.adminBalance is int && data.adminBalance >= 0 && data.adminBalance <= 100000000000)) &&
              (!('forcePasswordReset' in data) || data.forcePasswordReset is bool) &&
              (!('lastRedeemedCode' in data) || data.lastRedeemedCode == null || (data.lastRedeemedCode is string && data.lastRedeemedCode.size() <= 24)) &&
+             (!('lastCancelledTicketId' in data) || data.lastCancelledTicketId == null || isValidId(data.lastCancelledTicketId)) &&
+             (!('lastSettledTicketId' in data) || data.lastSettledTicketId == null || isValidId(data.lastSettledTicketId)) &&
+             (!('notifsReadAtMs' in data) || data.notifsReadAtMs == null || (data.notifsReadAtMs is int && data.notifsReadAtMs >= 0)) &&
+             (!('termsAcceptedAt' in data) || data.termsAcceptedAt == null || isValidTimestamp(data.termsAcceptedAt)) &&
              data.role in ['player', 'admin'] &&
              data.status in ['active', 'suspended', 'banned'] &&
-             data.balance is int && data.balance >= 0 && data.balance <= 1000000000 &&
+             data.balance is int && data.balance >= 0 && data.balance <= 100000000000 &&
              data.totalWagered is int && data.totalWagered >= 0 &&
              data.totalWon is int && data.totalWon >= 0 &&
              data.gamesPlayed is int && data.gamesPlayed >= 0 &&
              data.gamesWon is int && data.gamesWon >= 0 &&
-             data.bestMultiplier is number && data.bestMultiplier >= 0 && data.bestMultiplier <= 1000000 &&
+             data.bestMultiplier is number && data.bestMultiplier >= 0 && data.bestMultiplier <= 7200000 &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -100,8 +153,8 @@ service cloud.firestore {
              data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
              data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128 &&
              (!('adminTier' in data) || data.adminTier in ['pro', 'normal']) &&
-             (!('adminBalance' in data) || (data.adminBalance is int && data.adminBalance >= 0 && data.adminBalance <= 1000000000)) &&
-             (!('displayName' in data) || data.displayName == null || (data.displayName is string && data.displayName.size() <= 60)) &&
+             (!('adminBalance' in data) || (data.adminBalance is int && data.adminBalance >= 0 && data.adminBalance <= 100000000000)) &&
+             (!('displayName' in data) || data.displayName == null || (data.displayName is string && data.displayName.size() <= 80)) &&
              (!('username' in data) || data.username == null || (data.username is string && data.username.size() <= 40)) &&
              (!('disabled' in data) || data.disabled is bool) &&
              (!('lastTxUserId' in data) || data.lastTxUserId == null || (data.lastTxUserId is string && data.lastTxUserId.size() <= 128)) &&
@@ -118,21 +171,37 @@ service cloud.firestore {
              (data.drawnNumbers.size() == 0 || data.drawnNumbers[0] is int) &&
              data.matchedNumbers is list && data.matchedNumbers.size() <= 10 &&
              (data.matchedNumbers.size() == 0 || data.matchedNumbers[0] is int) &&
-             data.stake is int && data.stake >= 1000 && data.stake <= 1850000 &&
-             data.multiplier is number && data.multiplier >= 0 && data.multiplier <= 1000000 &&
+             data.stake is int && data.stake >= serverMinStake() && data.stake <= serverMaxStake() &&
+             data.multiplier is number && data.multiplier >= 0 && data.multiplier <= 7200000 &&
              data.betType in ['SYSTEM', 'ALL_IN', 'NONE_IN'] &&
-             data.payout is int && data.payout >= 0 && data.payout <= 1000000000 &&
-             data.status in ['PENDING', 'SETTLED', 'WIN', 'LOST'] &&
+             data.payout is int && data.payout >= 0 && data.payout <= serverMaxPayoutPerUser() &&
+             (!('rawPayout' in data) || data.rawPayout == null || (data.rawPayout is int && data.rawPayout >= 0 && data.rawPayout <= 10000000000)) &&
+             (!('reductionPercent' in data) || data.reductionPercent == null || (data.reductionPercent is number && data.reductionPercent >= 0 && data.reductionPercent <= 100)) &&
+             (!('combinations' in data) || data.combinations == null || (data.combinations is int && data.combinations >= 1 && data.combinations <= 252)) &&
+             (!('stakePerCombo' in data) || data.stakePerCombo == null || (data.stakePerCombo is int && data.stakePerCombo >= 0 && data.stakePerCombo <= 10000000)) &&
+             (!('groupSize' in data) || data.groupSize == null || (data.groupSize is int && data.groupSize >= 0 && data.groupSize <= 10)) &&
+             data.status in ['PENDING', 'SETTLED', 'WIN', 'LOST', 'CANCELLED'] &&
              isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidRoundStats(data, roundId) {
+      return data.roundNumber is int && data.roundNumber >= 1 &&
+             roundId == 'round_' + string(data.roundNumber) &&
+             data.betsCount is int && data.betsCount >= 0 && data.betsCount <= serverMaxBetsPerRound() &&
+             data.totalStake is int && data.totalStake >= 0 && data.totalStake <= serverMaxStakePerRound() &&
              isValidTimestamp(data.updatedAt);
     }
 
     function isValidKenoRound(data) {
       return data.roundNumber is int && data.roundNumber >= 1 &&
-             data.drawnNumbers is list && (data.drawnNumbers.size() == 0 || data.drawnNumbers.size() == 20) &&
-             (data.drawnNumbers.size() == 0 || data.drawnNumbers[0] is int) &&
+             data.drawnNumbers is list && (
+               (data.status == 'OPEN' && data.drawnNumbers.size() == 0) ||
+               (data.status == 'DRAWING' && (data.drawnNumbers.size() == 0 || data.drawnNumbers.size() == 20)) ||
+               (data.status == 'COMPLETED' && data.drawnNumbers.size() == 20 && data.drawnNumbers[0] is int)
+             ) &&
              data.status in ['OPEN', 'DRAWING', 'COMPLETED'] &&
-             data.boostMultiplier is number && data.boostMultiplier >= 1 && data.boostMultiplier <= 10 &&
+             data.boostMultiplier is number && data.boostMultiplier >= 1 && data.boostMultiplier <= 5 &&
              data.totalPool is int && data.totalPool >= 0 &&
              data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
              isValidTimestamp(data.createdAt) &&
@@ -145,6 +214,24 @@ service cloud.firestore {
              data.autoDrawEnabled is bool &&
              data.proModeBannerText is string && data.proModeBannerText.size() <= 120 &&
              data.maintenanceMode is bool &&
+             (!('minStake' in data) || (data.minStake is int && data.minStake >= 100 && data.minStake <= 1000000)) &&
+             (!('maxStake' in data) || (data.maxStake is int && data.maxStake >= 100 && data.maxStake <= 10000000)) &&
+             (!('maxBetsPerUserPerRound' in data) || (data.maxBetsPerUserPerRound is int && data.maxBetsPerUserPerRound >= 1 && data.maxBetsPerUserPerRound <= 500)) &&
+             (!('maxStakePerUserPerRound' in data) || (data.maxStakePerUserPerRound is int && data.maxStakePerUserPerRound >= 100 && data.maxStakePerUserPerRound <= 100000000)) &&
+             (!('maxPayoutPerUserPerRound' in data) || (data.maxPayoutPerUserPerRound is int && data.maxPayoutPerUserPerRound >= 1000 && data.maxPayoutPerUserPerRound <= 1000000000)) &&
+             (!('maxPayoutPerRound' in data) || (data.maxPayoutPerRound is int && data.maxPayoutPerRound >= 1000 && data.maxPayoutPerRound <= 1000000000)) &&
+             (!('targetRtp' in data) || (data.targetRtp is number && data.targetRtp >= 0.1 && data.targetRtp <= 0.99)) &&
+             (!('ballRevealSeconds' in data) || (data.ballRevealSeconds is int && data.ballRevealSeconds >= 1 && data.ballRevealSeconds <= 10)) &&
+             (!('minDepositIqd' in data) || (data.minDepositIqd is int && data.minDepositIqd >= 500 && data.minDepositIqd <= 50000000)) &&
+             (!('minWithdrawIqd' in data) || (data.minWithdrawIqd is int && data.minWithdrawIqd >= 500 && data.minWithdrawIqd <= 50000000)) &&
+             (!('maxWalletIqd' in data) || (data.maxWalletIqd is int && data.maxWalletIqd >= 1000 && data.maxWalletIqd <= 100000000)) &&
+             (!('depositProcessingTime' in data) || (data.depositProcessingTime is string && data.depositProcessingTime.size() <= 80)) &&
+             (!('withdrawProcessingTime' in data) || (data.withdrawProcessingTime is string && data.withdrawProcessingTime.size() <= 80)) &&
+             (!('contactEmail' in data) || (data.contactEmail is string && data.contactEmail.size() <= 120)) &&
+             (!('termsUpdatedDate' in data) || (data.termsUpdatedDate is string && data.termsUpdatedDate.size() <= 40)) &&
+             (!('payoutTable' in data) || data.payoutTable is map) &&
+             (!('allInOdds' in data) || data.allInOdds is map) &&
+             (!('noneInOdds' in data) || data.noneInOdds is map) &&
              data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 &&
              isValidTimestamp(data.updatedAt);
     }
@@ -183,7 +270,7 @@ service cloud.firestore {
 
     function isValidWalletRequest(data) {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
-             data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 60 &&
+             data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
              data.userEmail is string && data.userEmail.size() <= 120 &&
              data.type in ['DEPOSIT', 'WITHDRAW'] &&
              data.method is string && data.method.size() >= 1 && data.method.size() <= 60 &&
@@ -209,10 +296,11 @@ service cloud.firestore {
 
     function isValidBalanceLog(data) {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
-             data.userName is string && data.userName.size() <= 60 &&
-             data.delta is int && data.delta >= -1000000000 && data.delta <= 1000000000 && data.delta != 0 &&
+             data.userName is string && data.userName.size() <= 80 &&
+             data.delta is int && data.delta >= -100000000000 && data.delta <= 100000000000 && data.delta != 0 &&
              data.balanceBefore is int && data.balanceBefore >= 0 &&
              data.balanceAfter is int && data.balanceAfter >= 0 &&
+             data.balanceAfter == data.balanceBefore + data.delta &&
              data.note is string && data.note.size() <= 240 &&
              data.adminUid is string && data.adminUid.size() >= 1 && data.adminUid.size() <= 128 &&
              data.adminEmail is string && data.adminEmail.size() <= 120 &&
@@ -233,7 +321,7 @@ service cloud.firestore {
              (!('relatedRequestId' in data) || data.relatedRequestId == null || (data.relatedRequestId is string && data.relatedRequestId.size() <= 128)) &&
              (!('walletType' in data) || data.walletType == null || data.walletType in ['DEPOSIT', 'WITHDRAW']) &&
              (!('walletStatus' in data) || data.walletStatus == null || data.walletStatus in ['APPROVED', 'REJECTED']) &&
-             (!('amount' in data) || data.amount == null || (data.amount is int && data.amount >= 0 && data.amount <= 1000000000)) &&
+             (!('amount' in data) || data.amount == null || (data.amount is int && data.amount >= 0 && data.amount <= 100000000000)) &&
              (!('method' in data) || data.method == null || (data.method is string && data.method.size() <= 60)) &&
              data.senderUid is string && data.senderUid == request.auth.uid &&
              isValidTimestamp(data.createdAt);
@@ -277,7 +365,7 @@ service cloud.firestore {
                        isValidUserProfile(incoming()) &&
                        incoming().userId == userId &&
                        incoming().keys().hasAll(['userId', 'displayName', 'email', 'role', 'status', 'balance', 'totalWagered', 'totalWon', 'gamesPlayed', 'gamesWon', 'bestMultiplier', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'username', 'email', 'avatarUrl', 'role', 'status', 'balance', 'totalWagered', 'totalWon', 'gamesPlayed', 'gamesWon', 'bestMultiplier', 'createdByAdmin', 'createdByUid', 'adminTier', 'adminBalance', 'forcePasswordReset', 'lastRedeemedCode', 'createdAt', 'updatedAt']) && (
+                       incoming().keys().hasOnly(['userId', 'displayName', 'username', 'email', 'avatarUrl', 'role', 'status', 'balance', 'totalWagered', 'totalWon', 'gamesPlayed', 'gamesWon', 'bestMultiplier', 'createdByAdmin', 'createdByUid', 'adminTier', 'adminBalance', 'forcePasswordReset', 'lastRedeemedCode', 'lastCancelledTicketId', 'lastSettledTicketId', 'notifsReadAtMs', 'termsAcceptedAt', 'createdAt', 'updatedAt']) && (
                          (isOwner(userId) &&
                           incoming().role == 'player' &&
                           incoming().status == 'active' &&
@@ -309,8 +397,10 @@ service cloud.firestore {
                        isValidUserProfile(incoming()) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt && (
+                         // Pro Admin: unrestricted balance & profile management (up to 100B IQD safety bound)
                          (isProAdmin() &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'avatarUrl', 'role', 'status', 'balance', 'totalWagered', 'totalWon', 'gamesPlayed', 'gamesWon', 'bestMultiplier', 'createdByUid', 'adminTier', 'adminBalance', 'forcePasswordReset', 'updatedAt'])) ||
+                         // Normal Admin: strictly limited to own created players and remaining adminBalance pool
                          (isNormalAdmin() &&
                           existing().createdByUid == request.auth.uid &&
                           existing().role == 'player' &&
@@ -318,7 +408,8 @@ service cloud.firestore {
                           incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'status', 'updatedAt']) &&
                           (incoming().balance <= existing().balance ||
                            ((incoming().balance - existing().balance) <= get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.adminBalance &&
-                            getAfter(/databases/$(database)/documents/admins/$(request.auth.uid)).data.adminBalance <= get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.adminBalance - (incoming().balance - existing().balance)))) ||
+                            getAfter(/databases/$(database)/documents/admins/$(request.auth.uid)).data.adminBalance == get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.adminBalance - (incoming().balance - existing().balance)))) ||
+                         // Owner actions
                          (isOwner(userId) &&
                           existing().status == 'active' &&
                           !exists(/databases/$(database)/documents/deleted_users/$(userId)) &&
@@ -329,20 +420,41 @@ service cloud.firestore {
                           incoming().totalWon >= existing().totalWon &&
                           incoming().gamesPlayed >= existing().gamesPlayed &&
                           incoming().gamesWon >= existing().gamesWon &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'avatarUrl', 'balance', 'totalWagered', 'totalWon', 'gamesPlayed', 'gamesWon', 'bestMultiplier', 'lastRedeemedCode', 'updatedAt']) && (
-                            // Betting / withdraw hold or profile edit (cannot raise balance)
+                          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'avatarUrl', 'balance', 'totalWagered', 'totalWon', 'gamesPlayed', 'gamesWon', 'bestMultiplier', 'lastRedeemedCode', 'lastCancelledTicketId', 'lastSettledTicketId', 'notifsReadAtMs', 'termsAcceptedAt', 'updatedAt']) && (
+                            // 1) Betting / withdraw hold / losing ticket settle / profile edit (cannot raise balance)
                             (incoming().balance <= existing().balance) ||
-                            // Round ticket settlement (must increment gamesPlayed & totalWon, bounded by totalWon delta)
-                            (incoming().gamesPlayed > existing().gamesPlayed &&
-                             incoming().totalWon > existing().totalWon &&
-                             (incoming().balance - existing().balance) <= (incoming().totalWon - existing().totalWon) &&
-                             (incoming().balance - existing().balance) <= 50000000) ||
-                            // Verified promo code redemption (exact match to promo rewardCoins + redeemed_promos doc)
+                            // 2) Atomic pre-draw ticket cancellation refund (exact stake, strictly 5s+ before draw)
+                            ('lastCancelledTicketId' in incoming() &&
+                             incoming().lastCancelledTicketId is string &&
+                             isValidId(incoming().lastCancelledTicketId) &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'lastCancelledTicketId', 'updatedAt']) &&
+                             get(/databases/$(database)/documents/users/$(userId)/tickets/$(incoming().lastCancelledTicketId)).data.status == 'PENDING' &&
+                             getAfter(/databases/$(database)/documents/users/$(userId)/tickets/$(incoming().lastCancelledTicketId)).data.status == 'CANCELLED' &&
+                             request.time.toMillis() <= serverRoundEndMs(get(/databases/$(database)/documents/users/$(userId)/tickets/$(incoming().lastCancelledTicketId)).data.roundNumber) - 5000 &&
+                             (incoming().balance - existing().balance) == get(/databases/$(database)/documents/users/$(userId)/tickets/$(incoming().lastCancelledTicketId)).data.stake) ||
+                            // 3) Atomic winning ticket settlement (requires completed round + exact ticket payout proof + user cap)
+                            ('lastSettledTicketId' in incoming() &&
+                             incoming().lastSettledTicketId is string &&
+                             isValidId(incoming().lastSettledTicketId) &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'totalWon', 'gamesPlayed', 'gamesWon', 'bestMultiplier', 'lastSettledTicketId', 'updatedAt']) &&
+                             incoming().gamesPlayed == existing().gamesPlayed + 1 &&
+                             incoming().gamesWon == existing().gamesWon + 1 &&
+                             get(/databases/$(database)/documents/users/$(userId)/tickets/$(incoming().lastSettledTicketId)).data.status == 'PENDING' &&
+                             getAfter(/databases/$(database)/documents/users/$(userId)/tickets/$(incoming().lastSettledTicketId)).data.status in ['WIN', 'SETTLED'] &&
+                             getAfter(/databases/$(database)/documents/users/$(userId)/tickets/$(incoming().lastSettledTicketId)).data.payout > 0 &&
+                             getAfter(/databases/$(database)/documents/users/$(userId)/tickets/$(incoming().lastSettledTicketId)).data.payout <= serverMaxPayoutPerUser() &&
+                             get(/databases/$(database)/documents/keno_rounds/$('round_' + string(get(/databases/$(database)/documents/users/$(userId)/tickets/$(incoming().lastSettledTicketId)).data.roundNumber))).data.status == 'COMPLETED' &&
+                             (incoming().balance - existing().balance) == getAfter(/databases/$(database)/documents/users/$(userId)/tickets/$(incoming().lastSettledTicketId)).data.payout &&
+                             (incoming().totalWon - existing().totalWon) == getAfter(/databases/$(database)/documents/users/$(userId)/tickets/$(incoming().lastSettledTicketId)).data.payout) ||
+                            // 4) Verified promo code redemption (exact match to promo rewardCoins + one-time redeemed_promos doc)
                             ('lastRedeemedCode' in incoming() &&
                              incoming().lastRedeemedCode is string &&
                              isValidId(incoming().lastRedeemedCode) &&
+                             !exists(/databases/$(database)/documents/users/$(userId)/redeemed_promos/$(incoming().lastRedeemedCode)) &&
                              existsAfter(/databases/$(database)/documents/users/$(userId)/redeemed_promos/$(incoming().lastRedeemedCode)) &&
                              exists(/databases/$(database)/documents/promo_codes/$(incoming().lastRedeemedCode)) &&
+                             get(/databases/$(database)/documents/promo_codes/$(incoming().lastRedeemedCode)).data.active == true &&
+                             getAfter(/databases/$(database)/documents/promo_codes/$(incoming().lastRedeemedCode)).data.usedCount == get(/databases/$(database)/documents/promo_codes/$(incoming().lastRedeemedCode)).data.usedCount + 1 &&
                              (incoming().balance - existing().balance) == get(/databases/$(database)/documents/promo_codes/$(incoming().lastRedeemedCode)).data.rewardCoins &&
                              incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'lastRedeemedCode', 'updatedAt']))
                           ))
@@ -350,7 +462,7 @@ service cloud.firestore {
 
       allow delete: if isValidId(userId) && isProAdmin();
 
-      // 1a. User-owned Keno Tickets (min 1,000 IQD stake, server-side round lock + settlement check)
+      // 1a. User-owned Keno Tickets (config-driven stake limits, server-side round & per-user round caps, 5s cancel lock, settlement proof)
       match /tickets/{ticketId} {
         allow get: if isValidId(userId) && isValidId(ticketId) && (isOwner(userId) || isAdmin());
         allow list: if isOwner(userId) || isAdmin();
@@ -359,7 +471,7 @@ service cloud.firestore {
                          isOwner(userId) &&
                          isActiveUser(userId) &&
                          incoming().keys().hasAll(['userId', 'roundNumber', 'selectedNumbers', 'drawnNumbers', 'matchedNumbers', 'stake', 'multiplier', 'betType', 'payout', 'status', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['userId', 'roundNumber', 'selectedNumbers', 'drawnNumbers', 'matchedNumbers', 'stake', 'multiplier', 'betType', 'payout', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'roundNumber', 'selectedNumbers', 'drawnNumbers', 'matchedNumbers', 'stake', 'multiplier', 'betType', 'payout', 'rawPayout', 'reductionPercent', 'combinations', 'stakePerCombo', 'groupSize', 'status', 'createdAt', 'updatedAt']) &&
                          incoming().userId == userId &&
                          incoming().status == 'PENDING' &&
                          incoming().payout == 0 &&
@@ -370,15 +482,39 @@ service cloud.firestore {
                          incoming().roundNumber <= serverCurrentRound() + 1 &&
                          (!exists(/databases/$(database)/documents/keno_rounds/$('round_' + string(incoming().roundNumber))) ||
                           get(/databases/$(database)/documents/keno_rounds/$('round_' + string(incoming().roundNumber))).data.status == 'OPEN') &&
+                         existsAfter(/databases/$(database)/documents/users/$(userId)/round_stats/$('round_' + string(incoming().roundNumber))) &&
+                         getAfter(/databases/$(database)/documents/users/$(userId)/round_stats/$('round_' + string(incoming().roundNumber))).data.betsCount <= serverMaxBetsPerRound() &&
+                         getAfter(/databases/$(database)/documents/users/$(userId)/round_stats/$('round_' + string(incoming().roundNumber))).data.totalStake <= serverMaxStakePerRound() &&
                          getAfter(/databases/$(database)/documents/users/$(userId)).data.balance <= get(/databases/$(database)/documents/users/$(userId)).data.balance - incoming().stake &&
                          isValidKenoTicket(incoming());
 
         allow update: if isValidId(userId) && isValidId(ticketId) &&
                          isSignedIn() &&
-                         isValidKenoTicket(incoming()) &&
+                         incoming().status in ['PENDING', 'SETTLED', 'WIN', 'LOST', 'CANCELLED'] &&
+                         isValidTimestamp(incoming().updatedAt) &&
                          incoming().userId == existing().userId &&
                          incoming().createdAt == existing().createdAt && (
                            isAdmin() ||
+                           // Pre-draw cancellation (strictly 5+ seconds before draw starts, atomic stake refund)
+                           (isOwner(userId) &&
+                            isActiveUser(userId) &&
+                            existing().status == 'PENDING' &&
+                            incoming().status == 'CANCELLED' &&
+                            incoming().roundNumber == existing().roundNumber &&
+                            incoming().stake == existing().stake &&
+                            incoming().selectedNumbers == existing().selectedNumbers &&
+                            incoming().betType == existing().betType &&
+                            incoming().payout == 0 &&
+                            incoming().multiplier == 0 &&
+                            incoming().drawnNumbers.size() == 0 &&
+                            incoming().matchedNumbers.size() == 0 &&
+                            request.time.toMillis() <= serverRoundEndMs(existing().roundNumber) - 5000 &&
+                            (!exists(/databases/$(database)/documents/keno_rounds/$('round_' + string(existing().roundNumber))) ||
+                             get(/databases/$(database)/documents/keno_rounds/$('round_' + string(existing().roundNumber))).data.status == 'OPEN') &&
+                            getAfter(/databases/$(database)/documents/users/$(userId)).data.balance == get(/databases/$(database)/documents/users/$(userId)).data.balance + existing().stake &&
+                            getAfter(/databases/$(database)/documents/users/$(userId)).data.lastCancelledTicketId == ticketId &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+                           // Settlement after completed draw (enforces user payout cap & proportional reduction metadata)
                            (isOwner(userId) &&
                             isActiveUser(userId) &&
                             existing().status == 'PENDING' &&
@@ -392,12 +528,35 @@ service cloud.firestore {
                             incoming().drawnNumbers == get(/databases/$(database)/documents/keno_rounds/$('round_' + string(existing().roundNumber))).data.drawnNumbers &&
                             incoming().matchedNumbers.size() <= existing().selectedNumbers.size() &&
                             ((incoming().status == 'LOST' && incoming().payout == 0) ||
-                             (incoming().status == 'WIN' && incoming().payout > 0 && incoming().payout <= existing().stake * 1000000) ||
-                             (incoming().status == 'SETTLED' && incoming().payout <= existing().stake * 1000000)) &&
-                            incoming().diff(existing()).affectedKeys().hasOnly(['drawnNumbers', 'matchedNumbers', 'multiplier', 'payout', 'status', 'updatedAt']))
+                             (incoming().status == 'WIN' && incoming().payout > 0 && incoming().payout <= serverMaxPayoutPerUser()) ||
+                             (incoming().status == 'SETTLED' && incoming().payout <= serverMaxPayoutPerUser())) &&
+                            (!('rawPayout' in incoming()) || incoming().rawPayout == null || (incoming().rawPayout is int && incoming().rawPayout >= 0 && incoming().rawPayout <= 10000000000)) &&
+                            (!('reductionPercent' in incoming()) || incoming().reductionPercent == null || (incoming().reductionPercent is number && incoming().reductionPercent >= 0 && incoming().reductionPercent <= 100)) &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['drawnNumbers', 'matchedNumbers', 'multiplier', 'payout', 'rawPayout', 'reductionPercent', 'status', 'updatedAt']))
                          );
 
         allow delete: if isValidId(userId) && isValidId(ticketId) && isAdmin();
+      }
+
+      // 1a-bis. Per-User Per-Round Bet Limit Counters (server-side enforcement of 100 sets / 500k IQD)
+      match /round_stats/{roundId} {
+        allow get: if isValidId(userId) && isValidId(roundId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(roundId) &&
+                         isOwner(userId) &&
+                         isActiveUser(userId) &&
+                         incoming().keys().hasAll(['roundNumber', 'betsCount', 'totalStake', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['roundNumber', 'betsCount', 'totalStake', 'updatedAt']) &&
+                         isValidRoundStats(incoming(), roundId) &&
+                         incoming().roundNumber >= serverCurrentRound() &&
+                         incoming().roundNumber <= serverCurrentRound() + 1;
+        allow update: if isValidId(userId) && isValidId(roundId) &&
+                         isOwner(userId) &&
+                         isActiveUser(userId) &&
+                         incoming().keys().hasOnly(['roundNumber', 'betsCount', 'totalStake', 'updatedAt']) &&
+                         incoming().roundNumber == existing().roundNumber &&
+                         isValidRoundStats(incoming(), roundId);
+        allow delete: if isValidId(userId) && isValidId(roundId) && isAdmin();
       }
 
       // 1b. User-owned Redeemed Promo Records
@@ -411,7 +570,8 @@ service cloud.firestore {
                          incoming().keys().hasAll(['userId', 'code', 'rewardCoins', 'createdAt']) &&
                          incoming().keys().hasOnly(['userId', 'code', 'rewardCoins', 'createdAt']) &&
                          isValidRedeemedPromo(incoming(), userId, codeId) &&
-                         exists(/databases/$(database)/documents/promo_codes/$(codeId));
+                         exists(/databases/$(database)/documents/promo_codes/$(codeId)) &&
+                         incoming().rewardCoins == get(/databases/$(database)/documents/promo_codes/$(codeId)).data.rewardCoins;
 
         allow update, delete: if false;
       }
@@ -458,7 +618,7 @@ service cloud.firestore {
       allow list, create, update, delete: if isAdmin();
     }
 
-    // 3. Global Synchronized Live Keno Rounds
+    // 3. Global Synchronized Live Keno Rounds (hardened: no future completed draws, immutable once completed)
     match /keno_rounds/{roundId} {
       allow get: if isValidId(roundId) && isSignedIn();
       allow list: if isSignedIn();
@@ -467,32 +627,39 @@ service cloud.firestore {
                        isSignedIn() &&
                        incoming().keys().hasAll(['roundNumber', 'drawnNumbers', 'status', 'boostMultiplier', 'totalPool', 'createdByUid', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['roundNumber', 'drawnNumbers', 'status', 'boostMultiplier', 'totalPool', 'createdByUid', 'createdAt', 'updatedAt']) &&
+                       roundId == 'round_' + string(incoming().roundNumber) &&
                        incoming().createdByUid == request.auth.uid &&
-                       incoming().roundNumber <= serverCurrentRound() &&
+                       (isProAdmin() || (
+                         (incoming().status == 'COMPLETED' && incoming().roundNumber <= serverCurrentRound() - 1) ||
+                         (incoming().status == 'OPEN' && incoming().roundNumber <= serverCurrentRound())
+                       )) &&
                        isValidKenoRound(incoming());
 
       allow update: if isValidId(roundId) &&
                        isSignedIn() &&
                        isValidKenoRound(incoming()) &&
+                       roundId == 'round_' + string(incoming().roundNumber) &&
+                       incoming().roundNumber == existing().roundNumber &&
                        incoming().createdByUid == existing().createdByUid &&
                        incoming().createdAt == existing().createdAt && (
-                         isAdmin() ||
+                         isProAdmin() ||
                          (existing().status != 'COMPLETED' &&
+                          incoming().roundNumber <= serverCurrentRound() - 1 &&
                           existing().createdByUid == request.auth.uid &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['drawnNumbers', 'status', 'totalPool', 'updatedAt']))
                        );
 
-      allow delete: if isValidId(roundId) && isAdmin();
+      allow delete: if isValidId(roundId) && isProAdmin();
     }
 
-    // 4. Global Live Settings Singleton
+    // 4. Global Live Settings Singleton (public read for legal/rules pages; Pro Admin write)
     match /game_config/{configId} {
-      allow get: if isValidId(configId) && isSignedIn();
+      allow get: if configId == 'live_settings' || (isValidId(configId) && isSignedIn());
       allow list: if isSignedIn();
       allow create, update: if isValidId(configId) &&
                                isAdmin() &&
                                incoming().keys().hasAll(['roundDurationSeconds', 'happyHourMultiplier', 'autoDrawEnabled', 'proModeBannerText', 'maintenanceMode', 'updatedByUid', 'updatedAt']) &&
-                               incoming().keys().hasOnly(['roundDurationSeconds', 'happyHourMultiplier', 'autoDrawEnabled', 'proModeBannerText', 'maintenanceMode', 'updatedByUid', 'updatedAt']) &&
+                               incoming().keys().hasOnly(['roundDurationSeconds', 'happyHourMultiplier', 'autoDrawEnabled', 'proModeBannerText', 'maintenanceMode', 'minStake', 'maxStake', 'maxBetsPerUserPerRound', 'maxStakePerUserPerRound', 'maxPayoutPerUserPerRound', 'maxPayoutPerRound', 'targetRtp', 'ballRevealSeconds', 'minDepositIqd', 'minWithdrawIqd', 'maxWalletIqd', 'depositProcessingTime', 'withdrawProcessingTime', 'contactEmail', 'termsUpdatedDate', 'payoutTable', 'allInOdds', 'noneInOdds', 'updatedByUid', 'updatedAt']) &&
                                isValidGameConfig(incoming());
       allow delete: if isValidId(configId) && isAdmin();
     }
@@ -574,15 +741,19 @@ service cloud.firestore {
                           (isSignedIn() && resource.data.userId == request.auth.uid) ||
                           (isNormalAdmin() && resource.data.adminUid == request.auth.uid);
       allow create: if isValidId(logId) &&
-                       (isProAdmin() || isNormalAdmin()) &&
                        incoming().keys().hasAll(['userId', 'userName', 'delta', 'balanceBefore', 'balanceAfter', 'note', 'adminUid', 'adminEmail', 'createdAt']) &&
                        incoming().keys().hasOnly(['userId', 'userName', 'delta', 'balanceBefore', 'balanceAfter', 'note', 'adminUid', 'adminEmail', 'logType', 'createdAt']) &&
                        incoming().adminUid == request.auth.uid &&
-                       isValidBalanceLog(incoming());
+                       isValidBalanceLog(incoming()) && (
+                         isProAdmin() ||
+                         (isNormalAdmin() &&
+                          getAfter(/databases/$(database)/documents/users/$(incoming().userId)).data.createdByUid == request.auth.uid)
+                       );
       allow update, delete: if false;
     }
 
     // 9. App Integration Settings (Telegram Bot Notifications for Deposit & Withdraw)
+    // Note: Keep get open to signed-in users so client-side Deposit/Withdraw/Support Telegram alerts work without Cloud Functions.
     match /integration_settings/{docId} {
       allow get: if docId == 'telegram' && isSignedIn();
       allow list: if isAdmin();
@@ -616,7 +787,7 @@ service cloud.firestore {
       allow delete: if isValidId(notifId) && isAdmin();
     }
 
-    // 11. Customer Support Chats (AI Assistant + Live Admin Desk)
+    // 11. Customer Support Chats (Live Admin Support Desk)
     match /support_chats/{chatId} {
       allow get: if isValidId(chatId) && isSignedIn() && (isOwner(chatId) || isAdmin());
       allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
@@ -626,7 +797,8 @@ service cloud.firestore {
                        (isOwner(chatId) || isAdmin()) &&
                        incoming().keys().hasAll(['chatId', 'userId', 'userName', 'userEmail', 'platform', 'mode', 'status', 'lastMessage', 'lastSenderRole', 'unreadForAdmin', 'unreadForUser', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['chatId', 'userId', 'userName', 'userEmail', 'avatarUrl', 'platform', 'mode', 'status', 'lastMessage', 'lastSenderRole', 'unreadForAdmin', 'unreadForUser', 'liveRequestedAt', 'closedAt', 'closedByUid', 'createdAt', 'updatedAt']) &&
-                       isValidSupportChat(incoming(), chatId);
+                       isValidSupportChat(incoming(), chatId) &&
+                       (isAdmin() || incoming().mode == 'LIVE');
 
       allow update: if isValidId(chatId) &&
                        isSignedIn() &&
@@ -636,7 +808,8 @@ service cloud.firestore {
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
                        (isAdmin() ||
-                        incoming().diff(existing()).affectedKeys().hasOnly(['userName', 'userEmail', 'avatarUrl', 'platform', 'mode', 'status', 'lastMessage', 'lastSenderRole', 'unreadForAdmin', 'unreadForUser', 'liveRequestedAt', 'closedAt', 'closedByUid', 'updatedAt']));
+                        (incoming().mode == 'LIVE' &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['userName', 'userEmail', 'avatarUrl', 'platform', 'mode', 'status', 'lastMessage', 'lastSenderRole', 'unreadForAdmin', 'unreadForUser', 'liveRequestedAt', 'closedAt', 'closedByUid', 'updatedAt'])));
 
       allow delete: if isValidId(chatId) && isAdmin();
 
@@ -649,7 +822,8 @@ service cloud.firestore {
                          incoming().keys().hasAll(['chatId', 'senderUid', 'senderRole', 'senderName', 'text', 'createdAt']) &&
                          incoming().keys().hasOnly(['chatId', 'senderUid', 'senderRole', 'senderName', 'text', 'createdAt']) &&
                          isValidSupportMessage(incoming(), chatId) &&
-                         (isAdmin() || (incoming().senderRole in ['USER', 'AI', 'SYSTEM']));
+                         incoming().senderUid == request.auth.uid &&
+                         (isAdmin() || incoming().senderRole in ['USER', 'SYSTEM']);
         allow update: if false;
         allow delete: if isValidId(chatId) && isAdmin();
       }

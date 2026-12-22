@@ -357,7 +357,6 @@ private fun AuthenticatedNovaShell(
     val adminSupportChatsState by viewModel.adminSupportChatsState.collectAsStateWithLifecycle()
     val selectedAdminChatId by viewModel.selectedAdminChatId.collectAsStateWithLifecycle()
     val selectedAdminSupportMessages by viewModel.selectedAdminSupportMessagesState.collectAsStateWithLifecycle()
-    val supportAiLoading by viewModel.supportAiLoadingState.collectAsStateWithLifecycle()
     val supportError by viewModel.supportErrorState.collectAsStateWithLifecycle()
 
     var showSupportModal by remember { mutableStateOf(false) }
@@ -425,13 +424,36 @@ private fun AuthenticatedNovaShell(
     var readNotifIds by remember(user.uid) {
         mutableStateOf(NovaPreferences.getReadNotificationIds(context, user.uid))
     }
+    var localNotifsReadAtMs by remember(user.uid) {
+        mutableLongStateOf(NovaPreferences.getNotifsReadAtMs(context, user.uid))
+    }
+    val profileNotifsReadAtMs = (profileState as? com.example.model.UiState.Success)?.data?.notifsReadAtMs ?: 0L
+    val effectiveNotifsReadAtMs = maxOf(localNotifsReadAtMs, profileNotifsReadAtMs)
+    LaunchedEffect(profileNotifsReadAtMs, user.uid) {
+        if (profileNotifsReadAtMs > localNotifsReadAtMs) {
+            localNotifsReadAtMs = profileNotifsReadAtMs
+            NovaPreferences.setNotifsReadAtMs(context, user.uid, profileNotifsReadAtMs)
+        }
+    }
+    val effectiveReadNotifIds = remember(userNotifications, readNotifIds, effectiveNotifsReadAtMs) {
+        val merged = readNotifIds.toMutableSet()
+        if (effectiveNotifsReadAtMs > 0L) {
+            userNotifications.forEach { notif ->
+                val ms = notif.createdAt?.toDate()?.time ?: 0L
+                if (ms > 0L && ms <= effectiveNotifsReadAtMs && notif.id.isNotBlank()) {
+                    merged.add(notif.id)
+                }
+            }
+        }
+        merged.toSet()
+    }
     var liveBannerNotif by remember(user.uid) { mutableStateOf<AppNotification?>(null) }
 
-    val unreadNotifCount = remember(userNotifications, readNotifIds) {
-        userNotifications.count { it.id !in readNotifIds }
+    val unreadNotifCount = remember(userNotifications, effectiveReadNotifIds) {
+        userNotifications.count { it.id !in effectiveReadNotifIds }
     }
 
-    LaunchedEffect(userNotifications, user.uid) {
+    LaunchedEffect(userNotifications, user.uid, effectiveNotifsReadAtMs) {
         if (userNotifications.isEmpty()) return@LaunchedEffect
         val delivered = NovaPreferences.getDeliveredNotificationIds(context, user.uid)
         val isFirstSeed = delivered.isEmpty()
@@ -440,6 +462,9 @@ private fun AuthenticatedNovaShell(
         userNotifications.forEach { notif ->
             if (notif.id.isBlank() || notif.id in delivered) return@forEach
             NovaPreferences.markNotificationDelivered(context, user.uid, notif.id)
+            val createdMs = notif.createdAt?.toDate()?.time ?: 0L
+            if (effectiveNotifsReadAtMs > 0L && createdMs > 0L && createdMs <= effectiveNotifsReadAtMs) return@forEach
+            if (notif.id in readNotifIds) return@forEach
             val createdSec = notif.createdAt?.seconds ?: nowSec
             val isRecent = (nowSec - createdSec) < 600L
             if (!isFirstSeed || isRecent) {
@@ -585,14 +610,21 @@ private fun AuthenticatedNovaShell(
                             showSupportModal = true
                         },
                         userNotifications = userNotifications,
-                        readNotifIds = readNotifIds,
+                        readNotifIds = effectiveReadNotifIds,
                         onMarkNotifRead = { id ->
                             NovaPreferences.markNotificationsRead(context, user.uid, listOf(id))
                             readNotifIds = NovaPreferences.getReadNotificationIds(context, user.uid)
                         },
                         onMarkAllNotifsRead = {
+                            val maxMs = maxOf(
+                                System.currentTimeMillis(),
+                                userNotifications.maxOfOrNull { it.createdAt?.toDate()?.time ?: 0L } ?: 0L
+                            )
                             NovaPreferences.markNotificationsRead(context, user.uid, userNotifications.map { it.id })
+                            NovaPreferences.setNotifsReadAtMs(context, user.uid, maxMs)
+                            localNotifsReadAtMs = maxMs
                             readNotifIds = NovaPreferences.getReadNotificationIds(context, user.uid)
+                            viewModel.syncNotifsReadAtMs(maxMs)
                         },
                         telegramConfig = telegramConfig,
                         onSignOut = { signOutUser(credentialManager, scope) }
@@ -694,14 +726,21 @@ private fun AuthenticatedNovaShell(
                             showSupportModal = true
                         },
                         userNotifications = userNotifications,
-                        readNotifIds = readNotifIds,
+                        readNotifIds = effectiveReadNotifIds,
                         onMarkNotifRead = { id ->
                             NovaPreferences.markNotificationsRead(context, user.uid, listOf(id))
                             readNotifIds = NovaPreferences.getReadNotificationIds(context, user.uid)
                         },
                         onMarkAllNotifsRead = {
+                            val maxMs = maxOf(
+                                System.currentTimeMillis(),
+                                userNotifications.maxOfOrNull { it.createdAt?.toDate()?.time ?: 0L } ?: 0L
+                            )
                             NovaPreferences.markNotificationsRead(context, user.uid, userNotifications.map { it.id })
+                            NovaPreferences.setNotifsReadAtMs(context, user.uid, maxMs)
+                            localNotifsReadAtMs = maxMs
                             readNotifIds = NovaPreferences.getReadNotificationIds(context, user.uid)
+                            viewModel.syncNotifsReadAtMs(maxMs)
                         },
                         telegramConfig = telegramConfig,
                         onSignOut = { signOutUser(credentialManager, scope) }
@@ -794,16 +833,11 @@ private fun AuthenticatedNovaShell(
                 language = language,
                 chat = userSupportChat,
                 messages = visibleUserSupportMessages,
-                isAiTyping = supportAiLoading,
                 errorMessage = supportError,
                 onDismissError = viewModel::clearSupportError,
                 onSendMessage = { text, liveMsg ->
                     supportSessionCleared = false
                     viewModel.sendSupportMessage(text, liveMsg, visibleUserSupportMessages)
-                },
-                onConnectLiveAgent = { reason, liveMsg ->
-                    supportSessionCleared = false
-                    viewModel.requestLiveSupportAgent(reason, liveMsg)
                 },
                 onEndChat = { closedMsg ->
                     val endMsgId = java.util.UUID.randomUUID().toString()
@@ -892,7 +926,10 @@ private fun TabContent(
             onCloseBetSlip = viewModel::closeBetSlip,
             onPlaceAllBets = viewModel::placeAllStagedBets,
             onRedeemPromo = viewModel::redeemPromo,
-            onDismissBanner = viewModel::dismissBanner
+            onDismissBanner = viewModel::dismissBanner,
+            onCancelTicket = { ticket -> viewModel.cancelPendingTicket(ticket) },
+            onAcceptTerms = { viewModel.acceptTermsAndContinue() },
+            onDismissTerms = { viewModel.dismissTermsAcceptModal() }
         )
 
         NovaTab.DASHBOARD -> DashboardScreen(
@@ -905,6 +942,7 @@ private fun TabContent(
             ticketsState = ticketsState,
             walletRequestsState = walletRequestsState,
             paymentMethods = paymentMethods,
+            gameConfig = gameConfig,
             isAdmin = isAdmin,
             isNormalAdmin = isNormalAdmin,
             balanceLogs = userBalanceLogs,
@@ -952,6 +990,7 @@ private fun TabContent(
             onSendSupportReply = viewModel::adminReplySupportChat,
             onEndSupportChat = viewModel::adminEndSupportChat,
             onSaveConfig = viewModel::saveAdminConfig,
+            onSaveFullConfig = viewModel::saveAdminFullConfig,
             onTriggerLiveDraw = viewModel::triggerInstantAdminDraw,
             onCreatePromo = viewModel::createPromoCode,
             onTogglePromo = viewModel::togglePromoCode,

@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -158,6 +159,7 @@ fun AdminScreen(
     onSendSupportReply: (String, String, (Boolean, String) -> Unit) -> Unit = { _, _, _ -> },
     onEndSupportChat: (String, String, (Boolean, String) -> Unit) -> Unit = { _, _, _ -> },
     onSaveConfig: (Int, Double, Boolean, String, Boolean, (Boolean, String) -> Unit) -> Unit,
+    onSaveFullConfig: (GameConfig, (Boolean, String) -> Unit) -> Unit = { _, _ -> },
     onTriggerLiveDraw: ((Boolean, String) -> Unit) -> Unit,
     onCreatePromo: (String, Long, Long, (Boolean, String) -> Unit) -> Unit,
     onTogglePromo: (String, Boolean) -> Unit,
@@ -819,10 +821,16 @@ fun AdminScreen(
             AdminPage.GAME_EDIT -> {
                 item {
                     StudioConfigCard(
+                        language = language,
                         strings = strings,
                         gameConfig = gameConfig,
                         onSaveConfig = { dur, mult, auto, banner, maint ->
                             onSaveConfig(dur, mult, auto, banner, maint) { _, msg ->
+                                statusMessage = msg
+                            }
+                        },
+                        onSaveFullConfig = { updatedCfg ->
+                            onSaveFullConfig(updatedCfg) { _, msg ->
                                 statusMessage = msg
                             }
                         },
@@ -1817,16 +1825,37 @@ private fun TelegramBotSettingsCard(
 
 @Composable
 private fun StudioConfigCard(
+    language: AppLanguage,
     strings: NovaStrings,
     gameConfig: GameConfig,
     onSaveConfig: (Int, Double, Boolean, String, Boolean) -> Unit,
+    onSaveFullConfig: (GameConfig) -> Unit,
     onTriggerLiveDraw: () -> Unit
 ) {
+    val rulesCopy = remember(language) { com.example.localization.rulesCopyFor(language) }
     var duration by remember(gameConfig) { mutableFloatStateOf(gameConfig.roundDurationSeconds.toFloat()) }
     var boost by remember(gameConfig) { mutableStateOf(gameConfig.happyHourMultiplier) }
     var autoDraw by remember(gameConfig) { mutableStateOf(gameConfig.autoDrawEnabled) }
     var maintenance by remember(gameConfig) { mutableStateOf(gameConfig.maintenanceMode) }
     var bannerText by remember(gameConfig) { mutableStateOf(gameConfig.proModeBannerText) }
+
+    // Part 1 & 7 single-source-of-truth config fields
+    var minStakeStr by remember(gameConfig) { mutableStateOf(gameConfig.minStake.toString()) }
+    var maxStakeStr by remember(gameConfig) { mutableStateOf(gameConfig.maxStake.toString()) }
+    var maxSetsStr by remember(gameConfig) { mutableStateOf(gameConfig.maxBetsPerUserPerRound.toString()) }
+    var maxRoundStakeStr by remember(gameConfig) { mutableStateOf(gameConfig.maxStakePerUserPerRound.toString()) }
+    var maxUserPayoutStr by remember(gameConfig) { mutableStateOf(gameConfig.maxPayoutPerUserPerRound.toString()) }
+    var maxRoundPayoutStr by remember(gameConfig) { mutableStateOf(gameConfig.maxPayoutPerRound.toString()) }
+    var targetRtpStr by remember(gameConfig) { mutableStateOf(((gameConfig.targetRtp * 100.0).roundToInt()).toString()) }
+    var ballRevealStr by remember(gameConfig) { mutableStateOf(gameConfig.ballRevealSeconds.toString()) }
+    var minDepositStr by remember(gameConfig) { mutableStateOf(gameConfig.minDepositIqd.toString()) }
+    var minWithdrawStr by remember(gameConfig) { mutableStateOf(gameConfig.minWithdrawIqd.toString()) }
+    var maxWalletStr by remember(gameConfig) { mutableStateOf(gameConfig.maxWalletIqd.toString()) }
+    var contactEmailStr by remember(gameConfig) { mutableStateOf(gameConfig.contactEmail) }
+
+    val rtpPreview = remember(gameConfig) {
+        com.example.model.KenoPayoutEngine.calculateAllRtps(gameConfig.resolvedPayoutTable())
+    }
 
     LaunchedEffect(gameConfig) {
         duration = gameConfig.roundDurationSeconds.toFloat()
@@ -1834,6 +1863,18 @@ private fun StudioConfigCard(
         autoDraw = gameConfig.autoDrawEnabled
         maintenance = gameConfig.maintenanceMode
         bannerText = gameConfig.proModeBannerText
+        minStakeStr = gameConfig.minStake.toString()
+        maxStakeStr = gameConfig.maxStake.toString()
+        maxSetsStr = gameConfig.maxBetsPerUserPerRound.toString()
+        maxRoundStakeStr = gameConfig.maxStakePerUserPerRound.toString()
+        maxUserPayoutStr = gameConfig.maxPayoutPerUserPerRound.toString()
+        maxRoundPayoutStr = gameConfig.maxPayoutPerRound.toString()
+        targetRtpStr = ((gameConfig.targetRtp * 100.0).roundToInt()).toString()
+        ballRevealStr = gameConfig.ballRevealSeconds.toString()
+        minDepositStr = gameConfig.minDepositIqd.toString()
+        minWithdrawStr = gameConfig.minWithdrawIqd.toString()
+        maxWalletStr = gameConfig.maxWalletIqd.toString()
+        contactEmailStr = gameConfig.contactEmail
     }
 
     AppleGlassCard(accentGlow = AppleBlue) {
@@ -1929,13 +1970,181 @@ private fun StudioConfigCard(
         }
 
         Spacer(Modifier.height(14.dp))
+        HorizontalDivider(color = GlassBorder)
+        Spacer(Modifier.height(12.dp))
+
+        Text(
+            text = rulesCopy.adminConfigSectionTitle,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = AppleGold
+        )
+        Spacer(Modifier.height(8.dp))
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedTextField(
+                value = minStakeStr,
+                onValueChange = { minStakeStr = it.filter { ch -> ch.isDigit() } },
+                label = { Text(rulesCopy.minStakeLabel) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f)
+            )
+            OutlinedTextField(
+                value = maxStakeStr,
+                onValueChange = { maxStakeStr = it.filter { ch -> ch.isDigit() } },
+                label = { Text(rulesCopy.maxStakeLabel) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedTextField(
+                value = maxSetsStr,
+                onValueChange = { maxSetsStr = it.filter { ch -> ch.isDigit() } },
+                label = { Text(rulesCopy.maxSetsLabel) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f)
+            )
+            OutlinedTextField(
+                value = maxRoundStakeStr,
+                onValueChange = { maxRoundStakeStr = it.filter { ch -> ch.isDigit() } },
+                label = { Text(rulesCopy.maxRoundStakeLabel) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedTextField(
+                value = maxUserPayoutStr,
+                onValueChange = { maxUserPayoutStr = it.filter { ch -> ch.isDigit() } },
+                label = { Text(rulesCopy.maxUserPayoutLabel) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f)
+            )
+            OutlinedTextField(
+                value = maxRoundPayoutStr,
+                onValueChange = { maxRoundPayoutStr = it.filter { ch -> ch.isDigit() } },
+                label = { Text(rulesCopy.maxRoundPayoutLabel) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedTextField(
+                value = targetRtpStr,
+                onValueChange = { targetRtpStr = it.filter { ch -> ch.isDigit() } },
+                label = { Text("${rulesCopy.targetRtpLabel} (%)") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f)
+            )
+            OutlinedTextField(
+                value = ballRevealStr,
+                onValueChange = { ballRevealStr = it.filter { ch -> ch.isDigit() } },
+                label = { Text("${rulesCopy.ballRevealLabel} (s)") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedTextField(
+                value = minDepositStr,
+                onValueChange = { minDepositStr = it.filter { ch -> ch.isDigit() } },
+                label = { Text("Min Deposit") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f)
+            )
+            OutlinedTextField(
+                value = minWithdrawStr,
+                onValueChange = { minWithdrawStr = it.filter { ch -> ch.isDigit() } },
+                label = { Text("Min Withdraw") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedTextField(
+                value = maxWalletStr,
+                onValueChange = { maxWalletStr = it.filter { ch -> ch.isDigit() } },
+                label = { Text("Max Wallet Tx") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f)
+            )
+            OutlinedTextField(
+                value = contactEmailStr,
+                onValueChange = { if (it.length <= 80) contactEmailStr = it },
+                label = { Text("Support Email") },
+                singleLine = true,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = rulesCopy.adminRtpPreviewTitle,
+            style = MaterialTheme.typography.labelMedium,
+            color = AppleEmerald
+        )
+        Spacer(Modifier.height(4.dp))
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = Color(0xFF10141C),
+            border = BorderStroke(1.dp, GlassBorder),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = (1..10).joinToString("  •  ") { p ->
+                    "${p}p: ${String.format(java.util.Locale.US, "%.2f%%", (rtpPreview[p] ?: 0.0) * 100.0)}"
+                },
+                fontFamily = JetBrainsMonoFamily,
+                fontSize = 10.sp,
+                color = Color(0xFFD6DCE8),
+                modifier = Modifier.padding(10.dp)
+            )
+        }
+
+        Spacer(Modifier.height(14.dp))
         ApplePillButton(
-            text = strings.saveLiveSettingsBtn,
+            text = rulesCopy.adminSaveAllLimitsBtn,
             icon = Icons.Rounded.Save,
             tag = "admin_save_config_button",
             modifier = Modifier.fillMaxWidth(),
             onClick = {
-                onSaveConfig(duration.roundToInt(), boost, autoDraw, bannerText, maintenance)
+                val updated = gameConfig.copy(
+                    roundDurationSeconds = duration.roundToInt().coerceIn(30, 300),
+                    happyHourMultiplier = boost,
+                    autoDrawEnabled = autoDraw,
+                    proModeBannerText = bannerText.trim(),
+                    maintenanceMode = maintenance,
+                    minStake = minStakeStr.toLongOrNull()?.coerceAtLeast(100L) ?: gameConfig.minStake,
+                    maxStake = maxStakeStr.toLongOrNull()?.coerceAtLeast(1000L) ?: gameConfig.maxStake,
+                    maxBetsPerUserPerRound = maxSetsStr.toIntOrNull()?.coerceIn(1, 500) ?: gameConfig.maxBetsPerUserPerRound,
+                    maxStakePerUserPerRound = maxRoundStakeStr.toLongOrNull()?.coerceAtLeast(1000L) ?: gameConfig.maxStakePerUserPerRound,
+                    maxPayoutPerUserPerRound = maxUserPayoutStr.toLongOrNull()?.coerceAtLeast(1000L) ?: gameConfig.maxPayoutPerUserPerRound,
+                    maxPayoutPerRound = maxRoundPayoutStr.toLongOrNull()?.coerceAtLeast(1000L) ?: gameConfig.maxPayoutPerRound,
+                    targetRtp = ((targetRtpStr.toDoubleOrNull() ?: 75.0) / 100.0).coerceIn(0.50, 0.99),
+                    ballRevealSeconds = ballRevealStr.toIntOrNull()?.coerceIn(1, 10) ?: gameConfig.ballRevealSeconds,
+                    minDepositIqd = minDepositStr.toLongOrNull()?.coerceAtLeast(1000L) ?: gameConfig.minDepositIqd,
+                    minWithdrawIqd = minWithdrawStr.toLongOrNull()?.coerceAtLeast(1000L) ?: gameConfig.minWithdrawIqd,
+                    maxWalletIqd = maxWalletStr.toLongOrNull()?.coerceAtLeast(1000L) ?: gameConfig.maxWalletIqd,
+                    contactEmail = contactEmailStr.trim().ifBlank { "support@novvabet.com" }
+                )
+                onSaveFullConfig(updated)
             }
         )
     }

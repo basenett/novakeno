@@ -19,6 +19,7 @@ html {
   min-height: 100%;
   background-color: #090a0d;
   overflow-x: clip;
+  touch-action: manipulation;
 }
 
 body {
@@ -29,6 +30,11 @@ body {
   min-height: 100vh;
   min-height: 100dvh;
   overflow-x: clip;
+  touch-action: manipulation;
+}
+
+html, body, button, a, input, select, .tappable {
+  touch-action: manipulation;
 }
 
 html.auth-active,
@@ -2879,8 +2885,7 @@ body.light-mode .support-modal-head {
   font-size: 15px;
   line-height: 1.25;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow: visible;
 }
 
 .support-modal-brand-text small {
@@ -2892,8 +2897,15 @@ body.light-mode .support-modal-head {
 .support-head-pills {
   display: flex;
   gap: 5px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
+}
+
+.support-head-pills .status-pill,
+.support-head-pills .admin-badge-pill {
+  white-space: nowrap;
+  font-size: 10px;
+  padding: 2px 7px;
 }
 
 .support-head-actions {
@@ -4440,8 +4452,357 @@ body.light-mode #transactions-modal .muted-small {
   }
 }
 
+.status-pill.cancelled {
+  background: rgba(148, 163, 184, 0.18);
+  color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+}
 
+body.light-mode .status-pill.cancelled {
+  background: rgba(100, 116, 139, 0.12);
+  color: #475569;
+  border-color: rgba(100, 116, 139, 0.3);
+}
 
+.cancel-bet-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 69, 58, 0.55);
+  background: rgba(255, 69, 58, 0.14);
+  color: #ff6961;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.12s ease, opacity 0.12s ease;
+}
 
+.cancel-bet-btn:hover:not(:disabled) {
+  background: rgba(255, 69, 58, 0.24);
+}
 
+.cancel-bet-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
 
+body.light-mode .cancel-bet-btn {
+  color: #c92a2a;
+  background: rgba(255, 69, 58, 0.10);
+  border-color: rgba(201, 42, 42, 0.35);
+}
+
+/* Visually hidden helper */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Rules Info Button (Arena Header) */
+.rules-info-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f5f7fb;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.18s ease;
+}
+
+.rules-info-btn > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: rgba(229, 164, 25, 0.22);
+  color: #f4c44e;
+  border: 1px solid rgba(229, 164, 25, 0.55);
+  font-family: Georgia, serif;
+  font-style: italic;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.rules-info-btn:active {
+  transform: scale(0.96);
+}
+
+/* Custom Numeric Stake Input */
+.stake-input-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(229, 164, 25, 0.35);
+  background: rgba(9, 10, 13, 0.65);
+  max-width: 180px;
+  margin: 0 auto 4px;
+}
+
+.stake-numeric-input {
+  width: 108px;
+  background: transparent;
+  border: 0;
+  outline: none;
+  color: #ffffff;
+  font-size: 18px;
+  font-weight: 800;
+  text-align: center;
+  padding: 2px 0;
+}
+
+.stake-currency {
+  font-size: 12px;
+  font-weight: 700;
+  color: #f4c44e;
+}
+
+.slip-remaining-hint {
+  margin-top: 8px;
+  text-align: center;
+  font-size: 11px;
+  color: #a9b2c4;
+}
+
+.slip-cap-note {
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(229, 164, 25, 0.10);
+  border: 1px solid rgba(229, 164, 25, 0.28);
+  color: #f6d57a;
+  font-size: 11px;
+  line-height: 1.45;
+  text-align: center;
+}
+
+/* Balance update animation */
+.wallet-value.bal-up,
+.dash-hero-value.bal-up {
+  color: #30d158 !important;
+  transition: color 0.2s ease;
+}
+
+.wallet-value.bal-down,
+.dash-hero-value.bal-down {
+  color: #ff9f0a !important;
+  transition: color 0.2s ease;
+}
+
+/* Reduced payout breakdown badge in ticket history */
+.payout-reduction-note {
+  margin-top: 6px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: rgba(255, 159, 10, 0.12);
+  border: 1px solid rgba(255, 159, 10, 0.30);
+  color: #ffd085;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+/* Legal Footers on Arena & Dashboard */
+.app-legal-footer {
+  text-align: center;
+  padding: 16px 12px 96px;
+  font-size: 12px;
+  color: #8c94a4;
+}
+
+.app-footer-link {
+  color: #f4c44e;
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.app-footer-link:hover {
+  text-decoration: underline;
+}
+
+/* Rules Bottom Sheet */
+.rules-sheet-dialog {
+  max-height: 85vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.rules-modal-body {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-right: 4px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #d7deeb;
+}
+
+.rules-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0 12px;
+}
+
+.rules-kpi-card {
+  padding: 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+}
+
+.rules-kpi-card small {
+  display: block;
+  color: #8c94a4;
+  font-size: 11px;
+  margin-bottom: 3px;
+}
+
+.rules-kpi-card strong {
+  color: #f4c44e;
+  font-size: 13px;
+}
+
+.rules-table-wrap {
+  overflow-x: auto;
+  margin-top: 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+}
+
+.rules-payout-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+
+.rules-payout-table th,
+.rules-payout-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  text-align: start;
+}
+
+.rules-payout-table th {
+  background: rgba(255, 255, 255, 0.06);
+  color: #f4c44e;
+  font-weight: 700;
+}
+
+.rules-sheet-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.rules-sheet-actions a {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 18+ / Terms Acceptance Modal */
+.terms-check-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  margin: 12px 0 8px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.terms-check-row input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  accent-color: #e5a419;
+  flex-shrink: 0;
+}
+
+.terms-accept-links {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  font-size: 12px;
+  margin-bottom: 10px;
+}
+
+.terms-accept-links a {
+  color: #f4c44e;
+  text-decoration: none;
+  font-weight: 600;
+}
+
+/* Admin Config Editor Grid */
+.admin-config-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 520px) {
+  .admin-config-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.cfg-json-area {
+  width: 100%;
+  resize: vertical;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.cfg-rtp-preview {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(48, 209, 88, 0.08);
+  border: 1px solid rgba(48, 209, 88, 0.25);
+  color: #a9f0bc;
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+body.light-mode .rules-info-btn {
+  color: #151922;
+  background: rgba(0, 0, 0, 0.06);
+  border-color: rgba(0, 0, 0, 0.14);
+}
+
+body.light-mode .stake-input-wrap {
+  background: #ffffff;
+  border-color: rgba(201, 138, 12, 0.45);
+}
+
+body.light-mode .stake-numeric-input {
+  color: #151922;
+}

@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -35,6 +38,7 @@ import androidx.compose.material.icons.rounded.ConfirmationNumber
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.GridOn
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Shuffle
@@ -50,6 +54,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -61,22 +66,24 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -87,6 +94,7 @@ import com.example.audio.KenoAudioEngine
 import com.example.localization.AppLanguage
 import com.example.localization.NovaPreferences
 import com.example.localization.NovaStrings
+import com.example.localization.rulesCopyFor
 import com.example.localization.stringsFor
 import com.example.model.BetType
 import com.example.model.GameConfig
@@ -99,12 +107,18 @@ import com.example.model.UiState
 import com.example.model.UserProfile
 import com.example.model.formatIqd
 import com.example.ui.components.KenoLiveStudioStage
+import com.example.ui.components.LegalDocType
+import com.example.ui.components.LegalDocumentDialog
+import com.example.ui.components.LegalLinksFooter
+import com.example.ui.components.RulesAndLimitsBottomSheet
 import com.example.ui.components.StudioRedWhiteBallBadge
+import com.example.ui.components.TermsAcceptanceDialog
 import com.example.ui.theme.AppleCoral
 import com.example.ui.theme.AppleEmerald
 import com.example.ui.theme.AppleGold
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.viewmodel.ArenaUiState
+import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Locale
 
@@ -140,16 +154,48 @@ fun KenoArenaScreen(
     onCloseBetSlip: () -> Unit,
     onPlaceAllBets: () -> Unit,
     onRedeemPromo: (String, (Boolean, String) -> Unit) -> Unit,
-    onDismissBanner: () -> Unit
+    onDismissBanner: () -> Unit,
+    onCancelTicket: (KenoTicket) -> Unit = {},
+    onAcceptTerms: () -> Unit = {},
+    onDismissTerms: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val strings = remember(language) { stringsFor(language) }
+    val rulesCopy = remember(language) { rulesCopyFor(language) }
     val profile = (profileState as? UiState.Success)?.data
     val allTickets = (ticketsState as? UiState.Success)?.data.orEmpty()
     val recentRounds = (roundsState as? UiState.Success)?.data.orEmpty()
 
+    val effectiveBalance = arenaState.optimisticBalance ?: (profile?.balance ?: 0L)
+    var prevBalance by remember { mutableLongStateOf(effectiveBalance) }
+    var balanceFlash by remember { mutableIntStateOf(0) } // 1 up, -1 down, 0 neutral
+    LaunchedEffect(effectiveBalance) {
+        if (effectiveBalance != prevBalance) {
+            balanceFlash = if (effectiveBalance > prevBalance) 1 else -1
+            prevBalance = effectiveBalance
+            kotlinx.coroutines.delay(650L)
+            balanceFlash = 0
+        }
+    }
+    val balanceColor by animateColorAsState(
+        targetValue = when (balanceFlash) {
+            1 -> AppleEmerald
+            -1 -> AppleCoral
+            else -> KenoGoldButton
+        },
+        animationSpec = tween(260),
+        label = "arena_balance_flash"
+    )
+    val currentRoundTickets = remember(allTickets, arenaState.globalRoundNumber) {
+        allTickets.filter { it.roundNumber == arenaState.globalRoundNumber && it.status != "CANCELLED" }
+    }
+    val existingRoundSets = currentRoundTickets.size
+    val existingRoundStake = currentRoundTickets.sumOf { it.stake }
+
     var showPromoDialog by remember { mutableStateOf(false) }
+    var showRulesSheet by remember { mutableStateOf(false) }
+    var activeLegalDoc by remember { mutableStateOf<LegalDocType?>(null) }
     var outcomeTab by remember { mutableIntStateOf(0) } // 0 = TABLE, 1 = ODDS, 2 = STATS
     var bottomTab by remember { mutableIntStateOf(0) } // 0 = BET HISTORY, 1 = LAST RESULTS, 2 = LAST WINS
 
@@ -224,15 +270,28 @@ fun KenoArenaScreen(
                         color = Color(0xFF8C94A4)
                     )
                     Text(
-                        text = formatIqd(profile?.balance ?: 0L),
+                        text = formatIqd(effectiveBalance),
                         fontFamily = JetBrainsMonoFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
-                        color = KenoGoldButton
+                        color = balanceColor
                     )
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = { showRulesSheet = true },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("arena_rules_info_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = rulesCopy.rulesBtnDesc,
+                            tint = KenoGoldButton,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                     Surface(
                         onClick = { showPromoDialog = true },
                         shape = RoundedCornerShape(50),
@@ -363,23 +422,35 @@ fun KenoArenaScreen(
                 modifier = Modifier.padding(horizontal = 10.dp)
             )
 
-            // 5. ADDITIONAL OUTCOMES (TABLE / ODDS / STATS — matching IMG_0291 & IMG_0297)
+            // 5. BOTTOM TABS: BET HISTORY / LAST RESULTS / LAST WINS (moved above Table/Odds/Stats)
+            BottomHistorySection(
+                strings = strings,
+                language = language,
+                selectedTab = bottomTab,
+                onSelectTab = { bottomTab = it },
+                tickets = allTickets,
+                rounds = recentRounds,
+                roundDurationSeconds = gameConfig.roundDurationSeconds.toLong(),
+                clockTick = arenaState.secondsRemaining,
+                onCancelTicket = onCancelTicket,
+                modifier = Modifier.padding(horizontal = 10.dp)
+            )
+
+            // 6. ADDITIONAL OUTCOMES (TABLE / ODDS / STATS)
             AdditionalOutcomesSection(
                 strings = strings,
+                gameConfig = gameConfig,
                 selectedTab = outcomeTab,
                 onSelectTab = { outcomeTab = it },
                 recentRounds = recentRounds,
                 modifier = Modifier.padding(horizontal = 10.dp)
             )
 
-            // 6. BOTTOM TABS: BET HISTORY / LAST RESULTS / LAST WINS (matching IMG_0292-0296)
-            BottomHistorySection(
-                strings = strings,
-                selectedTab = bottomTab,
-                onSelectTab = { bottomTab = it },
-                tickets = allTickets,
-                rounds = recentRounds,
-                modifier = Modifier.padding(horizontal = 10.dp)
+            LegalLinksFooter(
+                language = language,
+                onOpenTerms = { activeLegalDoc = LegalDocType.TERMS },
+                onOpenPrivacy = { activeLegalDoc = LegalDocType.PRIVACY },
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
             )
 
             Spacer(Modifier.height(92.dp))
@@ -396,14 +467,19 @@ fun KenoArenaScreen(
             ) {
                 BetSlipBottomSheetCard(
                     strings = strings,
+                    language = language,
+                    gameConfig = gameConfig,
                     arenaState = arenaState,
-                    balance = profile?.balance ?: 0L,
+                    balance = effectiveBalance,
+                    existingRoundSets = existingRoundSets,
+                    existingRoundStake = existingRoundStake,
                     onAddSelection = onAddAnotherSet,
                     onRemoveDraft = onRemoveStagedDraft,
                     onToggleOneClick = onToggleOneClick,
                     onAdjustStake = { delta ->
                         onAdjustStake(delta)
-                        onSetStakeExact((arenaState.stake + delta).coerceAtLeast(KenoPayoutEngine.MIN_STAKE_IQD))
+                        val next = (arenaState.stake + delta).coerceIn(gameConfig.minStake, gameConfig.maxStake)
+                        onSetStakeExact(next)
                     },
                     onUpdateAllDraftsStake = onSetStakeExact,
                     onPlaceBet = onPlaceAllBets,
@@ -414,6 +490,33 @@ fun KenoArenaScreen(
                 )
             }
         }
+    }
+
+    if (showRulesSheet) {
+        RulesAndLimitsBottomSheet(
+            language = language,
+            gameConfig = gameConfig,
+            onDismiss = { showRulesSheet = false },
+            onOpenLegal = { doc -> activeLegalDoc = doc }
+        )
+    }
+
+    if (arenaState.showTermsAcceptModal) {
+        TermsAcceptanceDialog(
+            language = language,
+            onOpenLegal = { doc -> activeLegalDoc = doc },
+            onDismiss = onDismissTerms,
+            onConfirm = onAcceptTerms
+        )
+    }
+
+    activeLegalDoc?.let { doc ->
+        LegalDocumentDialog(
+            docType = doc,
+            language = language,
+            gameConfig = gameConfig,
+            onDismiss = { activeLegalDoc = null }
+        )
     }
 
     if (showPromoDialog) {
@@ -960,11 +1063,15 @@ private fun QuickActionTile(
 @Composable
 private fun AdditionalOutcomesSection(
     strings: NovaStrings,
+    gameConfig: GameConfig,
     selectedTab: Int,
     onSelectTab: (Int) -> Unit,
     recentRounds: List<KenoRound>,
     modifier: Modifier = Modifier
 ) {
+    val liveTable = remember(gameConfig) { gameConfig.resolvedPayoutTable() }
+    val liveAllIn = remember(gameConfig) { gameConfig.resolvedAllInOdds() }
+    val liveNoneIn = remember(gameConfig) { gameConfig.resolvedNoneInOdds() }
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
@@ -1044,7 +1151,7 @@ private fun AdditionalOutcomesSection(
                                 textAlign = TextAlign.End
                             )
                             (1..10).forEach { colPicks ->
-                                val mult = KenoPayoutEngine.systemOddsTable[colPicks]?.get(rowHits)
+                                val mult = liveTable[colPicks]?.get(rowHits)
                                 val bg = when {
                                     mult == null -> Color(0xFF171A20)
                                     rowHits % 2 == 1 -> KenoGoldButton
@@ -1087,8 +1194,8 @@ private fun AdditionalOutcomesSection(
                     }
                     HorizontalDivider(color = Color(0xFF262A34))
                     (1..10).forEach { count ->
-                        val allIn = KenoPayoutEngine.allToBeDrawnOdds[count] ?: 0.0
-                        val noneIn = KenoPayoutEngine.allNotToBeDrawnOdds[count] ?: 0.0
+                        val allIn = liveAllIn[count] ?: 0.0
+                        val noneIn = liveNoneIn[count] ?: 0.0
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1158,12 +1265,17 @@ private fun AdditionalOutcomesSection(
 @Composable
 private fun BottomHistorySection(
     strings: NovaStrings,
+    language: AppLanguage,
     selectedTab: Int,
     onSelectTab: (Int) -> Unit,
     tickets: List<KenoTicket>,
     rounds: List<KenoRound>,
+    roundDurationSeconds: Long = 180L,
+    clockTick: Int = 0,
+    onCancelTicket: (KenoTicket) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val rulesCopy = remember(language) { rulesCopyFor(language) }
     val dateFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(modifier = Modifier.fillMaxWidth()) {
@@ -1208,6 +1320,13 @@ private fun BottomHistorySection(
                     tickets.take(10).forEach { ticket ->
                         val isWin = ticket.payout > 0L
                         val isPending = ticket.status == "PENDING"
+                        val isCancelled = ticket.status == "CANCELLED"
+                        val durSec = roundDurationSeconds.coerceIn(30L, 300L)
+                        val secsLeft = remember(ticket.roundNumber, durSec, clockTick) {
+                            val endMs = (ticket.roundNumber - 839850L + 1L) * durSec * 1000L
+                            ((endMs - System.currentTimeMillis()) / 1000L)
+                        }
+                        val canCancel = isPending && secsLeft > 5L
                         Surface(
                             shape = RoundedCornerShape(10.dp),
                             color = KenoDarkCard,
@@ -1215,6 +1334,7 @@ private fun BottomHistorySection(
                                 1.dp,
                                 when {
                                     isPending -> KenoGoldButton.copy(alpha = 0.7f)
+                                    isCancelled -> Color(0xFF5D6678)
                                     isWin -> AppleEmerald.copy(alpha = 0.7f)
                                     else -> Color(0xFF3E181A)
                                 }
@@ -1238,13 +1358,19 @@ private fun BottomHistorySection(
                                     Icon(
                                         imageVector = if (isWin) Icons.Rounded.Check else Icons.Rounded.Close,
                                         contentDescription = null,
-                                        tint = if (isPending) KenoGoldButton else if (isWin) AppleEmerald else AppleCoral,
+                                        tint = when {
+                                            isPending -> KenoGoldButton
+                                            isCancelled -> Color(0xFF9EA6B8)
+                                            isWin -> AppleEmerald
+                                            else -> AppleCoral
+                                        },
                                         modifier = Modifier.size(16.dp)
                                     )
                                 }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
                                         text = "${formatIqd(ticket.stake)} x ${ticket.multiplier}",
@@ -1253,12 +1379,65 @@ private fun BottomHistorySection(
                                         color = Color.White
                                     )
                                     Text(
-                                        text = if (isPending) strings.pendingDraw else "${strings.payoutLabel} ${formatIqd(ticket.payout)}",
+                                        text = when {
+                                            isPending -> strings.pendingDraw
+                                            isCancelled -> "CANCELLED"
+                                            else -> "${strings.payoutLabel} ${formatIqd(ticket.payout)}"
+                                        },
                                         fontFamily = JetBrainsMonoFamily,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 12.sp,
-                                        color = if (isPending) KenoGoldButton else if (isWin) AppleEmerald else AppleCoral
+                                        color = when {
+                                            isPending -> KenoGoldButton
+                                            isCancelled -> Color(0xFF9EA6B8)
+                                            isWin -> AppleEmerald
+                                            else -> AppleCoral
+                                        }
                                     )
+                                }
+                                if (ticket.reductionPercent > 0.0 && ticket.rawPayout > ticket.payout) {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = KenoGoldButton.copy(alpha = 0.14f),
+                                        border = BorderStroke(1.dp, KenoGoldButton.copy(alpha = 0.45f)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = "${rulesCopy.reducedPayoutPrefix} (-${String.format(Locale.US, "%.2f", ticket.reductionPercent)}%): ${rulesCopy.rawLabel} ${formatIqd(ticket.rawPayout)} → ${rulesCopy.finalLabel} ${formatIqd(ticket.payout)}",
+                                            fontFamily = JetBrainsMonoFamily,
+                                            fontSize = 10.sp,
+                                            color = KenoGoldButton,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                                if (isPending) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End
+                                    ) {
+                                        Surface(
+                                            onClick = { if (canCancel) onCancelTicket(ticket) },
+                                            enabled = canCancel,
+                                            shape = RoundedCornerShape(50),
+                                            color = if (canCancel) AppleCoral.copy(alpha = 0.16f) else Color(0xFF232732),
+                                            border = BorderStroke(
+                                                1.dp,
+                                                if (canCancel) AppleCoral else Color(0xFF3E4554)
+                                            ),
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("cancel_ticket_btn_${ticket.id}")
+                                        ) {
+                                            Text(
+                                                text = if (canCancel) "Cancel (${secsLeft}s)" else "Locked (5s)",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (canCancel) AppleCoral else Color(0xFF8C94A4),
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1359,8 +1538,12 @@ private fun BottomHistorySection(
 @Composable
 private fun BetSlipBottomSheetCard(
     strings: NovaStrings,
+    language: AppLanguage,
+    gameConfig: GameConfig,
     arenaState: ArenaUiState,
     balance: Long,
+    existingRoundSets: Int,
+    existingRoundStake: Long,
     onAddSelection: () -> Unit,
     onRemoveDraft: (String) -> Unit,
     onToggleOneClick: (Boolean) -> Unit,
@@ -1370,8 +1553,14 @@ private fun BetSlipBottomSheetCard(
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val rulesCopy = remember(language) { rulesCopyFor(language) }
+    val nf = remember { NumberFormat.getNumberInstance(Locale.US) }
     val totalStake = arenaState.stagedDrafts.sumOf { it.stake }
-    val potentialWin = arenaState.stagedDrafts.sumOf { KenoPayoutEngine.calculatePayout(it.stake, it.maxMultiplier) }
+    val rawPotentialWin = arenaState.stagedDrafts.sumOf { KenoPayoutEngine.calculatePayout(it.stake, it.maxMultiplier, gameConfig) }
+    val potentialWin = rawPotentialWin.coerceAtMost(gameConfig.maxPayoutPerUserPerRound).coerceAtMost(gameConfig.maxPayoutPerRound)
+    val remainingSets = (gameConfig.maxBetsPerUserPerRound - existingRoundSets).coerceAtLeast(0)
+    val remainingStake = (gameConfig.maxStakePerUserPerRound - existingRoundStake).coerceAtLeast(0L)
+    var stakeText by remember(arenaState.stake) { mutableStateOf(nf.format(arenaState.stake)) }
 
     Surface(
         modifier = modifier,
@@ -1480,15 +1669,51 @@ private fun BetSlipBottomSheetCard(
                             }
                         }
 
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = formatIqd(arenaState.stake),
-                                fontFamily = JetBrainsMonoFamily,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 17.sp,
-                                color = Color.White
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = stakeText,
+                                onValueChange = { raw ->
+                                    val digits = raw.filter { it.isDigit() }
+                                    val parsed = digits.toLongOrNull()
+                                    if (parsed == null) {
+                                        stakeText = ""
+                                    } else {
+                                        val clamped = parsed.coerceAtMost(gameConfig.maxStake)
+                                        stakeText = nf.format(clamped)
+                                        if (clamped >= gameConfig.minStake) {
+                                            onUpdateAllDraftsStake(clamped)
+                                        }
+                                    }
+                                },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                textStyle = MaterialTheme.typography.titleMedium.copy(
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 16.sp,
+                                    color = Color.White,
+                                    textAlign = TextAlign.Center
+                                ),
+                                suffix = { Text("IQD", fontSize = 10.sp, color = KenoGoldButton) },
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = KenoGoldButton,
+                                    unfocusedBorderColor = Color(0xFF353C4A),
+                                    focusedTextColor = Color.White,
+                                    unfocusedTextColor = Color.White
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("slip_stake_numeric_input")
                             )
-                            Text(strings.stakeRangeHint, fontSize = 10.sp, color = Color(0xFF8C94A4))
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = rulesCopy.stakeMinMaxRange(formatIqd(gameConfig.minStake), formatIqd(gameConfig.maxStake)),
+                                fontSize = 10.sp,
+                                color = Color(0xFF8C94A4)
+                            )
                         }
 
                         Surface(
@@ -1510,7 +1735,8 @@ private fun BetSlipBottomSheetCard(
                         listOf(1000L to "+1K", 2000L to "+2K", 5000L to "+5K", 10000L to "+10K").forEach { (amt, lbl) ->
                             Surface(
                                 onClick = {
-                                    val next = (arenaState.stake + amt).coerceAtMost(KenoPayoutEngine.MAX_STAKE_IQD)
+                                    val next = (arenaState.stake + amt).coerceIn(gameConfig.minStake, gameConfig.maxStake)
+                                    stakeText = nf.format(next)
                                     onUpdateAllDraftsStake(next)
                                 },
                                 shape = RoundedCornerShape(6.dp),
@@ -1523,6 +1749,21 @@ private fun BetSlipBottomSheetCard(
                             }
                         }
                     }
+
+                    Text(
+                        text = rulesCopy.remainingSetsAndStake(remainingSets, formatIqd(remainingStake)),
+                        fontSize = 10.sp,
+                        color = KenoGoldButton,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        text = rulesCopy.slipCapNote,
+                        fontSize = 10.sp,
+                        color = Color(0xFF9EA6B8),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),

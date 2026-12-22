@@ -1008,7 +1008,7 @@ private fun englishStrings(): NovaStrings = NovaStrings(
     ),
     supportDesk = SupportDeskStrings(
         dashSupportTitle = "Customer Support",
-        dashSupportSub = "24/7 AI Assistant & Live Agent",
+        dashSupportSub = "24/7 Live Admin Support",
         dashSupportCta = "Chat Now",
         adminTileSupportOpen = "Support Live",
         adminTileSupportClosed = "Closed Chats",
@@ -1024,21 +1024,21 @@ private fun englishStrings(): NovaStrings = NovaStrings(
         supportAdminReplyPlaceholder = "Write reply to player..."
     ),
     supportChat = SupportChatStrings(
-        supportModalTitle = "NovaKeno Support",
-        supportLiveAgentBtn = "Live Agent",
-        supportModeAi = "AI ASSISTANT",
+        supportModalTitle = "Live Support",
+        supportLiveAgentBtn = "Live Support",
+        supportModeAi = "LIVE SUPPORT",
         supportModeLive = "LIVE SUPPORT",
         supportStatusOpen = "OPEN",
         supportStatusClosed = "CLOSED",
-        supportInputPlaceholder = "Ask about Keno, deposits, or type 'live agent'...",
+        supportInputPlaceholder = "Write a message to live admin support...",
         supportSendBtn = "Send",
-        supportAiTyping = "AI Assistant is replying…",
-        supportLiveConnectedMsg = "You are now connected with Agent Live Chat Support. Please ask your question.",
+        supportAiTyping = "",
+        supportLiveConnectedMsg = "You are connected with Live Admin Support. Please send your message.",
         supportChatClosedMsg = "This support chat has been ended by support. Send a message anytime to reopen.",
         supportUserClosedMsg = "This support chat has been ended. Send a message anytime to reopen.",
         supportSenderSupport = "Support",
-        supportSenderAi = "AI Support",
-        supportEmptyMessages = "Ask our AI Support anything about NovaKeno, or tap Live Agent to speak with our team."
+        supportSenderAi = "Support",
+        supportEmptyMessages = "Send a message to connect directly with our Live Admin Support team."
     ),
     proFeatures = ProFeaturesStrings(
         dashPastSetsTitle = "View Past Sets",
@@ -1364,7 +1364,7 @@ private fun soraniStrings(): NovaStrings = NovaStrings(
     ),
     supportDesk = SupportDeskStrings(
         dashSupportTitle = "پشتگیری بەکارهێنەران",
-        dashSupportSub = "یاریدەدەری AI و چاتی ڕاستەوخۆی ٢٤/٧",
+        dashSupportSub = "پشتگیری ڕاستەوخۆی ئەدمین ٢٤/٧",
         dashSupportCta = "گفتوگۆ بکە",
         adminTileSupportOpen = "پشتگیری ڕاستەوخۆ",
         adminTileSupportClosed = "چاتە داخراوەکان",
@@ -1380,21 +1380,21 @@ private fun soraniStrings(): NovaStrings = NovaStrings(
         supportAdminReplyPlaceholder = "وەڵام بۆ یاریزان بنووسە..."
     ),
     supportChat = SupportChatStrings(
-        supportModalTitle = "پشتگیری NovaKeno",
-        supportLiveAgentBtn = "چاتی ڕاستەوخۆ",
-        supportModeAi = "یاریدەدەری AI",
+        supportModalTitle = "پشتگیری ڕاستەوخۆ",
+        supportLiveAgentBtn = "پشتگیری ڕاستەوخۆ",
+        supportModeAi = "پشتگیری ڕاستەوخۆ",
         supportModeLive = "پشتگیری ڕاستەوخۆ",
         supportStatusOpen = "کراوە",
         supportStatusClosed = "داخراو",
-        supportInputPlaceholder = "پرسیار بکە یان بنووسە «چاتی ڕاستەوخۆ»...",
+        supportInputPlaceholder = "پەیامێک بۆ ئەدمینی ڕاستەوخۆ بنووسە...",
         supportSendBtn = "ناردن",
-        supportAiTyping = "یاریدەدەری AI خەریکە وەڵام دەداتەوە…",
-        supportLiveConnectedMsg = "ئێستا پەیوەندیت بە پشتگیری ڕاستەوخۆی ئەدمینەوە هەیە. تکایە پرسیارەکەت بنووسە.",
+        supportAiTyping = "",
+        supportLiveConnectedMsg = "پەیوەندیت بە پشتگیری ڕاستەوخۆی ئەدمینەوە هەیە. تکایە پەیامەکەت بنووسە.",
         supportChatClosedMsg = "ئەم چاتە لەلایەن تیمی پشتگیرییەوە داخرا. هەر کاتێک نامە بنێریت دووبارە دەکرێتەوە.",
         supportUserClosedMsg = "ئەم چاتە کۆتایی هات. هەر کاتێک نامە بنێریت دووبارە دەکرێتەوە.",
         supportSenderSupport = "سەپۆرت",
-        supportSenderAi = "ژیری دەستکردی کینۆ",
-        supportEmptyMessages = "هەر پرسیارێکت دەربارەی NovaKeno هەیە لە ژیری دەستکردی کینۆ بپرسە یان داوای چاتی ڕاستەوخۆ بکە."
+        supportSenderAi = "سەپۆرت",
+        supportEmptyMessages = "پەیامێک بنووسە بۆ قسەکردن بە ڕاستەوخۆ لەگەڵ تیمی پشتگیری ئەدمین."
     ),
     proFeatures = ProFeaturesStrings(
         dashPastSetsTitle = "سێتەکانی پێشتر ببینە",
@@ -1720,7 +1720,7 @@ private fun badiniStrings(): NovaStrings = NovaStrings(
     ),
     supportDesk = SupportDeskStrings(
         dashSupportTitle = "سەپۆرت و پشتەڤانی",
-        dashSupportSub = "یاریدەدەرێ AI و چاتێ لایڤ ٢٤/٧",
+        dashSupportSub = "سەپۆرتا لایڤ یا ئەدمینی ٢٤/٧",
         dashSupportCta = "باخڤە",
         adminTileSupportOpen = "سەپۆرتا لایڤ",
         adminTileSupportClosed = "چاتێن گرتی",
@@ -1736,21 +1736,21 @@ private fun badiniStrings(): NovaStrings = NovaStrings(
         supportAdminReplyPlaceholder = "بەرسڤا یاریزانی بنڤیسە..."
     ),
     supportChat = SupportChatStrings(
-        supportModalTitle = "سەپۆرتا NovaKeno",
-        supportLiveAgentBtn = "چاتێ لایڤ",
-        supportModeAi = "یاریدەدەرێ AI",
+        supportModalTitle = "سەپۆرتا لایڤ",
+        supportLiveAgentBtn = "سەپۆرتا لایڤ",
+        supportModeAi = "سەپۆرتا لایڤ",
         supportModeLive = "سەپۆرتا لایڤ",
         supportStatusOpen = "ڤەکری",
         supportStatusClosed = "گرتی",
-        supportInputPlaceholder = "پسیار بکە یان بنڤیسە «چاتێ لایڤ»...",
+        supportInputPlaceholder = "پەیامێ بو ئەدمینێ لایڤ بنڤیسە...",
         supportSendBtn = "هنارتن",
-        supportAiTyping = "یاریدەدەرێ AI بەرسڤ ددەت…",
-        supportLiveConnectedMsg = "نوکە تو دگەل سەپۆرتا لایڤ یا ئەدمینی گرێدایی. هیڤیدارین پسیارا خو بنڤیسە.",
+        supportAiTyping = "",
+        supportLiveConnectedMsg = "نوکە تو دگەل سەپۆرتا لایڤ یا ئەدمینی گرێدایی. هیڤیدارین پەیاما خو بنڤیسە.",
         supportChatClosedMsg = "ئەڤ چاتە ژ لایێ سەپۆرتێ هاتە گرتن. هەر دەمێ تە پەیام فرێکر دێ دیسان ڤەبیت.",
         supportUserClosedMsg = "ئەڤ چاتە ب دوماهی هات. هەر دەمێ نامەیەکێ بهنێری دێ ڤەبیتەڤە.",
         supportSenderSupport = "سەپۆرت",
-        supportSenderAi = "ژیریا دەسکردا کینویێ",
-        supportEmptyMessages = "پسیارێ ژ ژیریا دەسکردا کینویێ بکە دەربارەی NovaKeno یان داخازا چاتێ لایڤ بکە."
+        supportSenderAi = "سەپۆرت",
+        supportEmptyMessages = "پەیامەکێ بنڤیسە دا راستەوخۆ دگەل ئەدمینێ سەپۆرتا لایڤ باخڤی."
     ),
     proFeatures = ProFeaturesStrings(
         dashPastSetsTitle = "سێتێن بەرێ ببینە",
@@ -2076,7 +2076,7 @@ private fun arabicStrings(): NovaStrings = NovaStrings(
     ),
     supportDesk = SupportDeskStrings(
         dashSupportTitle = "دعم العملاء",
-        dashSupportSub = "مساعد AI ودعم مباشر ٢٤/٧",
+        dashSupportSub = "دعم مباشر مع الإدارة ٢٤/٧",
         dashSupportCta = "تحدث الآن",
         adminTileSupportOpen = "الدعم المباشر",
         adminTileSupportClosed = "محادثات مغلقة",
@@ -2092,21 +2092,21 @@ private fun arabicStrings(): NovaStrings = NovaStrings(
         supportAdminReplyPlaceholder = "اكتب رداً للاعب..."
     ),
     supportChat = SupportChatStrings(
-        supportModalTitle = "دعم NovaKeno",
+        supportModalTitle = "الدعم المباشر",
         supportLiveAgentBtn = "دعم مباشر",
-        supportModeAi = "مساعد AI",
+        supportModeAi = "دعم مباشر",
         supportModeLive = "دعم مباشر",
         supportStatusOpen = "مفتوحة",
         supportStatusClosed = "مغلقة",
-        supportInputPlaceholder = "اسأل عن كينو أو اكتب «دعم مباشر»...",
+        supportInputPlaceholder = "اكتب رسالة إلى فريق الدعم المباشر...",
         supportSendBtn = "إرسال",
-        supportAiTyping = "مساعد AI يكتب الرد…",
-        supportLiveConnectedMsg = "تم توصيلك الآن بدعم المحادثة المباشرة مع الموظف. يرجى طرح سؤالك.",
+        supportAiTyping = "",
+        supportLiveConnectedMsg = "تم توصيلك الآن بفريق الدعم المباشر. يرجى إرسال رسالتك.",
         supportChatClosedMsg = "تم إنهاء هذه المحادثة من قبل الدعم. أرسل رسالة في أي وقت لإعادة فتحها.",
         supportUserClosedMsg = "تم إنهاء هذه المحادثة. أرسل رسالة في أي وقت لإعادة فتحها.",
         supportSenderSupport = "الدعم",
-        supportSenderAi = "دعم كينو الذكي",
-        supportEmptyMessages = "اسأل دعم كينو الذكي أي شيء عن NovaKeno، أو اضغط على دعم مباشر للتحدث مع فريقنا."
+        supportSenderAi = "الدعم",
+        supportEmptyMessages = "أرسل رسالة للتواصل مباشرة مع فريق الدعم المباشر."
     ),
     proFeatures = ProFeaturesStrings(
         dashPastSetsTitle = "عرض الجولات السابقة",
@@ -2203,8 +2203,22 @@ object NovaPreferences {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val cur = prefs.getStringSet("read_notifs_$uid", emptySet()).orEmpty().toMutableSet()
         cur.addAll(notifIds)
-        val trimmed = if (cur.size > 150) cur.toList().takeLast(150).toSet() else cur
+        val trimmed = if (cur.size > 300) cur.toList().takeLast(300).toSet() else cur
         prefs.edit().putStringSet("read_notifs_$uid", trimmed).apply()
+    }
+
+    fun getNotifsReadAtMs(context: Context, uid: String): Long {
+        if (uid.isBlank()) return 0L
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getLong("notifs_read_at_$uid", 0L).coerceAtLeast(0L)
+    }
+
+    fun setNotifsReadAtMs(context: Context, uid: String, timestampMs: Long) {
+        if (uid.isBlank()) return
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prev = prefs.getLong("notifs_read_at_$uid", 0L).coerceAtLeast(0L)
+        val safeMs = maxOf(prev, timestampMs.coerceAtLeast(0L))
+        prefs.edit().putLong("notifs_read_at_$uid", safeMs).apply()
     }
 
     fun getSupportClearedAtMs(context: Context, uid: String): Long {

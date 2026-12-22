@@ -99,6 +99,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.model.BalanceLog
 import com.example.model.BetType
+import com.example.model.GameConfig
 import com.example.model.KenoPayoutEngine
 import com.example.model.KenoTicket
 import com.example.model.PaymentMethod
@@ -113,6 +114,9 @@ import com.example.ui.components.AppleGlassCard
 import com.example.ui.components.ApplePillButton
 import com.example.ui.components.AppleProfitChart
 import com.example.ui.components.AppleSecondaryPillButton
+import com.example.ui.components.LegalDocType
+import com.example.ui.components.LegalDocumentDialog
+import com.example.ui.components.LegalLinksFooter
 import com.example.ui.components.AppleSegmentedControl
 import com.example.ui.theme.AppleBlue
 import com.example.ui.theme.AppleCoral
@@ -147,6 +151,7 @@ fun DashboardScreen(
     ticketsState: UiState<List<KenoTicket>>,
     walletRequestsState: UiState<List<WalletRequest>>,
     paymentMethods: List<PaymentMethod>,
+    gameConfig: GameConfig = GameConfig(),
     isAdmin: Boolean,
     isNormalAdmin: Boolean = false,
     balanceLogs: List<BalanceLog> = emptyList(),
@@ -165,6 +170,7 @@ fun DashboardScreen(
     var showTransactionsModal by remember { mutableStateOf(false) }
     var showPromoDialog by remember { mutableStateOf(false) }
     var showEditNameDialog by remember { mutableStateOf(false) }
+    var activeLegalDoc by remember { mutableStateOf<LegalDocType?>(null) }
     var depositHistoryExpanded by remember { mutableStateOf(false) }
     var withdrawHistoryExpanded by remember { mutableStateOf(false) }
 
@@ -830,6 +836,15 @@ fun DashboardScreen(
             }
         }
 
+        item {
+            LegalLinksFooter(
+                language = language,
+                onOpenTerms = { activeLegalDoc = LegalDocType.TERMS },
+                onOpenPrivacy = { activeLegalDoc = LegalDocType.PRIVACY },
+                modifier = Modifier.padding(top = 8.dp)
+            )
+        }
+
         item { Spacer(Modifier.height(16.dp)) }
     }
 
@@ -865,6 +880,15 @@ fun DashboardScreen(
             initialName = profile?.displayName ?: "",
             onDismiss = { showEditNameDialog = false },
             onSave = onUpdateDisplayName
+        )
+    }
+
+    activeLegalDoc?.let { doc ->
+        LegalDocumentDialog(
+            docType = doc,
+            language = language,
+            gameConfig = gameConfig,
+            onDismiss = { activeLegalDoc = null }
         )
     }
 }

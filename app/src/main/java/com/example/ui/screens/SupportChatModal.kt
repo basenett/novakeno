@@ -28,12 +28,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.HeadsetMic
 import androidx.compose.material.icons.rounded.SupportAgent
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -80,11 +77,9 @@ fun SupportChatModal(
     language: AppLanguage,
     chat: SupportChat?,
     messages: List<SupportMessage>,
-    isAiTyping: Boolean,
     errorMessage: String?,
     onDismissError: () -> Unit,
     onSendMessage: (String, String) -> Unit,
-    onConnectLiveAgent: (String, String) -> Unit,
     onEndChat: (String) -> Unit,
     onClose: () -> Unit,
     isFreshReset: Boolean = false
@@ -92,15 +87,15 @@ fun SupportChatModal(
     val strings = remember(language) { stringsFor(language) }
     var draft by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
+    val visibleMessages = remember(messages) { messages.filter { it.senderRole != "AI" } }
 
-    val isLive = !isFreshReset && chat?.mode == "LIVE" && chat.status != "CLOSED"
     val isClosed = !isFreshReset && chat?.status == "CLOSED"
 
     BackHandler { onClose() }
 
-    LaunchedEffect(messages.size, isAiTyping) {
-        if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.lastIndex)
+    LaunchedEffect(visibleMessages.size) {
+        if (visibleMessages.isNotEmpty()) {
+            listState.animateScrollToItem(visibleMessages.lastIndex)
         }
     }
 
@@ -168,8 +163,8 @@ fun SupportChatModal(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     SupportStatusChip(
-                                        label = if (isLive) strings.supportModeLive else strings.supportModeAi,
-                                        color = if (isLive) AppleEmerald else AppleBlue
+                                        label = strings.supportModeLive,
+                                        color = AppleEmerald
                                     )
                                     SupportStatusChip(
                                         label = if (isClosed) strings.supportStatusClosed else strings.supportStatusOpen,
@@ -183,7 +178,7 @@ fun SupportChatModal(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            if (chat != null && !isClosed && !isFreshReset && messages.isNotEmpty()) {
+                            if (chat != null && !isClosed && !isFreshReset && visibleMessages.isNotEmpty()) {
                                 Surface(
                                     onClick = { onEndChat(strings.supportUserClosedMsg) },
                                     shape = RoundedCornerShape(50),
@@ -224,76 +219,6 @@ fun SupportChatModal(
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
-                            }
-                        }
-                    }
-
-                    // Quick Action Chips (including 1-tap Live Agent escalation)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (!isLive) {
-                            Surface(
-                                onClick = {
-                                    onConnectLiveAgent(
-                                        "Player requested Live Agent",
-                                        strings.supportLiveConnectedMsg
-                                    )
-                                },
-                                shape = RoundedCornerShape(50),
-                                color = AppleEmerald.copy(alpha = 0.16f),
-                                border = BorderStroke(1.dp, AppleEmerald.copy(alpha = 0.7f)),
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("support_live_agent_button")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.HeadsetMic,
-                                        contentDescription = strings.supportLiveAgentBtn,
-                                        tint = AppleEmerald,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = strings.supportLiveAgentBtn,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = AppleEmerald
-                                    )
-                                }
-                            }
-                        }
-
-                        listOf(
-                            "How do I deposit?",
-                            "How does Keno work?",
-                            "How to withdraw?"
-                        ).forEachIndexed { idx, promptText ->
-                            Surface(
-                                onClick = {
-                                    onSendMessage(promptText, strings.supportLiveConnectedMsg)
-                                },
-                                shape = RoundedCornerShape(50),
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("support_quick_chip_$idx")
-                            ) {
-                                Text(
-                                    text = promptText,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                                )
                             }
                         }
                     }
@@ -350,7 +275,7 @@ fun SupportChatModal(
                             .weight(1f)
                             .heightIn(min = 210.dp)
                     ) {
-                        if (messages.isEmpty()) {
+                        if (visibleMessages.isEmpty()) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -362,10 +287,10 @@ fun SupportChatModal(
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.AutoAwesome,
+                                        imageVector = Icons.Rounded.SupportAgent,
                                         contentDescription = null,
-                                        tint = AppleCyan,
-                                        modifier = Modifier.size(32.dp)
+                                        tint = AppleEmerald,
+                                        modifier = Modifier.size(34.dp)
                                     )
                                     Text(
                                         text = strings.supportEmptyMessages,
@@ -384,7 +309,7 @@ fun SupportChatModal(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 items(
-                                    items = messages,
+                                    items = visibleMessages,
                                     key = { it.id.ifBlank { "${it.senderUid}_${it.text.hashCode()}" } }
                                 ) { msg ->
                                     SupportMessageBubble(
@@ -394,25 +319,6 @@ fun SupportChatModal(
                                     )
                                 }
                             }
-                        }
-                    }
-
-                    if (isAiTyping) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.padding(horizontal = 4.dp)
-                        ) {
-                            CircularProgressIndicator(
-                                strokeWidth = 2.dp,
-                                color = AppleBlue,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = strings.supportAiTyping,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = AppleBlue
-                            )
                         }
                     }
 
@@ -443,16 +349,16 @@ fun SupportChatModal(
                         Surface(
                             onClick = {
                                 val text = draft.trim()
-                                if (text.isNotEmpty() && !isAiTyping) {
+                                if (text.isNotEmpty()) {
                                     draft = ""
                                     onSendMessage(text, strings.supportLiveConnectedMsg)
                                 }
                             },
                             shape = CircleShape,
-                            color = if (draft.trim().isNotEmpty() && !isAiTyping) AppleBlue else ElevatedGlass,
+                            color = if (draft.trim().isNotEmpty()) AppleBlue else ElevatedGlass,
                             border = BorderStroke(
                                 1.dp,
-                                if (draft.trim().isNotEmpty() && !isAiTyping) AppleBlue else GlassBorder
+                                if (draft.trim().isNotEmpty()) AppleBlue else GlassBorder
                             ),
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
@@ -463,7 +369,7 @@ fun SupportChatModal(
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.Send,
                                     contentDescription = strings.supportSendBtn,
-                                    tint = if (draft.trim().isNotEmpty() && !isAiTyping) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    tint = if (draft.trim().isNotEmpty()) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -540,7 +446,6 @@ fun SupportMessageBubble(
             }
             val textColor = if (isMine) Color.White else MaterialTheme.colorScheme.onSurface
             val senderLabel = when (msg.senderRole) {
-                "AI" -> strings?.supportSenderAi ?: "AI Support"
                 "ADMIN" -> {
                     if (!isViewerAdmin) strings?.supportSenderSupport ?: "Support"
                     else msg.senderName.ifBlank { strings?.supportSenderSupport ?: "Support" }

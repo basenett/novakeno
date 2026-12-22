@@ -97,6 +97,9 @@ import com.example.auth.onGoogleSignInClicked
 import kotlinx.coroutines.Job
 import com.example.localization.AppLanguage
 import com.example.localization.stringsFor
+import com.example.model.GameConfig
+import com.example.ui.components.LegalDocType
+import com.example.ui.components.LegalDocumentDialog
 import com.example.ui.theme.InterFontFamily
 
 private val ChipAccentBlueDark = Color(0xFF60A5FA)
@@ -948,75 +951,13 @@ fun AuthScreen(
         )
     }
 
-    // Minimal Legal Modal (Terms / Privacy)
+    // Dynamic single-config Legal Modal (Terms / Privacy)
     activeLegalDoc?.let { doc ->
-        val isTerms = doc == MinimalLegalDoc.TERMS
-        AlertDialog(
-            onDismissRequest = { activeLegalDoc = null },
-            containerColor = sheetSurfaceColor,
-            shape = RoundedCornerShape(22.dp),
-            titleContentColor = labelPrimary,
-            textContentColor = labelSecondary,
-            title = {
-                Text(
-                    text = if (isTerms) strings.termsTitle else strings.privacyTitle,
-                    fontFamily = InterFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 19.sp
-                )
-            },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .heightIn(max = 320.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    if (isTerms) {
-                        Text(
-                            text = strings.termsAgeRule,
-                            fontFamily = InterFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            color = labelPrimary
-                        )
-                        Text(
-                            text = strings.termsPlayRule,
-                            fontFamily = InterFontFamily
-                        )
-                        Text(
-                            text = strings.allRightsReserved,
-                            fontFamily = InterFontFamily,
-                            color = footerMuted
-                        )
-                    } else {
-                        Text(
-                            text = strings.privacyIdentityRule,
-                            fontFamily = InterFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            color = labelPrimary
-                        )
-                        Text(
-                            text = strings.privacySyncRule,
-                            fontFamily = InterFontFamily
-                        )
-                        Text(
-                            text = strings.allRightsReserved,
-                            fontFamily = InterFontFamily,
-                            color = footerMuted
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { activeLegalDoc = null }) {
-                    Text(
-                        text = strings.done,
-                        fontFamily = InterFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        color = linkGoldColor
-                    )
-                }
-            }
+        LegalDocumentDialog(
+            docType = if (doc == MinimalLegalDoc.TERMS) LegalDocType.TERMS else LegalDocType.PRIVACY,
+            language = language,
+            gameConfig = remember { GameConfig() },
+            onDismiss = { activeLegalDoc = null }
         )
     }
 }

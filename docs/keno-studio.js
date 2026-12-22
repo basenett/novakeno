@@ -21,7 +21,7 @@ const KENO_BALL_PALETTES = [
   ['#ff75ce', '#d81b8a', '#5e0639']  // 71..80 Magenta
 ];
 
-function ballPaletteForNumber(num) {
+export function ballPaletteForNumber(num) {
   const n = Number(num);
   if (!Number.isFinite(n) || n < 1) return KENO_BALL_PALETTES[6];
   const idx = Math.floor(Math.max(0, Math.min(79, n - 1)) / 10);
@@ -707,7 +707,7 @@ export class KenoStudioRenderer {
 
       if (canDraw) {
         const minDrawIntervalMs = IS_MOBILE_DEVICE
-          ? (this.isDrawing ? 32 : 52)
+          ? (this.isDrawing ? 16 : 33)
           : (this.isDrawing ? 16 : 33);
         if (nowMs - this.lastDrawMs >= minDrawIntervalMs) {
           this.lastDrawMs = nowMs;

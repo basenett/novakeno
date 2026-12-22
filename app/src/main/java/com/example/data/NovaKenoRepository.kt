@@ -28,6 +28,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -225,7 +226,8 @@ class NovaKenoRepository(
         uid: String,
         currentProfile: UserProfile,
         roundNumber: Long,
-        drafts: List<StagedTicketDraft>
+        drafts: List<StagedTicketDraft>,
+        config: GameConfig = GameConfig()
     ): Result<Int> {
         val path = "users/$uid/tickets"
         return try {
@@ -239,19 +241,44 @@ class NovaKenoRepository(
 
             drafts.forEach { d ->
                 require(d.selectedNumbers.size in 1..10) { "Each set must have 1 to 10 numbers." }
-                require(d.stake in KenoPayoutEngine.MIN_STAKE_IQD..KenoPayoutEngine.MAX_STAKE_IQD) {
-                    "Stake must be 1,000 – 250,000 IQD per set."
+                require(d.stake in config.minStake..config.maxStake) {
+                    "Stake must be ${formatIqd(config.minStake)} – ${formatIqd(config.maxStake)} per set."
                 }
             }
 
             db.runTransaction { tx ->
                 val userRef = db.collection("users").document(uid)
+                val roundStatsRef = userRef.collection("round_stats").document("round_$roundNumber")
                 val userSnap = tx.get(userRef)
+                val statsSnap = tx.get(roundStatsRef)
                 val bal = userSnap.getLong("balance") ?: currentProfile.balance
                 val wagered = userSnap.getLong("totalWagered") ?: currentProfile.totalWagered
                 val userStatus = userSnap.getString("status") ?: currentProfile.status
                 check(userStatus == "active") { "Account is currently suspended." }
                 check(bal >= totalStake) { "Insufficient IQD balance for ${drafts.size} sets." }
+
+                val prevCount = (statsSnap.getLong("betsCount") ?: 0L).toInt()
+                val prevStake = statsSnap.getLong("totalStake") ?: 0L
+                val nextCount = prevCount + drafts.size
+                val nextStake = prevStake + totalStake
+                check(nextCount <= config.maxBetsPerUserPerRound) {
+                    "Sorry, you cannot buy more than ${config.maxBetsPerUserPerRound} sets."
+                }
+                check(nextStake <= config.maxStakePerUserPerRound) {
+                    val remAmt = (config.maxStakePerUserPerRound - prevStake).coerceAtLeast(0L)
+                    val remSets = (config.maxBetsPerUserPerRound - prevCount).coerceAtLeast(0)
+                    "Round limit exceeded. You can still bet ${formatIqd(remAmt)} or $remSets more sets."
+                }
+
+                tx.set(
+                    roundStatsRef,
+                    mapOf(
+                        "roundNumber" to roundNumber,
+                        "betsCount" to nextCount,
+                        "totalStake" to nextStake,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
 
                 val ticketsColl = userRef.collection("tickets")
                 drafts.forEach { draft ->
@@ -269,6 +296,11 @@ class NovaKenoRepository(
                             "multiplier" to 0.0,
                             "betType" to draft.betType.name,
                             "payout" to 0L,
+                            "rawPayout" to 0L,
+                            "reductionPercent" to 0.0,
+                            "combinations" to 1,
+                            "stakePerCombo" to draft.stake,
+                            "groupSize" to 0,
                             "status" to "PENDING",
                             "createdAt" to FieldValue.serverTimestamp(),
                             "updatedAt" to FieldValue.serverTimestamp()
@@ -286,6 +318,26 @@ class NovaKenoRepository(
                 )
             }.await()
             Result.success(drafts.size)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveTermsAccepted(uid: String): Result<Unit> {
+        val path = "users/$uid"
+        return try {
+            val activeUid = requireUserId()
+            check(activeUid == uid)
+            db.collection("users").document(uid).update(
+                mapOf(
+                    "termsAcceptedAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -358,7 +410,8 @@ class NovaKenoRepository(
         currentProfile: UserProfile,
         roundNumber: Long,
         drawnNumbers: List<Int>,
-        boostMultiplier: Double
+        boostMultiplier: Double,
+        config: GameConfig = GameConfig()
     ): Result<Long> {
         val path = "users/$uid/tickets"
         return try {
@@ -375,53 +428,75 @@ class NovaKenoRepository(
             val pendingTickets = pendingSnap.toObjects(KenoTicket::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
             if (pendingTickets.isEmpty()) return Result.success(0L)
 
-            val drawnSet = drawnNumbers.toSet()
-            val batch = db.batch()
+            val safeBoost = boostMultiplier.coerceIn(1.0, KenoPayoutEngine.MAX_BOOST_MULTIPLIER)
+            val plannedById = KenoPayoutEngine.settleRoundPayouts(config, pendingTickets, drawnNumbers, safeBoost)
+                .associateBy { it.id }
             var totalPayout = 0L
-            var winsCount = 0L
-            var topMult = currentProfile.bestMultiplier
 
-            pendingTickets.forEach { ticket ->
-                val matched = ticket.selectedNumbers.filter { it in drawnSet }
-                val mult = KenoPayoutEngine.calculateMultiplier(
-                    picksCount = ticket.selectedNumbers.size,
-                    hits = matched.size,
-                    betType = BetType.fromRaw(ticket.betType),
-                    boostMultiplier = boostMultiplier.coerceIn(1.0, KenoPayoutEngine.MAX_BOOST_MULTIPLIER),
-                    isDrawFinished = true
-                )
-                val payout = KenoPayoutEngine.calculatePayout(ticket.stake, mult)
-                totalPayout += payout
-                if (payout > 0L) winsCount++
-                topMult = max(topMult, mult)
+            for (ticket in pendingTickets) {
+                var ticketPayout = 0L
+                db.runTransaction { tx ->
+                    val userRef = db.collection("users").document(uid)
+                    val roundRef = db.collection("keno_rounds").document("round_$roundNumber")
+                    val ticketRef = db.collection("users").document(uid).collection("tickets").document(ticket.id)
 
-                val ticketRef = db.collection("users").document(uid).collection("tickets").document(ticket.id)
-                batch.update(
-                    ticketRef,
-                    mapOf(
-                        "drawnNumbers" to drawnNumbers,
-                        "matchedNumbers" to matched,
-                        "multiplier" to mult,
-                        "payout" to payout,
-                        "status" to "SETTLED",
+                    val uSnap = tx.get(userRef)
+                    val rSnap = tx.get(roundRef)
+                    val tSnap = tx.get(ticketRef)
+
+                    if (!uSnap.exists() || !tSnap.exists() || !rSnap.exists()) return@runTransaction
+                    if (tSnap.getString("status") != "PENDING") return@runTransaction
+                    if (rSnap.getString("status") != "COMPLETED") return@runTransaction
+
+                    val authDrawn = (rSnap.get("drawnNumbers") as? List<*>)
+                        ?.mapNotNull { (it as? Number)?.toInt() }
+                        ?.takeIf { it.size == 20 }
+                        ?: drawnNumbers
+                    val planned = plannedById[ticket.id]
+                        ?: KenoPayoutEngine.settleRoundPayouts(config, listOf(ticket), authDrawn, safeBoost).first()
+                    val payout = planned.finalPayout.coerceIn(0L, config.maxPayoutPerUserPerRound)
+                    val rawPayout = planned.rawPayout.coerceAtLeast(0L)
+                    val reductionPercent = planned.reductionPercent
+                    val matched = planned.matchedNumbers
+                    val mult = planned.multiplier
+                    val finalStatus = if (payout > 0L) "WIN" else "LOST"
+                    ticketPayout = payout
+
+                    tx.update(
+                        ticketRef,
+                        mapOf(
+                            "drawnNumbers" to authDrawn,
+                            "matchedNumbers" to matched,
+                            "multiplier" to mult,
+                            "payout" to payout,
+                            "rawPayout" to rawPayout,
+                            "reductionPercent" to reductionPercent,
+                            "status" to finalStatus,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+
+                    val curBal = (uSnap.getLong("balance") ?: 0L).coerceAtLeast(0L)
+                    val curWon = (uSnap.getLong("totalWon") ?: 0L).coerceAtLeast(0L)
+                    val curPlayed = (uSnap.getLong("gamesPlayed") ?: 0L).coerceAtLeast(0L)
+                    val curGamesWon = (uSnap.getLong("gamesWon") ?: 0L).coerceAtLeast(0L)
+                    val curBest = uSnap.getDouble("bestMultiplier") ?: 0.0
+
+                    val userPatch = hashMapOf<String, Any>(
+                        "gamesPlayed" to (curPlayed + 1L),
+                        "gamesWon" to (curGamesWon + if (payout > 0L) 1L else 0L),
+                        "bestMultiplier" to max(curBest, mult),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
-                )
+                    if (payout > 0L) {
+                        userPatch["balance"] = (curBal + payout).coerceIn(0L, 100_000_000_000L)
+                        userPatch["totalWon"] = curWon + payout
+                        userPatch["lastSettledTicketId"] = ticket.id
+                    }
+                    tx.update(userRef, userPatch)
+                }.await()
+                totalPayout += ticketPayout
             }
-
-            val newBalance = (currentProfile.balance + totalPayout).coerceIn(0L, 1_000_000_000L)
-            batch.update(
-                db.collection("users").document(uid),
-                mapOf(
-                    "balance" to newBalance,
-                    "totalWon" to (currentProfile.totalWon + totalPayout),
-                    "gamesPlayed" to (currentProfile.gamesPlayed + pendingTickets.size),
-                    "gamesWon" to (currentProfile.gamesWon + winsCount),
-                    "bestMultiplier" to topMult,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-            batch.commit().await()
             Result.success(totalPayout)
         } catch (e: CancellationException) {
             throw e
@@ -429,6 +504,76 @@ class NovaKenoRepository(
             handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
+    }
+
+    suspend fun cancelPendingTicket(
+        uid: String,
+        ticketId: String,
+        roundDurationSeconds: Int
+    ): Result<Long> {
+        val path = "users/$uid/tickets/$ticketId"
+        return try {
+            val activeUid = requireUserId()
+            check(activeUid == uid) { "Authenticated user mismatch." }
+            val dur = roundDurationSeconds.coerceIn(30, 300).toLong()
+            val refundedStake = db.runTransaction { tx ->
+                val uRef = db.collection("users").document(uid)
+                val tRef = uRef.collection("tickets").document(ticketId)
+                val uSnap = tx.get(uRef)
+                val tSnap = tx.get(tRef)
+                check(uSnap.exists() && tSnap.exists()) { "Ticket not found." }
+                check(tSnap.getString("status") == "PENDING") { "Only pending tickets can be cancelled." }
+                val roundNum = tSnap.getLong("roundNumber") ?: 0L
+                val roundEndMs = (roundNum - 839850L + 1L) * dur * 1000L
+                val secsLeft = (roundEndMs - System.currentTimeMillis()) / 1000L
+                check(secsLeft > 5L) { "Too late to cancel (draw starts in under 5 seconds)." }
+                val rRef = db.collection("keno_rounds").document("round_$roundNum")
+                val rSnap = tx.get(rRef)
+                if (rSnap.exists()) {
+                    check(rSnap.getString("status") == "OPEN") { "Round draw has already started." }
+                }
+                val stake = (tSnap.getLong("stake") ?: 0L).coerceAtLeast(0L)
+                val curBal = (uSnap.getLong("balance") ?: 0L).coerceAtLeast(0L)
+                tx.update(
+                    tRef,
+                    mapOf(
+                        "status" to "CANCELLED",
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.update(
+                    uRef,
+                    mapOf(
+                        "balance" to (curBal + stake),
+                        "lastCancelledTicketId" to ticketId,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                stake
+            }.await()
+            Result.success(refundedStake)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateNotifsReadAtMs(uid: String, readAtMs: Long): Result<Unit> = try {
+        val activeUid = requireUserId()
+        check(activeUid == uid)
+        db.collection("users").document(uid).update(
+            mapOf(
+                "notifsReadAtMs" to readAtMs.coerceAtLeast(0L),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
     }
 
     suspend fun redeemPromoCode(
@@ -456,7 +601,7 @@ class NovaKenoRepository(
             val alreadyRedeemed = redeemedRef.get().await().exists()
             require(!alreadyRedeemed) { "You already redeemed '$codeId'." }
 
-            val newBalance = (currentBalance + promo.rewardCoins).coerceAtMost(1_000_000_000L)
+            val newBalance = (currentBalance + promo.rewardCoins).coerceAtMost(100_000_000_000L)
             val batch = db.batch()
             batch.update(
                 db.collection("promo_codes").document(codeId),
@@ -557,7 +702,8 @@ class NovaKenoRepository(
         happyHourMultiplier: Double,
         autoDrawEnabled: Boolean,
         proModeBannerText: String,
-        maintenanceMode: Boolean
+        maintenanceMode: Boolean,
+        extraConfig: GameConfig? = null
     ): Result<Unit> {
         val path = "game_config/$CONFIG_DOC_ID"
         return try {
@@ -565,6 +711,13 @@ class NovaKenoRepository(
             require(roundDurationSeconds in 30..300) { "Round duration must be 30–300 seconds." }
             val safeBoost = happyHourMultiplier.coerceIn(1.0, KenoPayoutEngine.MAX_BOOST_MULTIPLIER)
             val banner = proModeBannerText.trim().take(120)
+            val c = extraConfig ?: GameConfig()
+            val minS = c.minStake.coerceAtLeast(100L)
+            val maxS = c.maxStake.coerceAtLeast(minS)
+            val maxBets = c.maxBetsPerUserPerRound.coerceIn(1, 500)
+            val maxRoundS = c.maxStakePerUserPerRound.coerceAtLeast(maxS)
+            val maxPayU = c.maxPayoutPerUserPerRound.coerceAtLeast(1000L)
+            val maxPayR = c.maxPayoutPerRound.coerceAtLeast(maxPayU)
 
             db.collection("game_config").document(CONFIG_DOC_ID).set(
                 mapOf(
@@ -573,9 +726,24 @@ class NovaKenoRepository(
                     "autoDrawEnabled" to autoDrawEnabled,
                     "proModeBannerText" to banner,
                     "maintenanceMode" to maintenanceMode,
+                    "minStake" to minS,
+                    "maxStake" to maxS,
+                    "maxBetsPerUserPerRound" to maxBets,
+                    "maxStakePerUserPerRound" to maxRoundS,
+                    "maxPayoutPerUserPerRound" to maxPayU,
+                    "maxPayoutPerRound" to maxPayR,
+                    "targetRtp" to c.targetRtp.coerceIn(0.1, 0.99),
+                    "ballRevealSeconds" to c.ballRevealSeconds.coerceIn(1, 10),
+                    "minDepositIqd" to c.minDepositIqd.coerceAtLeast(500L),
+                    "minWithdrawIqd" to c.minWithdrawIqd.coerceAtLeast(500L),
+                    "maxWalletIqd" to c.maxWalletIqd.coerceAtLeast(maxOf(c.minDepositIqd, c.minWithdrawIqd)),
+                    "contactEmail" to c.contactEmail.trim().ifEmpty { "support@novvabet.com" }.take(120),
+                    "termsUpdatedDate" to c.termsUpdatedDate.ifEmpty { "2026-12-22" }.take(40),
+                    "payoutTable" to c.toFirestorePayoutTable(),
                     "updatedByUid" to uid,
                     "updatedAt" to FieldValue.serverTimestamp()
-                )
+                ),
+                SetOptions.merge()
             ).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -663,7 +831,7 @@ class NovaKenoRepository(
         return try {
             val adminUid = requireUserId()
             val adminEmail = auth.currentUser?.email.orEmpty().take(120)
-            val clamped = newBalance.coerceIn(0L, 1_000_000_000L)
+            val clamped = newBalance.coerceIn(0L, 100_000_000_000L)
             db.runTransaction { tx ->
                 val userRef = db.collection("users").document(targetUid)
                 val snap = tx.get(userRef)
@@ -715,7 +883,7 @@ class NovaKenoRepository(
         return try {
             val adminUid = requireUserId()
             val adminEmail = auth.currentUser?.email.orEmpty().take(120)
-            require(delta != 0L && delta in -1_000_000_000L..1_000_000_000L) {
+            require(delta != 0L && delta in -100_000_000_000L..100_000_000_000L) {
                 "Enter a non-zero IQD amount."
             }
             val cleanNote = note.trim().ifBlank { "Admin adjustment" }.take(240)
@@ -724,7 +892,7 @@ class NovaKenoRepository(
                 val snap = tx.get(userRef)
                 check(snap.exists()) { "Player profile not found." }
                 val before = (snap.getLong("balance") ?: 0L).coerceAtLeast(0L)
-                val after = (before + delta).coerceIn(0L, 1_000_000_000L)
+                val after = (before + delta).coerceIn(0L, 100_000_000_000L)
                 val actualDelta = after - before
                 check(actualDelta != 0L) { "Balance is already at the limit." }
                 val userName = (snap.getString("displayName") ?: "Player").take(60)
@@ -1167,7 +1335,7 @@ class NovaKenoRepository(
 
                 if (userSnap != null && userSnap.exists() && userRef != null) {
                     val curBal = (userSnap.getLong("balance") ?: 0L).coerceAtLeast(0L)
-                    val nextBal = (curBal + reqAmount).coerceAtMost(1_000_000_000L)
+                    val nextBal = (curBal + reqAmount).coerceAtMost(100_000_000_000L)
                     tx.update(
                         userRef,
                         mapOf(
@@ -1453,12 +1621,8 @@ class NovaKenoRepository(
             val safeAvatar = avatarUrl?.trim()?.takeIf { it.isNotEmpty() }?.take(1024)
             val chatRef = db.collection("support_chats").document(chatId)
             val existing = chatRef.get().await()
-            val nextMode = if (wasClosed) "AI" else if (wasLive) "LIVE" else (existing.getString("mode") ?: "AI")
-            val nextAdminUnread = if (nextMode == "LIVE") {
-                (existing.getLong("unreadForAdmin") ?: 0L) + 1L
-            } else {
-                0L
-            }
+            val nextMode = "LIVE"
+            val nextAdminUnread = (existing.getLong("unreadForAdmin") ?: 0L) + 1L
             val preview = cleanText.take(500)
 
             val payload = hashMapOf<String, Any?>(
@@ -1474,6 +1638,7 @@ class NovaKenoRepository(
                 "lastSenderRole" to "USER",
                 "unreadForAdmin" to nextAdminUnread,
                 "unreadForUser" to 0L,
+                "liveRequestedAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             if (!existing.exists()) {
@@ -1727,7 +1892,7 @@ class NovaKenoRepository(
             chatRef.update(
                 mapOf(
                     "status" to "CLOSED",
-                    "mode" to "AI",
+                    "mode" to "LIVE",
                     "lastMessage" to cleanMsg.take(500),
                     "lastSenderRole" to "SYSTEM",
                     "unreadForAdmin" to 0L,
@@ -1773,7 +1938,7 @@ class NovaKenoRepository(
             chatRef.update(
                 mapOf(
                     "status" to "CLOSED",
-                    "mode" to "AI",
+                    "mode" to "LIVE",
                     "lastMessage" to cleanMsg.take(500),
                     "lastSenderRole" to "SYSTEM",
                     "unreadForAdmin" to 0L,
@@ -1918,9 +2083,9 @@ class NovaKenoRepository(
                 check(snap.exists()) { "Normal admin not found." }
                 val before = (snap.getLong("adminBalance") ?: 0L).coerceAtLeast(0L)
                 val computed = when (mode.uppercase()) {
-                    "ADD" -> (before + amount).coerceIn(0L, 1_000_000_000L)
-                    "REDUCE" -> (before - amount).coerceIn(0L, 1_000_000_000L)
-                    "SET" -> amount.coerceIn(0L, 1_000_000_000L)
+                    "ADD" -> (before + amount).coerceIn(0L, 100_000_000_000L)
+                    "REDUCE" -> (before - amount).coerceIn(0L, 100_000_000_000L)
+                    "SET" -> amount.coerceIn(0L, 100_000_000_000L)
                     else -> before
                 }
                 val displayName = (snap.getString("displayName") ?: snap.getString("username") ?: "Normal Admin").take(60)
