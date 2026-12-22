@@ -186,9 +186,9 @@ internal const val STUDIO_GLOBE_R = 0.095f
 internal const val STUDIO_GLOBE_BALL_R = 0.0062f
 internal const val STUDIO_TUBE_BALL_R = 0.0063f
 internal const val STUDIO_TUBE_MASK_WIDTH = 0.0150f
-internal const val STUDIO_BALL_REVEAL_THRESHOLD = 0.91f
+internal const val STUDIO_BALL_REVEAL_THRESHOLD = 0.90f
 
-internal fun tubeTravelDurationMs(ballOrder: Int): Int = if (ballOrder >= 18) 2450 else 2250
+internal fun tubeTravelDurationMs(ballOrder: Int): Int = if (ballOrder >= 18) 1900 else 1750
 
 internal fun resolveSettledRevealCount(
     isDrawing: Boolean,
@@ -335,11 +335,11 @@ fun KenoLiveStudioStage(
 
         val ballOrder = revealedBalls.size
         if (lastDrawRound != roundNumber || ballOrder < settledRevealedCount) {
-            // Joining mid-draw: prior balls are already settled in the rail while current ball travels!
             lastDrawRound = roundNumber
-            settledRevealedCount = (ballOrder - 1).coerceAtLeast(0)
+            // Only pre-fill prior balls if joining genuinely mid-draw (4+ balls already elapsed)
+            settledRevealedCount = if (ballOrder >= 4) ballOrder - 1 else 0
         } else if (ballOrder > 1 && settledRevealedCount < ballOrder - 1) {
-            // Ensure prior ball is committed before launching the next ball
+            // Advance strictly one ball at a time
             settledRevealedCount = ballOrder - 1
         }
 

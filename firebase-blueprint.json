@@ -84,6 +84,9 @@
         "autoDrawEnabled": { "type": "boolean" },
         "proModeBannerText": { "type": "string" },
         "maintenanceMode": { "type": "boolean" },
+        "depositMaintenance": { "type": "boolean" },
+        "withdrawMaintenance": { "type": "boolean" },
+        "maintenanceNote": { "type": "string" },
         "updatedByUid": { "type": "string" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

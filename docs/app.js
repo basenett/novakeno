@@ -29,8 +29,8 @@ import {
   runTransaction,
   serverTimestamp
 } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
-import { KenoStudioRenderer } from './keno-studio.js?v=12';
-import { KenoAudioEngine } from './audio.js?v=6';
+import { KenoStudioRenderer } from './keno-studio.js?v=13';
+import { KenoAudioEngine } from './audio.js?v=7';
 import {
   DEFAULT_GAME_CONFIG,
   normalizeGameConfig,
@@ -42,7 +42,7 @@ import {
   calcCappedMaxWin,
   validateBetPlacement,
   settleRoundPayouts
-} from './keno-config.js?v=15';
+} from './keno-config.js?v=16';
 
 // iOS Safari double-tap zoom guard (never blocks inputs or scrollable containers)
 (function installDoubleTapGuard() {
@@ -497,7 +497,7 @@ function animateDisplayedBalance(targetBal) {
   const cls = target > start ? 'bal-up' : 'bal-down';
   els.forEach((el) => el.classList.add(cls));
   const startTime = performance.now();
-  const duration = 380;
+  const duration = 220;
   const step = (now) => {
     const t = Math.min(1, (now - startTime) / duration);
     const eased = 1 - Math.pow(1 - t, 3);
@@ -1904,6 +1904,294 @@ function statusLabel(st, t) {
   return t.statusPending;
 }
 
+const MAINT_COPY = {
+  en: {
+    badge: 'UNDER MAINTENANCE',
+    fullTitle: 'Site & App Under Maintenance',
+    fullMessage: 'We are currently updating and improving NovaKeno. Please wait — we will be back online shortly.',
+    depositTitle: 'Deposits Under Maintenance',
+    depositMessage: 'The deposit service is temporarily under maintenance. Please wait and try again shortly.',
+    withdrawTitle: 'Withdrawals Under Maintenance',
+    withdrawMessage: 'The withdrawal service is temporarily under maintenance. Please wait and try again shortly.',
+    waitLabel: 'Please wait...',
+    adminAccessBtn: 'Pro Admin Access',
+    signOutBtn: 'Sign Out',
+    nonAdminNote: 'Access is currently restricted to Pro Admin only during maintenance.',
+    proBannerFull: 'Full Maintenance is ON — visible & editable only by Pro Admin',
+    proBannerPartial: 'Module Maintenance is ON — visible only to Pro Admin',
+    turnOffBtn: 'Turn OFF',
+    adminOverridePill: 'Maintenance ON (visible only to Pro Admin)',
+    adminCardTitle: 'Maintenance Mode Controls',
+    adminCardDesc: 'Pro Admin only. When ON, only you can view and use the site & app — nobody else.',
+    liveBadge: 'LIVE',
+    maintBadge: 'MAINTENANCE',
+    fullLabel: 'Full Site & App Maintenance',
+    fullSub: 'Locks all screens for users & normal admins',
+    depLabel: 'Deposit Maintenance',
+    depSub: 'Locks deposit screen & submissions',
+    wdLabel: 'Withdraw Maintenance',
+    wdSub: 'Locks withdrawal screen & submissions',
+    noteLabel: 'Optional Custom Message',
+    notePlaceholder: 'e.g. Updating servers, back in 15 minutes...',
+    applyBtn: 'Apply Maintenance Status',
+    savedOn: 'Maintenance mode enabled — only Pro Admin has access.',
+    savedOff: 'Maintenance mode turned OFF — site & app are live.'
+  },
+  ku: {
+    badge: 'د دۆخێ چاککرنێدایە',
+    fullTitle: 'سایت و ئەپ کار لسەر دهێتە کرن',
+    fullMessage: 'سایت و ئەپ نوکە کار لسەر دهێتە کرن و چاککرن. هیڤیە چاڤەرێ بە — دێ ب زوترین دەم ڤەگەڕین.',
+    depositTitle: 'پارە دانان کار لسەر دهێتە کرن',
+    depositMessage: 'بەشێ پارە دانانێ نوکە د دۆخێ چاککرنێدایە. هیڤیە چاڤەرێ بە و پاشی دوبارە هەول بدە.',
+    withdrawTitle: 'پارە راکێشان کار لسەر دهێتە کرن',
+    withdrawMessage: 'بەشێ پارە راکێشانێ نوکە د دۆخێ چاککرنێدایە. هیڤیە چاڤەرێ بە و پاشی دوبارە هەول بدە.',
+    waitLabel: 'هیڤیە چاڤەرێ بە...',
+    adminAccessBtn: 'چوونە ژوور یا ئەدمین پرو',
+    signOutBtn: 'دەرکەفتن',
+    nonAdminNote: 'ل دەمێ چاککرنێدا بەس ئەدمین پرو دشێت بچیتە د ناف سایت و ئەپی دا.',
+    proBannerFull: 'مەینتێنەنس چالاکە — بەس ئەدمین پرو دشێت ببینیت و دەستکاریێ بکەت',
+    proBannerPartial: 'چاککرنا بەشەکی چالاکە — بەس ئەدمین پرو دشێت ببینیت',
+    turnOffBtn: 'گرتن (OFF)',
+    adminOverridePill: 'چاککرن چالاکە (بەس بو ئەدمین پرو دیارە)',
+    adminCardTitle: 'کونترۆلا مەینتێنەنسێ (چاککرن)',
+    adminCardDesc: 'بەس بو ئەدمین پرو. دەمێ چالاک بیت کەسێ دی نەشێت ببینیت و دەستکاریێ بکەت.',
+    liveBadge: 'ڤەکریە',
+    maintBadge: 'چاککرن',
+    fullLabel: 'مەینتێنەنس بو هەمی سایت و ئەپی',
+    fullSub: 'هەمی سکرینان بو یوسەر و ئەدمینێ نورمال دگریت',
+    depLabel: 'چاککرنا پارە دانانێ',
+    depSub: 'سکرینا پارە دانانێ و ناردنێ دگریت',
+    wdLabel: 'چاککرنا پارە راکێشانێ',
+    wdSub: 'سکرینا راکێشانێ و ناردنێ دگریت',
+    noteLabel: 'نامەیا تایبەت (ئارەزومەندانە)',
+    notePlaceholder: 'نموونە: دێ پشتی ١٥ دەقان ڤەگەڕین...',
+    applyBtn: 'جێبەجێکرنا دۆخێ چاککرنێ',
+    savedOn: 'دۆخێ چاککرنێ چالاک بوو — بەس ئەدمین پرو دشێت ببینیت.',
+    savedOff: 'دۆخێ چاککرنێ هاتە گرتن — سایت و ئەپ ڤەبوون.'
+  },
+  ckb: {
+    badge: 'لەژێر چاککردنەوەدایە',
+    fullTitle: 'سایت و ئەپ کار لەسەر دەکرێت',
+    fullMessage: 'سایت و ئەپ لە ئێستادا لەژێر چاککردنەوە و پەرەپێدانن. تکایە چاوەڕێ بە — بە زووترین کات دەگەڕێینەوە.',
+    depositTitle: 'دانانی پارە کار لەسەر دەکرێت',
+    depositMessage: 'بەشی دانانی پارە لە ئێستادا لەژێر چاککردنەوەدایە. تکایە چاوەڕێ بە و دواتر دووبارە هەوڵبدەرەوە.',
+    withdrawTitle: 'ڕاکێشانی پارە کار لەسەر دەکرێت',
+    withdrawMessage: 'بەشی ڕاکێشانی پارە لە ئێستادا لەژێر چاککردنەوەدایە. تکایە چاوەڕێ بە و دواتر دووبارە هەوڵبدەرەوە.',
+    waitLabel: 'تکایە چاوەڕێ بە...',
+    adminAccessBtn: 'چوونەژوورەوەی ئەدمین پرۆ',
+    signOutBtn: 'چوونەدەرەوە',
+    nonAdminNote: 'لە کاتی چاککردنەوەدا تەنها ئەدمین پرۆ دەتوانێت بچێتە ناو سایت و ئەپ.',
+    proBannerFull: 'دۆخی چاککردنەوە چالاکە — تەنها ئەدمین پرۆ دەتوانێت بیبینێت',
+    proBannerPartial: 'چاککردنەوەی بەشەکان چالاکە — تەنها ئەدمین پرۆ دەتوانێت بیبینێت',
+    turnOffBtn: 'داخستن (OFF)',
+    adminOverridePill: 'چاککردنەوە چالاکە (تەنها بۆ ئەدمین پرۆ دیارە)',
+    adminCardTitle: 'کۆنتڕۆڵی چاککردنەوە',
+    adminCardDesc: 'تەنها بۆ ئەدمین پرۆ. کاتێک چالاک بێت تەنها تۆ سایت و ئەپ دەبینیت.',
+    liveBadge: 'کراوەیە',
+    maintBadge: 'چاککردنەوە',
+    fullLabel: 'چاککردنەوەی تەواوی سایت و ئەپ',
+    fullSub: 'هەموو شاشەکان بۆ بەکارهێنەر و ئەدمینی ئاسایی دادەخات',
+    depLabel: 'چاککردنەوەی دانانی پارە',
+    depSub: 'شاشەی دانانی پارە دادەخات',
+    wdLabel: 'چاککردنەوەی ڕاکێشانی پارە',
+    wdSub: 'شاشەی ڕاکێشانی پارە دادەخات',
+    noteLabel: 'پەیامی تایبەت (ئارەزوومەندانە)',
+    notePlaceholder: 'نموونە: دوای ١٥ خولەکی تر دەگەڕێینەوە...',
+    applyBtn: 'جێبەجێکردنی دۆخی چاککردنەوە',
+    savedOn: 'دۆخی چاککردنەوە چالاک کرا — تەنها ئەدمین پرۆ دەیبینێت.',
+    savedOff: 'دۆخی چاککردنەوە داخرا — سایت و ئەپ کرانەوە.'
+  },
+  ar: {
+    badge: 'تحت الصيانة',
+    fullTitle: 'الموقع والتطبيق قيد الصيانة',
+    fullMessage: 'نعمل حالياً على تحديث وتطوير الموقع والتطبيق. يرجى الانتظار — سنعود إليكم في أقرب وقت.',
+    depositTitle: 'الإيداع قيد الصيانة',
+    depositMessage: 'خدمة الإيداع متوقفة مؤقتاً للصيانة. يرجى الانتظار والمحاولة لاحقاً.',
+    withdrawTitle: 'السحب قيد الصيانة',
+    withdrawMessage: 'خدمة السحب متوقفة مؤقتاً للصيانة. يرجى الانتظار والمحاولة لاحقاً.',
+    waitLabel: 'يرجى الانتظار...',
+    adminAccessBtn: 'دخول الأدمن برو',
+    signOutBtn: 'تسجيل الخروج',
+    nonAdminNote: 'الوصول مقتصر حالياً على الأدمن برو فقط أثناء الصيانة.',
+    proBannerFull: 'وضع الصيانة مفعّل — مرئي ومتاح للأدمن برو فقط',
+    proBannerPartial: 'صيانة أحد الأقسام مفعّلة — مرئية للأدمن برو فقط',
+    turnOffBtn: 'إيقاف (OFF)',
+    adminOverridePill: 'الصيانة مفعّلة (مرئي للأدمن برو فقط)',
+    adminCardTitle: 'إعدادات وضع الصيانة',
+    adminCardDesc: 'للأدمن برو فقط. عند التفعيل لا يرى الموقع والتطبيق إلا أنت فقط.',
+    liveBadge: 'متاح',
+    maintBadge: 'صيانة',
+    fullLabel: 'صيانة كاملة للموقع والتطبيق',
+    fullSub: 'يخفي جميع الشاشات عن المستخدمين والأدمن العادي',
+    depLabel: 'صيانة الإيداع',
+    depSub: 'يغلق صفحة الإيداع وإرسال الطلبات',
+    wdLabel: 'صيانة السحب',
+    wdSub: 'يغلق صفحة السحب وإرسال الطلبات',
+    noteLabel: 'رسالة مخصصة (اختياري)',
+    notePlaceholder: 'مثال: نعود خلال 15 دقيقة...',
+    applyBtn: 'تطبيق حالة الصيانة',
+    savedOn: 'تم تفعيل وضع الصيانة — متاح للأدمن برو فقط.',
+    savedOff: 'تم إيقاف وضع الصيانة — الموقع والتطبيق متاحان للجميع.'
+  }
+};
+
+function getMaintCopy() {
+  return MAINT_COPY[currentLang] || MAINT_COPY.en;
+}
+
+function renderMaintenanceUi() {
+  const c = getCfg();
+  const mc = getMaintCopy();
+  const isPro = Boolean(state.isProAdmin);
+  const fullOn = Boolean(c.maintenanceMode);
+  const depOn = Boolean(c.depositMaintenance);
+  const wdOn = Boolean(c.withdrawMaintenance);
+  const note = String(c.maintenanceNote || '').trim();
+  const setText = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+
+  // Language pills inside overlay
+  document.querySelectorAll('[data-maint-lang]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.maintLang === currentLang);
+  });
+
+  // Full-screen overlay: blocks EVERYONE except Pro Admin
+  const lockAll = fullOn && !isPro;
+  const overlay = document.getElementById('maintenance-overlay');
+  const authView = document.getElementById('auth-view');
+  const shellView = document.getElementById('shell-view');
+  if (overlay) {
+    overlay.classList.toggle('hidden', !lockAll);
+    overlay.dir = (I18N[currentLang] || I18N.en).dir;
+  }
+  if (authView) authView.style.visibility = lockAll ? 'hidden' : '';
+  if (shellView) shellView.style.visibility = lockAll ? 'hidden' : '';
+  if (lockAll) {
+    try { kenoAudio.setArenaActive(false); } catch (_) {}
+  }
+
+  setText('maint-badge', mc.badge);
+  setText('maint-title', mc.fullTitle);
+  setText('maint-message', mc.fullMessage);
+  setText('maint-wait-label', mc.waitLabel);
+  setText('maint-admin-signin-label', mc.adminAccessBtn);
+
+  const noteBox = document.getElementById('maint-note-box');
+  if (noteBox) {
+    noteBox.textContent = note;
+    noteBox.classList.toggle('hidden', !note);
+  }
+
+  const adminSignInBtn = document.getElementById('btn-maint-admin-signin');
+  const signOutBtn = document.getElementById('btn-maint-signout');
+  const signedInNote = document.getElementById('maint-signed-in-note');
+  if (state.user && !isPro) {
+    adminSignInBtn?.classList.add('hidden');
+    signOutBtn?.classList.remove('hidden');
+    if (signOutBtn) signOutBtn.textContent = mc.signOutBtn;
+    if (signedInNote) {
+      signedInNote.textContent = mc.nonAdminNote;
+      signedInNote.classList.remove('hidden');
+    }
+  } else {
+    adminSignInBtn?.classList.remove('hidden');
+    signOutBtn?.classList.add('hidden');
+    signedInNote?.classList.add('hidden');
+  }
+
+  // Pro Admin thin amber reminder banner
+  const proBanner = document.getElementById('pro-admin-maint-banner');
+  const anyMaint = fullOn || depOn || wdOn;
+  if (proBanner) {
+    proBanner.classList.toggle('hidden', !(isPro && anyMaint));
+    setText('pro-maint-banner-text', fullOn ? mc.proBannerFull : mc.proBannerPartial);
+    setText('btn-pro-maint-turn-off', mc.turnOffBtn);
+  }
+
+  // Inline Deposit Maintenance card
+  const depLock = depOn && !isPro;
+  document.getElementById('deposit-maint-card')?.classList.toggle('hidden', !depLock);
+  document.getElementById('deposit-form-card')?.classList.toggle('hidden', depLock);
+  document.getElementById('deposit-admin-maint-pill')?.classList.toggle('hidden', !(depOn && isPro));
+  setText('deposit-admin-maint-pill', mc.adminOverridePill);
+  setText('deposit-maint-badge', mc.badge);
+  setText('deposit-maint-title', mc.depositTitle);
+  setText('deposit-maint-message', mc.depositMessage);
+  const depNote = document.getElementById('deposit-maint-note');
+  if (depNote) { depNote.textContent = note; depNote.classList.toggle('hidden', !note); }
+
+  // Inline Withdraw Maintenance card
+  const wdLock = wdOn && !isPro;
+  document.getElementById('withdraw-maint-card')?.classList.toggle('hidden', !wdLock);
+  document.getElementById('withdraw-form-card')?.classList.toggle('hidden', wdLock);
+  document.getElementById('withdraw-admin-maint-pill')?.classList.toggle('hidden', !(wdOn && isPro));
+  setText('withdraw-admin-maint-pill', mc.adminOverridePill);
+  setText('withdraw-maint-badge', mc.badge);
+  setText('withdraw-maint-title', mc.withdrawTitle);
+  setText('withdraw-maint-message', mc.withdrawMessage);
+  const wdNote = document.getElementById('withdraw-maint-note');
+  if (wdNote) { wdNote.textContent = note; wdNote.classList.toggle('hidden', !note); }
+
+  // Pro Admin Maintenance Control Card labels & live badge
+  setText('admin-maint-card-title', mc.adminCardTitle);
+  setText('admin-maint-card-desc', mc.adminCardDesc);
+  setText('admin-lbl-maint-full', mc.fullLabel);
+  setText('admin-sub-maint-full', mc.fullSub);
+  setText('admin-lbl-maint-deposit', mc.depLabel);
+  setText('admin-sub-maint-deposit', mc.depSub);
+  setText('admin-lbl-maint-withdraw', mc.wdLabel);
+  setText('admin-sub-maint-withdraw', mc.wdSub);
+  setText('admin-lbl-maint-note', mc.noteLabel);
+  const noteInput = document.getElementById('cfg-maint-note');
+  if (noteInput) noteInput.placeholder = mc.notePlaceholder;
+  setText('btn-admin-save-maint', mc.applyBtn);
+  const liveBadge = document.getElementById('admin-maint-live-badge');
+  if (liveBadge) {
+    liveBadge.textContent = anyMaint ? mc.maintBadge : mc.liveBadge;
+    liveBadge.className = `maint-chip ${anyMaint ? 'on' : 'off'}`;
+  }
+}
+
+async function saveMaintenanceSettings({ maintenanceMode, depositMaintenance, withdrawMaintenance, maintenanceNote }) {
+  if (!state.isProAdmin || !state.user) return;
+  const mc = getMaintCopy();
+  const cur = getCfg();
+  const nextCfg = normalizeGameConfig({
+    ...cur,
+    maintenanceMode: Boolean(maintenanceMode),
+    depositMaintenance: Boolean(depositMaintenance),
+    withdrawMaintenance: Boolean(withdrawMaintenance),
+    maintenanceNote: String(maintenanceNote ?? cur.maintenanceNote ?? '').trim().slice(0, 240)
+  });
+  try {
+    await setDoc(doc(db, 'game_config', 'live_settings'), {
+      roundDurationSeconds: nextCfg.roundDurationSeconds,
+      happyHourMultiplier: nextCfg.happyHourMultiplier,
+      autoDrawEnabled: nextCfg.autoDrawEnabled,
+      proModeBannerText: nextCfg.proModeBannerText,
+      maintenanceMode: nextCfg.maintenanceMode,
+      depositMaintenance: nextCfg.depositMaintenance,
+      withdrawMaintenance: nextCfg.withdrawMaintenance,
+      maintenanceNote: nextCfg.maintenanceNote,
+      updatedByUid: state.user.uid,
+      updatedAt: serverTimestamp()
+    }, { merge: true });
+    state.config = nextCfg;
+    populateAdminConfigInputs();
+    renderMaintenanceUi();
+    setBanner(nextCfg.maintenanceMode || nextCfg.depositMaintenance || nextCfg.withdrawMaintenance ? mc.savedOn : mc.savedOff);
+  } catch (err) {
+    setBanner(err?.message || 'Failed to update maintenance mode');
+  }
+}
+
+// Public real-time maintenance/config listener (runs even when signed out!)
+try {
+  onSnapshot(doc(db, 'game_config', 'live_settings'), (snap) => {
+    state.config = normalizeGameConfig(snap.exists() ? { ...DEFAULT_GAME_CONFIG, ...snap.data() } : DEFAULT_GAME_CONFIG);
+    renderMaintenanceUi();
+  }, () => {});
+} catch (_) {}
+
 function applyLanguage(lang) {
   currentLang = I18N[lang] ? lang : 'en';
   const t = I18N[currentLang];
@@ -1911,6 +2199,7 @@ function applyLanguage(lang) {
 
   document.documentElement.dir = t.dir;
   document.documentElement.lang = currentLang;
+  renderMaintenanceUi();
 
   const setText = (id, val) => {
     const el = document.getElementById(id);
@@ -1979,7 +2268,6 @@ function applyLanguage(lang) {
   setText('terms-accept-copy', rTr().termsAcceptCopy);
   setText('terms-accept-label', rTr().termsAcceptLabel);
   setText('btn-confirm-terms-accept', rTr().confirmContinue);
-  setText('slip-cap-note', rTr().capNote(getCfg()));
   document.querySelectorAll('[data-legal-link="terms"]').forEach((el) => { el.textContent = t.terms; });
   document.querySelectorAll('[data-legal-link="privacy"]').forEach((el) => { el.textContent = t.privacy; });
   if (!state.isPlacingBet) setText('btn-place-all-bets', t.placeBetBtn);
@@ -2559,11 +2847,19 @@ onAuthStateChanged(auth, async (user) => {
     authView.classList.remove('hidden');
     shellView.classList.add('hidden');
     updateChromeThemeState();
+    renderMaintenanceUi();
     return;
+  }
+
+  // Instant recognition for bootstrap Pro Admin so they never see a flash of Maintenance screen
+  if ((user.email || '').toLowerCase() === BOOTSTRAP_ADMIN_EMAIL && user.emailVerified) {
+    state.isAdmin = true;
+    state.isProAdmin = true;
   }
 
   authView.classList.add('hidden');
   shellView.classList.remove('hidden');
+  renderMaintenanceUi();
   updateChromeThemeState();
   syncAudioState();
   updateAudioToggleUi();
@@ -2964,6 +3260,7 @@ function attachListeners(user) {
         document.getElementById('nav-tab-admin')?.classList.toggle('hidden', !state.isAdmin);
         applyAdminRoleUi();
         renderDashboard();
+        renderMaintenanceUi();
       } else if (!isBoot) {
         state.adminDoc = null;
         if (state.profile?.role !== 'admin') {
@@ -2972,6 +3269,7 @@ function attachListeners(user) {
           state.isNormalAdmin = false;
           detachAdminListeners();
           document.getElementById('nav-tab-admin')?.classList.add('hidden');
+          renderMaintenanceUi();
         }
       }
     }, () => {})
@@ -3235,9 +3533,15 @@ async function syncLiveClockTick() {
   const autoDrawActive = cfg.autoDrawEnabled !== false && !cfg.maintenanceMode;
 
   if (autoDrawActive && elapsedMs < drawWindowMs) {
-    const targetBallCount = Math.min(20, Math.floor(elapsedMs / ballIntervalMs) + 1);
+    let targetBallCount = Math.min(20, Math.floor(elapsedMs / ballIntervalMs) + 1);
     const prevDrawRound = state.drawingRoundNumber;
     const prevQueueLen = state.queueBalls.length;
+    // Start cleanly at ball 1 if entering right near the start of a draw (prevents 0 -> 2 jump after fetch delay)
+    if (prevDrawRound !== justClosedRound && elapsedMs < ballIntervalMs * 2.5) {
+      targetBallCount = 1;
+    } else if (prevDrawRound === justClosedRound && targetBallCount > prevQueueLen + 1) {
+      targetBallCount = prevQueueLen + 1;
+    }
     const drawNums = await ensureGlobalRoundNumbers(justClosedRound);
 
     if (drawNums && drawNums.length === 20) {
@@ -3246,9 +3550,9 @@ async function syncLiveClockTick() {
       state.drawingRoundNumber = justClosedRound;
       state.queueBalls = nextQueue;
 
-      // If joining mid-draw on a brand-new round render, pre-reveal prior balls in the queue while the current ball flies through the tube
+      // Only pre-fill prior balls if genuinely joining mid-draw (4+ balls already elapsed)
       if (prevDrawRound !== justClosedRound) {
-        state.revealedBalls = targetBallCount > 1 ? nextQueue.slice(0, targetBallCount - 1) : [];
+        state.revealedBalls = targetBallCount >= 4 ? nextQueue.slice(0, targetBallCount - 1) : [];
         state.lastPopBall = null;
       }
 
@@ -3327,10 +3631,21 @@ async function settlePendingTickets(roundNum, balls, boost) {
   const cfg = getCfg();
   let totalPayout = 0;
 
+  const prevBalanceBeforeWin = Number(state.profile.balance || 0);
+  let optimisticWinCredited = 0;
+
   try {
     // Pre-compute proportional capped settlement across this user's tickets for the round
     const settledPlan = settleRoundPayouts(cfg, pending, balls, clampBoost(boost));
     const planById = new Map(settledPlan.items.map((item) => [item.id, item]));
+    const estTotalWin = settledPlan.items.reduce((s, item) => s + Math.max(0, Math.floor(item.finalPayout || 0)), 0);
+
+    // Instant optimistic balance credit as soon as the draw finishes!
+    if (estTotalWin > 0) {
+      optimisticWinCredited = estTotalWin;
+      state.profile.balance = Math.min(PRO_ADMIN_MAX_BALANCE_IQD, prevBalanceBeforeWin + estTotalWin);
+      animateDisplayedBalance(state.profile.balance);
+    }
 
     for (const t of pending) {
       let ticketPayout = 0;
@@ -3397,12 +3712,20 @@ async function settlePendingTickets(roundNum, balls, boost) {
     }
 
     settledRoundsDone.add(rNum);
+    if (totalPayout !== optimisticWinCredited) {
+      state.profile.balance = Math.min(PRO_ADMIN_MAX_BALANCE_IQD, prevBalanceBeforeWin + totalPayout);
+      animateDisplayedBalance(state.profile.balance);
+    }
     if (totalPayout > 0) {
       const tr = I18N[currentLang] || I18N.en;
       setBanner(tr.msgRoundWon(rNum, formatIqd(totalPayout)));
       kenoAudio.playWinFanfare(totalPayout);
     }
   } catch (err) {
+    if (optimisticWinCredited > 0) {
+      state.profile.balance = prevBalanceBeforeWin;
+      animateDisplayedBalance(prevBalanceBeforeWin);
+    }
     settledRoundsDone.delete(rNum);
     console.error('Settlement error:', err);
   } finally {
@@ -3436,14 +3759,6 @@ async function placeDrafts(drafts) {
   }
   if (cfg.maintenanceMode) {
     setSlipError(tr.errMaintenance);
-    return;
-  }
-  if (!state.profile.termsAcceptedAt) {
-    state.pendingTermsDrafts = drafts.slice();
-    const cb = document.getElementById('terms-accept-checkbox');
-    if (cb) cb.checked = false;
-    document.getElementById('terms-accept-error')?.classList.add('hidden');
-    document.getElementById('terms-accept-modal')?.classList.remove('hidden');
     return;
   }
   if (drafts.length === 0) {
@@ -3836,11 +4151,15 @@ async function submitDepositRequest() {
     showFb(tr.errProfileSyncing, false);
     return;
   }
+  const walletCfg = getCfg();
+  if ((walletCfg.maintenanceMode || walletCfg.depositMaintenance) && !state.isProAdmin) {
+    showFb(getMaintCopy().depositMessage, false);
+    return;
+  }
   if (!pm) {
     showFb(tr.chooseMethodFirst || 'Please select a payment method first.', false);
     return;
   }
-  const walletCfg = getCfg();
   if (amt < walletCfg.minDepositIqd || amt > walletCfg.maxWalletIqd) {
     showFb(tr.errDepositRange, false);
     return;
@@ -3929,11 +4248,15 @@ async function submitWithdrawRequest() {
     showFb(tr.errProfileSyncing, false);
     return;
   }
+  const walletCfg = getCfg();
+  if ((walletCfg.maintenanceMode || walletCfg.withdrawMaintenance) && !state.isProAdmin) {
+    showFb(getMaintCopy().withdrawMessage, false);
+    return;
+  }
   if (!pm) {
     showFb(tr.chooseMethodFirst || 'Please select a payment method first.', false);
     return;
   }
-  const walletCfg = getCfg();
   if (amt < walletCfg.minWithdrawIqd || amt > walletCfg.maxWalletIqd) {
     showFb(tr.errWithdrawRange, false);
     return;
@@ -4673,6 +4996,7 @@ function renderAll() {
   renderHistorySection();
   renderDashboard();
   renderUserNotificationsUi();
+  renderMaintenanceUi();
 }
 
 function renderStudioAndActiveSets() {
@@ -4869,13 +5193,9 @@ function renderBetSlipControls() {
   }
   const rangeEl = document.getElementById('slip-stake-range');
   if (rangeEl) rangeEl.textContent = rt.stakeRange(cfg);
-  const totals = getUserRoundTotals(targetRound);
-  const remSets = Math.max(0, cfg.maxBetsPerUserPerRound - totals.count);
-  const remAmt = Math.max(0, cfg.maxStakePerUserPerRound - totals.stake);
-  const remHintEl = document.getElementById('slip-remaining-hint');
-  if (remHintEl) remHintEl.textContent = rt.remainingHint(remAmt, remSets);
-  const capNoteEl = document.getElementById('slip-cap-note');
-  if (capNoteEl) capNoteEl.textContent = rt.capNote(cfg);
+  document.querySelectorAll('[data-set-stake]').forEach((chip) => {
+    chip.classList.toggle('active', Number(chip.dataset.setStake) === Number(state.stake));
+  });
 
   const total = state.stagedDrafts.reduce((s, d) => s + Number(d.stake || 0), 0);
   const rawMaxWin = state.stagedDrafts.reduce((s, d) => {
@@ -7445,9 +7765,9 @@ document.getElementById('btn-stake-minus')?.addEventListener('click', () => {
 document.getElementById('btn-stake-plus')?.addEventListener('click', () => {
   applyStakeValue(state.stake + 1000, true);
 });
-document.querySelectorAll('[data-add-stake]').forEach((btn) => {
+document.querySelectorAll('[data-set-stake]').forEach((btn) => {
   btn.addEventListener('click', () => {
-    applyStakeValue(state.stake + Number(btn.dataset.addStake), true);
+    applyStakeValue(Number(btn.dataset.setStake), true);
   });
 });
 document.getElementById('btn-place-all-bets')?.addEventListener('click', () => placeDrafts(state.stagedDrafts));
@@ -7521,8 +7841,42 @@ function populateAdminConfigInputs() {
   setVal('cfg-max-wallet', String(c.maxWalletIqd));
   setVal('cfg-contact-email', String(c.contactEmail));
   setVal('cfg-payout-json', JSON.stringify(c.payoutTable, null, 2));
+  const setChk = (id, v) => { const el = document.getElementById(id); if (el) el.checked = Boolean(v); };
+  setChk('cfg-maint-full', c.maintenanceMode);
+  setChk('cfg-maint-deposit', c.depositMaintenance);
+  setChk('cfg-maint-withdraw', c.withdrawMaintenance);
+  setVal('cfg-maint-note', String(c.maintenanceNote || ''));
   renderAdminRtpPreview(c.payoutTable);
 }
+
+// Maintenance overlay & Pro Admin quick controls
+document.querySelectorAll('[data-maint-lang]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    applyLanguage(btn.dataset.maintLang);
+  });
+});
+document.getElementById('btn-maint-admin-signin')?.addEventListener('click', () => {
+  handleGoogleLogin(false);
+});
+document.getElementById('btn-maint-signout')?.addEventListener('click', () => {
+  signOut(auth).catch(() => {});
+});
+document.getElementById('btn-pro-maint-turn-off')?.addEventListener('click', () => {
+  saveMaintenanceSettings({
+    maintenanceMode: false,
+    depositMaintenance: false,
+    withdrawMaintenance: false,
+    maintenanceNote: getCfg().maintenanceNote || ''
+  });
+});
+document.getElementById('btn-admin-save-maint')?.addEventListener('click', () => {
+  saveMaintenanceSettings({
+    maintenanceMode: Boolean(document.getElementById('cfg-maint-full')?.checked),
+    depositMaintenance: Boolean(document.getElementById('cfg-maint-deposit')?.checked),
+    withdrawMaintenance: Boolean(document.getElementById('cfg-maint-withdraw')?.checked),
+    maintenanceNote: document.getElementById('cfg-maint-note')?.value || ''
+  });
+});
 
 // Admin save settings & create promo (aligned 1:1 with firestore.rules -> /game_config/live_settings)
 const durRange = document.getElementById('admin-duration-range');
@@ -7547,6 +7901,10 @@ document.getElementById('btn-admin-save-config')?.addEventListener('click', asyn
       ...getCfg(),
       roundDurationSeconds: Number(durRange?.value || 180),
       happyHourMultiplier: clampBoost(document.getElementById('admin-boost-select')?.value || 1),
+      maintenanceMode: Boolean(document.getElementById('cfg-maint-full')?.checked ?? getCfg().maintenanceMode),
+      depositMaintenance: Boolean(document.getElementById('cfg-maint-deposit')?.checked ?? getCfg().depositMaintenance),
+      withdrawMaintenance: Boolean(document.getElementById('cfg-maint-withdraw')?.checked ?? getCfg().withdrawMaintenance),
+      maintenanceNote: String(document.getElementById('cfg-maint-note')?.value ?? getCfg().maintenanceNote ?? '').trim(),
       minStake: Number(document.getElementById('cfg-min-stake')?.value),
       maxStake: Number(document.getElementById('cfg-max-stake')?.value),
       maxBetsPerUserPerRound: Number(document.getElementById('cfg-max-bets-round')?.value),
@@ -7564,7 +7922,6 @@ document.getElementById('btn-admin-save-config')?.addEventListener('click', asyn
     await setDoc(doc(db, 'game_config', 'live_settings'), {
       ...nextCfg,
       autoDrawEnabled: true,
-      maintenanceMode: false,
       termsUpdatedDate: new Date().toISOString().slice(0, 10),
       updatedByUid: state.user.uid,
       updatedAt: serverTimestamp()

@@ -1877,6 +1877,24 @@ private fun StudioConfigCard(
         contactEmailStr = gameConfig.contactEmail
     }
 
+    com.example.ui.components.ProAdminMaintenanceCard(
+        language = language,
+        gameConfig = gameConfig,
+        onApplyMaintenance = { fullOn, depOn, wdOn, noteText ->
+            maintenance = fullOn
+            onSaveFullConfig(
+                gameConfig.copy(
+                    maintenanceMode = fullOn,
+                    depositMaintenance = depOn,
+                    withdrawMaintenance = wdOn,
+                    maintenanceNote = noteText
+                )
+            )
+        }
+    )
+
+    Spacer(Modifier.height(14.dp))
+
     AppleGlassCard(accentGlow = AppleBlue) {
         ApplePillButton(
             text = strings.triggerLiveDrawBtn,
@@ -2131,6 +2149,9 @@ private fun StudioConfigCard(
                     autoDrawEnabled = autoDraw,
                     proModeBannerText = bannerText.trim(),
                     maintenanceMode = maintenance,
+                    depositMaintenance = gameConfig.depositMaintenance,
+                    withdrawMaintenance = gameConfig.withdrawMaintenance,
+                    maintenanceNote = gameConfig.maintenanceNote,
                     minStake = minStakeStr.toLongOrNull()?.coerceAtLeast(100L) ?: gameConfig.minStake,
                     maxStake = maxStakeStr.toLongOrNull()?.coerceAtLeast(1000L) ?: gameConfig.maxStake,
                     maxBetsPerUserPerRound = maxSetsStr.toIntOrNull()?.coerceIn(1, 500) ?: gameConfig.maxBetsPerUserPerRound,

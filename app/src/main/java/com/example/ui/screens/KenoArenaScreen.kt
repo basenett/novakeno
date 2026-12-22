@@ -349,10 +349,12 @@ fun KenoArenaScreen(
                     onBallLaunch = { audioEngine.playBallLaunch() },
                     onBallTubeDrop = { order -> audioEngine.playBallReveal(order) },
                     onBallAnnounce = { ballNum ->
-                        audioEngine.announceBallNumber(
-                            number = ballNum,
-                            roundKey = (arenaState.drawingRoundNumber ?: arenaState.globalRoundNumber).toString()
-                        )
+                        if (arenaState.isDrawing) {
+                            audioEngine.announceBallNumber(
+                                number = ballNum,
+                                roundKey = (arenaState.drawingRoundNumber ?: arenaState.globalRoundNumber).toString()
+                            )
+                        }
                     },
                     onBallLand = { audioEngine.playBallClack() },
                     onSettledBallsChange = { newList ->
@@ -1730,40 +1732,38 @@ private fun BetSlipBottomSheetCard(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        listOf(1000L to "+1K", 2000L to "+2K", 5000L to "+5K", 10000L to "+10K").forEach { (amt, lbl) ->
+                        listOf(1000L to "1K", 5000L to "5K", 25000L to "25K", 50000L to "50K").forEach { (amt, lbl) ->
+                            val isSelected = arenaState.stake == amt
                             Surface(
                                 onClick = {
-                                    val next = (arenaState.stake + amt).coerceIn(gameConfig.minStake, gameConfig.maxStake)
+                                    val next = amt.coerceIn(gameConfig.minStake, gameConfig.maxStake)
                                     stakeText = nf.format(next)
                                     onUpdateAllDraftsStake(next)
                                 },
-                                shape = RoundedCornerShape(6.dp),
-                                color = KenoInnerCard,
-                                modifier = Modifier.weight(1f).height(34.dp)
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isSelected) KenoGoldButton else KenoInnerCard,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isSelected) KenoGoldButton else Color.White.copy(alpha = 0.10f)
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("slip_chip_$lbl")
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Text(lbl, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                    Text(
+                                        text = lbl,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = if (isSelected) Color.Black else Color.White
+                                    )
                                 }
                             }
                         }
                     }
-
-                    Text(
-                        text = rulesCopy.remainingSetsAndStake(remainingSets, formatIqd(remainingStake)),
-                        fontSize = 10.sp,
-                        color = KenoGoldButton,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text(
-                        text = rulesCopy.slipCapNote,
-                        fontSize = 10.sp,
-                        color = Color(0xFF9EA6B8),
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth()
-                    )
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),

@@ -153,6 +153,7 @@ fun DashboardScreen(
     paymentMethods: List<PaymentMethod>,
     gameConfig: GameConfig = GameConfig(),
     isAdmin: Boolean,
+    isProAdmin: Boolean = false,
     isNormalAdmin: Boolean = false,
     balanceLogs: List<BalanceLog> = emptyList(),
     redeemedPromos: List<RedeemedPromo> = emptyList(),
@@ -222,23 +223,52 @@ fun DashboardScreen(
         when (currentPage) {
             DashboardPage.DEPOSIT -> {
                 val depositHistory = walletRequests.filter { it.type == WalletRequestType.DEPOSIT.id }
-                item {
-                    WalletTransactionPage(
-                        strings = strings,
-                        isDeposit = true,
-                        title = strings.depositTitle,
-                        copy = strings.depositCopy,
-                        balanceLabel = strings.depositBalLabel,
-                        amountLabel = strings.depositAmtLabel,
-                        accountLabel = strings.depositAcctLabel,
-                        noteLabel = strings.depositNoteLabel,
-                        submitLabel = strings.depositSubmitBtn,
-                        backLabel = strings.backLabel,
-                        currentBalance = profile?.balance ?: 0L,
-                        methods = depositMethods,
-                        onBack = { currentPage = DashboardPage.OVERVIEW },
-                        onSubmit = onSubmitDeposit
-                    )
+                val depMaintOn = gameConfig.maintenanceMode || gameConfig.depositMaintenance
+                if (depMaintOn && !isProAdmin) {
+                    item {
+                        com.example.ui.components.InlineMaintenanceCard(
+                            language = language,
+                            isDeposit = true,
+                            customNote = gameConfig.maintenanceNote
+                        )
+                    }
+                } else {
+                    if (depMaintOn && isProAdmin) {
+                        item {
+                            val mc = remember(language) { com.example.ui.components.maintenanceCopyFor(language) }
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = AppleGold.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, AppleGold.copy(alpha = 0.45f))
+                            ) {
+                                Text(
+                                    text = mc.adminOverridePill,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFFFFD86B),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                    item {
+                        WalletTransactionPage(
+                            strings = strings,
+                            isDeposit = true,
+                            title = strings.depositTitle,
+                            copy = strings.depositCopy,
+                            balanceLabel = strings.depositBalLabel,
+                            amountLabel = strings.depositAmtLabel,
+                            accountLabel = strings.depositAcctLabel,
+                            noteLabel = strings.depositNoteLabel,
+                            submitLabel = strings.depositSubmitBtn,
+                            backLabel = strings.backLabel,
+                            currentBalance = profile?.balance ?: 0L,
+                            methods = depositMethods,
+                            onBack = { currentPage = DashboardPage.OVERVIEW },
+                            onSubmit = onSubmitDeposit
+                        )
+                    }
                 }
                 item {
                     WalletHistoryToggleButton(
@@ -270,23 +300,52 @@ fun DashboardScreen(
 
             DashboardPage.WITHDRAW -> {
                 val withdrawHistory = walletRequests.filter { it.type == WalletRequestType.WITHDRAW.id }
-                item {
-                    WalletTransactionPage(
-                        strings = strings,
-                        isDeposit = false,
-                        title = strings.withdrawTitle,
-                        copy = strings.withdrawCopy,
-                        balanceLabel = strings.withdrawBalLabel,
-                        amountLabel = strings.withdrawAmtLabel,
-                        accountLabel = strings.withdrawAcctLabel,
-                        noteLabel = strings.withdrawNoteLabel,
-                        submitLabel = strings.withdrawSubmitBtn,
-                        backLabel = strings.backLabel,
-                        currentBalance = profile?.balance ?: 0L,
-                        methods = withdrawMethods,
-                        onBack = { currentPage = DashboardPage.OVERVIEW },
-                        onSubmit = onSubmitWithdraw
-                    )
+                val wdMaintOn = gameConfig.maintenanceMode || gameConfig.withdrawMaintenance
+                if (wdMaintOn && !isProAdmin) {
+                    item {
+                        com.example.ui.components.InlineMaintenanceCard(
+                            language = language,
+                            isDeposit = false,
+                            customNote = gameConfig.maintenanceNote
+                        )
+                    }
+                } else {
+                    if (wdMaintOn && isProAdmin) {
+                        item {
+                            val mc = remember(language) { com.example.ui.components.maintenanceCopyFor(language) }
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = AppleGold.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, AppleGold.copy(alpha = 0.45f))
+                            ) {
+                                Text(
+                                    text = mc.adminOverridePill,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFFFFD86B),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                    item {
+                        WalletTransactionPage(
+                            strings = strings,
+                            isDeposit = false,
+                            title = strings.withdrawTitle,
+                            copy = strings.withdrawCopy,
+                            balanceLabel = strings.withdrawBalLabel,
+                            amountLabel = strings.withdrawAmtLabel,
+                            accountLabel = strings.withdrawAcctLabel,
+                            noteLabel = strings.withdrawNoteLabel,
+                            submitLabel = strings.withdrawSubmitBtn,
+                            backLabel = strings.backLabel,
+                            currentBalance = profile?.balance ?: 0L,
+                            methods = withdrawMethods,
+                            onBack = { currentPage = DashboardPage.OVERVIEW },
+                            onSubmit = onSubmitWithdraw
+                        )
+                    }
                 }
                 item {
                     WalletHistoryToggleButton(

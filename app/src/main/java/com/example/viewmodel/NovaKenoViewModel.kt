@@ -474,7 +474,14 @@ class NovaKenoViewModel(
                 val autoDrawActive = cfg.autoDrawEnabled && !cfg.maintenanceMode
 
                 if (autoDrawActive && elapsedMs < drawWindowMs) {
-                    val targetBallCount = ((elapsedMs / ballIntervalMs).toInt() + 1).coerceIn(1, 20)
+                    val rawTarget = ((elapsedMs / ballIntervalMs).toInt() + 1).coerceIn(1, 20)
+                    val prevDrawRound = _arenaState.value.drawingRoundNumber
+                    val prevBallCount = _arenaState.value.revealedBalls.size
+                    val targetBallCount = when {
+                        prevDrawRound != justClosedRound && elapsedMs < ballIntervalMs * 2.5 -> 1
+                        prevDrawRound == justClosedRound && rawTarget > prevBallCount + 1 -> prevBallCount + 1
+                        else -> rawTarget
+                    }
                     val nums = fetchOrCreateRoundNumbers(justClosedRound, cfg.happyHourMultiplier)
                     if (nums != null && nums.size == 20) {
                         _arenaState.value = _arenaState.value.copy(
@@ -532,7 +539,16 @@ class NovaKenoViewModel(
                             )
                             settleRes.onSuccess { totalWon ->
                                 if (totalWon > 0L) {
-                                    setBanner("Round KN$rNum Won ${formatIqd(totalWon)}!")
+                                    _arenaState.value = _arenaState.value.copy(
+                                        optimisticBalance = profile.balance + totalWon,
+                                        statusBanner = "Round KN$rNum Won ${formatIqd(totalWon)}!"
+                                    )
+                                    viewModelScope.launch {
+                                        delay(2500L)
+                                        if (_arenaState.value.optimisticBalance != null && !_arenaState.value.isBusy) {
+                                            _arenaState.value = _arenaState.value.copy(optimisticBalance = null)
+                                        }
+                                    }
                                 }
                             }.onFailure {
                                 settledRoundsDone.remove(rNum)
@@ -734,13 +750,6 @@ class NovaKenoViewModel(
             setBanner("Studio is in Maintenance Mode")
             return
         }
-        if (!skipTermsCheck && profile.termsAcceptedAt == null) {
-            _arenaState.value = _arenaState.value.copy(
-                showTermsAcceptModal = true,
-                pendingTermsDrafts = drafts
-            )
-            return
-        }
         val state = _arenaState.value
         if (state.isBusy) return
 
@@ -876,6 +885,37 @@ class NovaKenoViewModel(
         }
     }
 
+    fun saveMaintenanceMode(
+        maintenanceMode: Boolean,
+        depositMaintenance: Boolean,
+        withdrawMaintenance: Boolean,
+        maintenanceNote: String,
+        onResult: (Boolean, String) -> Unit = { _, _ -> }
+    ) {
+        if (!isProAdmin.value) {
+            onResult(false, "Pro Admin only")
+            return
+        }
+        viewModelScope.launch {
+            repository.saveMaintenanceMode(
+                current = gameConfig.value,
+                maintenanceMode = maintenanceMode,
+                depositMaintenance = depositMaintenance,
+                withdrawMaintenance = withdrawMaintenance,
+                maintenanceNote = maintenanceNote
+            ).onSuccess {
+                val anyOn = maintenanceMode || depositMaintenance || withdrawMaintenance
+                onResult(
+                    true,
+                    if (anyOn) "Maintenance mode ON — visible only to Pro Admin"
+                    else "Maintenance mode OFF — site & app are live"
+                )
+            }.onFailure { err ->
+                onResult(false, err.message ?: "Failed to update maintenance mode")
+            }
+        }
+    }
+
     fun triggerInstantAdminDraw(onResult: (Boolean, String) -> Unit) {
         val targetRound = _arenaState.value.globalRoundNumber
         val cfg = gameConfig.value
@@ -898,6 +938,11 @@ class NovaKenoViewModel(
         proofDataUrl: String? = null,
         onResult: (Boolean, String) -> Unit
     ) {
+        val cfg = gameConfig.value
+        if ((cfg.maintenanceMode || cfg.depositMaintenance) && !isProAdmin.value) {
+            onResult(false, "Deposits are currently under maintenance. Please wait.")
+            return
+        }
         val profile = (userProfileState.value as? UiState.Success)?.data ?: run {
             onResult(false, "Profile still syncing")
             return
@@ -939,6 +984,11 @@ class NovaKenoViewModel(
         proofDataUrl: String? = null,
         onResult: (Boolean, String) -> Unit
     ) {
+        val cfg = gameConfig.value
+        if ((cfg.maintenanceMode || cfg.withdrawMaintenance) && !isProAdmin.value) {
+            onResult(false, "Withdrawals are currently under maintenance. Please wait.")
+            return
+        }
         val profile = (userProfileState.value as? UiState.Success)?.data ?: run {
             onResult(false, "Profile still syncing")
             return

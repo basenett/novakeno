@@ -17,8 +17,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.util.Collections
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.sin
 import kotlin.math.tanh
@@ -63,6 +66,15 @@ class KenoAudioEngine {
     @Volatile
     private var isReleased: Boolean = false
 
+    private val voicePlayToken = AtomicLong(0L)
+    private val announcedNumbers: MutableSet<Int> = Collections.synchronizedSet(mutableSetOf())
+
+    @Volatile
+    private var activeVoiceAllowed: Boolean = false
+
+    @Volatile
+    private var announcedRoundKey: String? = null
+
     @Volatile
     private var lastAnnouncedKey: String? = null
 
@@ -104,7 +116,8 @@ class KenoAudioEngine {
             }
         }
 
-        // Initialize real studio female English voice sprite (en-US-AvaNeural, numbers 1..80)
+        // Initialize real studio female English voice sprite (en-US-AvaNeural, numbers 1..80).
+        // Kept muted until an explicit seek-completed ball announcement during an active draw.
         if (voicePlayer == null) {
             runCatching {
                 val player = MediaPlayer.create(appContext, R.raw.keno_voices_en)
@@ -116,7 +129,11 @@ class KenoAudioEngine {
                             .build()
                     )
                     player.isLooping = false
-                    player.setVolume(1.0f, 1.0f)
+                    player.setVolume(0f, 0f)
+                    player.setOnCompletionListener {
+                        stopVoicePlayerOnly()
+                        duckForSpeech(false)
+                    }
                     voicePlayer = player
                 }
             }
@@ -223,6 +240,9 @@ class KenoAudioEngine {
         isDrawingActive = active
         if (!active) {
             lastAnnouncedKey = null
+            announcedRoundKey = null
+            announcedNumbers.clear()
+            stopSpeech()
         }
         syncDrumPlayback()
     }
@@ -247,56 +267,122 @@ class KenoAudioEngine {
         runCatching { drumTrack?.setVolume(dVol) }
     }
 
-    private fun stopSpeech() {
+    private fun stopVoicePlayerOnly() {
+        voicePlayToken.incrementAndGet()
+        activeVoiceAllowed = false
         voiceStopJob?.cancel()
+        voiceStopJob = null
         runCatching {
             voicePlayer?.let {
+                it.setVolume(0f, 0f)
                 if (it.isPlaying) it.pause()
             }
         }
+    }
+
+    private fun stopSpeech() {
+        stopVoicePlayerOnly()
         duckForSpeech(false)
         runCatching { tts?.stop() }
     }
 
     fun announceBallNumber(number: Int, roundKey: String = "") {
-        if (isReleased || !isActive || isMuted) return
+        if (isReleased || !isActive || isMuted || !isDrawingActive) return
         if (number !in 1..80) return
+        if (roundKey != announcedRoundKey) {
+            announcedRoundKey = roundKey
+            announcedNumbers.clear()
+        }
         val key = "${roundKey}_$number"
-        if (key == lastAnnouncedKey) return
+        if (key == lastAnnouncedKey || !announcedNumbers.add(number)) return
         lastAnnouncedKey = key
 
-        // Primary: studio-recorded en-US-AvaNeural female voice sprite (100% realistic, consistent, instant)
+        // Primary: studio-recorded en-US-AvaNeural female voice sprite.
+        // Strictly waits for OnSeekCompleteListener before unmuting/starting so it can NEVER play from 0ms (1..80).
         val player = voicePlayer
         val range = VOICE_SPRITE_OFFSETS[number]
         if (player != null && range != null) {
             val (startMs, durMs) = range
-            voiceStopJob?.cancel()
-            val played = runCatching {
-                duckForSpeech(true, durMs + 160L)
+            val startMsLong = startMs.toLong()
+            val endMsLong = startMsLong + durMs + 60L
+            val maxWallMs = durMs + 160L
+            stopVoicePlayerOnly()
+            val token = voicePlayToken.incrementAndGet()
+            activeVoiceAllowed = true
+
+            val startedSeek = runCatching {
+                player.setOnSeekCompleteListener { mp ->
+                    if (
+                        token != voicePlayToken.get() ||
+                        isReleased ||
+                        !isActive ||
+                        isMuted ||
+                        !isDrawingActive ||
+                        !activeVoiceAllowed
+                    ) {
+                        runCatching {
+                            mp.setVolume(0f, 0f)
+                            if (mp.isPlaying) mp.pause()
+                        }
+                        return@setOnSeekCompleteListener
+                    }
+                    val landedPos = runCatching { mp.currentPosition }.getOrDefault(-1)
+                    if (landedPos < 0 || abs(landedPos - startMs) > 350) {
+                        stopVoicePlayerOnly()
+                        duckForSpeech(false)
+                        return@setOnSeekCompleteListener
+                    }
+                    runCatching {
+                        duckForSpeech(true, durMs + 160L)
+                        mp.setVolume(1.0f, 1.0f)
+                        if (!mp.isPlaying) {
+                            mp.start()
+                        }
+                    }.onFailure {
+                        stopVoicePlayerOnly()
+                        duckForSpeech(false)
+                        return@setOnSeekCompleteListener
+                    }
+                    val startedAt = System.currentTimeMillis()
+                    voiceStopJob = scope.launch {
+                        while (true) {
+                            delay(25L)
+                            val elapsed = System.currentTimeMillis() - startedAt
+                            val pos = runCatching { mp.currentPosition }.getOrDefault(endMsLong.toInt())
+                            if (
+                                token != voicePlayToken.get() ||
+                                isReleased ||
+                                !isActive ||
+                                isMuted ||
+                                !isDrawingActive ||
+                                !activeVoiceAllowed ||
+                                pos >= endMsLong ||
+                                pos < startMs - 250 ||
+                                elapsed >= maxWallMs
+                            ) {
+                                break
+                            }
+                        }
+                        if (token == voicePlayToken.get()) {
+                            stopVoicePlayerOnly()
+                            duckForSpeech(false)
+                        }
+                    }
+                }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    player.seekTo(startMs.toLong(), MediaPlayer.SEEK_CLOSEST)
+                    player.seekTo(startMsLong, MediaPlayer.SEEK_CLOSEST)
                 } else {
                     player.seekTo(startMs)
                 }
-                player.setVolume(1.0f, 1.0f)
-                if (!player.isPlaying) {
-                    player.start()
-                }
-                voiceStopJob = scope.launch {
-                    delay(durMs + 90L)
-                    runCatching {
-                        if (voicePlayer?.isPlaying == true) voicePlayer?.pause()
-                    }
-                    duckForSpeech(false)
-                }
                 true
             }.getOrDefault(false)
-            if (played) return
+            if (startedSeek) return
+            stopVoicePlayerOnly()
             duckForSpeech(false)
         }
 
         // Emergency fallback: device English female TTS only if sprite failed to load
-        if (!ttsReady) return
+        if (!ttsReady || !isDrawingActive || !isActive || isMuted) return
         val engine = tts ?: return
         runCatching {
             duckForSpeech(true, 1600L)

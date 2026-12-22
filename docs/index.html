@@ -21,11 +21,72 @@
   <link rel="preload" as="image" href="./assets/studio_bg.jpg" />
   <link rel="preload" as="audio" href="./assets/keno_music.mp3?v=5" />
   <link rel="preload" as="audio" href="./assets/keno_voices_en.mp3?v=1" />
-  <link rel="stylesheet" href="./styles.css?v=15" />
+  <link rel="stylesheet" href="./styles.css?v=17" />
 </head>
 <body class="auth-active">
   <div id="app-root">
     <!-- MINIMAL APPLE-STYLE AUTH / HOME VIEW -->
+    <!-- PRO ADMIN ACTIVE MAINTENANCE BANNER (visible ONLY to Pro Admin when maintenance is ON) -->
+    <div id="pro-admin-maint-banner" class="pro-maint-banner hidden" role="status">
+      <div class="pro-maint-banner-info">
+        <span class="pro-maint-dot"></span>
+        <span id="pro-maint-banner-text">Maintenance Mode is ON — visible only to Pro Admin</span>
+      </div>
+      <button id="btn-pro-maint-turn-off" type="button" class="pro-maint-off-btn">Turn OFF</button>
+    </div>
+
+    <!-- GLOBAL FULL-SCREEN MAINTENANCE OVERLAY (blocks everyone except Pro Admin) -->
+    <div id="maintenance-overlay" class="maint-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="maint-title">
+      <div class="maint-bg-orb maint-orb-1" aria-hidden="true"></div>
+      <div class="maint-bg-orb maint-orb-2" aria-hidden="true"></div>
+      <div class="maint-card">
+        <div class="maint-lang-row" id="maint-lang-row">
+          <button type="button" class="maint-lang-pill" data-maint-lang="en">EN</button>
+          <button type="button" class="maint-lang-pill" data-maint-lang="ku">بادینی</button>
+          <button type="button" class="maint-lang-pill" data-maint-lang="ckb">سۆرانی</button>
+          <button type="button" class="maint-lang-pill" data-maint-lang="ar">العربية</button>
+        </div>
+
+        <div class="maint-emblem-wrap" aria-hidden="true">
+          <div class="maint-emblem-ring"></div>
+          <div class="maint-emblem-core">
+            <svg viewBox="0 0 24 24" class="maint-gear-svg" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+          </div>
+        </div>
+
+        <div class="maint-status-pill">
+          <span class="maint-status-dot"></span>
+          <span id="maint-badge">MAINTENANCE</span>
+        </div>
+
+        <h1 id="maint-title" class="maint-title">Site &amp; App Under Maintenance</h1>
+        <p id="maint-message" class="maint-message">We are currently working on improving NovaKeno. Please wait — we will be back shortly.</p>
+        <div id="maint-note-box" class="maint-note-box hidden"></div>
+
+        <div class="maint-progress-track" aria-hidden="true">
+          <div class="maint-progress-bar"></div>
+        </div>
+        <div id="maint-wait-label" class="maint-wait-label">Please wait...</div>
+
+        <div class="maint-brand-row">
+          <img src="./assets/novakeno-logo.png" alt="NovaKeno" class="maint-brand-logo" />
+          <span>NovaKeno • novvabet.com</span>
+        </div>
+
+        <div class="maint-footer-actions">
+          <p id="maint-signed-in-note" class="maint-signed-note hidden"></p>
+          <button id="btn-maint-admin-signin" type="button" class="maint-admin-btn">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
+            <span id="maint-admin-signin-label">Pro Admin Access</span>
+          </button>
+          <button id="btn-maint-signout" type="button" class="maint-admin-btn hidden">Sign Out</button>
+        </div>
+      </div>
+    </div>
+
     <section id="auth-view" class="auth-screen">
       <div class="auth-bg-decor" aria-hidden="true">
         <div class="auth-bg-pattern"></div>
@@ -507,11 +568,31 @@
 
         <!-- DEPOSIT SUB-PAGE -->
         <div id="dash-page-deposit" class="dash-page hidden">
-          <div class="glass-card">
+          <div id="deposit-maint-card" class="glass-card maint-inline-card hidden">
+            <div class="maint-inline-head">
+              <div class="maint-emblem-core small">
+                <svg viewBox="0 0 24 24" class="maint-gear-svg small" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="3"></circle>
+                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                </svg>
+              </div>
+              <div class="maint-status-pill">
+                <span class="maint-status-dot"></span>
+                <span id="deposit-maint-badge">MAINTENANCE</span>
+              </div>
+              <h3 id="deposit-maint-title" class="maint-inline-title">Deposits Under Maintenance</h3>
+              <p id="deposit-maint-message" class="maint-inline-message">The deposit service is temporarily under maintenance. Please wait.</p>
+              <div id="deposit-maint-note" class="maint-note-box hidden"></div>
+              <div class="maint-progress-track"><div class="maint-progress-bar"></div></div>
+            </div>
+          </div>
+
+          <div id="deposit-form-card" class="glass-card">
             <div class="card-header-row" style="margin-bottom:12px;">
               <h2 id="deposit-page-title" class="panel-heading" style="margin:0;">Deposit IQD</h2>
               <button class="ios-top-pill" type="button" data-dash-page="overview" id="btn-deposit-back">← Back</button>
             </div>
+            <div id="deposit-admin-maint-pill" class="maint-admin-override-pill hidden">Maintenance ON (visible only to Pro Admin)</div>
             <p id="deposit-page-copy" class="panel-copy">Min deposit 2,000 IQD. Choose amount, select a payment method, send funds, and upload your transfer screenshot.</p>
 
             <div class="wallet-balance-pill">
@@ -579,11 +660,31 @@
 
         <!-- WITHDRAW SUB-PAGE -->
         <div id="dash-page-withdraw" class="dash-page hidden">
-          <div class="glass-card">
+          <div id="withdraw-maint-card" class="glass-card maint-inline-card hidden">
+            <div class="maint-inline-head">
+              <div class="maint-emblem-core small">
+                <svg viewBox="0 0 24 24" class="maint-gear-svg small" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="3"></circle>
+                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                </svg>
+              </div>
+              <div class="maint-status-pill">
+                <span class="maint-status-dot"></span>
+                <span id="withdraw-maint-badge">MAINTENANCE</span>
+              </div>
+              <h3 id="withdraw-maint-title" class="maint-inline-title">Withdrawals Under Maintenance</h3>
+              <p id="withdraw-maint-message" class="maint-inline-message">The withdrawal service is temporarily under maintenance. Please wait.</p>
+              <div id="withdraw-maint-note" class="maint-note-box hidden"></div>
+              <div class="maint-progress-track"><div class="maint-progress-bar"></div></div>
+            </div>
+          </div>
+
+          <div id="withdraw-form-card" class="glass-card">
             <div class="card-header-row" style="margin-bottom:12px;">
               <h2 id="withdraw-page-title" class="panel-heading" style="margin:0;">Withdraw IQD</h2>
               <button class="ios-top-pill" type="button" data-dash-page="overview" id="btn-withdraw-back">← Back</button>
             </div>
+            <div id="withdraw-admin-maint-pill" class="maint-admin-override-pill hidden">Maintenance ON (visible only to Pro Admin)</div>
             <p id="withdraw-page-copy" class="panel-copy">Min withdraw 10,000 IQD. Funds are held immediately while your payout request is reviewed.</p>
 
             <div class="wallet-balance-pill">
@@ -995,6 +1096,50 @@
 
         <!-- SUBPAGE: GAME EDIT -->
         <section id="admin-page-game" class="admin-subpage hidden">
+          <!-- PRO ADMIN MAINTENANCE CONTROL CARD -->
+          <div class="glass-card maint-admin-card" style="margin-bottom:14px;">
+            <div class="card-header-row" style="margin-bottom:6px;">
+              <h3 id="admin-maint-card-title" class="section-title" style="margin:0;color:#f5c542;">Maintenance Mode Controls</h3>
+              <span id="admin-maint-live-badge" class="maint-chip off">LIVE</span>
+            </div>
+            <p id="admin-maint-card-desc" class="muted-small" style="margin:0 0 12px;">Pro Admin only. When enabled, only you can view and use the site &amp; app.</p>
+
+            <div class="maint-toggle-list">
+              <label class="maint-toggle-row">
+                <div class="maint-toggle-meta">
+                  <strong id="admin-lbl-maint-full">Full Site &amp; App Maintenance</strong>
+                  <small id="admin-sub-maint-full">Hides all screens from users &amp; normal admins</small>
+                </div>
+                <input id="cfg-maint-full" type="checkbox" class="maint-switch-input" />
+                <span class="maint-switch-ui"></span>
+              </label>
+
+              <label class="maint-toggle-row">
+                <div class="maint-toggle-meta">
+                  <strong id="admin-lbl-maint-deposit">Deposit Maintenance</strong>
+                  <small id="admin-sub-maint-deposit">Locks deposit screen &amp; submissions</small>
+                </div>
+                <input id="cfg-maint-deposit" type="checkbox" class="maint-switch-input" />
+                <span class="maint-switch-ui"></span>
+              </label>
+
+              <label class="maint-toggle-row">
+                <div class="maint-toggle-meta">
+                  <strong id="admin-lbl-maint-withdraw">Withdraw Maintenance</strong>
+                  <small id="admin-sub-maint-withdraw">Locks withdrawal screen &amp; submissions</small>
+                </div>
+                <input id="cfg-maint-withdraw" type="checkbox" class="maint-switch-input" />
+                <span class="maint-switch-ui"></span>
+              </label>
+            </div>
+
+            <label class="field-label" style="margin-top:12px;">
+              <span id="admin-lbl-maint-note">Optional Custom Maintenance Message</span>
+              <input id="cfg-maint-note" type="text" maxlength="240" class="apple-input" placeholder="e.g. Back in 15 minutes..." />
+            </label>
+            <button id="btn-admin-save-maint" type="button" class="apple-pill-btn gold" style="width:100%;margin-top:10px;">Apply Maintenance Status</button>
+          </div>
+
           <div class="glass-card">
             <h3 id="admin-game-page-title" class="section-title" style="margin-bottom:10px;">Live Game Settings</h3>
             <div class="admin-form">
@@ -1236,13 +1381,11 @@
             <button id="btn-stake-plus" type="button" class="step-btn tappable" aria-label="Increase stake">+</button>
           </div>
           <div class="quick-stake-chips">
-            <button type="button" class="q-chip tappable" data-add-stake="1000">+1K</button>
-            <button type="button" class="q-chip tappable" data-add-stake="2000">+2K</button>
-            <button type="button" class="q-chip tappable" data-add-stake="5000">+5K</button>
-            <button type="button" class="q-chip tappable" data-add-stake="10000">+10K</button>
+            <button type="button" class="q-chip tappable" data-set-stake="1000">1K</button>
+            <button type="button" class="q-chip tappable" data-set-stake="5000">5K</button>
+            <button type="button" class="q-chip tappable" data-set-stake="25000">25K</button>
+            <button type="button" class="q-chip tappable" data-set-stake="50000">50K</button>
           </div>
-          <div id="slip-remaining-hint" class="slip-remaining-hint muted-small"></div>
-          <div id="slip-cap-note" class="slip-cap-note"></div>
           <div id="slip-error-msg" class="slip-error hidden" role="alert"></div>
           <div class="slip-footer">
             <div>
@@ -1587,6 +1730,6 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js?v=15"></script>
+  <script type="module" src="./app.js?v=18"></script>
 </body>
 </html>

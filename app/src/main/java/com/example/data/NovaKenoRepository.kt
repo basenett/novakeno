@@ -218,6 +218,17 @@ class NovaKenoRepository(
         )
     }
 
+    fun observePublicGameConfig(): Flow<GameConfig> =
+        db.collection("game_config").document(CONFIG_DOC_ID)
+            .snapshots()
+            .map { snap ->
+                if (snap.exists()) {
+                    snap.toObject(GameConfig::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        ?: GameConfig()
+                } else GameConfig()
+            }
+            .catch { emit(GameConfig()) }
+
     /**
      * Places one or multiple staged Keno tickets (sets) for the active synchronized round.
      * Enforces minimum 1,000 IQD per set.
@@ -726,6 +737,9 @@ class NovaKenoRepository(
                     "autoDrawEnabled" to autoDrawEnabled,
                     "proModeBannerText" to banner,
                     "maintenanceMode" to maintenanceMode,
+                    "depositMaintenance" to c.depositMaintenance,
+                    "withdrawMaintenance" to c.withdrawMaintenance,
+                    "maintenanceNote" to c.maintenanceNote.trim().take(240),
                     "minStake" to minS,
                     "maxStake" to maxS,
                     "maxBetsPerUserPerRound" to maxBets,
@@ -740,6 +754,40 @@ class NovaKenoRepository(
                     "contactEmail" to c.contactEmail.trim().ifEmpty { "support@novvabet.com" }.take(120),
                     "termsUpdatedDate" to c.termsUpdatedDate.ifEmpty { "2026-12-22" }.take(40),
                     "payoutTable" to c.toFirestorePayoutTable(),
+                    "updatedByUid" to uid,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ),
+                SetOptions.merge()
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveMaintenanceMode(
+        current: GameConfig,
+        maintenanceMode: Boolean,
+        depositMaintenance: Boolean,
+        withdrawMaintenance: Boolean,
+        maintenanceNote: String
+    ): Result<Unit> {
+        val path = "game_config/$CONFIG_DOC_ID"
+        return try {
+            val uid = requireUserId()
+            db.collection("game_config").document(CONFIG_DOC_ID).set(
+                mapOf(
+                    "roundDurationSeconds" to current.roundDurationSeconds.coerceIn(30, 300),
+                    "happyHourMultiplier" to current.happyHourMultiplier.coerceIn(1.0, KenoPayoutEngine.MAX_BOOST_MULTIPLIER),
+                    "autoDrawEnabled" to current.autoDrawEnabled,
+                    "proModeBannerText" to current.proModeBannerText.trim().take(120),
+                    "maintenanceMode" to maintenanceMode,
+                    "depositMaintenance" to depositMaintenance,
+                    "withdrawMaintenance" to withdrawMaintenance,
+                    "maintenanceNote" to maintenanceNote.trim().take(240),
                     "updatedByUid" to uid,
                     "updatedAt" to FieldValue.serverTimestamp()
                 ),

@@ -214,6 +214,9 @@ service cloud.firestore {
              data.autoDrawEnabled is bool &&
              data.proModeBannerText is string && data.proModeBannerText.size() <= 120 &&
              data.maintenanceMode is bool &&
+             (!('depositMaintenance' in data) || data.depositMaintenance is bool) &&
+             (!('withdrawMaintenance' in data) || data.withdrawMaintenance is bool) &&
+             (!('maintenanceNote' in data) || (data.maintenanceNote is string && data.maintenanceNote.size() <= 240)) &&
              (!('minStake' in data) || (data.minStake is int && data.minStake >= 100 && data.minStake <= 1000000)) &&
              (!('maxStake' in data) || (data.maxStake is int && data.maxStake >= 100 && data.maxStake <= 10000000)) &&
              (!('maxBetsPerUserPerRound' in data) || (data.maxBetsPerUserPerRound is int && data.maxBetsPerUserPerRound >= 1 && data.maxBetsPerUserPerRound <= 500)) &&
@@ -659,7 +662,7 @@ service cloud.firestore {
       allow create, update: if isValidId(configId) &&
                                isAdmin() &&
                                incoming().keys().hasAll(['roundDurationSeconds', 'happyHourMultiplier', 'autoDrawEnabled', 'proModeBannerText', 'maintenanceMode', 'updatedByUid', 'updatedAt']) &&
-                               incoming().keys().hasOnly(['roundDurationSeconds', 'happyHourMultiplier', 'autoDrawEnabled', 'proModeBannerText', 'maintenanceMode', 'minStake', 'maxStake', 'maxBetsPerUserPerRound', 'maxStakePerUserPerRound', 'maxPayoutPerUserPerRound', 'maxPayoutPerRound', 'targetRtp', 'ballRevealSeconds', 'minDepositIqd', 'minWithdrawIqd', 'maxWalletIqd', 'depositProcessingTime', 'withdrawProcessingTime', 'contactEmail', 'termsUpdatedDate', 'payoutTable', 'allInOdds', 'noneInOdds', 'updatedByUid', 'updatedAt']) &&
+                               incoming().keys().hasOnly(['roundDurationSeconds', 'happyHourMultiplier', 'autoDrawEnabled', 'proModeBannerText', 'maintenanceMode', 'depositMaintenance', 'withdrawMaintenance', 'maintenanceNote', 'minStake', 'maxStake', 'maxBetsPerUserPerRound', 'maxStakePerUserPerRound', 'maxPayoutPerUserPerRound', 'maxPayoutPerRound', 'targetRtp', 'ballRevealSeconds', 'minDepositIqd', 'minWithdrawIqd', 'maxWalletIqd', 'depositProcessingTime', 'withdrawProcessingTime', 'contactEmail', 'termsUpdatedDate', 'payoutTable', 'allInOdds', 'noneInOdds', 'updatedByUid', 'updatedAt']) &&
                                isValidGameConfig(incoming());
       allow delete: if isValidId(configId) && isAdmin();
     }

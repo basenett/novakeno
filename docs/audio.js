@@ -67,8 +67,12 @@ export class KenoAudioEngine {
     this.voiceLoadPromise = null;
     this.voiceEl = null;
     this.voiceElStopTimer = null;
+    this.voiceElWatchTimer = null;
+    this.voiceElAllowed = false;
+    this.voiceElStartSec = null;
+    this.voiceElEndSec = null;
+    this.voicePlayToken = 0;
     this.activeVoiceSrc = null;
-    this.voiceElUnlocked = false;
     this.voiceFailed = false;
 
     this.arenaActive = false;
@@ -77,13 +81,14 @@ export class KenoAudioEngine {
     this.duckFallbackTimer = null;
     this.ttsFallbackTimer = null;
     this.unlocked = false;
-    this.ttsUnlocked = false;
 
     this.baseDrumGain = 0.48;
     this.duckDrumGain = 0.14;
 
     this.selectedVoice = null;
     this.lastAnnouncedKey = null;
+    this.announcedRoundKey = null;
+    this.announcedNumbers = new Set();
 
     this.isMuted = (() => {
       try {
@@ -102,7 +107,14 @@ export class KenoAudioEngine {
     ['touchstart', 'touchend', 'pointerdown', 'click', 'keydown'].forEach((evtName) => {
       window.addEventListener(evtName, unlockHandler, { passive: true, capture: true });
     });
-    document.addEventListener('visibilitychange', () => this.syncPlayback());
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        this.stopSpeech();
+      }
+      this.syncPlayback();
+    });
+    window.addEventListener('pagehide', () => this.stopSpeech());
+    window.addEventListener('beforeunload', () => this.stopSpeech());
 
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       const refreshVoices = () => {
@@ -114,16 +126,15 @@ export class KenoAudioEngine {
       } catch (_) {}
     }
 
-    // Pre-mount audio elements and warm fetch voice sprite once DOM is ready
+    // Pre-mount music element and warm fetch voice sprite for Web Audio buffer decoding.
+    // Never auto-play the voice sprite element on load/unlock (prevents 1..80 runaway playback).
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', () => {
         this.ensureMusicElement();
-        this.ensureVoiceElement();
         this.preloadVoiceSprite();
       }, { once: true });
     } else {
       this.ensureMusicElement();
-      this.ensureVoiceElement();
       this.preloadVoiceSprite();
     }
   }
@@ -166,13 +177,42 @@ export class KenoAudioEngine {
       el = document.createElement('audio');
       el.id = 'novakeno-voice-sprite';
       el.src = VOICE_SPRITE_MP3_SRC;
-      el.preload = 'auto';
+      el.preload = 'none';
       el.setAttribute('playsinline', '');
       el.setAttribute('webkit-playsinline', '');
       el.style.display = 'none';
       (document.body || document.documentElement).appendChild(el);
     }
-    el.volume = 1.0;
+    el.loop = false;
+    el.muted = true;
+    el.volume = 0;
+
+    if (!el.dataset.novakenoGuarded) {
+      el.dataset.novakenoGuarded = '1';
+      const enforceBoundary = () => {
+        if (
+          !this.voiceElAllowed ||
+          !this.isDrawingActive ||
+          !this.shouldPlayMusic() ||
+          this.voiceElEndSec == null
+        ) {
+          this.stopVoiceElement();
+          return;
+        }
+        const t = el.currentTime;
+        if (
+          t >= this.voiceElEndSec ||
+          (this.voiceElStartSec != null && t < this.voiceElStartSec - 0.35)
+        ) {
+          this.stopVoiceElement();
+        }
+      };
+      el.addEventListener('play', enforceBoundary);
+      el.addEventListener('playing', enforceBoundary);
+      el.addEventListener('timeupdate', enforceBoundary);
+      el.addEventListener('ended', () => this.stopVoiceElement());
+    }
+
     this.voiceEl = el;
     return el;
   }
@@ -358,41 +398,6 @@ export class KenoAudioEngine {
     return this.ctx;
   }
 
-  unlockTts() {
-    if (this.ttsUnlocked) return;
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    try {
-      this.selectedVoice = this.pickBestFemaleEnglishVoice();
-      const silent = new SpeechSynthesisUtterance('');
-      silent.volume = 0;
-      silent.rate = 1;
-      window.speechSynthesis.speak(silent);
-      this.ttsUnlocked = true;
-    } catch (_) {}
-  }
-
-  unlockVoiceElement() {
-    if (this.voiceElUnlocked) return;
-    const el = this.ensureVoiceElement();
-    if (!el) return;
-    try {
-      el.muted = true;
-      const p = el.play();
-      if (p && typeof p.then === 'function') {
-        p.then(() => {
-          el.pause();
-          el.currentTime = 0;
-          el.muted = false;
-          this.voiceElUnlocked = true;
-        }).catch(() => {
-          el.muted = false;
-        });
-      }
-    } catch (_) {
-      try { el.muted = false; } catch (__) {}
-    }
-  }
-
   unlock() {
     this.enablePlaybackAudioSession();
     const ctx = this.ensureContext();
@@ -401,8 +406,6 @@ export class KenoAudioEngine {
     }
     this.unlocked = true;
     this.preloadVoiceSprite();
-    this.unlockVoiceElement();
-    this.unlockTts();
 
     const el = this.ensureMusicElement();
     if (el && this.shouldPlayMusic() && el.paused) {
@@ -449,6 +452,9 @@ export class KenoAudioEngine {
     this.isDrawingActive = next;
     if (!next) {
       this.lastAnnouncedKey = null;
+      this.announcedRoundKey = null;
+      this.announcedNumbers.clear();
+      this.stopSpeech();
     } else {
       this.preloadVoiceSprite();
     }
@@ -520,23 +526,37 @@ export class KenoAudioEngine {
     this.applyMixTargets();
   }
 
-  stopSpeech() {
-    if (this.ttsFallbackTimer) {
-      clearTimeout(this.ttsFallbackTimer);
-      this.ttsFallbackTimer = null;
-    }
+  stopVoiceElement() {
+    this.voiceElAllowed = false;
+    this.voiceElStartSec = null;
+    this.voiceElEndSec = null;
     if (this.voiceElStopTimer) {
       clearTimeout(this.voiceElStopTimer);
       this.voiceElStopTimer = null;
+    }
+    if (this.voiceElWatchTimer) {
+      clearInterval(this.voiceElWatchTimer);
+      this.voiceElWatchTimer = null;
+    }
+    const el = this.voiceEl;
+    if (el) {
+      try { el.muted = true; el.volume = 0; } catch (_) {}
+      try { el.pause(); } catch (_) {}
+    }
+  }
+
+  stopSpeech() {
+    this.voicePlayToken++;
+    if (this.ttsFallbackTimer) {
+      clearTimeout(this.ttsFallbackTimer);
+      this.ttsFallbackTimer = null;
     }
     if (this.activeVoiceSrc) {
       try { this.activeVoiceSrc.onended = null; this.activeVoiceSrc.stop(); } catch (_) {}
       try { this.activeVoiceSrc.disconnect(); } catch (_) {}
       this.activeVoiceSrc = null;
     }
-    if (this.voiceEl) {
-      try { this.voiceEl.pause(); } catch (_) {}
-    }
+    this.stopVoiceElement();
     this.duckForSpeech(false);
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
@@ -548,26 +568,34 @@ export class KenoAudioEngine {
   }
 
   /**
-   * Calls out each drawn ball number (1..80) in the studio-recorded neural female English voice.
-   * Primary path: <1ms Web Audio BufferSourceNode (never blocked on iOS Safari / GitHub Pages).
-   * Secondary path: HTML5 <audio> sprite seek/play fallback.
-   * Final emergency fallback: Safari-safe deferred speechSynthesis only if MP3 failed offline.
+   * Calls out ONLY the exact drawn ball number (1..80) during an active draw.
+   * Primary path: <1ms Web Audio BufferSourceNode with hardware-enforced duration slice
+   * (physically impossible to spill into the next number even if the main thread lags).
+   * Secondary path: Strictly guarded HTML5 <audio> sprite seek -> play -> timeupdate/interval hard stop.
+   * Final emergency fallback: speechSynthesis only if the MP3 failed to load offline.
    */
   announceBallNumber(num, roundKey = '') {
     const n = Math.round(Number(num));
     if (!Number.isFinite(n) || n < 1 || n > 80) return;
-    if (!this.shouldPlayMusic()) return;
+    if (!this.isDrawingActive || !this.shouldPlayMusic()) return;
 
-    const dedupeKey = `${roundKey}_${n}`;
-    if (dedupeKey === this.lastAnnouncedKey) return;
+    const rKey = String(roundKey || '');
+    if (rKey !== this.announcedRoundKey) {
+      this.announcedRoundKey = rKey;
+      this.announcedNumbers.clear();
+    }
+    const dedupeKey = `${rKey}_${n}`;
+    if (dedupeKey === this.lastAnnouncedKey || this.announcedNumbers.has(n)) return;
     this.lastAnnouncedKey = dedupeKey;
+    this.announcedNumbers.add(n);
 
+    const token = ++this.voicePlayToken;
     const offset = VOICE_SPRITE_OFFSETS[n];
     if (offset) {
       const [startSec, durSec] = offset;
       const holdMs = Math.round((durSec + 0.16) * 1000);
 
-      // Primary: zero-latency decoded Web Audio buffer
+      // Primary: zero-latency decoded Web Audio buffer (sample-accurate hard stop)
       const ctx = this.ensureContext();
       if (ctx && this.voiceBuffer && this.voiceGain) {
         if (ctx.state === 'suspended') {
@@ -575,6 +603,7 @@ export class KenoAudioEngine {
         }
         if (ctx.state === 'running') {
           try {
+            this.stopVoiceElement();
             if (this.activeVoiceSrc) {
               try { this.activeVoiceSrc.onended = null; this.activeVoiceSrc.stop(); } catch (_) {}
               try { this.activeVoiceSrc.disconnect(); } catch (_) {}
@@ -591,7 +620,7 @@ export class KenoAudioEngine {
             };
             this.activeVoiceSrc = src;
             this.duckForSpeech(true, holdMs);
-            src.start(ctx.currentTime, startSec, durSec + 0.04);
+            src.start(ctx.currentTime, startSec, durSec + 0.03);
             return;
           } catch (_) {
             this.activeVoiceSrc = null;
@@ -601,38 +630,100 @@ export class KenoAudioEngine {
         this.preloadVoiceSprite();
       }
 
-      // Secondary: real HTML5 <audio> sprite playback (works even before Web Audio finishes decoding)
+      // Secondary: strictly gated HTML5 <audio> sprite fallback (waits for seek before unmuting/playing)
       const el = this.ensureVoiceElement();
-      if (el && !this.voiceFailed) {
-        try {
-          if (this.voiceElStopTimer) {
-            clearTimeout(this.voiceElStopTimer);
-            this.voiceElStopTimer = null;
+      if (el && !this.voiceFailed && el.readyState >= 1) {
+        this.stopVoiceElement();
+        const endSec = startSec + durSec + 0.05;
+        this.voiceElAllowed = true;
+        this.voiceElStartSec = startSec;
+        this.voiceElEndSec = endSec;
+
+        const beginPlayback = () => {
+          if (
+            token !== this.voicePlayToken ||
+            !this.voiceElAllowed ||
+            !this.isDrawingActive ||
+            !this.shouldPlayMusic()
+          ) {
+            this.stopVoiceElement();
+            return;
           }
-          el.muted = false;
-          el.volume = 1.0;
-          el.currentTime = startSec;
-          this.duckForSpeech(true, holdMs + 140);
-          const playPromise = el.play();
-          if (playPromise && typeof playPromise.catch === 'function') {
-            playPromise.catch(() => {
-              this.duckForSpeech(false);
-            });
+          if (Math.abs(el.currentTime - startSec) > 0.35) {
+            this.stopVoiceElement();
+            return;
           }
-          this.voiceElStopTimer = window.setTimeout(() => {
-            try { el.pause(); } catch (_) {}
-            this.voiceElStopTimer = null;
+          try {
+            el.muted = false;
+            el.volume = 1.0;
+            this.duckForSpeech(true, holdMs + 120);
+            const p = el.play();
+            if (p && typeof p.catch === 'function') {
+              p.catch(() => {
+                if (token === this.voicePlayToken) {
+                  this.stopVoiceElement();
+                  this.duckForSpeech(false);
+                }
+              });
+            }
+            const startedAt = Date.now();
+            const maxWallMs = Math.round((durSec + 0.14) * 1000);
+            this.voiceElWatchTimer = window.setInterval(() => {
+              if (
+                token !== this.voicePlayToken ||
+                !this.voiceElAllowed ||
+                !this.isDrawingActive ||
+                !this.shouldPlayMusic() ||
+                el.currentTime >= endSec ||
+                Date.now() - startedAt >= maxWallMs
+              ) {
+                this.stopVoiceElement();
+                if (token === this.voicePlayToken) {
+                  this.duckForSpeech(false);
+                }
+              }
+            }, 30);
+            this.voiceElStopTimer = window.setTimeout(() => {
+              if (token === this.voicePlayToken) {
+                this.stopVoiceElement();
+                this.duckForSpeech(false);
+              }
+            }, maxWallMs);
+          } catch (_) {
+            this.stopVoiceElement();
             this.duckForSpeech(false);
-          }, Math.round((durSec + 0.08) * 1000));
-          return;
+          }
+        };
+
+        try {
+          if (Math.abs(el.currentTime - startSec) <= 0.08) {
+            beginPlayback();
+          } else {
+            const onSeeked = () => {
+              el.removeEventListener('seeked', onSeeked);
+              beginPlayback();
+            };
+            el.addEventListener('seeked', onSeeked, { once: true });
+            el.currentTime = startSec;
+            this.voiceElStopTimer = window.setTimeout(() => {
+              el.removeEventListener('seeked', onSeeked);
+              if (token === this.voicePlayToken && el.paused) {
+                this.stopVoiceElement();
+              }
+            }, 500);
+          }
         } catch (_) {
-          this.duckForSpeech(false);
+          this.stopVoiceElement();
         }
+        return;
       }
+      // Do not fall through to browser TTS while the studio MP3 is simply still downloading/decoding.
+      if (!this.voiceFailed) return;
     }
 
-    // Final emergency fallback: Safari-safe speechSynthesis (avoid same-tick cancel+speak drop)
+    // Final emergency fallback: Safari-safe speechSynthesis only if MP3 genuinely failed offline
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    if (!this.isDrawingActive || !this.shouldPlayMusic()) return;
     if (!this.selectedVoice) {
       this.selectedVoice = this.pickBestFemaleEnglishVoice();
     }
@@ -641,6 +732,7 @@ export class KenoAudioEngine {
       this.ttsFallbackTimer = null;
     }
     const doSpeak = () => {
+      if (token !== this.voicePlayToken || !this.isDrawingActive || !this.shouldPlayMusic()) return;
       try {
         if (window.speechSynthesis.paused) window.speechSynthesis.resume();
         const utterance = new SpeechSynthesisUtterance(String(n));

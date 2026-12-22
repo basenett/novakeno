@@ -193,6 +193,7 @@ export class KenoStudioRenderer {
     this.bgImage.src = './assets/studio_bg.jpg';
 
     this.queueBalls = [];
+    this.activeBallIndex = 0;
     this.revealedCount = 0;
     this.roundNumber = null;
     this.isDrawing = false;
@@ -200,7 +201,7 @@ export class KenoStudioRenderer {
     this.totalLabel = 'TOTAL';
 
     this.travelStartMs = 0;
-    this.travelDurationMs = 2350;
+    this.travelDurationMs = 1750;
     this.lastQueueLen = 0;
     this.lastQueueRound = null;
     this.landedCount = 0;
@@ -315,6 +316,7 @@ export class KenoStudioRenderer {
 
     if (!isDrawing) {
       this.queueBalls = [];
+      this.activeBallIndex = 0;
       this.revealedCount = 0;
       this.announcedCount = 0;
       this.landedCount = 0;
@@ -324,29 +326,36 @@ export class KenoStudioRenderer {
     } else {
       if (roundChanged || nextQueue.length < this.lastQueueLen) {
         this.lastQueueLen = 0;
+        this.activeBallIndex = 0;
         this.revealedCount = 0;
         this.announcedCount = 0;
         this.landedCount = 0;
         this.finishNotifiedForRound = null;
         this.lastQueueRound = roundNumber ?? null;
-      }
-
-      if (nextQueue.length !== this.lastQueueLen) {
-        if (nextQueue.length > 1 && this.revealedCount < nextQueue.length - 1) {
+        this.travelStartMs = 0;
+        // Only pre-fill prior balls when joining genuinely mid-draw (4+ balls already elapsed).
+        if (nextQueue.length >= 4) {
           this.revealedCount = nextQueue.length - 1;
+          this.announcedCount = nextQueue.length - 1;
+          this.landedCount = nextQueue.length - 1;
+          this.activeBallIndex = nextQueue.length - 1;
           this.callbacks.onRevealChange?.(this.revealedCount, nextQueue[this.revealedCount - 1]);
         }
-        if (nextQueue.length > 1 && this.announcedCount < nextQueue.length - 1) {
-          this.announcedCount = nextQueue.length - 1;
-        }
-        this.lastQueueLen = nextQueue.length;
-        this.travelStartMs = performance.now();
-        this.travelDurationMs = nextQueue.length >= 18 ? 2450 : 2250;
-        this.callbacks.onBallLaunch?.(nextQueue.length, nextQueue[nextQueue.length - 1]);
       }
+
       this.queueBalls = nextQueue;
-      if (typeof revealedCount === 'number' && revealedCount > this.revealedCount) {
-        this.revealedCount = revealedCount;
+      this.lastQueueLen = nextQueue.length;
+
+      // Launch ONLY the next single ball if no ball is currently flying through the tube
+      if (this.activeBallIndex < this.queueBalls.length && this.travelStartMs === 0) {
+        this.activeBallIndex += 1;
+        this.travelStartMs = performance.now();
+        this.travelDurationMs = this.activeBallIndex >= 18 ? 1900 : 1750;
+        this.callbacks.onBallLaunch?.(this.activeBallIndex, this.queueBalls[this.activeBallIndex - 1]);
+      }
+
+      if (typeof revealedCount === 'number' && revealedCount > this.revealedCount && roundChanged && nextQueue.length >= 4) {
+        this.revealedCount = Math.min(revealedCount, nextQueue.length - 1);
       }
     }
 
@@ -680,18 +689,30 @@ export class KenoStudioRenderer {
         ? Math.min(1, (nowMs - this.travelStartMs) / this.travelDurationMs)
         : 1;
 
-      if (this.isDrawing && this.queueBalls.length > 0) {
-        if ((this.announcedCount || 0) < this.queueBalls.length && travelProgress >= 0.72) {
-          this.announcedCount = this.queueBalls.length;
+      if (this.isDrawing && this.queueBalls.length > 0 && this.activeBallIndex > 0) {
+        const curIdx = Math.min(this.activeBallIndex, this.queueBalls.length);
+        if ((this.announcedCount || 0) < curIdx && travelProgress >= 0.68) {
+          this.announcedCount = curIdx;
           this.callbacks.onBallAnnounce?.(this.announcedCount, this.queueBalls[this.announcedCount - 1]);
         }
-        if (this.landedCount < this.queueBalls.length && travelProgress >= 0.91) {
-          this.landedCount = this.queueBalls.length;
+        if (this.landedCount < curIdx && travelProgress >= 0.90) {
+          this.landedCount = curIdx;
           this.callbacks.onBallLand?.(this.landedCount, this.queueBalls[this.landedCount - 1]);
         }
-        if (this.revealedCount < this.queueBalls.length && travelProgress >= 0.91) {
-          this.revealedCount = this.queueBalls.length;
+        if (this.revealedCount < curIdx && travelProgress >= 0.90) {
+          this.revealedCount = curIdx;
           this.callbacks.onRevealChange?.(this.revealedCount, this.queueBalls[this.revealedCount - 1]);
+        }
+        // Once the active ball finishes traveling, advance strictly 1 ball at a time if another ball is queued
+        if (travelProgress >= 1) {
+          if (this.activeBallIndex < this.queueBalls.length) {
+            this.activeBallIndex += 1;
+            this.travelStartMs = nowMs;
+            this.travelDurationMs = this.activeBallIndex >= 18 ? 1900 : 1750;
+            this.callbacks.onBallLaunch?.(this.activeBallIndex, this.queueBalls[this.activeBallIndex - 1]);
+          } else {
+            this.travelStartMs = 0;
+          }
         }
         if (
           this.queueBalls.length >= 20 &&
@@ -969,11 +990,12 @@ export class KenoStudioRenderer {
     const tubeBallR = TUBE_BALL_R * w;
     const spacing = tubeBallR * 2.02;
     const tubeMaskWidth = TUBE_MASK_WIDTH * w;
-    const latestBall = this.queueBalls[this.queueBalls.length - 1];
-    const isLastThree = this.queueBalls.length >= 18;
+    const activeCount = this.isDrawing ? Math.min(this.activeBallIndex, this.queueBalls.length) : 0;
+    const latestBall = activeCount > 0 ? this.queueBalls[activeCount - 1] : null;
+    const isLastThree = activeCount >= 18;
     const settledCount = this.isDrawing && travelProgress < 0.94
-      ? Math.max(0, this.queueBalls.length - 1)
-      : this.queueBalls.length;
+      ? Math.max(0, activeCount - 1)
+      : activeCount;
 
     const widePositions = [];
     for (let i = 0; i < Math.min(20, settledCount); i++) {
@@ -984,7 +1006,7 @@ export class KenoStudioRenderer {
 
     let flyingPos = null;
     if (this.isDrawing && latestBall != null && travelProgress < 0.94) {
-      const idx = Math.max(0, this.queueBalls.length - 1);
+      const idx = Math.max(0, activeCount - 1);
       const targetDist = Math.max(0, poly.total - tubeBallR * 1.15 - idx * spacing);
       const eased = easeTubeTravel(travelProgress / 0.94);
       flyingPos = this.sampleAtDistance(poly, targetDist * eased);

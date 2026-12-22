@@ -180,10 +180,29 @@ fun AppContent() {
     }
     val currentUser by authFlow.collectAsStateWithLifecycle(initialValue = initialUser)
 
+    val publicDb = remember(context, retryInitTick) {
+        runCatching {
+            val dbResId = context.resources.getIdentifier("firestore_database_id", "string", context.packageName)
+            val databaseId = if (dbResId != 0) runCatching { context.getString(dbResId) }.getOrNull().orEmpty() else ""
+            if (databaseId.isNotBlank()) FirebaseFirestore.getInstance(databaseId)
+            else FirebaseFirestore.getInstance()
+        }.getOrNull()
+    }
+    val publicConfigFlow = remember(publicDb) {
+        if (publicDb != null) NovaKenoRepository(publicDb).observePublicGameConfig()
+        else flowOf(com.example.model.GameConfig())
+    }
+    val publicGameConfig by publicConfigFlow.collectAsStateWithLifecycle(initialValue = com.example.model.GameConfig())
+
     var selectedLanguage by remember { mutableStateOf(runCatching { NovaPreferences.loadLanguage(context) }.getOrDefault(AppLanguage.EN)) }
     var isDarkMode by remember { mutableStateOf(runCatching { NovaPreferences.loadDarkMode(context) }.getOrDefault(true)) }
     var pendingSignupName by remember { mutableStateOf<String?>(null) }
     var pendingPromoCode by remember { mutableStateOf<String?>(null) }
+    var maintAdminAuthLoading by remember { mutableStateOf(false) }
+    val rootScope = rememberCoroutineScope()
+    val rootCredManager = remember(context) {
+        runCatching { CredentialManager.create(context) }.getOrNull()
+    }
 
     val user = currentUser
     SideEffect {
@@ -211,24 +230,51 @@ fun AppContent() {
                     }
                 )
             } else if (user == null) {
-                AuthScreen(
-                    language = selectedLanguage,
-                    isDarkMode = isDarkMode,
-                    onSelectLanguage = { lang ->
-                        selectedLanguage = lang
-                        NovaPreferences.saveLanguage(context, lang)
-                    },
-                    onToggleDarkMode = {
-                        val next = !isDarkMode
-                        isDarkMode = next
-                        NovaPreferences.saveDarkMode(context, next)
-                    },
-                    onPrepareSignupExtras = { name, promo ->
-                        pendingSignupName = name
-                        pendingPromoCode = promo
-                    },
-                    onAuthSuccess = {}
-                )
+                if (publicGameConfig.maintenanceMode) {
+                    com.example.ui.components.FullScreenMaintenanceOverlay(
+                        language = selectedLanguage,
+                        customNote = publicGameConfig.maintenanceNote,
+                        isSignedInNonAdmin = false,
+                        isAdminAuthLoading = maintAdminAuthLoading,
+                        onSelectLanguage = { lang ->
+                            selectedLanguage = lang
+                            NovaPreferences.saveLanguage(context, lang)
+                        },
+                        onProAdminSignInClick = {
+                            if (!maintAdminAuthLoading) {
+                                maintAdminAuthLoading = true
+                                com.example.auth.onGoogleSignInClicked(
+                                    context = context,
+                                    credentialManager = rootCredManager,
+                                    onAuthSuccess = { maintAdminAuthLoading = false },
+                                    onAuthError = { maintAdminAuthLoading = false },
+                                    scope = rootScope,
+                                    onAuthCancelled = { maintAdminAuthLoading = false }
+                                )
+                            }
+                        },
+                        onSignOutClick = {}
+                    )
+                } else {
+                    AuthScreen(
+                        language = selectedLanguage,
+                        isDarkMode = isDarkMode,
+                        onSelectLanguage = { lang ->
+                            selectedLanguage = lang
+                            NovaPreferences.saveLanguage(context, lang)
+                        },
+                        onToggleDarkMode = {
+                            val next = !isDarkMode
+                            isDarkMode = next
+                            NovaPreferences.saveDarkMode(context, next)
+                        },
+                        onPrepareSignupExtras = { name, promo ->
+                            pendingSignupName = name
+                            pendingPromoCode = promo
+                        },
+                        onAuthSuccess = {}
+                    )
+                }
             } else {
                 key(user.uid) {
                     AuthenticatedNovaShell(
@@ -508,11 +554,27 @@ private fun AuthenticatedNovaShell(
         Modifier.background(MaterialTheme.colorScheme.background)
     }
 
+    val isBootstrapPro = user.email?.equals("rayanitawfiq@gmail.com", ignoreCase = true) == true && user.isEmailVerified
+    val effectiveIsProAdmin = isProAdmin || isBootstrapPro
+    val lockFullMaintenance = gameConfig.maintenanceMode && !effectiveIsProAdmin
+    val anyMaintenanceOn = gameConfig.maintenanceMode || gameConfig.depositMaintenance || gameConfig.withdrawMaintenance
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .then(shellBgModifier)
     ) {
+        if (lockFullMaintenance) {
+            com.example.ui.components.FullScreenMaintenanceOverlay(
+                language = language,
+                customNote = gameConfig.maintenanceNote,
+                isSignedInNonAdmin = true,
+                onSelectLanguage = onSelectLanguage,
+                onProAdminSignInClick = {},
+                onSignOutClick = { signOutUser(credentialManager, scope) }
+            )
+            return@BoxWithConstraints
+        }
         val isWide = maxWidth >= 720.dp
         val navSurface = if (isDarkMode) MidnightSurface else MaterialTheme.colorScheme.surface
 
@@ -749,6 +811,23 @@ private fun AuthenticatedNovaShell(
             }
         }
 
+        if (effectiveIsProAdmin && anyMaintenanceOn) {
+            Box(modifier = Modifier.align(Alignment.TopCenter)) {
+                com.example.ui.components.ProAdminMaintenanceBanner(
+                    language = language,
+                    isFullMaintenance = gameConfig.maintenanceMode,
+                    onTurnOffAll = {
+                        viewModel.saveMaintenanceMode(
+                            maintenanceMode = false,
+                            depositMaintenance = false,
+                            withdrawMaintenance = false,
+                            maintenanceNote = gameConfig.maintenanceNote
+                        )
+                    }
+                )
+            }
+        }
+
         AnimatedVisibility(
             visible = liveBannerNotif != null,
             enter = slideInVertically { -it } + fadeIn(),
@@ -944,6 +1023,7 @@ private fun TabContent(
             paymentMethods = paymentMethods,
             gameConfig = gameConfig,
             isAdmin = isAdmin,
+            isProAdmin = isProAdmin,
             isNormalAdmin = isNormalAdmin,
             balanceLogs = userBalanceLogs,
             redeemedPromos = userRedeemedPromos,
