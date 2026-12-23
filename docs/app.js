@@ -9655,11 +9655,12 @@ function renderAdminRtpChartSvg(series, targetRtp) {
 function renderAdminRtpAnalytics() {
   const c = getStage2Copy(currentLang);
   const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
-  const data = rtpAnalyticsState.data;
+  const rs = rtpAnalyticsState || { days: 30, loading: false, data: null, auditLogs: [], error: '' };
+  const data = rs.data;
   const wrap = document.getElementById('admin-rtp-chart-wrap');
   const fallbackTarget = Number(getCfg().targetRtp ?? 0.75);
 
-  if (rtpAnalyticsState.loading && !data) {
+  if (rs.loading && !data) {
     setVal('kpi-val-target-rtp', fmtRtpRatioPct(fallbackTarget));
     if (wrap) wrap.innerHTML = `<div class="rtp-empty-msg">${escapeHtml(c.chartLoading)}</div>`;
     return;
@@ -9673,7 +9674,7 @@ function renderAdminRtpAnalytics() {
     setVal('kpi-val-total-payouts', '—');
     setVal('kpi-val-house-profit', '—');
     if (wrap) {
-      wrap.innerHTML = `<div class="rtp-empty-msg">${escapeHtml(rtpAnalyticsState.error ? c.chartSqlHint : c.chartEmpty)}</div>`;
+      wrap.innerHTML = `<div class="rtp-empty-msg">${escapeHtml(rs.error ? c.chartSqlHint : c.chartEmpty)}</div>`;
     }
     return;
   }
@@ -9699,16 +9700,17 @@ function renderAdminRtpAuditLogs() {
   const list = document.getElementById('admin-rtp-audit-list');
   const c = getStage2Copy(currentLang);
   if (!list) return;
+  const rs = rtpAnalyticsState || { days: 30, loading: false, data: null, auditLogs: [], error: '' };
   if (card) card.classList.toggle('hidden', !state.isProAdmin);
   if (!state.isProAdmin) {
     list.innerHTML = `<div class="rtp-empty-msg">${escapeHtml(c.auditProOnly)}</div>`;
     return;
   }
-  if (rtpAnalyticsState.error) {
+  if (rs.error) {
     list.innerHTML = `<div class="rtp-empty-msg">${escapeHtml(c.auditSqlHint)}</div>`;
     return;
   }
-  const rows = Array.isArray(rtpAnalyticsState.auditLogs) ? rtpAnalyticsState.auditLogs : [];
+  const rows = Array.isArray(rs.auditLogs) ? rs.auditLogs : [];
   if (!rows.length) {
     list.innerHTML = `<div class="rtp-empty-msg">${escapeHtml(c.auditEmpty)}</div>`;
     return;

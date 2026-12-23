@@ -1,4 +1,4 @@
-const CACHE_NAME = 'novakeno-pwa-v26';
+const CACHE_NAME = 'novakeno-pwa-v27';
 
 self.addEventListener('install', () => {
   // Never force mid-game skipWaiting takeover while an active game tab is open.
