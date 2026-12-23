@@ -13,7 +13,7 @@ import {
   BOOTSTRAP_ADMIN_EMAIL,
   USERNAME_SYNTHETIC_DOMAIN,
   isSupabaseConfigured
-} from './supabase-config.js?v=1';
+} from './supabase-config.js?v=2';
 import { DEFAULT_GAME_CONFIG, normalizeGameConfig } from './keno-config.js?v=16';
 
 export { SUPABASE_URL, BOOTSTRAP_ADMIN_EMAIL, USERNAME_SYNTHETIC_DOMAIN, isSupabaseConfigured };
@@ -630,6 +630,60 @@ export async function sendPasswordReset(email) {
   const { error } = await supabase.auth.resetPasswordForEmail(email, {
     redirectTo: `${window.location.origin}${window.location.pathname}`
   });
+  if (error) throw error;
+}
+
+export async function signUpWithEmailPassword({ email, password, fullName = '', username = '' }) {
+  if (!supabase) throw new Error('Supabase client is not configured yet.');
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanName = String(fullName || '').trim().slice(0, 50);
+  const cleanUsername = String(username || '').trim().toLowerCase().slice(0, 32);
+  const { data, error } = await supabase.auth.signUp({
+    email: cleanEmail,
+    password,
+    options: {
+      emailRedirectTo: `${window.location.origin}${window.location.pathname}`,
+      data: {
+        display_name: cleanName || cleanUsername || cleanEmail.split('@')[0],
+        full_name: cleanName || cleanUsername || cleanEmail.split('@')[0],
+        username: cleanUsername || null
+      }
+    }
+  });
+  if (error) throw error;
+  return {
+    user: mapAuthUser(data?.user || null),
+    hasSession: Boolean(data?.session),
+    needsEmailConfirm: !data?.session
+  };
+}
+
+export async function verifyEmailOtp(email, token, type = 'signup') {
+  if (!supabase) throw new Error('Supabase client is not configured yet.');
+  const { data, error } = await supabase.auth.verifyOtp({
+    email: String(email || '').trim().toLowerCase(),
+    token: String(token || '').trim(),
+    type
+  });
+  if (error) throw error;
+  return {
+    user: mapAuthUser(data?.user || null),
+    hasSession: Boolean(data?.session)
+  };
+}
+
+export async function resendSignupOtp(email) {
+  if (!supabase) throw new Error('Supabase client is not configured yet.');
+  const { error } = await supabase.auth.resend({
+    type: 'signup',
+    email: String(email || '').trim().toLowerCase()
+  });
+  if (error) throw error;
+}
+
+export async function updateAuthenticatedPassword(newPassword) {
+  if (!supabase) throw new Error('Supabase client is not configured yet.');
+  const { error } = await supabase.auth.updateUser({ password: newPassword });
   if (error) throw error;
 }
 

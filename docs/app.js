@@ -8,6 +8,11 @@ import {
   onAuthSessionChanged,
   signInWithGoogleOAuth,
   signInWithEmailPassword,
+  signUpWithEmailPassword,
+  verifyEmailOtp,
+  resendSignupOtp,
+  updateAuthenticatedPassword,
+  checkUsernameAvailable,
   signOutSession,
   sendPasswordReset,
   fetchUserProfileAndRole,
@@ -52,7 +57,7 @@ import {
   sendNotificationRow,
   deleteNotificationRow,
   toCompatTimestamp
-} from './supabase-data.js?v=1';
+} from './supabase-data.js?v=2';
 import { KenoStudioRenderer } from './keno-studio.js?v=13';
 import { KenoAudioEngine } from './audio.js?v=7';
 import { AUTH_I18N } from './auth-i18n.js?v=2';
@@ -2200,6 +2205,23 @@ try {
   });
 } catch (_) {}
 
+const AUTH_API_BASE = (window.NOVAKENO_AUTH_API_BASE || '').trim().replace(/\/+$/, '');
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const USERNAME_RE = /^[a-z0-9._-]{3,32}$/;
+const authFlow = {
+  regPending: null, // { fullName, username, email, dateOfBirth, password, promoCode }
+  regCountdown: 0,
+  regTimerId: null,
+  forgotEmail: '',
+  forgotResetToken: '',
+  forgotCountdown: 0,
+  forgotTimerId: null
+};
+
+function aTr() {
+  return AUTH_I18N[currentLang] || AUTH_I18N.en;
+}
+
 function applyLanguage(lang) {
   currentLang = I18N[lang] ? lang : 'en';
   const t = I18N[currentLang];
@@ -2765,21 +2787,7 @@ async function handleGoogleLogin(isSignup = false) {
   }
 }
 
-// --- COMPLETE AUTH MODAL SUITE (4-LANGUAGE, 18+ DOB, REAL OTP API, ZERO FAKE CODES) ---
-const AUTH_API_BASE = (window.NOVAKENO_AUTH_API_BASE || '').trim().replace(/\/+$/, '');
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-const USERNAME_RE = /^[a-z0-9._-]{3,32}$/;
-const authFlow = {
-  regPending: null, // { fullName, username, email, dateOfBirth, password, promoCode }
-  regCountdown: 0,
-  regTimerId: null,
-  forgotEmail: '',
-  forgotResetToken: '',
-  forgotCountdown: 0,
-  forgotTimerId: null
-};
-
-const aTr = () => AUTH_I18N[currentLang] || AUTH_I18N.en;
+// --- COMPLETE AUTH MODAL SUITE (4-LANGUAGE, 18+ DOB, SUPABASE AUTH + OPTIONAL OTP API) ---
 
 function calcAgeYearsClient(dobStr) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dobStr || '').trim());
@@ -3077,7 +3085,7 @@ document.getElementById('btn-signin-submit')?.addEventListener('click', async ()
   }
 });
 
-// Create Account -> Validate 18+ DOB -> Request real server-side 6-digit OTP
+// Create Account -> Validate 18+ DOB -> Supabase Auth signUp (or external OTP API if configured)
 document.getElementById('btn-register-submit')?.addEventListener('click', async () => {
   const at = aTr();
   setAuthPill('auth-register-error', '', false);
@@ -3102,6 +3110,42 @@ document.getElementById('btn-register-submit')?.addEventListener('click', async 
   const btn = document.getElementById('btn-register-submit');
   if (btn) btn.disabled = true;
   try {
+    if (!AUTH_API_BASE) {
+      const available = await checkUsernameAvailable(username);
+      if (!available) {
+        setAuthPill('auth-register-error', at.errUsernameInUse, true);
+        return;
+      }
+      state.pendingSignupName = fullName;
+      state.pendingPromoCode = promoCode || null;
+      try {
+        sessionStorage.setItem('novakeno_pending_name', fullName);
+        sessionStorage.setItem('novakeno_pending_promo', promoCode || '');
+      } catch (_) {}
+
+      const result = await signUpWithEmailPassword({ email, password, fullName, username });
+      if (result.hasSession && result.user?.uid) {
+        await updateOwnProfileFields(result.user.uid, {
+          displayName: fullName,
+          dateOfBirth,
+          ageVerifiedAt: true,
+          termsAcceptedAt: true
+        }).catch(() => {});
+        authFlow.regPending = null;
+        hideAllAuthModals();
+        return;
+      }
+      authFlow.regPending = { fullName, username, email, dateOfBirth, password, promoCode, viaSupabase: true };
+      clearOtpBoxes('reg-otp-boxes');
+      const pill = document.getElementById('auth-otp-email-pill');
+      if (pill) pill.textContent = email;
+      setAuthPill('auth-otp-error', '', false);
+      openAuthModal('auth-otp-modal');
+      startCountdown('reg', 60);
+      document.querySelector('#reg-otp-boxes .otp-digit-box')?.focus();
+      return;
+    }
+
     const res = await postAuthApi('/auth/register/request-otp', {
       fullName, username, email, dateOfBirth, password, promoCode, acceptedTerms: true
     });
@@ -3109,7 +3153,7 @@ document.getElementById('btn-register-submit')?.addEventListener('click', async 
       setAuthPill('auth-register-error', mapAuthApiError(res.error, res), true);
       return;
     }
-    authFlow.regPending = { fullName, username, email, dateOfBirth, password, promoCode };
+    authFlow.regPending = { fullName, username, email, dateOfBirth, password, promoCode, viaSupabase: false };
     clearOtpBoxes('reg-otp-boxes');
     const pill = document.getElementById('auth-otp-email-pill');
     if (pill) pill.textContent = email;
@@ -3117,12 +3161,14 @@ document.getElementById('btn-register-submit')?.addEventListener('click', async 
     openAuthModal('auth-otp-modal');
     startCountdown('reg', res.cooldownSec || 60);
     document.querySelector('#reg-otp-boxes .otp-digit-box')?.focus();
+  } catch (err) {
+    setAuthPill('auth-register-error', formatAuthError(err), true);
   } finally {
     if (btn) btn.disabled = false;
   }
 });
 
-// Verify Registration OTP -> Auto sign in with custom token
+// Verify Registration OTP -> Auto sign in
 document.getElementById('btn-otp-verify-submit')?.addEventListener('click', async () => {
   const at = aTr();
   setAuthPill('auth-otp-error', '', false);
@@ -3134,6 +3180,21 @@ document.getElementById('btn-otp-verify-submit')?.addEventListener('click', asyn
   const btn = document.getElementById('btn-otp-verify-submit');
   if (btn) btn.disabled = true;
   try {
+    if (authFlow.regPending.viaSupabase || !AUTH_API_BASE) {
+      const pending = authFlow.regPending;
+      const verified = await verifyEmailOtp(pending.email, otp, 'signup');
+      if (verified.user?.uid) {
+        await updateOwnProfileFields(verified.user.uid, {
+          displayName: pending.fullName,
+          dateOfBirth: pending.dateOfBirth,
+          ageVerifiedAt: true,
+          termsAcceptedAt: true
+        }).catch(() => {});
+      }
+      authFlow.regPending = null;
+      hideAllAuthModals();
+      return;
+    }
     const res = await postAuthApi('/auth/register/verify-otp', {
       email: authFlow.regPending.email,
       otp,
@@ -3155,16 +3216,26 @@ document.getElementById('btn-otp-verify-submit')?.addEventListener('click', asyn
 
 document.getElementById('btn-otp-resend')?.addEventListener('click', async () => {
   if (!authFlow.regPending || authFlow.regCountdown > 0) return;
-  const res = await postAuthApi('/auth/register/request-otp', { ...authFlow.regPending, acceptedTerms: true });
-  if (!res.ok) {
-    setAuthPill('auth-otp-error', mapAuthApiError(res.error, res), true);
-    return;
+  try {
+    if (authFlow.regPending.viaSupabase || !AUTH_API_BASE) {
+      await resendSignupOtp(authFlow.regPending.email);
+      setAuthPill('auth-otp-error', '', false);
+      startCountdown('reg', 60);
+      return;
+    }
+    const res = await postAuthApi('/auth/register/request-otp', { ...authFlow.regPending, acceptedTerms: true });
+    if (!res.ok) {
+      setAuthPill('auth-otp-error', mapAuthApiError(res.error, res), true);
+      return;
+    }
+    setAuthPill('auth-otp-error', '', false);
+    startCountdown('reg', res.cooldownSec || 60);
+  } catch (err) {
+    setAuthPill('auth-otp-error', formatAuthError(err), true);
   }
-  setAuthPill('auth-otp-error', '', false);
-  startCountdown('reg', res.cooldownSec || 60);
 });
 
-// Forgot password 3-step flow
+// Forgot password 3-step flow (Supabase native recovery or external OTP API)
 document.getElementById('btn-forgot-send-otp')?.addEventListener('click', async () => {
   const at = aTr();
   setAuthPill('auth-forgot-error', '', false);
@@ -3173,6 +3244,18 @@ document.getElementById('btn-forgot-send-otp')?.addEventListener('click', async 
   const btn = document.getElementById('btn-forgot-send-otp');
   if (btn) btn.disabled = true;
   try {
+    if (!AUTH_API_BASE) {
+      await sendPasswordReset(email);
+      authFlow.forgotEmail = email;
+      const pill = document.getElementById('forgot-email-pill');
+      if (pill) pill.textContent = email;
+      clearOtpBoxes('forgot-otp-boxes');
+      document.getElementById('forgot-step-1')?.classList.add('hidden');
+      document.getElementById('forgot-step-2')?.classList.remove('hidden');
+      startCountdown('forgot', 60);
+      document.querySelector('#forgot-otp-boxes .otp-digit-box')?.focus();
+      return;
+    }
     const res = await postAuthApi('/auth/reset/request-otp', { email });
     if (!res.ok) { setAuthPill('auth-forgot-error', mapAuthApiError(res.error, res), true); return; }
     authFlow.forgotEmail = email;
@@ -3183,6 +3266,8 @@ document.getElementById('btn-forgot-send-otp')?.addEventListener('click', async 
     document.getElementById('forgot-step-2')?.classList.remove('hidden');
     startCountdown('forgot', res.cooldownSec || 60);
     document.querySelector('#forgot-otp-boxes .otp-digit-box')?.focus();
+  } catch (err) {
+    setAuthPill('auth-forgot-error', formatAuthError(err), true);
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -3190,10 +3275,20 @@ document.getElementById('btn-forgot-send-otp')?.addEventListener('click', async 
 
 document.getElementById('btn-forgot-resend')?.addEventListener('click', async () => {
   if (!authFlow.forgotEmail || authFlow.forgotCountdown > 0) return;
-  const res = await postAuthApi('/auth/reset/request-otp', { email: authFlow.forgotEmail });
-  if (!res.ok) { setAuthPill('auth-forgot-error', mapAuthApiError(res.error, res), true); return; }
-  setAuthPill('auth-forgot-error', '', false);
-  startCountdown('forgot', res.cooldownSec || 60);
+  try {
+    if (!AUTH_API_BASE) {
+      await sendPasswordReset(authFlow.forgotEmail);
+      setAuthPill('auth-forgot-error', '', false);
+      startCountdown('forgot', 60);
+      return;
+    }
+    const res = await postAuthApi('/auth/reset/request-otp', { email: authFlow.forgotEmail });
+    if (!res.ok) { setAuthPill('auth-forgot-error', mapAuthApiError(res.error, res), true); return; }
+    setAuthPill('auth-forgot-error', '', false);
+    startCountdown('forgot', res.cooldownSec || 60);
+  } catch (err) {
+    setAuthPill('auth-forgot-error', formatAuthError(err), true);
+  }
 });
 
 document.getElementById('btn-forgot-verify-otp')?.addEventListener('click', async () => {
@@ -3204,11 +3299,20 @@ document.getElementById('btn-forgot-verify-otp')?.addEventListener('click', asyn
   const btn = document.getElementById('btn-forgot-verify-otp');
   if (btn) btn.disabled = true;
   try {
+    if (!AUTH_API_BASE) {
+      await verifyEmailOtp(authFlow.forgotEmail, otp, 'recovery');
+      authFlow.forgotResetToken = 'supabase_recovery';
+      document.getElementById('forgot-step-2')?.classList.add('hidden');
+      document.getElementById('forgot-step-3')?.classList.remove('hidden');
+      return;
+    }
     const res = await postAuthApi('/auth/reset/verify-otp', { email: authFlow.forgotEmail, otp });
     if (!res.ok || !res.resetToken) { setAuthPill('auth-forgot-error', mapAuthApiError(res.error, res), true); return; }
     authFlow.forgotResetToken = res.resetToken;
     document.getElementById('forgot-step-2')?.classList.add('hidden');
     document.getElementById('forgot-step-3')?.classList.remove('hidden');
+  } catch (err) {
+    setAuthPill('auth-forgot-error', formatAuthError(err), true);
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -3224,6 +3328,13 @@ document.getElementById('btn-forgot-save-pass')?.addEventListener('click', async
   const btn = document.getElementById('btn-forgot-save-pass');
   if (btn) btn.disabled = true;
   try {
+    if (!AUTH_API_BASE && authFlow.forgotResetToken === 'supabase_recovery') {
+      await updateAuthenticatedPassword(newPassword);
+      authFlow.forgotResetToken = '';
+      openAuthModal('auth-signin-modal');
+      setAuthPill('auth-signin-success', at.passwordResetSuccess, true);
+      return;
+    }
     const res = await postAuthApi('/auth/reset/confirm', {
       email: authFlow.forgotEmail,
       resetToken: authFlow.forgotResetToken,
@@ -3233,6 +3344,8 @@ document.getElementById('btn-forgot-save-pass')?.addEventListener('click', async
     authFlow.forgotResetToken = '';
     openAuthModal('auth-signin-modal');
     setAuthPill('auth-signin-success', at.passwordResetSuccess, true);
+  } catch (err) {
+    setAuthPill('auth-forgot-error', formatAuthError(err), true);
   } finally {
     if (btn) btn.disabled = false;
   }
