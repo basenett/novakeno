@@ -550,18 +550,48 @@ function clearBoardSelectionAndStake() {
   if (input) input.value = formatNumConfig(cfg.minStake);
 }
 
-function setBanner(msg, isError = false) {
+function setBanner(msg, isError = false, meta = null) {
   const el = document.getElementById('arena-status-banner');
-  if (!el) return;
   if (!msg) {
-    el.classList.add('hidden');
-    el.classList.remove('is-error');
-    el.textContent = '';
-  } else {
-    const looksErr = Boolean(isError) || /connection problem|network|failed|could not|unable|permission|denied|not enough|insufficient|error/i.test(String(msg));
-    el.textContent = msg;
-    el.classList.toggle('is-error', looksErr);
-    el.classList.remove('hidden');
+    state.bannerKind = '';
+    state.bannerRound = null;
+    if (el) {
+      el.classList.add('hidden');
+      el.classList.remove('is-error');
+      el.textContent = '';
+    }
+    return;
+  }
+  state.bannerKind = meta?.kind || '';
+  state.bannerRound = meta?.round != null ? Number(meta.round) : null;
+  if (!el) return;
+  const looksErr = Boolean(isError) || /connection problem|network|failed|could not|unable|permission|denied|not enough|insufficient|error/i.test(String(msg));
+  el.textContent = msg;
+  el.classList.toggle('is-error', looksErr);
+  el.classList.remove('hidden');
+}
+
+function clearStaleRoundBanner(targetRound) {
+  if (!state.bannerKind) return;
+  const activeTarget = Number(targetRound || (typeof getTargetBetRound === 'function' ? getTargetBetRound() : state.globalRoundNumber || 0));
+  if (!activeTarget) return;
+  if (state.bannerKind === 'bet_locked') {
+    const bRound = Number(state.bannerRound || 0);
+    if (bRound !== activeTarget) {
+      setBanner(null);
+      return;
+    }
+    const realCount = (state.tickets || []).filter(
+      (t) => Number(t.roundNumber) === bRound && t.status !== 'CANCELLED' && t.status !== 'REFUNDED'
+    ).length;
+    if (Array.isArray(state.tickets) && state.tickets.length > 0 && realCount === 0) {
+      setBanner(null);
+    }
+  } else if (state.bannerKind === 'round_won') {
+    const bRound = Number(state.bannerRound || 0);
+    if (bRound > 0 && bRound < activeTarget - 2) {
+      setBanner(null);
+    }
   }
 }
 
@@ -4207,6 +4237,7 @@ function attachListeners(user) {
       betsRenderQueued = true;
       const flush = () => {
         betsRenderQueued = false;
+        clearStaleRoundBanner();
         renderStudioAndActiveSets();
         renderHistorySection();
         renderRebetLastRoundBar();
@@ -4295,9 +4326,10 @@ async function syncLiveClockTick() {
   const elapsedMs = nowMs % cycleMs;
   const rem = Math.max(1, dur - Math.floor(elapsedMs / 1000));
 
-  // Auto-clear selected board when a brand-new round starts
+  // Auto-clear selected board & stale previous-round banner when a brand-new round starts
   if (state.lastObservedRound != null && state.lastObservedRound !== currentRound) {
     clearBoardSelectionAndStake();
+    if (state.bannerKind === 'bet_locked') setBanner(null);
     renderKenoGrid();
     renderBetSlipControls();
   }
@@ -4305,6 +4337,7 @@ async function syncLiveClockTick() {
 
   state.globalRoundNumber = currentRound;
   state.secondsRemaining = rem;
+  clearStaleRoundBanner(getTargetBetRound());
 
   const mins = String(Math.floor(rem / 60)).padStart(2, '0');
   const secs = String(rem % 60).padStart(2, '0');
@@ -4360,6 +4393,9 @@ async function syncLiveClockTick() {
     }
 
     if (wasDrawing) {
+      if (state.bannerKind === 'bet_locked' && Number(state.bannerRound) <= Number(justClosedRound)) {
+        setBanner(null);
+      }
       renderStudioAndActiveSets();
       renderKenoGrid();
     }
@@ -4425,7 +4461,7 @@ async function settlePendingTickets(roundNum, balls, boost) {
     settledRoundsDone.add(rNum);
     if (estTotalWin > 0) {
       const tr = I18N[currentLang] || I18N.en;
-      setBanner(tr.msgRoundWon(rNum, formatIqd(estTotalWin)));
+      setBanner(tr.msgRoundWon(rNum, formatIqd(estTotalWin)), false, { kind: 'round_won', round: rNum });
       kenoAudio.playWinFanfare(estTotalWin);
     }
   } catch (err) {
@@ -4512,13 +4548,16 @@ async function placeDrafts(drafts) {
   try {
     const res = await placeBetsBatchedRpc(betRound, sanitizedDrafts);
     const confirmedRound = Number(res?.round_number || betRound);
+    const confirmedCount = Number(
+      res?.placed_count ?? res?.count ?? (Array.isArray(res?.bet_ids) ? res.bet_ids.length : sanitizedDrafts.length)
+    );
 
     // Confirmed purchase: clear board picks, counter, highlights & typed stake field
     state.stagedDrafts = [];
     clearBoardSelectionAndStake();
     document.getElementById('bet-slip-modal')?.classList.add('hidden');
     setSlipError(null);
-    setBanner(tr.msgSetsLocked(sanitizedDrafts.length, confirmedRound));
+    setBanner(tr.msgSetsLocked(confirmedCount, confirmedRound), false, { kind: 'bet_locked', round: confirmedRound });
     renderBetSlipControls();
     renderKenoGrid();
   } catch (e) {
