@@ -503,7 +503,16 @@ private fun AuthenticatedNovaShell(
         }
     }
 
-    var currentTab by remember { mutableStateOf(NovaTab.ARENA) }
+    var currentTab by remember(user.uid) { mutableStateOf(NovaTab.ARENA) }
+
+    LaunchedEffect(user.uid) {
+        currentTab = NovaTab.ARENA
+    }
+    LaunchedEffect(isAdmin) {
+        if (!isAdmin && currentTab == NovaTab.ADMIN) {
+            currentTab = NovaTab.ARENA
+        }
+    }
 
     if (currentTab != NovaTab.ARENA) {
         BackHandler { currentTab = NovaTab.ARENA }

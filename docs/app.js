@@ -3508,7 +3508,7 @@ document.getElementById('btn-dob-gate-confirm')?.addEventListener('click', async
 });
 document.getElementById('btn-dob-gate-signout')?.addEventListener('click', () => {
   document.getElementById('auth-dob-modal')?.classList.add('hidden');
-  signOutSession().catch(() => {});
+  performAppSignOut();
 });
 
 try {
@@ -3764,6 +3764,8 @@ function applyUserSnapshotToUi(snap) {
 function forceKickBlockedUser(reasonText) {
   if (state.user?.uid) clearUserSnapshot(state.user.uid);
   setDashboardHydrating(false);
+  resetAdminSessionStateAndDom();
+  switchNavTab('arena');
   const errBox = document.getElementById('auth-error-box');
   if (errBox && reasonText) {
     errBox.textContent = reasonText;
@@ -3791,7 +3793,13 @@ onAuthSessionChanged(async (user) => {
   state.adminBalance = 0;
   state.adminDoc = null;
   state.adminMembers = [];
+  state.adminUsers = [];
+  state.adminWalletRequests = [];
+  state.balanceLogs = [];
   state.adminListenerMode = '';
+  state.adminPage = 'hub';
+  state.tickets = [];
+  state.walletRequests = [];
   state.userBalanceLogs = [];
   state.userRedeemedPromos = [];
   state.isDrawing = false;
@@ -3831,6 +3839,9 @@ onAuthSessionChanged(async (user) => {
   state.adminSupportMessages = [];
   document.getElementById('app-live-notif-toast')?.classList.add('hidden');
   document.getElementById('support-chat-modal')?.classList.add('hidden');
+  resetAdminSessionStateAndDom();
+  if (typeof switchDashboardPage === 'function') switchDashboardPage('overview');
+  switchNavTab('arena');
 
   const isFreshSignIn = authInitializedForAd && Boolean(user) && user.uid !== prevAuthUidForAd;
   const signedOutUid = !user ? prevAuthUidForAd : null;
@@ -3843,7 +3854,8 @@ onAuthSessionChanged(async (user) => {
   if (!user) {
     clearUserSnapshot(signedOutUid);
     setDashboardHydrating(false);
-    document.getElementById('nav-tab-admin')?.classList.add('hidden');
+    resetAdminSessionStateAndDom();
+    switchNavTab('arena');
     syncAudioState();
     authView.classList.remove('hidden');
     shellView.classList.add('hidden');
@@ -3851,6 +3863,9 @@ onAuthSessionChanged(async (user) => {
     renderMaintenanceUi();
     return;
   }
+
+  // Always start on Live Keno on sign-in / account switch
+  switchNavTab('arena');
 
   // Instant per-user cache-first hydration (zero 0-IQD / Nova Player / missing Admin Pro flash on reload)
   const cachedSnap = readUserSnapshot(user.uid);
@@ -3994,6 +4009,10 @@ async function ensureUserProfile(user) {
       state.isProAdmin = false;
       state.isNormalAdmin = false;
       state.adminBalance = 0;
+      resetAdminSessionStateAndDom();
+      if (state.activeNavTab === 'admin') {
+        switchNavTab('arena');
+      }
     }
     document.getElementById('nav-tab-admin')?.classList.toggle('hidden', !state.isAdmin);
     applyAdminRoleUi();
@@ -4088,9 +4107,109 @@ function markAdminPageSeen(page) {
   }
 }
 
+function resetAdminSessionStateAndDom() {
+  state.adminPage = 'hub';
+  state.adminDoc = null;
+  state.adminBalance = 0;
+  state.adminUsers = [];
+  state.adminMembers = [];
+  state.adminWalletRequests = [];
+  state.balanceLogs = [];
+  state.adminNotifications = [];
+  state.adminSupportChats = [];
+  state.selectedAdminChatId = '';
+  state.adminSupportMessages = [];
+  state.adminListenerMode = '';
+  state.adminListenersAttached = false;
+
+  // Hide Admin tab and collapse all admin subpages back to hub
+  document.getElementById('nav-tab-admin')?.classList.add('hidden');
+  document.getElementById('admin-hub-grid')?.classList.remove('hidden');
+  document.getElementById('btn-admin-back-hub')?.classList.add('hidden');
+  ['deposit', 'withdraw', 'payments', 'users', 'balance', 'game', 'promos', 'telegram', 'notify', 'notif-logs', 'support', 'normal-admins'].forEach((p) => {
+    document.getElementById(`admin-page-${p}`)?.classList.add('hidden');
+  });
+
+  // Wipe rendered admin lists so zero previous-admin data ever flashes
+  [
+    'admin-deposit-requests-list',
+    'admin-withdraw-requests-list',
+    'admin-pm-list',
+    'admin-users-list',
+    'admin-bal-users-list',
+    'admin-balance-logs-list',
+    'admin-rtp-audit-list',
+    'admin-notif-logs-list',
+    'admin-support-user-list',
+    'admin-na-list'
+  ].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = '';
+  });
+
+  // Reset admin hub badges & subtitles
+  const navBadge = document.getElementById('nav-tab-admin-badge');
+  if (navBadge) {
+    navBadge.textContent = '0';
+    navBadge.classList.add('hidden');
+  }
+  [
+    'badge-admin-deposit',
+    'badge-admin-withdraw',
+    'badge-admin-payments',
+    'badge-admin-users',
+    'badge-admin-notif-logs',
+    'badge-admin-support-open',
+    'badge-admin-support-closed',
+    'badge-admin-normal-admins'
+  ].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.textContent = '0';
+      el.classList.add('hidden');
+    }
+  });
+  const tr = I18N[currentLang] || I18N.en;
+  const subUsers = document.getElementById('sub-admin-users');
+  if (subUsers) subUsers.textContent = `0 ${tr.accountsWord || 'accounts'}`;
+  const subDep = document.getElementById('sub-admin-deposit');
+  if (subDep) subDep.textContent = `0 ${tr.pendingWord || 'pending'}`;
+  const subWd = document.getElementById('sub-admin-withdraw');
+  if (subWd) subWd.textContent = `0 ${tr.pendingWord || 'pending'}`;
+  const naBal = document.getElementById('normal-admin-bal-value');
+  if (naBal) naBal.textContent = formatIqd(0);
+  const naUsr = document.getElementById('normal-admin-users-value');
+  if (naUsr) naUsr.textContent = '0';
+
+  // Close drawer & any session/admin modals immediately
+  const drawer = document.getElementById('side-drawer');
+  const backdrop = document.getElementById('side-drawer-backdrop');
+  if (drawer) { drawer.classList.remove('open'); drawer.classList.add('hidden'); }
+  if (backdrop) { backdrop.classList.remove('open'); backdrop.classList.add('hidden'); }
+  document.body?.classList?.remove('drawer-open');
+  [
+    'admin-balance-modal',
+    'admin-normal-bal-modal',
+    'admin-support-thread-modal',
+    'promo-modal',
+    'logout-confirm-modal',
+    'rules-modal',
+    'terms-accept-modal',
+    'support-chat-modal'
+  ].forEach((id) => document.getElementById(id)?.classList.add('hidden'));
+}
+
 function applyAdminRoleUi() {
-  const isPro = Boolean(state.isProAdmin);
-  const isNormal = Boolean(state.isNormalAdmin && !isPro);
+  const isAdmin = Boolean(state.isAdmin);
+  const isPro = Boolean(isAdmin && state.isProAdmin);
+  const isNormal = Boolean(isAdmin && state.isNormalAdmin && !isPro);
+  document.getElementById('nav-tab-admin')?.classList.toggle('hidden', !isAdmin);
+  if (!isAdmin) {
+    document.getElementById('tab-admin')?.classList.add('hidden');
+    if (state.activeNavTab === 'admin') {
+      switchNavTab('arena');
+    }
+  }
   document.querySelectorAll('[data-pro-only="true"]').forEach((el) => {
     el.classList.toggle('hidden', !isPro);
   });
@@ -4104,12 +4223,16 @@ function applyAdminRoleUi() {
   if (usrEl) usrEl.textContent = String((state.adminUsers || []).length);
   const headingEl = document.getElementById('admin-heading');
   const tr = I18N[currentLang] || I18N.en;
-  if (headingEl && isNormal) {
-    headingEl.textContent = tr.roleAdminNormal || 'Normal Admin';
+  if (headingEl) {
+    headingEl.textContent = isNormal
+      ? (tr.roleAdminNormal || 'Normal Admin')
+      : (tr.adminHeading || 'Admin Pro');
   }
   const subEl = document.getElementById('admin-subheading');
-  if (subEl && isNormal) {
-    subEl.textContent = `${formatIqd(state.adminBalance || 0)} • ${(state.adminUsers || []).length} users`;
+  if (subEl) {
+    subEl.textContent = isNormal
+      ? `${formatIqd(state.adminBalance || 0)} • ${(state.adminUsers || []).length} users`
+      : (tr.adminSubheading || '');
   }
   if (isNormal && state.adminPage !== 'hub' && state.adminPage !== 'users' && state.adminPage !== 'balance') {
     switchAdminPage('hub');
@@ -4138,8 +4261,8 @@ async function refreshAdminPageData(page = 'hub') {
         if (ownRole.disabled) {
           state.isAdmin = false;
           state.isNormalAdmin = false;
-          document.getElementById('nav-tab-admin')?.classList.add('hidden');
-          switchNavTab('dashboard');
+          resetAdminSessionStateAndDom();
+          switchNavTab('arena');
           return;
         }
       }
@@ -7769,17 +7892,42 @@ function switchDashboardPage(page) {
   });
 }
 
+function switchNavTab(requestedTab = 'arena') {
+  const validTabs = ['arena', 'dashboard', 'admin'];
+  let tab = validTabs.includes(requestedTab) ? requestedTab : 'arena';
+  if (tab === 'admin' && !state.isAdmin) {
+    tab = 'arena';
+  }
+  state.activeNavTab = tab;
+  document.querySelectorAll('[data-nav]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.nav === tab);
+  });
+  ['arena', 'dashboard', 'admin'].forEach((t) => {
+    document.getElementById(`tab-${t}`)?.classList.toggle('hidden', t !== tab);
+  });
+  try {
+    studioRenderer?.setActive?.(Boolean(state.user) && tab === 'arena');
+  } catch (_) {}
+  if (typeof syncAudioState === 'function') syncAudioState();
+  if (!state.user) return;
+  if (tab === 'dashboard' && typeof refreshDashboardData === 'function') {
+    refreshDashboardData();
+  } else if (tab === 'admin' && state.isAdmin && typeof refreshAdminPageData === 'function') {
+    refreshAdminPageData(state.adminPage || 'hub');
+  }
+}
+
+function performAppSignOut() {
+  resetAdminSessionStateAndDom();
+  if (typeof switchDashboardPage === 'function') switchDashboardPage('overview');
+  switchNavTab('arena');
+  return signOutSession().catch(() => {});
+}
+
 // --- EVENT WIRING ---
 document.querySelectorAll('[data-nav]').forEach((btn) => {
   btn.addEventListener('click', () => {
-    document.querySelectorAll('[data-nav]').forEach((b) => b.classList.remove('active'));
-    btn.classList.add('active');
-    const tab = btn.dataset.nav;
-    state.activeNavTab = tab;
-    ['arena', 'dashboard', 'admin'].forEach((t) => document.getElementById(`tab-${t}`)?.classList.toggle('hidden', t !== tab));
-    syncAudioState();
-    if (tab === 'dashboard') refreshDashboardData();
-    else if (tab === 'admin') refreshAdminPageData(state.adminPage || 'hub');
+    switchNavTab(btn.dataset.nav);
   });
 });
 
@@ -8438,7 +8586,7 @@ document.querySelectorAll('[data-history]').forEach((btn) => {
   });
 });
 
-document.getElementById('btn-sign-out')?.addEventListener('click', () => signOutSession());
+document.getElementById('btn-sign-out')?.addEventListener('click', () => performAppSignOut());
 document.getElementById('btn-open-promo')?.addEventListener('click', () => document.getElementById('promo-modal')?.classList.remove('hidden'));
 document.getElementById('btn-dash-promo')?.addEventListener('click', () => document.getElementById('promo-modal')?.classList.remove('hidden'));
 document.getElementById('btn-close-promo')?.addEventListener('click', () => document.getElementById('promo-modal')?.classList.add('hidden'));
@@ -8543,7 +8691,7 @@ document.getElementById('btn-maint-admin-signin')?.addEventListener('click', () 
   handleGoogleLogin(false);
 });
 document.getElementById('btn-maint-signout')?.addEventListener('click', () => {
-  signOutSession().catch(() => {});
+  performAppSignOut();
 });
 document.getElementById('btn-pro-maint-turn-off')?.addEventListener('click', () => {
   saveMaintenanceSettings({
@@ -9291,7 +9439,7 @@ document.getElementById('logout-confirm-modal')?.addEventListener('click', (e) =
 });
 document.getElementById('btn-confirm-logout')?.addEventListener('click', () => {
   closeLogoutModal();
-  signOutSession();
+  performAppSignOut();
 });
 
 // --- FULL-SCREEN CHANGE PASSWORD PAGE ---
