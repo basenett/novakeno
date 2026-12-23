@@ -1,0 +1,1461 @@
+// NovaKeno Supabase Data Layer (Web)
+// Replaces Firestore listeners & client-side transactions with:
+//   1. Single version-guarded BalanceStore (ONE wallet subscription, zero localStorage/SW balance cache)
+//   2. Minimal scoped Realtime channels (own wallet, active rounds, live config, own bets, own alerts)
+//   3. Server-synchronized countdown clock (ONE get_server_time RPC + local ticks)
+//   4. Atomic, idempotent PostgreSQL SECURITY DEFINER RPCs for all money operations
+//   5. Lazy-loaded, paginated Dashboard & Admin queries (20-50 rows on demand)
+
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+import {
+  SUPABASE_URL,
+  SUPABASE_ANON_KEY,
+  BOOTSTRAP_ADMIN_EMAIL,
+  USERNAME_SYNTHETIC_DOMAIN,
+  isSupabaseConfigured
+} from './supabase-config.js?v=1';
+import { DEFAULT_GAME_CONFIG, normalizeGameConfig } from './keno-config.js?v=16';
+
+export { SUPABASE_URL, BOOTSTRAP_ADMIN_EMAIL, USERNAME_SYNTHETIC_DOMAIN, isSupabaseConfigured };
+
+// Main browser Supabase client (persists Auth JWT session only — NEVER caches balance)
+export const supabase = isSupabaseConfigured()
+  ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true
+      },
+      realtime: {
+        params: { eventsPerSecond: 5 }
+      }
+    })
+  : null;
+
+// Non-persisted worker client used only as fallback if admin-create-user Edge Function is not deployed yet
+const workerClient = isSupabaseConfigured()
+  ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+        storageKey: 'novakeno_admin_worker_ephemeral'
+      }
+    })
+  : null;
+
+// --- TIMESTAMP COMPATIBILITY ADAPTER (keeps all existing UI date formatters untouched) ---
+export function toCompatTimestamp(isoOrDate) {
+  if (!isoOrDate) return null;
+  if (typeof isoOrDate === 'object' && typeof isoOrDate.toMillis === 'function') return isoOrDate;
+  const ms = isoOrDate instanceof Date ? isoOrDate.getTime() : Date.parse(String(isoOrDate));
+  if (!Number.isFinite(ms)) return null;
+  return {
+    seconds: Math.floor(ms / 1000),
+    nanoseconds: (ms % 1000) * 1_000_000,
+    toMillis: () => ms,
+    toDate: () => new Date(ms)
+  };
+}
+
+export function newRequestId(prefix = 'req') {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `${prefix}_${crypto.randomUUID()}`;
+  }
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+// --- SERVER CLOCK OFFSET (1 RPC per session, local countdown afterwards) ---
+let serverClockOffsetMs = 0;
+let serverClockSyncedAtMs = 0;
+
+export async function syncServerClock(force = false) {
+  if (!supabase) return serverClockOffsetMs;
+  const now = Date.now();
+  if (!force && serverClockSyncedAtMs > 0 && now - serverClockSyncedAtMs < 5 * 60 * 1000) {
+    return serverClockOffsetMs;
+  }
+  try {
+    const t0 = Date.now();
+    const { data, error } = await supabase.rpc('get_server_time');
+    const t1 = Date.now();
+    if (!error && data && Number.isFinite(Number(data.epoch_ms))) {
+      const rttHalf = Math.round((t1 - t0) / 2);
+      serverClockOffsetMs = Number(data.epoch_ms) + rttHalf - t1;
+      serverClockSyncedAtMs = t1;
+    }
+  } catch (_) {}
+  return serverClockOffsetMs;
+}
+
+export function getServerNowMs() {
+  return Date.now() + serverClockOffsetMs;
+}
+
+// --- SINGLE VERSION-GUARDED BALANCE STORE (Eliminates all balance flicker) ---
+class BalanceStore {
+  constructor() {
+    this._userId = null;
+    this._balance = 0;
+    this._version = -1;
+    this._pendingDelta = 0;
+    this._listeners = new Set();
+    this._channel = null;
+  }
+
+  get balance() {
+    return Math.max(0, Math.round(this._balance + this._pendingDelta));
+  }
+
+  get serverBalance() {
+    return this._balance;
+  }
+
+  get version() {
+    return this._version;
+  }
+
+  subscribe(fn) {
+    this._listeners.add(fn);
+    return () => this._listeners.delete(fn);
+  }
+
+  _emit() {
+    const snap = {
+      balance: this.balance,
+      serverBalance: this._balance,
+      version: this._version,
+      pendingDelta: this._pendingDelta
+    };
+    this._listeners.forEach((fn) => {
+      try { fn(snap); } catch (_) {}
+    });
+  }
+
+  reset() {
+    this.stop();
+    this._userId = null;
+    this._balance = 0;
+    this._version = -1;
+    this._pendingDelta = 0;
+    this._emit();
+  }
+
+  // Authoritative server value — rejects stale older versions!
+  applyServer(balance, version) {
+    const numBal = Math.max(0, Math.round(Number(balance ?? 0)));
+    const numVer = Number.isFinite(Number(version)) ? Number(version) : this._version;
+    if (this._version >= 0 && numVer < this._version) {
+      return false; // Drop stale out-of-order snapshot
+    }
+    this._balance = numBal;
+    this._version = Math.max(this._version, numVer);
+    this._pendingDelta = 0;
+    this._emit();
+    return true;
+  }
+
+  // Temporary pending optimistic delta — always replaced by applyServer() or cleared on error
+  setPendingDelta(delta) {
+    this._pendingDelta = Math.round(Number(delta || 0));
+    this._emit();
+  }
+
+  clearPendingDelta() {
+    if (this._pendingDelta !== 0) {
+      this._pendingDelta = 0;
+      this._emit();
+    }
+  }
+
+  async start(userId) {
+    this.stop();
+    this._userId = userId;
+    this._version = -1;
+    this._pendingDelta = 0;
+    if (!supabase || !userId) return;
+
+    const { data } = await supabase
+      .from('wallets')
+      .select('balance, version')
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    if (data && this._userId === userId) {
+      this.applyServer(data.balance, data.version);
+    }
+
+    this._channel = supabase
+      .channel(`wallet_self_${userId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'wallets',
+          filter: `user_id=eq.${userId}`
+        },
+        (payload) => {
+          const row = payload?.new;
+          if (row && row.user_id === this._userId) {
+            this.applyServer(row.balance, row.version);
+          }
+        }
+      )
+      .subscribe();
+  }
+
+  async refresh() {
+    if (!supabase || !this._userId) return;
+    const { data } = await supabase
+      .from('wallets')
+      .select('balance, version')
+      .eq('user_id', this._userId)
+      .maybeSingle();
+    if (data) {
+      this.applyServer(data.balance, data.version);
+    }
+  }
+
+  stop() {
+    if (this._channel && supabase) {
+      supabase.removeChannel(this._channel).catch(() => {});
+    }
+    this._channel = null;
+  }
+}
+
+export const balanceStore = new BalanceStore();
+
+// --- ROW MAPPERS (Postgres snake_case -> existing Web camelCase model) ---
+export function mapAuthUser(sbUser) {
+  if (!sbUser) return null;
+  const meta = sbUser.user_metadata || {};
+  return {
+    uid: sbUser.id,
+    id: sbUser.id,
+    email: sbUser.email || '',
+    displayName: meta.full_name || meta.name || meta.display_name || (sbUser.email || '').split('@')[0] || 'Nova Player',
+    photoURL: meta.avatar_url || meta.picture || null,
+    emailVerified: Boolean(sbUser.email_confirmed_at || sbUser.confirmed_at)
+  };
+}
+
+export function mapProfileRow(row, walletBalance = null, roleRow = null) {
+  if (!row) return null;
+  return {
+    userId: row.id,
+    id: row.id,
+    displayName: row.display_name || 'Nova Player',
+    username: row.username || null,
+    email: row.email || '',
+    avatarUrl: row.avatar_url || null,
+    role: row.role || 'player',
+    status: row.status || 'active',
+    balance: walletBalance != null ? Math.max(0, Number(walletBalance)) : Math.max(0, Number(row.wallet_balance ?? row.wallets?.balance ?? 0)),
+    totalWagered: Number(row.total_wagered || 0),
+    totalWon: Number(row.total_won || 0),
+    gamesPlayed: Number(row.games_played || 0),
+    gamesWon: Number(row.games_won || 0),
+    bestMultiplier: Number(row.best_multiplier || 0),
+    lastRedeemedCode: row.last_redeemed_code || null,
+    createdByAdmin: Boolean(row.created_by_admin),
+    createdByUid: row.created_by_uid || null,
+    adminTier: roleRow?.admin_tier || null,
+    adminBalance: roleRow ? Number(roleRow.admin_balance || 0) : 0,
+    notifsReadAtMs: Number(row.notifs_read_at_ms || 0),
+    termsAcceptedAt: toCompatTimestamp(row.terms_accepted_at),
+    dateOfBirth: row.date_of_birth || null,
+    ageVerifiedAt: toCompatTimestamp(row.age_verified_at),
+    emailVerifiedAt: toCompatTimestamp(row.email_verified_at),
+    forcePasswordReset: Boolean(row.force_password_reset),
+    createdAt: toCompatTimestamp(row.created_at),
+    updatedAt: toCompatTimestamp(row.updated_at)
+  };
+}
+
+export function mapAdminRoleRow(row) {
+  if (!row) return null;
+  return {
+    id: row.user_id,
+    uid: row.user_id,
+    userId: row.user_id,
+    email: row.email || '',
+    displayName: row.display_name || '',
+    username: row.username || null,
+    adminTier: row.admin_tier || 'pro',
+    adminBalance: Number(row.admin_balance || 0),
+    disabled: Boolean(row.disabled),
+    lastTxUserId: row.last_tx_user_id || null,
+    grantedBy: row.granted_by || null,
+    createdAt: toCompatTimestamp(row.created_at),
+    updatedAt: toCompatTimestamp(row.updated_at)
+  };
+}
+
+export function mapConfigRow(row) {
+  if (!row) return normalizeGameConfig(DEFAULT_GAME_CONFIG);
+  return normalizeGameConfig({
+    ...DEFAULT_GAME_CONFIG,
+    roundDurationSeconds: row.round_duration_seconds,
+    happyHourMultiplier: Number(row.happy_hour_multiplier),
+    autoDrawEnabled: row.auto_draw_enabled,
+    proModeBannerText: row.pro_mode_banner_text,
+    maintenanceMode: row.maintenance_mode,
+    depositMaintenance: row.deposit_maintenance,
+    withdrawMaintenance: row.withdraw_maintenance,
+    maintenanceNote: row.maintenance_note,
+    minStake: Number(row.min_stake),
+    maxStake: Number(row.max_stake),
+    maxBetsPerUserPerRound: Number(row.max_bets_per_user_per_round),
+    maxStakePerUserPerRound: Number(row.max_stake_per_user_per_round),
+    maxPayoutPerUserPerRound: Number(row.max_payout_per_user_per_round),
+    maxPayoutPerRound: Number(row.max_payout_per_round),
+    targetRtp: Number(row.target_rtp),
+    ballRevealSeconds: Number(row.ball_reveal_seconds),
+    minDepositIqd: Number(row.min_deposit_iqd),
+    minWithdrawIqd: Number(row.min_withdraw_iqd),
+    maxWalletIqd: Number(row.max_wallet_iqd),
+    depositProcessingTime: row.deposit_processing_time,
+    withdrawProcessingTime: row.withdraw_processing_time,
+    contactEmail: row.contact_email,
+    termsUpdatedDate: row.terms_updated_date,
+    payoutTable: row.payout_table,
+    allInOdds: row.all_in_odds,
+    noneInOdds: row.none_in_odds
+  });
+}
+
+export function mapRoundRow(row) {
+  if (!row) return null;
+  return {
+    id: `round_${row.round_number}`,
+    roundNumber: Number(row.round_number),
+    drawnNumbers: Array.isArray(row.numbers) ? row.numbers.map(Number) : [],
+    status: row.status || 'OPEN',
+    boostMultiplier: Number(row.boost_multiplier || 1.0),
+    totalPool: Number(row.total_pool || 0),
+    startsAt: toCompatTimestamp(row.starts_at),
+    locksAt: toCompatTimestamp(row.locks_at),
+    drawsAt: toCompatTimestamp(row.draws_at),
+    createdAt: toCompatTimestamp(row.created_at),
+    updatedAt: toCompatTimestamp(row.updated_at)
+  };
+}
+
+export function mapBetRow(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    userId: row.user_id,
+    roundNumber: Number(row.round_number),
+    selectedNumbers: Array.isArray(row.picks) ? row.picks.map(Number) : [],
+    drawnNumbers: Array.isArray(row.drawn_numbers) ? row.drawn_numbers.map(Number) : [],
+    matchedNumbers: Array.isArray(row.matched_numbers) ? row.matched_numbers.map(Number) : [],
+    stake: Number(row.stake || 0),
+    multiplier: Number(row.multiplier || 0),
+    betType: row.bet_type || 'SYSTEM',
+    payout: Number(row.payout || 0),
+    rawPayout: Number(row.raw_payout || 0),
+    reductionPercent: Number(row.reduction_percent || 0),
+    combinations: Number(row.combinations || 1),
+    stakePerCombo: Number(row.stake_per_combo || row.stake || 0),
+    groupSize: Number(row.group_size || 0),
+    status: row.status || 'PENDING',
+    createdAt: toCompatTimestamp(row.created_at),
+    updatedAt: toCompatTimestamp(row.updated_at)
+  };
+}
+
+export function mapPaymentMethodRow(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    name: row.name || '',
+    logoDataUrl: row.logo_data_url || null,
+    accountHolderName: row.account_holder_name || '',
+    accountNumber: row.account_number || '-',
+    qrDataUrl: row.qr_data_url || null,
+    notes: row.notes || null,
+    depositEnabled: row.deposit_enabled !== false,
+    withdrawEnabled: row.withdraw_enabled !== false,
+    updatedByUid: row.updated_by_uid || '',
+    createdAt: toCompatTimestamp(row.created_at),
+    updatedAt: toCompatTimestamp(row.updated_at)
+  };
+}
+
+export function mapDepositRow(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    userId: row.user_id,
+    userName: row.user_name || 'Nova Player',
+    userEmail: row.user_email || '',
+    type: 'DEPOSIT',
+    methodId: row.method_id || null,
+    method: row.method_name || '',
+    amount: Number(row.amount || 0),
+    amountSent: Number(row.amount_sent || row.amount || 0),
+    senderAccountName: row.sender_account_name || null,
+    accountNumber: row.account_number || '',
+    screenshotDataUrl: row.screenshot_data_url || null,
+    note: row.note || '',
+    adminNote: row.admin_note || null,
+    processedByUid: row.processed_by_uid || null,
+    status: row.status || 'PENDING',
+    createdAt: toCompatTimestamp(row.created_at),
+    updatedAt: toCompatTimestamp(row.updated_at)
+  };
+}
+
+export function mapWithdrawalRow(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    userId: row.user_id,
+    userName: row.user_name || 'Nova Player',
+    userEmail: row.user_email || '',
+    type: 'WITHDRAW',
+    methodId: row.method_id || null,
+    method: row.method_name || '',
+    amount: Number(row.amount || 0),
+    accountHolderName: row.account_holder_name || null,
+    accountNumber: row.account_number || '',
+    userQrDataUrl: row.user_qr_data_url || null,
+    note: row.note || '',
+    adminNote: row.admin_note || null,
+    processedByUid: row.processed_by_uid || null,
+    status: row.status || 'PENDING',
+    createdAt: toCompatTimestamp(row.created_at),
+    updatedAt: toCompatTimestamp(row.updated_at)
+  };
+}
+
+export function mapLedgerRow(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    userId: row.user_id,
+    userName: row.user_name || 'Player',
+    delta: Number(row.amount || 0),
+    balanceBefore: Number(row.balance_before || 0),
+    balanceAfter: Number(row.balance_after || 0),
+    note: row.note || row.type || '',
+    logType: row.type || 'ADMIN_ADJUST',
+    adminUid: row.actor_id || row.actor_uid || '',
+    adminEmail: row.actor_email || '',
+    createdAt: toCompatTimestamp(row.created_at)
+  };
+}
+
+export function mapPromoRedemptionRow(row) {
+  if (!row) return null;
+  return {
+    id: row.id || row.code,
+    userId: row.user_id,
+    code: row.code,
+    rewardCoins: Number(row.reward_coins || 0),
+    createdAt: toCompatTimestamp(row.created_at)
+  };
+}
+
+export function mapNotificationRow(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    targetType: row.target_type || 'ALL',
+    targetUid: row.target_uid || '',
+    targetName: row.target_name || '',
+    category: row.category || 'ALERT',
+    title: row.title || '',
+    body: row.body || '',
+    badgeText: row.badge_text || null,
+    relatedRequestId: row.related_request_id || null,
+    walletType: row.wallet_type || null,
+    walletStatus: row.wallet_status || null,
+    amount: row.amount != null ? Number(row.amount) : null,
+    method: row.method || null,
+    senderUid: row.sender_uid || '',
+    createdAt: toCompatTimestamp(row.created_at)
+  };
+}
+
+export function mapSupportChatRow(row) {
+  if (!row) return null;
+  const cid = row.chat_id || row.id || row.user_id || '';
+  return {
+    id: cid,
+    chatId: cid,
+    userId: row.user_id || cid,
+    userName: row.user_name || 'Player',
+    userEmail: row.user_email || '',
+    avatarUrl: row.avatar_url || null,
+    platform: row.platform || 'Web',
+    mode: row.mode || 'LIVE',
+    status: row.status || 'OPEN',
+    lastMessage: row.last_message || '',
+    lastSenderRole: row.last_sender_role || 'USER',
+    unreadForAdmin: Number(row.unread_for_admin || 0),
+    unreadForUser: Number(row.unread_for_user || 0),
+    liveRequestedAt: toCompatTimestamp(row.live_requested_at),
+    closedAt: toCompatTimestamp(row.closed_at),
+    closedByUid: row.closed_by || row.closed_by_uid || null,
+    createdAt: toCompatTimestamp(row.created_at),
+    updatedAt: toCompatTimestamp(row.updated_at)
+  };
+}
+
+export function mapSupportMessageRow(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    chatId: row.chat_id,
+    senderUid: row.sender_uid,
+    senderRole: row.sender_role || 'USER',
+    senderName: row.sender_name || '',
+    text: row.text || '',
+    createdAt: toCompatTimestamp(row.created_at)
+  };
+}
+
+// --- STATIC CONFIG MEMORY CACHE (Read once at startup + 1 Realtime subscription) ---
+let cachedConfig = normalizeGameConfig(DEFAULT_GAME_CONFIG);
+let configLoadedOnce = false;
+let configChannel = null;
+const configListeners = new Set();
+
+export function getCachedConfig() {
+  return cachedConfig;
+}
+
+export function subscribeConfigOnce(onUpdate) {
+  if (typeof onUpdate === 'function') {
+    configListeners.add(onUpdate);
+    if (configLoadedOnce) onUpdate(cachedConfig);
+  }
+  if (!supabase) return () => configListeners.delete(onUpdate);
+
+  if (!configChannel) {
+    supabase
+      .from('config')
+      .select('*')
+      .eq('id', 'live_settings')
+      .maybeSingle()
+      .then(({ data }) => {
+        if (data) {
+          cachedConfig = mapConfigRow(data);
+          configLoadedOnce = true;
+          configListeners.forEach((fn) => { try { fn(cachedConfig); } catch (_) {} });
+        }
+      })
+      .catch(() => {});
+
+    configChannel = supabase
+      .channel('public_live_config')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'config', filter: 'id=eq.live_settings' },
+        (payload) => {
+          if (payload?.new) {
+            cachedConfig = mapConfigRow(payload.new);
+            configLoadedOnce = true;
+            configListeners.forEach((fn) => { try { fn(cachedConfig); } catch (_) {} });
+          }
+        }
+      )
+      .subscribe();
+  }
+
+  return () => {
+    configListeners.delete(onUpdate);
+  };
+}
+
+// --- AUTH OPERATIONS ---
+export function onAuthSessionChanged(callback) {
+  if (!supabase) {
+    callback(null);
+    return () => {};
+  }
+  let lastUid = undefined;
+  const emitUser = (session) => {
+    const mapped = mapAuthUser(session?.user || null);
+    const nextUid = mapped?.uid || null;
+    if (nextUid === lastUid) return;
+    lastUid = nextUid;
+    callback(mapped);
+  };
+
+  supabase.auth.getSession().then(({ data }) => {
+    emitUser(data?.session || null);
+  }).catch(() => emitUser(null));
+
+  const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+    if (event === 'TOKEN_REFRESHED') return; // Never tear down listeners on token refresh
+    emitUser(session || null);
+  });
+
+  return () => sub?.subscription?.unsubscribe?.();
+}
+
+export async function signInWithGoogleOAuth() {
+  if (!supabase) throw new Error('Supabase client is not configured yet.');
+  const redirectTo = `${window.location.origin}${window.location.pathname}`;
+  const { error } = await supabase.auth.signInWithOAuth({
+    provider: 'google',
+    options: {
+      redirectTo,
+      queryParams: { prompt: 'select_account' }
+    }
+  });
+  if (error) throw error;
+}
+
+export async function signInWithEmailPassword(email, password) {
+  if (!supabase) throw new Error('Supabase client is not configured yet.');
+  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+  if (error) throw error;
+  return mapAuthUser(data.user);
+}
+
+export async function signOutSession() {
+  balanceStore.reset();
+  if (!supabase) return;
+  await supabase.auth.signOut().catch(() => {});
+}
+
+export async function sendPasswordReset(email) {
+  if (!supabase) throw new Error('Supabase client is not configured yet.');
+  const { error } = await supabase.auth.resetPasswordForEmail(email, {
+    redirectTo: `${window.location.origin}${window.location.pathname}`
+  });
+  if (error) throw error;
+}
+
+export async function checkUsernameAvailable(username) {
+  if (!supabase) return true;
+  const { data, error } = await supabase.rpc('is_username_available', { p_username: username });
+  if (error) return false;
+  return Boolean(data);
+}
+
+// --- PROFILE & ROLE OPERATIONS ---
+export async function fetchUserProfileAndRole(uid) {
+  if (!supabase || !uid) return { deleted: false, profile: null, roleRow: null };
+  const [delRes, profRes, walletRes, roleRes] = await Promise.all([
+    supabase.from('deleted_users').select('user_id').eq('user_id', uid).maybeSingle(),
+    supabase.from('profiles').select('*').eq('id', uid).maybeSingle(),
+    supabase.from('wallets').select('balance, version').eq('user_id', uid).maybeSingle(),
+    supabase.from('user_roles').select('*').eq('user_id', uid).maybeSingle()
+  ]);
+
+  if (delRes.data) {
+    return { deleted: true, profile: null, roleRow: null };
+  }
+  if (walletRes.data) {
+    balanceStore.applyServer(walletRes.data.balance, walletRes.data.version);
+  }
+  const roleRow = roleRes.data ? mapAdminRoleRow(roleRes.data) : null;
+  const profile = profRes.data ? mapProfileRow(profRes.data, walletRes.data?.balance ?? balanceStore.serverBalance, roleRes.data) : null;
+  return { deleted: false, profile, roleRow };
+}
+
+export async function updateOwnProfileFields(uid, patch) {
+  if (!supabase || !uid) throw new Error('Not signed in.');
+  const row = {};
+  if (patch.displayName !== undefined) row.display_name = String(patch.displayName).trim().slice(0, 50);
+  if (patch.dateOfBirth !== undefined) row.date_of_birth = patch.dateOfBirth;
+  if (patch.ageVerifiedAt !== undefined) row.age_verified_at = new Date().toISOString();
+  if (patch.termsAcceptedAt !== undefined) row.terms_accepted_at = new Date().toISOString();
+  if (patch.notifsReadAtMs !== undefined) row.notifs_read_at_ms = Math.max(0, Math.floor(Number(patch.notifsReadAtMs || 0)));
+  if (patch.avatarUrl !== undefined) row.avatar_url = patch.avatarUrl;
+  const { error } = await supabase.from('profiles').update(row).eq('id', uid);
+  if (error) throw error;
+}
+
+// --- SCOPED REALTIME SUBSCRIPTIONS (1 per data type, zero whole-table scans) ---
+export function subscribeRounds(onRounds) {
+  if (!supabase) return () => {};
+  let current = [];
+  const load = async () => {
+    const { data } = await supabase
+      .from('rounds')
+      .select('*')
+      .order('round_number', { ascending: false })
+      .limit(20);
+    if (Array.isArray(data)) {
+      current = data.map(mapRoundRow);
+      onRounds(current);
+    }
+  };
+  load().catch(() => {});
+
+  const ch = supabase
+    .channel('live_rounds_scoped')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'rounds' }, (payload) => {
+      const mapped = mapRoundRow(payload?.new);
+      if (!mapped) return;
+      const idx = current.findIndex((r) => r.roundNumber === mapped.roundNumber);
+      if (idx >= 0) current[idx] = mapped;
+      else current.unshift(mapped);
+      current.sort((a, b) => b.roundNumber - a.roundNumber);
+      current = current.slice(0, 20);
+      onRounds([...current]);
+    })
+    .subscribe();
+
+  return () => {
+    supabase.removeChannel(ch).catch(() => {});
+  };
+}
+
+export function subscribeUserBets(uid, onBets, pageLimit = 20) {
+  if (!supabase || !uid) return () => {};
+  let current = [];
+  const load = async () => {
+    const { data } = await supabase
+      .from('bets')
+      .select('*')
+      .eq('user_id', uid)
+      .order('created_at', { ascending: false })
+      .limit(pageLimit);
+    if (Array.isArray(data)) {
+      current = data.map(mapBetRow);
+      onBets(current);
+    }
+  };
+  load().catch(() => {});
+
+  const ch = supabase
+    .channel(`bets_self_${uid}`)
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'bets', filter: `user_id=eq.${uid}` },
+      (payload) => {
+        const mapped = mapBetRow(payload?.new);
+        if (!mapped) return;
+        const idx = current.findIndex((b) => b.id === mapped.id);
+        if (idx >= 0) current[idx] = mapped;
+        else current.unshift(mapped);
+        current.sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
+        current = current.slice(0, Math.max(pageLimit, 40));
+        onBets([...current]);
+      }
+    )
+    .subscribe();
+
+  return () => {
+    supabase.removeChannel(ch).catch(() => {});
+  };
+}
+
+export function subscribeUserNotifications(uid, onAlerts) {
+  if (!supabase || !uid) return () => {};
+  let own = [];
+  let all = [];
+  let initialLoaded = false;
+
+  const emit = (isLive) => {
+    const byId = new Map();
+    [...own, ...all].forEach((n) => { if (n?.id) byId.set(n.id, n); });
+    const merged = Array.from(byId.values())
+      .sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0))
+      .slice(0, 30);
+    onAlerts(merged, isLive);
+  };
+
+  Promise.all([
+    supabase.from('notifications').select('*').eq('target_uid', uid).order('created_at', { ascending: false }).limit(20),
+    supabase.from('notifications').select('*').eq('target_type', 'ALL').order('created_at', { ascending: false }).limit(20)
+  ]).then(([r1, r2]) => {
+    own = (r1.data || []).map(mapNotificationRow);
+    all = (r2.data || []).map(mapNotificationRow);
+    initialLoaded = true;
+    emit(false);
+  }).catch(() => {});
+
+  const ch = supabase
+    .channel(`notifs_self_${uid}`)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: `target_uid=eq.${uid}` }, (payload) => {
+      const m = mapNotificationRow(payload?.new);
+      if (m) {
+        own = [m, ...own.filter((x) => x.id !== m.id)].slice(0, 20);
+        emit(initialLoaded);
+      }
+    })
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: 'target_type=eq.ALL' }, (payload) => {
+      const m = mapNotificationRow(payload?.new);
+      if (m) {
+        all = [m, ...all.filter((x) => x.id !== m.id)].slice(0, 20);
+        emit(initialLoaded);
+      }
+    })
+    .subscribe();
+
+  return () => {
+    supabase.removeChannel(ch).catch(() => {});
+  };
+}
+
+// --- ON-DEMAND / PAGINATED LOADERS (No permanent subscriptions!) ---
+let cachedPaymentMethods = null;
+
+export async function loadPaymentMethods(force = false) {
+  if (!supabase) return [];
+  if (!force && cachedPaymentMethods) return cachedPaymentMethods;
+  const { data } = await supabase
+    .from('payment_methods')
+    .select('*')
+    .order('created_at', { ascending: true })
+    .limit(40);
+  cachedPaymentMethods = (data || []).map(mapPaymentMethodRow);
+  return cachedPaymentMethods;
+}
+
+export async function loadUserDashboardData(uid) {
+  if (!supabase || !uid) return { walletRequests: [], userBalanceLogs: [], userRedeemedPromos: [] };
+  const [depRes, wdRes, ledgerRes, promoRes] = await Promise.all([
+    supabase.from('deposits').select('*').eq('user_id', uid).order('created_at', { ascending: false }).limit(20),
+    supabase.from('withdrawals').select('*').eq('user_id', uid).order('created_at', { ascending: false }).limit(20),
+    supabase.from('ledger').select('*').eq('user_id', uid).order('created_at', { ascending: false }).limit(50),
+    supabase.from('promo_redemptions').select('*').eq('user_id', uid).order('created_at', { ascending: false }).limit(20)
+  ]);
+
+  const walletRequests = [
+    ...(depRes.data || []).map(mapDepositRow),
+    ...(wdRes.data || []).map(mapWithdrawalRow)
+  ].sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
+
+  const userBalanceLogs = (ledgerRes.data || [])
+    .filter((l) => ['ADMIN_ADJUST', 'ADMIN_CREDIT', 'ADMIN_DEBIT', 'MIGRATION_OPENING'].includes(l.type))
+    .map(mapLedgerRow);
+
+  const userRedeemedPromos = (promoRes.data || []).map(mapPromoRedemptionRow);
+  return { walletRequests, userBalanceLogs, userRedeemedPromos };
+}
+
+export async function loadUserBetsPage(uid, offset = 0, limitCount = 20) {
+  if (!supabase || !uid) return [];
+  const { data } = await supabase
+    .from('bets')
+    .select('*')
+    .eq('user_id', uid)
+    .order('created_at', { ascending: false })
+    .range(offset, offset + limitCount - 1);
+  return (data || []).map(mapBetRow);
+}
+
+// --- ROUNDS & MONEY RPCs (100% SERVER-AUTHORITATIVE) ---
+export async function fetchOrSyncRound(roundNumber) {
+  if (!supabase) return null;
+  const rn = Number(roundNumber);
+  const { data } = await supabase
+    .from('rounds')
+    .select('*')
+    .eq('round_number', rn)
+    .maybeSingle();
+  if (data && Array.isArray(data.numbers) && data.numbers.length === 20) {
+    return mapRoundRow(data);
+  }
+  // Safe boundary trigger fallback (server generates CSPRNG 20 numbers if round time reached)
+  await supabase.rpc('ensure_round_synced').catch(() => {});
+  const { data: retry } = await supabase
+    .from('rounds')
+    .select('*')
+    .eq('round_number', rn)
+    .maybeSingle();
+  return retry && Array.isArray(retry.numbers) && retry.numbers.length === 20 ? mapRoundRow(retry) : null;
+}
+
+export async function placeBetsBatchedRpc(roundNumber, drafts) {
+  if (!supabase) throw new Error('Supabase client is not configured yet.');
+  const requestId = newRequestId('bet');
+  const payload = drafts.map((d) => ({
+    picks: d.selectedNumbers,
+    stake: Math.round(Number(d.stake)),
+    bet_type: d.betType || 'SYSTEM',
+    combinations: Number(d.combinations || 1),
+    stake_per_combo: Number(d.stakePerCombo || d.stake),
+    group_size: Number(d.groupSize || 0)
+  }));
+
+  const { data, error } = await supabase.rpc('place_bet', {
+    p_round_number: Number(roundNumber),
+    p_bets: payload,
+    p_request_id: requestId
+  });
+  if (error) throw error;
+  if (data && data.new_balance !== undefined) {
+    balanceStore.applyServer(data.new_balance, data.wallet_version);
+  }
+  return data;
+}
+
+export async function cancelBetRpc(betId) {
+  if (!supabase) throw new Error('Supabase client is not configured yet.');
+  const { data, error } = await supabase.rpc('cancel_bet', {
+    p_bet_id: betId,
+    p_request_id: newRequestId('cancel')
+  });
+  if (error) throw error;
+  if (data && data.new_balance !== undefined) {
+    balanceStore.applyServer(data.new_balance, data.wallet_version);
+  }
+  return data;
+}
+
+export async function settleRoundRpc(roundNumber) {
+  if (!supabase) return null;
+  const { data, error } = await supabase.rpc('settle_round', {
+    p_round_number: Number(roundNumber)
+  });
+  if (error) throw error;
+  await balanceStore.refresh();
+  return data;
+}
+
+export async function applyPromoRpc(code) {
+  if (!supabase) throw new Error('Supabase client is not configured yet.');
+  const { data, error } = await supabase.rpc('apply_promo', {
+    p_code: code,
+    p_request_id: newRequestId('promo')
+  });
+  if (error) throw error;
+  if (data && data.new_balance !== undefined) {
+    balanceStore.applyServer(data.new_balance, data.wallet_version);
+  }
+  return Number(data?.reward_coins || 0);
+}
+
+// --- SUPABASE STORAGE HELPER (uploads compressed images to Storage buckets with safe DataURL fallback) ---
+function dataUrlToBlob(dataUrl) {
+  const m = String(dataUrl || '').match(/^data:([^;]+);base64,(.+)$/);
+  if (!m) return null;
+  const contentType = m[1] || 'image/jpeg';
+  const bin = atob(m[2]);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return { blob: new Blob([bytes], { type: contentType }), contentType };
+}
+
+export async function uploadImageToStorageBucket(bucket, folder, dataUrlOrUrl) {
+  const raw = String(dataUrlOrUrl || '').trim();
+  if (!raw) return null;
+  if (raw.startsWith('https://') || raw.startsWith('http://')) return raw;
+  if (!supabase || !raw.startsWith('data:image/')) return raw;
+  try {
+    const parsed = dataUrlToBlob(raw);
+    if (!parsed) return raw;
+    const ext = parsed.contentType.includes('png') ? 'png' : parsed.contentType.includes('webp') ? 'webp' : 'jpg';
+    const cleanFolder = String(folder || 'shared').replace(/[^a-zA-Z0-9_-]/g, '');
+    const fileName = `${cleanFolder}/${Date.now()}_${Math.random().toString(36).slice(2, 10)}.${ext}`;
+    const { error } = await supabase.storage
+      .from(bucket)
+      .upload(fileName, parsed.blob, { contentType: parsed.contentType, upsert: false });
+    if (error) {
+      console.warn(`Storage upload (${bucket}) fallback to inline image:`, error.message);
+      return raw;
+    }
+    const { data: pub } = supabase.storage.from(bucket).getPublicUrl(fileName);
+    return pub?.publicUrl || raw;
+  } catch (err) {
+    console.warn(`Storage upload (${bucket}) fallback:`, err?.message || err);
+    return raw;
+  }
+}
+
+export async function requestDepositRpc({ methodId, methodName, amount, amountSent, senderAccountName, accountNumber, screenshotDataUrl, note = '' }) {
+  if (!supabase) throw new Error('Supabase client is not configured yet.');
+  const { data: authData } = await supabase.auth.getUser();
+  const uid = authData?.user?.id || 'user';
+  const uploadedScreenshot = screenshotDataUrl
+    ? await uploadImageToStorageBucket('deposit-receipts', uid, screenshotDataUrl)
+    : null;
+  const { data, error } = await supabase.rpc('request_deposit', {
+    p_method_id: methodId || null,
+    p_method_name: methodName,
+    p_amount: Math.round(Number(amount)),
+    p_amount_sent: Math.round(Number(amountSent || amount)),
+    p_sender_account_name: senderAccountName || '',
+    p_account_number: accountNumber,
+    p_screenshot_data_url: uploadedScreenshot || null,
+    p_note: note || '',
+    p_request_id: newRequestId('dep')
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function requestWithdrawRpc({ methodId, methodName, amount, accountHolderName, accountNumber, userQrDataUrl = null, note = '' }) {
+  if (!supabase) throw new Error('Supabase client is not configured yet.');
+  const { data: authData } = await supabase.auth.getUser();
+  const uid = authData?.user?.id || 'user';
+  const uploadedQr = userQrDataUrl
+    ? await uploadImageToStorageBucket('withdraw-qrs', uid, userQrDataUrl)
+    : null;
+  const { data, error } = await supabase.rpc('request_withdraw', {
+    p_method_id: methodId || null,
+    p_method_name: methodName,
+    p_amount: Math.round(Number(amount)),
+    p_account_holder_name: accountHolderName,
+    p_account_number: accountNumber,
+    p_user_qr_data_url: uploadedQr || null,
+    p_note: note || '',
+    p_request_id: newRequestId('wd')
+  });
+  if (error) throw error;
+  if (data && data.new_balance !== undefined) {
+    balanceStore.applyServer(data.new_balance, data.wallet_version);
+  }
+  return data;
+}
+
+export async function resolveWalletRequestRpc(reqType, reqId, nextStatus, adminNote = '') {
+  if (!supabase) throw new Error('Supabase client is not configured yet.');
+  const isDeposit = String(reqType).toUpperCase() === 'DEPOSIT';
+  const isApproved = String(nextStatus).toUpperCase() === 'APPROVED';
+  const rpcName = isDeposit
+    ? (isApproved ? 'approve_deposit' : 'reject_deposit')
+    : (isApproved ? 'approve_withdraw' : 'reject_withdraw');
+  const paramKey = isDeposit ? 'p_deposit_id' : 'p_withdrawal_id';
+  const { data, error } = await supabase.rpc(rpcName, {
+    [paramKey]: reqId,
+    p_admin_note: adminNote || null
+  });
+  if (error) throw error;
+  return data;
+}
+
+// --- TELEGRAM RELAY (Deposits, Withdrawals & Live Support Chat are sent automatically by Postgres pg_net triggers) ---
+export async function relayTelegramAlert({ kind, text, imageDataUrl = '' }) {
+  if (!supabase) return;
+  const k = String(kind || '').toUpperCase();
+  // DEPOSIT, WITHDRAW, and SUPPORT are automatically delivered by DB triggers in Migration 6 (zero duplicates)
+  if (k === 'DEPOSIT' || k === 'WITHDRAW' || k === 'SUPPORT') return;
+  try {
+    if (k === 'TEST') {
+      await supabase.rpc('send_test_telegram');
+      return;
+    }
+    await supabase.functions.invoke('notify-telegram', {
+      body: { kind, text, imageDataUrl }
+    });
+  } catch (err) {
+    console.warn('Telegram relay skipped:', err?.message || err);
+  }
+}
+
+// --- SUPPORT CHAT (On-demand + single active thread subscription) ---
+export async function loadUserSupportChat(uid) {
+  if (!supabase || !uid) return { chat: null, messages: [] };
+  const [chatRes, msgRes] = await Promise.all([
+    supabase.from('support_chats').select('*').eq('chat_id', uid).maybeSingle(),
+    supabase.from('support_messages').select('*').eq('chat_id', uid).order('created_at', { ascending: true }).limit(80)
+  ]);
+  return {
+    chat: chatRes.data ? mapSupportChatRow(chatRes.data) : null,
+    messages: (msgRes.data || []).map(mapSupportMessageRow)
+  };
+}
+
+export function subscribeSupportThread(chatId, onMessages, onChatUpdate = null) {
+  if (!supabase || !chatId) return () => {};
+  let msgs = [];
+  supabase
+    .from('support_messages')
+    .select('*')
+    .eq('chat_id', chatId)
+    .order('created_at', { ascending: true })
+    .limit(100)
+    .then(({ data }) => {
+      msgs = (data || []).map(mapSupportMessageRow);
+      onMessages(msgs);
+    })
+    .catch(() => {});
+
+  const ch = supabase
+    .channel(`support_thread_${chatId}_${Date.now()}`)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'support_messages', filter: `chat_id=eq.${chatId}` }, (payload) => {
+      const m = mapSupportMessageRow(payload?.new);
+      if (m && !msgs.some((x) => x.id === m.id)) {
+        msgs = [...msgs, m].slice(-120);
+        onMessages(msgs);
+      }
+    });
+
+  if (typeof onChatUpdate === 'function') {
+    ch.on('postgres_changes', { event: '*', schema: 'public', table: 'support_chats', filter: `chat_id=eq.${chatId}` }, (payload) => {
+      if (payload?.new) onChatUpdate(mapSupportChatRow(payload.new));
+    });
+  }
+
+  ch.subscribe();
+  return () => { supabase.removeChannel(ch).catch(() => {}); };
+}
+
+export async function upsertSupportChat(chatId, patch) {
+  if (!supabase || !chatId) throw new Error('Not signed in.');
+  const cleanPatch = { ...patch };
+  if ('closed_by_uid' in cleanPatch) {
+    cleanPatch.closed_by = cleanPatch.closed_by_uid;
+    delete cleanPatch.closed_by_uid;
+  }
+  const { error } = await supabase.from('support_chats').upsert({ chat_id: chatId, user_id: chatId, ...cleanPatch }, { onConflict: 'chat_id' });
+  if (error) throw error;
+}
+
+export async function updateSupportChat(chatId, patch) {
+  if (!supabase || !chatId) throw new Error('Not signed in.');
+  const cleanPatch = { ...patch };
+  if ('closed_by_uid' in cleanPatch) {
+    cleanPatch.closed_by = cleanPatch.closed_by_uid;
+    delete cleanPatch.closed_by_uid;
+  }
+  const { error } = await supabase.from('support_chats').update(cleanPatch).eq('chat_id', chatId);
+  if (error) throw error;
+}
+
+export async function insertSupportMessage({ chatId, senderUid, senderRole, senderName, text }) {
+  if (!supabase || !chatId) throw new Error('Not signed in.');
+  const { data, error } = await supabase
+    .from('support_messages')
+    .insert({
+      chat_id: chatId,
+      sender_uid: senderUid,
+      sender_role: senderRole,
+      sender_name: senderName,
+      text
+    })
+    .select('id')
+    .single();
+  if (error) throw error;
+  return data?.id || '';
+}
+
+// --- ADMIN DATA LAYER (Paginated, on-demand, zero permanent listeners!) ---
+export async function loadAdminUsersPage({ isPro, adminUid, limitCount = 50, offset = 0 } = {}) {
+  if (!supabase) return [];
+  let q = supabase
+    .from('profiles')
+    .select('*')
+    .order('created_at', { ascending: false })
+    .range(offset, offset + limitCount - 1);
+  if (!isPro && adminUid) {
+    q = q.eq('created_by_uid', adminUid);
+  }
+  const { data: profiles } = await q;
+  if (!Array.isArray(profiles) || !profiles.length) return [];
+
+  const ids = profiles.map((p) => p.id);
+  const [walletsRes, rolesRes] = await Promise.all([
+    supabase.from('wallets').select('user_id, balance, version').in('user_id', ids),
+    isPro ? supabase.from('user_roles').select('*').in('user_id', ids) : Promise.resolve({ data: [] })
+  ]);
+  const wMap = new Map((walletsRes.data || []).map((w) => [w.user_id, w.balance]));
+  const rMap = new Map((rolesRes.data || []).map((r) => [r.user_id, r]));
+  return profiles.map((p) => mapProfileRow(p, wMap.get(p.id) ?? 0, rMap.get(p.id) || null));
+}
+
+export async function loadAdminMembers(limitCount = 50) {
+  if (!supabase) return [];
+  const { data } = await supabase.from('user_roles').select('*').order('created_at', { ascending: false }).limit(limitCount);
+  return (data || []).map(mapAdminRoleRow);
+}
+
+export async function loadAdminWalletRequests(limitCount = 40) {
+  if (!supabase) return [];
+  const [depRes, wdRes] = await Promise.all([
+    supabase.from('deposits').select('*').order('created_at', { ascending: false }).limit(limitCount),
+    supabase.from('withdrawals').select('*').order('created_at', { ascending: false }).limit(limitCount)
+  ]);
+  return [
+    ...(depRes.data || []).map(mapDepositRow),
+    ...(wdRes.data || []).map(mapWithdrawalRow)
+  ].sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
+}
+
+export async function loadAdminLedgerLogs({ isPro, adminUid, limitCount = 50 } = {}) {
+  if (!supabase) return [];
+  let q = supabase.from('ledger').select('*').order('created_at', { ascending: false }).limit(limitCount);
+  if (!isPro && adminUid) {
+    q = q.eq('actor_id', adminUid);
+  }
+  const { data } = await q;
+  return (data || []).map(mapLedgerRow);
+}
+
+export async function loadAdminNotifications(limitCount = 50) {
+  if (!supabase) return [];
+  const { data } = await supabase.from('notifications').select('*').order('created_at', { ascending: false }).limit(limitCount);
+  return (data || []).map(mapNotificationRow);
+}
+
+export async function loadAdminSupportChats(limitCount = 40) {
+  if (!supabase) return [];
+  const { data } = await supabase.from('support_chats').select('*').order('updated_at', { ascending: false }).limit(limitCount);
+  return (data || []).map(mapSupportChatRow);
+}
+
+export async function loadTelegramSettings() {
+  if (!supabase) return null;
+  const { data } = await supabase.from('integration_settings').select('*').eq('id', 'telegram').maybeSingle();
+  if (!data) return null;
+  return {
+    enabled: Boolean(data.enabled),
+    botToken: String(data.bot_token || ''),
+    chatId: String(data.chat_id || ''),
+    notifyDeposit: data.notify_deposit !== false,
+    notifyWithdraw: data.notify_withdraw !== false
+  };
+}
+
+export async function saveTelegramSettings({ enabled, botToken, chatId, notifyDeposit, notifyWithdraw, updatedByUid }) {
+  if (!supabase) throw new Error('Supabase client is not configured yet.');
+  const { error } = await supabase.from('integration_settings').upsert({
+    id: 'telegram',
+    enabled: Boolean(enabled),
+    bot_token: String(botToken || '').slice(0, 140),
+    chat_id: String(chatId || '').slice(0, 64),
+    notify_deposit: Boolean(notifyDeposit),
+    notify_withdraw: Boolean(notifyWithdraw),
+    updated_by: updatedByUid || null,
+    updated_at: new Date().toISOString()
+  }, { onConflict: 'id' });
+  if (error) throw error;
+}
+
+export async function saveGameConfigRow(cfg, updatedByUid) {
+  if (!supabase) throw new Error('Supabase client is not configured yet.');
+  const { error } = await supabase.from('config').upsert({
+    id: 'live_settings',
+    round_duration_seconds: cfg.roundDurationSeconds,
+    happy_hour_multiplier: cfg.happyHourMultiplier,
+    auto_draw_enabled: cfg.autoDrawEnabled !== false,
+    pro_mode_banner_text: cfg.proModeBannerText,
+    maintenance_mode: Boolean(cfg.maintenanceMode),
+    deposit_maintenance: Boolean(cfg.depositMaintenance),
+    withdraw_maintenance: Boolean(cfg.withdrawMaintenance),
+    maintenance_note: String(cfg.maintenanceNote || '').slice(0, 240),
+    min_stake: cfg.minStake,
+    max_stake: cfg.maxStake,
+    max_bets_per_user_per_round: cfg.maxBetsPerUserPerRound,
+    max_stake_per_user_per_round: cfg.maxStakePerUserPerRound,
+    max_payout_per_user_per_round: cfg.maxPayoutPerUserPerRound,
+    max_payout_per_round: cfg.maxPayoutPerRound,
+    target_rtp: cfg.targetRtp,
+    ball_reveal_seconds: cfg.ballRevealSeconds,
+    min_deposit_iqd: cfg.minDepositIqd,
+    min_withdraw_iqd: cfg.minWithdrawIqd,
+    max_wallet_iqd: cfg.maxWalletIqd,
+    contact_email: cfg.contactEmail,
+    terms_updated_date: cfg.termsUpdatedDate || new Date().toISOString().slice(0, 10),
+    payout_table: cfg.payoutTable,
+    all_in_odds: cfg.allInOdds,
+    none_in_odds: cfg.noneInOdds,
+    updated_by: updatedByUid || null,
+    updated_at: new Date().toISOString()
+  }, { onConflict: 'id' });
+  if (error) throw error;
+  cachedConfig = normalizeGameConfig(cfg);
+}
+
+export async function savePaymentMethodRow(pm, updatedByUid) {
+  if (!supabase) throw new Error('Supabase client is not configured yet.');
+  const [uploadedLogo, uploadedQr] = await Promise.all([
+    pm.logoDataUrl ? uploadImageToStorageBucket('payment-assets', 'logos', pm.logoDataUrl) : Promise.resolve(null),
+    pm.qrDataUrl ? uploadImageToStorageBucket('payment-assets', 'qrs', pm.qrDataUrl) : Promise.resolve(null)
+  ]);
+  const payload = {
+    name: pm.name,
+    logo_data_url: uploadedLogo || null,
+    account_holder_name: pm.accountHolderName || '',
+    account_number: pm.accountNumber || '-',
+    qr_data_url: uploadedQr || null,
+    notes: pm.notes || null,
+    deposit_enabled: pm.depositEnabled !== false,
+    withdraw_enabled: pm.withdrawEnabled !== false,
+    updated_by: updatedByUid || null,
+    updated_at: new Date().toISOString()
+  };
+  if (pm.id) {
+    const { error } = await supabase.from('payment_methods').update(payload).eq('id', pm.id);
+    if (error) throw error;
+  } else {
+    const { error } = await supabase.from('payment_methods').insert(payload);
+    if (error) throw error;
+  }
+  cachedPaymentMethods = null;
+}
+
+export async function deletePaymentMethodRow(pmId) {
+  if (!supabase) throw new Error('Supabase client is not configured yet.');
+  const { error } = await supabase.from('payment_methods').delete().eq('id', pmId);
+  if (error) throw error;
+  cachedPaymentMethods = null;
+}
+
+export async function createPromoCodeRow({ code, rewardCoins, maxUses = 100, createdByUid }) {
+  if (!supabase) throw new Error('Supabase client is not configured yet.');
+  const { error } = await supabase.from('promo_codes').upsert({
+    code,
+    reward_coins: rewardCoins,
+    max_uses: maxUses,
+    used_count: 0,
+    active: true,
+    created_by: createdByUid || null,
+    updated_at: new Date().toISOString()
+  }, { onConflict: 'code' });
+  if (error) throw error;
+}
+
+export async function adminAdjustBalanceRpc({ targetUid, delta, note = '' }) {
+  if (!supabase) throw new Error('Supabase client is not configured yet.');
+  const { data, error } = await supabase.rpc('admin_adjust_balance', {
+    p_target_user_id: targetUid,
+    p_delta: Math.round(Number(delta)),
+    p_note: note || '',
+    p_request_id: newRequestId('adj')
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function adminSetUserStatusRow(targetUid, status) {
+  if (!supabase) throw new Error('Supabase client is not configured yet.');
+  const { error } = await supabase.from('profiles').update({ status }).eq('id', targetUid);
+  if (error) throw error;
+}
+
+export async function adminUpsertRoleRpc({ targetUid, email, displayName, username, tier, adminBalance, disabled = false }) {
+  if (!supabase) throw new Error('Supabase client is not configured yet.');
+  const { data, error } = await supabase.rpc('admin_upsert_role', {
+    p_target_user_id: targetUid,
+    p_email: email || '',
+    p_display_name: displayName || '',
+    p_username: username || null,
+    p_admin_tier: tier || 'pro',
+    p_admin_balance: Math.max(0, Math.round(Number(adminBalance || 0))),
+    p_disabled: Boolean(disabled)
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function adminRemoveRoleRow(targetUid) {
+  if (!supabase) throw new Error('Supabase client is not configured yet.');
+  const { error: e1 } = await supabase.from('user_roles').delete().eq('user_id', targetUid);
+  if (e1) throw e1;
+  await supabase.from('profiles').update({ role: 'player' }).eq('id', targetUid).catch(() => {});
+}
+
+export async function adminDeleteUserRpc(targetUid, reason = 'Deleted by admin') {
+  if (!supabase) throw new Error('Supabase client is not configured yet.');
+  const { data, error } = await supabase.rpc('admin_delete_user', {
+    p_target_user_id: targetUid,
+    p_reason: reason
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function adminCreateUserAccount({ email, password, displayName, username, role = 'player', adminTier = null, startBalance = 0, callerUid }) {
+  if (!supabase) throw new Error('Supabase client is not configured yet.');
+  const requestId = newRequestId('create_user');
+  // Prefer Edge Function (auto-confirms email cleanly with service_role)
+  try {
+    const { data, error } = await supabase.functions.invoke('admin-create-user', {
+      body: { email, password, displayName, username, role, adminTier, startBalance, requestId }
+    });
+    if (!error && data?.ok) return data;
+    if (data?.error) throw new Error(data.error);
+  } catch (edgeErr) {
+    // Fallback to ephemeral non-persisted worker client signUp if Edge Function is not deployed
+    if (!workerClient) throw edgeErr;
+    const { data: suData, error: suErr } = await workerClient.auth.signUp({
+      email,
+      password,
+      options: { data: { full_name: displayName, display_name: displayName, username } }
+    });
+    if (suErr || !suData?.user) throw suErr || edgeErr;
+    const newUid = suData.user.id;
+    await supabase.from('profiles').update({
+      display_name: displayName,
+      username,
+      role: role === 'admin' ? 'admin' : 'player',
+      created_by_admin: true,
+      created_by_uid: callerUid
+    }).eq('id', newUid);
+    if (role === 'admin') {
+      await adminUpsertRoleRpc({
+        targetUid: newUid,
+        email,
+        displayName,
+        username,
+        tier: adminTier || 'pro',
+        adminBalance: adminTier === 'normal' ? startBalance : 0,
+        disabled: false
+      });
+    }
+    if (startBalance > 0 && adminTier !== 'normal') {
+      await adminAdjustBalanceRpc({ targetUid: newUid, delta: startBalance, note: 'Starting balance' });
+    }
+    return { ok: true, userId: newUid, email, displayName, username };
+  }
+}
+
+export async function sendNotificationRow(payload) {
+  if (!supabase) throw new Error('Supabase client is not configured yet.');
+  const { error } = await supabase.from('notifications').insert({
+    target_type: payload.targetType,
+    target_uid: payload.targetUid || null,
+    target_name: payload.targetName || '',
+    category: payload.category || 'ALERT',
+    title: payload.title,
+    body: payload.body,
+    badge_text: payload.badgeText || null,
+    related_request_id: payload.relatedRequestId || null,
+    wallet_type: payload.walletType || null,
+    wallet_status: payload.walletStatus || null,
+    amount: payload.amount ?? null,
+    method: payload.method || null,
+    sender_uid: payload.senderUid || null
+  });
+  if (error) throw error;
+}
+
+export async function deleteNotificationRow(id) {
+  if (!supabase) throw new Error('Supabase client is not configured yet.');
+  const { error } = await supabase.from('notifications').delete().eq('id', id);
+  if (error) throw error;
+}
+
+// --- STAGE E DATA-ONLY ADMIN VERIFICATION & RECONCILIATION ---
+export async function verifyUserBalanceRpc(targetUid) {
+  if (!supabase) throw new Error('Supabase client is not configured yet.');
+  const { data, error } = await supabase.rpc('verify_user_balance', {
+    p_user_id: targetUid
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function checkAllWalletMismatchesRpc() {
+  if (!supabase) throw new Error('Supabase client is not configured yet.');
+  const { data, error } = await supabase.rpc('check_all_wallet_mismatches');
+  if (error) throw error;
+  return data;
+}
+
+// Expose data-only reconciliation tools on window for admin diagnostics without altering UI markup
+if (typeof window !== 'undefined') {
+  window.NovaKenoAdmin = {
+    verifyUserBalance: verifyUserBalanceRpc,
+    checkAllWalletMismatches: checkAllWalletMismatchesRpc,
+    getBalanceSnapshot: () => ({
+      balance: balanceStore.balance,
+      serverBalance: balanceStore.serverBalance,
+      version: balanceStore.version
+    })
+  };
+}

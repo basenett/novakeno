@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Toll
 import androidx.compose.material3.AlertDialog
@@ -94,6 +95,7 @@ import com.example.audio.KenoAudioEngine
 import com.example.localization.AppLanguage
 import com.example.localization.NovaPreferences
 import com.example.localization.NovaStrings
+import com.example.localization.authSuiteCopyFor
 import com.example.localization.rulesCopyFor
 import com.example.localization.stringsFor
 import com.example.model.BetType
@@ -157,11 +159,13 @@ fun KenoArenaScreen(
     onDismissBanner: () -> Unit,
     onCancelTicket: (KenoTicket) -> Unit = {},
     onAcceptTerms: () -> Unit = {},
-    onDismissTerms: () -> Unit = {}
+    onDismissTerms: () -> Unit = {},
+    onRebetLastRound: (List<StagedTicketDraft>) -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val strings = remember(language) { stringsFor(language) }
+    val authCopy = remember(language) { authSuiteCopyFor(language) }
     val rulesCopy = remember(language) { rulesCopyFor(language) }
     val profile = (profileState as? UiState.Success)?.data
     val allTickets = (ticketsState as? UiState.Success)?.data.orEmpty()
@@ -392,6 +396,99 @@ fun KenoArenaScreen(
                             modifier = Modifier.weight(1f)
                         )
                         Icon(Icons.Rounded.Close, contentDescription = "Dismiss", tint = Color.White, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+
+            // 2.5 ONE-CLICK RE-BET LAST ROUND BAR (shown right after a 20-ball draw completes)
+            val lastCompletedTickets = remember(allTickets, arenaState.globalRoundNumber) {
+                val prevRounds = allTickets
+                    .filter { it.roundNumber < arenaState.globalRoundNumber && it.status != "CANCELLED" && it.selectedNumbers.isNotEmpty() }
+                val latestRound = prevRounds.maxOfOrNull { it.roundNumber }
+                if (latestRound == null) emptyList() else prevRounds.filter { it.roundNumber == latestRound }
+            }
+            AnimatedVisibility(visible = !arenaState.isDrawing && lastCompletedTickets.isNotEmpty()) {
+                val totalStake = remember(lastCompletedTickets) { lastCompletedTickets.sumOf { it.stake } }
+                Surface(
+                    onClick = {
+                        if (!arenaState.isBusy) {
+                            val drafts = lastCompletedTickets.mapIndexed { idx, t ->
+                                val bt = BetType.fromRaw(t.betType)
+                                val clampedStake = t.stake.coerceIn(gameConfig.minStake, gameConfig.maxStake)
+                                StagedTicketDraft(
+                                    localId = "rebet_${t.roundNumber}_${idx}_${System.nanoTime()}",
+                                    selectedNumbers = t.selectedNumbers.sorted(),
+                                    betType = bt,
+                                    stake = clampedStake,
+                                    maxMultiplier = KenoPayoutEngine.maxMultiplierFor(
+                                        picksCount = t.selectedNumbers.size,
+                                        betType = bt,
+                                        boostMultiplier = gameConfig.happyHourMultiplier,
+                                        config = gameConfig
+                                    )
+                                )
+                            }
+                            onRebetLastRound(drafts)
+                        }
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xFF10243E),
+                    border = BorderStroke(1.2.dp, Color(0xFF38BDF8).copy(alpha = 0.78f)),
+                    shadowElevation = 6.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp)
+                        .testTag("rebet_last_round_button")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = Color(0xFF1D8CFF),
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Replay,
+                                    contentDescription = authCopy.rebetTitle,
+                                    tint = Color.White,
+                                    modifier = Modifier.padding(7.dp)
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = if (arenaState.isBusy) authCopy.rebetConfirming else authCopy.rebetTitle,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = authCopy.rebetSub(lastCompletedTickets.size, formatIqd(totalStake)),
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontSize = 11.5.sp,
+                                    color = Color(0xFF93C5FD),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.Replay,
+                            contentDescription = null,
+                            tint = KenoGoldButton,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
             }

@@ -1,0 +1,13 @@
+{
+  "name": "novakeno-auth-functions",
+  "description": "Server-side email OTP verification, 18+ registration, and password reset for NovaKeno / Nova Bet",
+  "engines": {
+    "node": "20"
+  },
+  "main": "index.js",
+  "dependencies": {
+    "firebase-admin": "^12.7.0",
+    "firebase-functions": "^6.3.2",
+    "nodemailer": "^6.9.16"
+  }
+}

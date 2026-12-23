@@ -21,7 +21,7 @@
   <link rel="preload" as="image" href="./assets/studio_bg.jpg" />
   <link rel="preload" as="audio" href="./assets/keno_music.mp3?v=5" />
   <link rel="preload" as="audio" href="./assets/keno_voices_en.mp3?v=1" />
-  <link rel="stylesheet" href="./styles.css?v=17" />
+  <link rel="stylesheet" href="./styles.css?v=18" />
 </head>
 <body class="auth-active">
   <div id="app-root">
@@ -42,7 +42,7 @@
       <div class="maint-card">
         <div class="maint-lang-row" id="maint-lang-row">
           <button type="button" class="maint-lang-pill" data-maint-lang="en">EN</button>
-          <button type="button" class="maint-lang-pill" data-maint-lang="ku">بادینی</button>
+          <button type="button" class="maint-lang-pill" data-maint-lang="kmr">بادینی</button>
           <button type="button" class="maint-lang-pill" data-maint-lang="ckb">سۆرانی</button>
           <button type="button" class="maint-lang-pill" data-maint-lang="ar">العربية</button>
         </div>
@@ -172,25 +172,19 @@
           <h1 id="ios-headline" class="ios-headline">Live Keno.<br />Every 3 minutes.</h1>
           <p id="ios-subtitle" class="ios-subtitle">Pick your numbers and play live IQD draws.</p>
 
-          <!-- 3. Large solid-white pill "Continue with Google" button with official multicolor 24px G -->
-          <button id="btn-google-signin" class="ios-google-btn" type="button">
-            <svg class="ios-g-svg" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
-              <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
-              <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
-              <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
-              <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+          <!-- 3. Compact, sleek blue Sign In button (preserves existing homepage visual identity) -->
+          <button id="btn-open-signin-modal" class="ios-primary-signin-btn" type="button">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"></path>
+              <polyline points="10 17 15 12 10 7"></polyline>
+              <line x1="15" y1="12" x2="3" y2="12"></line>
             </svg>
-            <span id="google-btn-text" class="ios-google-label">Continue with Google</span>
+            <span id="home-signin-btn-text">Sign In</span>
           </button>
 
           <!-- 4. Gold/amber accent link -->
           <button id="btn-new-here-bonus" class="ios-bonus-link" type="button">
-            New here? Create account &amp; apply promo
-          </button>
-
-          <!-- Subtle link for admin-created username/password accounts -->
-          <button id="btn-open-username-signin" class="ios-username-link" type="button">
-            Sign in with Username &amp; Password
+            Create Account
           </button>
 
           <div id="auth-error-box" class="ios-error-pill hidden"></div>
@@ -336,6 +330,22 @@
         </div>
 
         <div id="arena-status-banner" class="status-banner hidden"></div>
+
+        <!-- ONE-CLICK RE-BET LAST ROUND BUTTON (visible after 20-ball draw completes) -->
+        <div id="rebet-last-round-bar" class="rebet-bar hidden">
+          <button id="btn-rebet-last-round" class="rebet-btn" type="button">
+            <span class="rebet-icon-wrap" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="1 4 1 10 7 10"></polyline>
+                <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
+              </svg>
+            </span>
+            <span class="rebet-text-col">
+              <span id="rebet-btn-title" class="rebet-title">Re-bet Last Round</span>
+              <span id="rebet-btn-sub" class="rebet-sub">1 set · 1,000 IQD</span>
+            </span>
+          </button>
+        </div>
 
         <!-- AUTO-SORTED ACTIVE SETS BY LUCK -->
         <section id="active-sets-panel" class="keno-card hidden">
@@ -1428,18 +1438,172 @@
       </div>
     </div>
 
-    <!-- USERNAME / PASSWORD SIGN-IN MODAL (FOR ADMIN-CREATED ACCOUNTS) -->
-    <div id="username-auth-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="username-auth-title">
-      <div class="ios-sheet-dialog">
-        <div class="slip-header">
-          <h3 id="username-auth-title">Username Sign In</h3>
-          <button id="btn-close-username-signin" class="close-btn" type="button" aria-label="Close sign in dialog">✕</button>
+    <!-- SIGN IN MODAL (CENTERED GLASSMORPHIC, MATCHES HOMEPAGE DESIGN) -->
+    <div id="auth-signin-modal" class="modal-backdrop auth-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="auth-signin-title">
+      <div class="auth-modal-card">
+        <div class="auth-modal-head">
+          <h3 id="auth-signin-title">Sign In</h3>
+          <button id="btn-close-signin-modal" class="close-btn auth-close-btn" type="button" aria-label="Close">✕</button>
         </div>
-        <p id="username-auth-copy" class="ios-dialog-copy">Sign in with your username or email and password.</p>
-        <input id="login-username-input" type="text" maxlength="80" placeholder="Username or Email" class="ios-field" autocomplete="username" />
-        <input id="login-password-input" type="password" maxlength="64" placeholder="Password" class="ios-field" autocomplete="current-password" />
-        <div id="username-auth-error" class="ios-error-pill hidden"></div>
-        <button id="btn-username-signin-submit" class="ios-accent-btn" type="button">Sign In</button>
+        <p id="auth-signin-subtitle" class="auth-modal-sub">Sign in with your username or email and password.</p>
+        <div class="auth-form-stack">
+          <input id="login-username-input" type="text" maxlength="100" placeholder="Username or Email" class="ios-field auth-input" autocomplete="username" />
+          <div class="auth-pass-wrap">
+            <input id="login-password-input" type="password" maxlength="64" placeholder="Password" class="ios-field auth-input auth-pass-input" autocomplete="current-password" />
+            <button type="button" class="auth-eye-btn" data-toggle-pass="login-password-input" aria-label="Toggle password visibility">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+            </button>
+          </div>
+          <div id="auth-signin-error" class="ios-error-pill hidden"></div>
+          <div id="auth-signin-success" class="auth-success-pill hidden"></div>
+          <button id="btn-signin-submit" class="auth-submit-btn" type="button">Sign In</button>
+          <div class="auth-links-col">
+            <button id="btn-open-forgot-modal" class="auth-text-link" type="button">Forgot Password?</button>
+            <button id="btn-switch-to-register" class="auth-text-link gold" type="button">Create Account</button>
+          </div>
+          <div class="auth-or-divider"><span id="auth-or-label">OR</span></div>
+          <button id="btn-google-signin" class="auth-google-secondary-btn" type="button">
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+              <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+              <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
+              <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+            </svg>
+            <span id="google-btn-text">Continue with Google</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- CREATE ACCOUNT MODAL (WITH REAL 18+ DATE PICKER & TERMS CHECKBOX) -->
+    <div id="auth-register-modal" class="modal-backdrop auth-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="auth-register-title">
+      <div class="auth-modal-card">
+        <div class="auth-modal-head">
+          <h3 id="auth-register-title">Create Your Account</h3>
+          <button id="btn-close-register-modal" class="close-btn auth-close-btn" type="button" aria-label="Close">✕</button>
+        </div>
+        <p id="auth-register-subtitle" class="auth-modal-sub">Join NovaKeno. Players must be 18+.</p>
+        <div class="auth-form-stack">
+          <input id="reg-fullname" type="text" maxlength="60" placeholder="Full Name" class="ios-field auth-input" autocomplete="name" />
+          <input id="reg-username" type="text" maxlength="32" placeholder="Username" class="ios-field auth-input" autocomplete="username" />
+          <input id="reg-email" type="email" maxlength="120" placeholder="Email Address" class="ios-field auth-input" autocomplete="email" />
+          <label class="auth-field-label" for="reg-dob" id="reg-dob-label">Date of Birth (18+)</label>
+          <input id="reg-dob" type="date" class="ios-field auth-input auth-date-input" />
+          <div class="auth-pass-wrap">
+            <input id="reg-password" type="password" maxlength="64" placeholder="Password" class="ios-field auth-input auth-pass-input" autocomplete="new-password" />
+            <button type="button" class="auth-eye-btn" data-toggle-pass="reg-password" aria-label="Toggle password visibility">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+            </button>
+          </div>
+          <div class="auth-pass-wrap">
+            <input id="reg-confirm-password" type="password" maxlength="64" placeholder="Confirm Password" class="ios-field auth-input auth-pass-input" autocomplete="new-password" />
+            <button type="button" class="auth-eye-btn" data-toggle-pass="reg-confirm-password" aria-label="Toggle password visibility">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+            </button>
+          </div>
+          <input id="reg-promo" type="text" maxlength="24" placeholder="Promo Code (Optional)" class="ios-field auth-input uppercase" />
+          <label class="auth-check-row" for="reg-terms-cb">
+            <input id="reg-terms-cb" type="checkbox" />
+            <span>
+              <span id="reg-terms-prefix">I accept the</span>
+              <a href="./terms.html" target="_blank" rel="noopener" data-legal-link="terms" class="auth-inline-link">Terms</a>
+              <span id="reg-terms-and">and</span>
+              <a href="./privacy.html" target="_blank" rel="noopener" data-legal-link="privacy" class="auth-inline-link">Privacy</a>
+            </span>
+          </label>
+          <div id="auth-register-error" class="ios-error-pill hidden"></div>
+          <button id="btn-register-submit" class="auth-submit-btn" type="button">Create Account</button>
+          <button id="btn-switch-to-signin" class="auth-text-link" type="button">Already have an account? Sign In</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 6-DIGIT EMAIL OTP VERIFICATION MODAL -->
+    <div id="auth-otp-modal" class="modal-backdrop auth-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="auth-otp-title">
+      <div class="auth-modal-card">
+        <div class="auth-modal-head">
+          <h3 id="auth-otp-title">Verify Your Email</h3>
+          <button id="btn-close-otp-modal" class="close-btn auth-close-btn" type="button" aria-label="Close">✕</button>
+        </div>
+        <p id="auth-otp-message" class="auth-modal-sub">We have sent a 6-digit verification code to your email address. Please enter the code below to verify your account.</p>
+        <div id="auth-otp-email-pill" class="auth-email-pill" dir="ltr"></div>
+        <div class="otp-box-row" id="reg-otp-boxes" dir="ltr">
+          <input type="text" inputmode="numeric" maxlength="1" class="otp-digit-box" aria-label="Digit 1" />
+          <input type="text" inputmode="numeric" maxlength="1" class="otp-digit-box" aria-label="Digit 2" />
+          <input type="text" inputmode="numeric" maxlength="1" class="otp-digit-box" aria-label="Digit 3" />
+          <input type="text" inputmode="numeric" maxlength="1" class="otp-digit-box" aria-label="Digit 4" />
+          <input type="text" inputmode="numeric" maxlength="1" class="otp-digit-box" aria-label="Digit 5" />
+          <input type="text" inputmode="numeric" maxlength="1" class="otp-digit-box" aria-label="Digit 6" />
+        </div>
+        <div id="auth-otp-error" class="ios-error-pill hidden"></div>
+        <button id="btn-otp-verify-submit" class="auth-submit-btn" type="button">Verify &amp; Continue</button>
+        <div class="auth-otp-footer">
+          <button id="btn-otp-resend" class="auth-text-link" type="button" disabled>Resend in 60s</button>
+          <button id="btn-otp-back" class="auth-text-link" type="button">Back</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- FORGOT PASSWORD 3-STEP MODAL -->
+    <div id="auth-forgot-modal" class="modal-backdrop auth-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="auth-forgot-title">
+      <div class="auth-modal-card">
+        <div class="auth-modal-head">
+          <h3 id="auth-forgot-title">Reset Your Password</h3>
+          <button id="btn-close-forgot-modal" class="close-btn auth-close-btn" type="button" aria-label="Close">✕</button>
+        </div>
+        <div id="forgot-step-1" class="auth-form-stack">
+          <p id="forgot-step1-sub" class="auth-modal-sub">Enter your registered email address to receive a 6-digit verification code.</p>
+          <input id="forgot-email-input" type="email" maxlength="120" placeholder="Email Address" class="ios-field auth-input" autocomplete="email" />
+          <button id="btn-forgot-send-otp" class="auth-submit-btn" type="button">Send Verification Code</button>
+        </div>
+        <div id="forgot-step-2" class="auth-form-stack hidden">
+          <p id="forgot-step2-sub" class="auth-modal-sub">Enter the 6-digit code sent to your email.</p>
+          <div id="forgot-email-pill" class="auth-email-pill" dir="ltr"></div>
+          <div class="otp-box-row" id="forgot-otp-boxes" dir="ltr">
+            <input type="text" inputmode="numeric" maxlength="1" class="otp-digit-box" aria-label="Digit 1" />
+            <input type="text" inputmode="numeric" maxlength="1" class="otp-digit-box" aria-label="Digit 2" />
+            <input type="text" inputmode="numeric" maxlength="1" class="otp-digit-box" aria-label="Digit 3" />
+            <input type="text" inputmode="numeric" maxlength="1" class="otp-digit-box" aria-label="Digit 4" />
+            <input type="text" inputmode="numeric" maxlength="1" class="otp-digit-box" aria-label="Digit 5" />
+            <input type="text" inputmode="numeric" maxlength="1" class="otp-digit-box" aria-label="Digit 6" />
+          </div>
+          <button id="btn-forgot-verify-otp" class="auth-submit-btn" type="button">Verify &amp; Continue</button>
+          <button id="btn-forgot-resend" class="auth-text-link" type="button" disabled>Resend in 60s</button>
+        </div>
+        <div id="forgot-step-3" class="auth-form-stack hidden">
+          <p id="forgot-step3-sub" class="auth-modal-sub">Create a strong new password for your account.</p>
+          <div class="auth-pass-wrap">
+            <input id="forgot-new-pass" type="password" maxlength="64" placeholder="New Password" class="ios-field auth-input auth-pass-input" autocomplete="new-password" />
+            <button type="button" class="auth-eye-btn" data-toggle-pass="forgot-new-pass" aria-label="Toggle password visibility">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+            </button>
+          </div>
+          <div class="auth-pass-wrap">
+            <input id="forgot-confirm-pass" type="password" maxlength="64" placeholder="Confirm New Password" class="ios-field auth-input auth-pass-input" autocomplete="new-password" />
+            <button type="button" class="auth-eye-btn" data-toggle-pass="forgot-confirm-pass" aria-label="Toggle password visibility">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+            </button>
+          </div>
+          <button id="btn-forgot-save-pass" class="auth-submit-btn" type="button">Save New Password</button>
+        </div>
+        <div id="auth-forgot-error" class="ios-error-pill hidden"></div>
+      </div>
+    </div>
+
+    <!-- 18+ DATE OF BIRTH GATE (FOR GOOGLE SIGN-IN / USERS WITHOUT DOB) -->
+    <div id="auth-dob-modal" class="modal-backdrop auth-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="auth-dob-title">
+      <div class="auth-modal-card">
+        <div class="auth-modal-head">
+          <h3 id="auth-dob-title">Age Verification (18+)</h3>
+        </div>
+        <p id="auth-dob-sub" class="auth-modal-sub">Please confirm your date of birth to continue using NovaKeno. You must be at least 18 years old.</p>
+        <div class="auth-form-stack">
+          <label class="auth-field-label" for="dob-gate-input" id="dob-gate-label">Date of Birth (18+)</label>
+          <input id="dob-gate-input" type="date" class="ios-field auth-input auth-date-input" />
+          <div id="auth-dob-error" class="ios-error-pill hidden"></div>
+          <button id="btn-dob-gate-confirm" class="auth-submit-btn" type="button">Confirm &amp; Continue</button>
+          <button id="btn-dob-gate-signout" class="auth-text-link" type="button">Sign Out</button>
+        </div>
       </div>
     </div>
 
@@ -1730,6 +1894,6 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js?v=18"></script>
+  <script type="module" src="./app.js?v=21"></script>
 </body>
 </html>

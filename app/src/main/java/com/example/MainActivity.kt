@@ -91,12 +91,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.example.auth.authStateFlow
 import com.example.auth.signOutUser
 import com.example.data.NovaKenoRepository
+import com.example.data.SupabaseAuthManager
+import com.example.data.SupabaseAuthUser
 import com.example.firebase.configureAppCheck
 import com.example.localization.AppLanguage
 import com.example.localization.NovaPreferences
+import com.example.localization.authSuiteCopyFor
 import com.example.localization.localizeNotification
 import com.example.localization.stringsFor
 import com.example.model.AppNotification
@@ -117,11 +119,7 @@ import com.example.ui.theme.MidnightSurface
 import com.example.ui.theme.NovaKenoTheme
 import com.example.ui.theme.ObsidianBg
 import com.example.viewmodel.NovaKenoViewModel
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.FirebaseUser
-import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.flowOf
 
 enum class NovaTab(
     val labelRes: Int,
@@ -138,6 +136,7 @@ enum class NovaTab(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        SupabaseAuthManager.init(this)
         try {
             if (NovaKenoApp.ensureFirebaseInitialized(this)) {
                 configureAppCheck(this, intent)
@@ -168,29 +167,14 @@ class MainActivity : ComponentActivity() {
 fun AppContent() {
     val context = LocalContext.current
     val view = LocalView.current
-    var retryInitTick by remember { mutableStateOf(0) }
-    val auth: FirebaseAuth? = remember(context, retryInitTick) {
-        NovaKenoApp.getAuthOrNull(context)
+    remember(context) {
+        SupabaseAuthManager.init(context)
+        true
     }
-    val authFlow = remember(auth) {
-        auth?.authStateFlow() ?: flowOf(null)
-    }
-    val initialUser = remember(auth) {
-        runCatching { auth?.currentUser }.getOrNull()
-    }
-    val currentUser by authFlow.collectAsStateWithLifecycle(initialValue = initialUser)
+    val currentUser by SupabaseAuthManager.currentUser.collectAsStateWithLifecycle()
 
-    val publicDb = remember(context, retryInitTick) {
-        runCatching {
-            val dbResId = context.resources.getIdentifier("firestore_database_id", "string", context.packageName)
-            val databaseId = if (dbResId != 0) runCatching { context.getString(dbResId) }.getOrNull().orEmpty() else ""
-            if (databaseId.isNotBlank()) FirebaseFirestore.getInstance(databaseId)
-            else FirebaseFirestore.getInstance()
-        }.getOrNull()
-    }
-    val publicConfigFlow = remember(publicDb) {
-        if (publicDb != null) NovaKenoRepository(publicDb).observePublicGameConfig()
-        else flowOf(com.example.model.GameConfig())
+    val publicConfigFlow = remember {
+        NovaKenoRepository().observePublicGameConfig()
     }
     val publicGameConfig by publicConfigFlow.collectAsStateWithLifecycle(initialValue = com.example.model.GameConfig())
 
@@ -219,17 +203,7 @@ fun AppContent() {
     val layoutDirection = if (selectedLanguage.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
     NovaKenoTheme(darkTheme = isDarkMode) {
         CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
-            if (auth == null) {
-                FirebaseConfigMissingScreen(
-                    isDarkMode = isDarkMode,
-                    onRetry = {
-                        if (NovaKenoApp.ensureFirebaseInitialized(context)) {
-                            configureAppCheck(context, (context as? android.app.Activity)?.intent)
-                        }
-                        retryInitTick++
-                    }
-                )
-            } else if (user == null) {
+            if (user == null) {
                 if (publicGameConfig.maintenanceMode) {
                     com.example.ui.components.FullScreenMaintenanceOverlay(
                         language = selectedLanguage,
@@ -305,7 +279,7 @@ fun AppContent() {
 
 @Composable
 private fun AuthenticatedNovaShell(
-    user: FirebaseUser,
+    user: SupabaseAuthUser,
     language: AppLanguage,
     isDarkMode: Boolean,
     onSelectLanguage: (AppLanguage) -> Unit,
@@ -331,25 +305,16 @@ private fun AuthenticatedNovaShell(
         key = user.uid,
         factory = viewModelFactory {
             initializer {
-                val app = checkNotNull(this[APPLICATION_KEY]) {
+                checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                val dbResId = app.resources.getIdentifier("firestore_database_id", "string", app.packageName)
-                val databaseId = if (dbResId != 0) runCatching { app.getString(dbResId) }.getOrNull().orEmpty() else ""
-                val db = runCatching {
-                    if (databaseId.isNotBlank()) FirebaseFirestore.getInstance(databaseId)
-                    else FirebaseFirestore.getInstance()
-                }.getOrElse { err ->
-                    Log.e("MainActivity", "Falling back to default Firestore instance", err)
-                    FirebaseFirestore.getInstance()
-                }
-                val repo = NovaKenoRepository(db)
+                val repo = NovaKenoRepository()
                 NovaKenoViewModel(
                     repository = repo,
                     currentUserId = user.uid,
-                    userEmail = user.email ?: "",
-                    initialDisplayName = user.displayName ?: "Nova Player",
-                    avatarUrl = user.photoUrl?.toString(),
+                    userEmail = user.email,
+                    initialDisplayName = user.displayName.ifBlank { "Nova Player" },
+                    avatarUrl = user.photoUrl,
                     pendingSignupName = pendingSignupName,
                     pendingPromoCode = pendingPromoCode,
                     onConsumeSignupExtras = onConsumeSignupExtras
@@ -361,6 +326,10 @@ private fun AuthenticatedNovaShell(
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { _ -> }
+
+    LaunchedEffect(language) {
+        viewModel.setLanguage(language)
+    }
 
     LaunchedEffect(user.uid) {
         runCatching { NovaNotificationHelper.ensureChannel(context) }
@@ -559,6 +528,14 @@ private fun AuthenticatedNovaShell(
     val lockFullMaintenance = gameConfig.maintenanceMode && !effectiveIsProAdmin
     val anyMaintenanceOn = gameConfig.maintenanceMode || gameConfig.depositMaintenance || gameConfig.withdrawMaintenance
 
+    val loadedProfile = (profileState as? com.example.model.UiState.Success)?.data
+    val needsDobVerification = loadedProfile != null &&
+        !isAdmin &&
+        loadedProfile.createdByUid.isNullOrBlank() &&
+        loadedProfile.dateOfBirth.isNullOrBlank()
+    var dobSaving by remember { mutableStateOf(false) }
+    var dobError by remember { mutableStateOf<String?>(null) }
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -574,6 +551,25 @@ private fun AuthenticatedNovaShell(
                 onSignOutClick = { signOutUser(credentialManager, scope) }
             )
             return@BoxWithConstraints
+        }
+        if (needsDobVerification) {
+            val authCopy = remember(language) { authSuiteCopyFor(language) }
+            com.example.ui.components.DobVerificationGateDialog(
+                language = language,
+                copy = authCopy,
+                isDarkMode = isDarkMode,
+                isLoading = dobSaving,
+                errorMessage = dobError,
+                onConfirmDob = { dobIso ->
+                    dobSaving = true
+                    dobError = null
+                    viewModel.saveDateOfBirth(dobIso) { ok, err ->
+                        dobSaving = false
+                        if (!ok) dobError = err ?: authCopy.errServer
+                    }
+                },
+                onSignOut = { signOutUser(credentialManager, scope) }
+            )
         }
         val isWide = maxWidth >= 720.dp
         val navSurface = if (isDarkMode) MidnightSurface else MaterialTheme.colorScheme.surface
@@ -1008,7 +1004,8 @@ private fun TabContent(
             onDismissBanner = viewModel::dismissBanner,
             onCancelTicket = { ticket -> viewModel.cancelPendingTicket(ticket) },
             onAcceptTerms = { viewModel.acceptTermsAndContinue() },
-            onDismissTerms = { viewModel.dismissTermsAcceptModal() }
+            onDismissTerms = { viewModel.dismissTermsAcceptModal() },
+            onRebetLastRound = { drafts -> viewModel.rebetLastRound(drafts) }
         )
 
         NovaTab.DASHBOARD -> DashboardScreen(
@@ -1094,13 +1091,7 @@ private fun FirebaseConfigMissingScreen(
     onRetry: () -> Unit
 ) {
     val context = LocalContext.current
-    val missingJson = remember(context) { !NovaKenoApp.hasGoogleServicesResources(context) }
-    val detailMessage = if (missingJson) {
-        "Firebase configuration (google-services.json) is missing in this APK build. Add google-services.json to app/ and rebuild to enable sign-in and live sync."
-    } else {
-        NovaKenoApp.getLastInitError()
-            ?: "Firebase failed to initialize. Check network/Play Services and tap Retry."
-    }
+    val detailMessage = "Service is temporarily unavailable. Please check your internet connection and tap Retry."
     val bgBrush = if (isDarkMode) {
         Brush.verticalGradient(listOf(Color(0xFF0E1422), ObsidianBg, Color(0xFF090B10)))
     } else {

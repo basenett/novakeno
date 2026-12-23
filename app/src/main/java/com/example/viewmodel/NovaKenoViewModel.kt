@@ -4,6 +4,10 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.NovaKenoRepository
+import com.example.localization.AppLanguage
+import com.example.localization.ErrorFallback
+import com.example.localization.friendlyErrorMessage
+import com.example.localization.friendlyMaintenanceToast
 import com.example.model.AdminMember
 import com.example.model.AppNotification
 import com.example.model.BalanceLog
@@ -27,7 +31,6 @@ import com.example.model.WalletRequest
 import com.example.model.formatIqd
 import com.example.network.TelegramNotifier
 import com.google.firebase.Timestamp
-import com.google.firebase.firestore.FirebaseFirestoreException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -82,6 +85,15 @@ class NovaKenoViewModel(
     private val pendingPromoCode: String? = null,
     private val onConsumeSignupExtras: () -> Unit = {}
 ) : ViewModel() {
+
+    private val _appLanguage = MutableStateFlow(AppLanguage.EN)
+
+    fun setLanguage(language: AppLanguage) {
+        _appLanguage.value = language
+    }
+
+    private fun safeError(err: Throwable?, fallback: ErrorFallback = ErrorFallback.GENERIC): String =
+        friendlyErrorMessage(err?.message, _appLanguage.value, fallback)
 
     val userProfileState: StateFlow<UiState<UserProfile?>> =
         repository.observeUserProfile(currentUserId)
@@ -416,7 +428,7 @@ class NovaKenoViewModel(
                 }
                 onConsumeSignupExtras()
             }.onFailure { err ->
-                setBanner(err.message ?: "Profile sync issue")
+                setBanner(safeError(err, ErrorFallback.SYNC))
             }
         }
     }
@@ -445,11 +457,17 @@ class NovaKenoViewModel(
      */
     private fun startSynchronizedGlobalClock() {
         viewModelScope.launch {
+            repository.syncServerClock()
+            var ticks = 0
             while (true) {
+                if (ticks > 0 && ticks % 300 == 0) {
+                    launch { repository.syncServerClock() }
+                }
+                ticks++
                 val cfg = gameConfig.value
                 val duration = cfg.roundDurationSeconds.coerceIn(60, 300)
                 val revealMs = cfg.ballRevealSeconds.coerceIn(1, 10) * 1000L
-                val nowMs = System.currentTimeMillis()
+                val nowMs = repository.getServerNowMs()
                 val cycleMs = duration * 1000L
                 val roundNum = (nowMs / cycleMs) + 839850L
                 val elapsedMs = nowMs % cycleMs
@@ -540,15 +558,8 @@ class NovaKenoViewModel(
                             settleRes.onSuccess { totalWon ->
                                 if (totalWon > 0L) {
                                     _arenaState.value = _arenaState.value.copy(
-                                        optimisticBalance = profile.balance + totalWon,
                                         statusBanner = "Round KN$rNum Won ${formatIqd(totalWon)}!"
                                     )
-                                    viewModelScope.launch {
-                                        delay(2500L)
-                                        if (_arenaState.value.optimisticBalance != null && !_arenaState.value.isBusy) {
-                                            _arenaState.value = _arenaState.value.copy(optimisticBalance = null)
-                                        }
-                                    }
                                 }
                             }.onFailure {
                                 settledRoundsDone.remove(rNum)
@@ -726,7 +737,7 @@ class NovaKenoViewModel(
                     placeSpecificDrafts(pending, skipTermsCheck = true)
                 }
             }.onFailure { err ->
-                onError(err.message ?: "Could not save acceptance")
+                onError(safeError(err, ErrorFallback.SAVE))
             }
         }
     }
@@ -809,7 +820,7 @@ class NovaKenoViewModel(
                 _arenaState.value = _arenaState.value.copy(
                     isBusy = false,
                     optimisticBalance = null,
-                    statusBanner = err.message ?: "Could not place bet(s)"
+                    statusBanner = safeError(err, ErrorFallback.BET)
                 )
             }
         }
@@ -831,7 +842,7 @@ class NovaKenoViewModel(
                 setBanner(msg)
                 onResult(true, msg)
             }.onFailure { err ->
-                val msg = err.message ?: "Invalid or expired promo code"
+                val msg = safeError(err, ErrorFallback.ACTION)
                 setBanner(msg)
                 onResult(false, msg)
             }
@@ -842,8 +853,21 @@ class NovaKenoViewModel(
         viewModelScope.launch {
             repository.updateDisplayName(currentUserId, name)
                 .onSuccess { onResult(true, "Display name updated") }
-                .onFailure { onResult(false, it.message ?: "Update failed") }
+                .onFailure { onResult(false, safeError(it, ErrorFallback.SAVE)) }
         }
+    }
+
+    fun saveDateOfBirth(dobIso: String, onResult: (Boolean, String?) -> Unit) {
+        viewModelScope.launch {
+            repository.saveDateOfBirth(currentUserId, dobIso)
+                .onSuccess { onResult(true, null) }
+                .onFailure { onResult(false, safeError(it, ErrorFallback.SAVE)) }
+        }
+    }
+
+    fun rebetLastRound(drafts: List<StagedTicketDraft>) {
+        if (drafts.isEmpty()) return
+        placeSpecificDrafts(drafts, skipTermsCheck = true)
     }
 
     // --- Admin Actions ---
@@ -880,7 +904,7 @@ class NovaKenoViewModel(
             ).onSuccess {
                 onResult(true, "Live Pro settings saved")
             }.onFailure {
-                onResult(false, it.message ?: "Failed to save config")
+                onResult(false, safeError(it, ErrorFallback.SAVE))
             }
         }
     }
@@ -907,11 +931,11 @@ class NovaKenoViewModel(
                 val anyOn = maintenanceMode || depositMaintenance || withdrawMaintenance
                 onResult(
                     true,
-                    if (anyOn) "Maintenance mode ON — visible only to Pro Admin"
-                    else "Maintenance mode OFF — site & app are live"
+                    if (anyOn) friendlyMaintenanceToast("saved_on", _appLanguage.value)
+                    else friendlyMaintenanceToast("saved_off", _appLanguage.value)
                 )
             }.onFailure { err ->
-                onResult(false, err.message ?: "Failed to update maintenance mode")
+                onResult(false, safeError(err, ErrorFallback.SAVE))
             }
         }
     }
@@ -940,7 +964,7 @@ class NovaKenoViewModel(
     ) {
         val cfg = gameConfig.value
         if ((cfg.maintenanceMode || cfg.depositMaintenance) && !isProAdmin.value) {
-            onResult(false, "Deposits are currently under maintenance. Please wait.")
+            onResult(false, friendlyMaintenanceToast("deposit_locked", _appLanguage.value))
             return
         }
         val profile = (userProfileState.value as? UiState.Success)?.data ?: run {
@@ -970,7 +994,7 @@ class NovaKenoViewModel(
                     proofDataUrl = proofDataUrl
                 )
             }.onFailure { err ->
-                onResult(false, err.message ?: "Deposit request failed")
+                onResult(false, safeError(err, ErrorFallback.DEPOSIT))
             }
         }
     }
@@ -986,7 +1010,7 @@ class NovaKenoViewModel(
     ) {
         val cfg = gameConfig.value
         if ((cfg.maintenanceMode || cfg.withdrawMaintenance) && !isProAdmin.value) {
-            onResult(false, "Withdrawals are currently under maintenance. Please wait.")
+            onResult(false, friendlyMaintenanceToast("withdraw_locked", _appLanguage.value))
             return
         }
         val profile = (userProfileState.value as? UiState.Success)?.data ?: run {
@@ -1016,7 +1040,7 @@ class NovaKenoViewModel(
                     proofDataUrl = proofDataUrl
                 )
             }.onFailure { err ->
-                onResult(false, err.message ?: "Withdrawal failed")
+                onResult(false, safeError(err, ErrorFallback.WITHDRAW))
             }
         }
     }
@@ -1066,7 +1090,7 @@ class NovaKenoViewModel(
         viewModelScope.launch {
             repository.adminResolveWalletRequest(requestId, nextStatus, adminNote)
                 .onSuccess { onResult(true, "Wallet request $nextStatus") }
-                .onFailure { err -> onResult(false, err.message ?: "Failed to resolve request") }
+                .onFailure { err -> onResult(false, safeError(err, ErrorFallback.ACTION)) }
         }
     }
 
@@ -1094,7 +1118,7 @@ class NovaKenoViewModel(
             ).onSuccess {
                 onResult(true, if (existingId.isNullOrBlank()) "Payment method added!" else "Payment method updated!")
             }.onFailure { err ->
-                onResult(false, err.message ?: "Failed to save payment method")
+                onResult(false, safeError(err, ErrorFallback.SAVE))
             }
         }
     }
@@ -1103,7 +1127,7 @@ class NovaKenoViewModel(
         viewModelScope.launch {
             repository.deletePaymentMethod(methodId)
                 .onSuccess { onResult(true, "Payment method deleted") }
-                .onFailure { err -> onResult(false, err.message ?: "Failed to delete payment method") }
+                .onFailure { err -> onResult(false, safeError(err, ErrorFallback.ACTION)) }
         }
     }
 
@@ -1118,7 +1142,7 @@ class NovaKenoViewModel(
         viewModelScope.launch {
             repository.saveTelegramConfig(enabled, botToken, chatId, notifyDeposit, notifyWithdraw)
                 .onSuccess { onResult(true, "Telegram bot settings saved!") }
-                .onFailure { err -> onResult(false, err.message ?: "Failed to save Telegram settings") }
+                .onFailure { err -> onResult(false, safeError(err, ErrorFallback.SAVE)) }
         }
     }
 
@@ -1131,7 +1155,7 @@ class NovaKenoViewModel(
             val text = "✅ NovaKeno Telegram Bot Connected!\nDeposit & Withdraw alerts are active."
             TelegramNotifier.sendMessage(botToken, chatId, text)
                 .onSuccess { onResult(true, "Test message sent to your Telegram bot!") }
-                .onFailure { err -> onResult(false, "Telegram error: ${err.message ?: "Failed to send alert"}") }
+                .onFailure { err -> onResult(false, safeError(err, ErrorFallback.TELEGRAM)) }
         }
     }
 
@@ -1139,28 +1163,28 @@ class NovaKenoViewModel(
         viewModelScope.launch {
             repository.createPromoCode(code, reward, maxUses)
                 .onSuccess { onResult(true, "Promo code published") }
-                .onFailure { onResult(false, it.message ?: "Failed to create promo code") }
+                .onFailure { onResult(false, safeError(it, ErrorFallback.ACTION)) }
         }
     }
 
     fun togglePromoCode(codeId: String, active: Boolean) {
         viewModelScope.launch {
             repository.togglePromoCode(codeId, active)
-                .onFailure { setBanner(it.message ?: "Failed to update promo") }
+                .onFailure { setBanner(safeError(it, ErrorFallback.SAVE)) }
         }
     }
 
     fun deletePromoCode(codeId: String) {
         viewModelScope.launch {
             repository.deletePromoCode(codeId)
-                .onFailure { setBanner(it.message ?: "Failed to delete promo") }
+                .onFailure { setBanner(safeError(it, ErrorFallback.ACTION)) }
         }
     }
 
     fun grantCoinsToUser(targetUid: String, currentBalance: Long, delta: Long) {
         viewModelScope.launch {
             repository.adminAdjustUserBalance(targetUid, currentBalance + delta)
-                .onFailure { setBanner(it.message ?: "Failed to adjust balance") }
+                .onFailure { setBanner(safeError(it, ErrorFallback.ACTION)) }
         }
     }
 
@@ -1179,7 +1203,7 @@ class NovaKenoViewModel(
                 enforceNormalAdminLimit = enforceLimit
             )
                 .onSuccess { newBal -> onResult(true, "Balance updated: ${formatIqd(newBal)}") }
-                .onFailure { err -> onResult(false, err.message ?: "Failed to adjust balance") }
+                .onFailure { err -> onResult(false, safeError(err, ErrorFallback.ACTION)) }
         }
     }
 
@@ -1193,7 +1217,7 @@ class NovaKenoViewModel(
         viewModelScope.launch {
             repository.adjustNormalAdminLimit(targetAdminUid, mode, amount, note)
                 .onSuccess { nextLimit -> onResult(true, "Limit updated: ${formatIqd(nextLimit)}") }
-                .onFailure { err -> onResult(false, err.message ?: "Failed to update limit") }
+                .onFailure { err -> onResult(false, safeError(err, ErrorFallback.SAVE)) }
         }
     }
 
@@ -1205,7 +1229,7 @@ class NovaKenoViewModel(
         viewModelScope.launch {
             repository.toggleNormalAdminDisabled(targetAdminUid, disabled)
                 .onSuccess { onResult(true, if (disabled) "Admin disabled" else "Admin enabled") }
-                .onFailure { err -> onResult(false, err.message ?: "Failed to update admin status") }
+                .onFailure { err -> onResult(false, safeError(err, ErrorFallback.SAVE)) }
         }
     }
 
@@ -1213,7 +1237,7 @@ class NovaKenoViewModel(
         viewModelScope.launch {
             repository.removeNormalAdmin(targetAdminUid)
                 .onSuccess { onResult(true, "Normal admin removed") }
-                .onFailure { err -> onResult(false, err.message ?: "Failed to remove admin") }
+                .onFailure { err -> onResult(false, safeError(err, ErrorFallback.ACTION)) }
         }
     }
 
@@ -1221,7 +1245,7 @@ class NovaKenoViewModel(
         val next = if (currentStatus == "active") "suspended" else "active"
         viewModelScope.launch {
             repository.adminSetUserStatus(targetUid, next)
-                .onFailure { setBanner(it.message ?: "Failed to update user status") }
+                .onFailure { setBanner(safeError(it, ErrorFallback.SAVE)) }
         }
     }
 
@@ -1247,7 +1271,7 @@ class NovaKenoViewModel(
             ).onSuccess {
                 onResult(true, "Notification sent successfully!")
             }.onFailure { err ->
-                onResult(false, err.message ?: "Failed to send notification")
+                onResult(false, safeError(err, ErrorFallback.ACTION))
             }
         }
     }
@@ -1256,7 +1280,7 @@ class NovaKenoViewModel(
         viewModelScope.launch {
             repository.deleteNotification(notifId)
                 .onSuccess { onResult(true, "Notification deleted") }
-                .onFailure { err -> onResult(false, err.message ?: "Failed to delete notification") }
+                .onFailure { err -> onResult(false, safeError(err, ErrorFallback.ACTION)) }
         }
     }
 
@@ -1307,7 +1331,7 @@ class NovaKenoViewModel(
                     )
                 }
             }.onFailure { err ->
-                _supportErrorState.value = err.message ?: "Failed to send message."
+                _supportErrorState.value = safeError(err, ErrorFallback.SUPPORT)
             }
         }
     }
@@ -1325,7 +1349,7 @@ class NovaKenoViewModel(
                     onResult(true, msg)
                 }
                 .onFailure { err ->
-                    val msg = err.message ?: "Could not cancel ticket."
+                    val msg = safeError(err, ErrorFallback.ACTION)
                     setBanner(msg)
                     onResult(false, msg)
                 }
@@ -1380,7 +1404,7 @@ class NovaKenoViewModel(
                 )
             }
         }.onFailure { err ->
-            _supportErrorState.value = err.message ?: "Failed to connect live support."
+            _supportErrorState.value = safeError(err, ErrorFallback.SUPPORT)
         }
     }
 
@@ -1428,7 +1452,7 @@ class NovaKenoViewModel(
                 closedSystemMessage = closedSystemMessage,
                 preGeneratedEndMessageId = preGeneratedEndMessageId
             ).onFailure { err ->
-                _supportErrorState.value = err.message ?: "Failed to end chat."
+                _supportErrorState.value = safeError(err, ErrorFallback.SUPPORT)
             }
         }
     }
@@ -1447,7 +1471,7 @@ class NovaKenoViewModel(
             ).onSuccess {
                 onResult(true, "Reply sent!")
             }.onFailure { err ->
-                onResult(false, err.message ?: "Failed to send reply")
+                onResult(false, safeError(err, ErrorFallback.SUPPORT))
             }
         }
     }
@@ -1465,8 +1489,42 @@ class NovaKenoViewModel(
             ).onSuccess {
                 onResult(true, "Chat ended and moved to Closed Chats.")
             }.onFailure { err ->
-                onResult(false, err.message ?: "Failed to close chat")
+                onResult(false, safeError(err, ErrorFallback.SUPPORT))
             }
+        }
+    }
+
+    fun verifyUserBalance(targetUid: String, onResult: (Boolean, String) -> Unit) {
+        viewModelScope.launch {
+            repository.verifyUserBalance(targetUid)
+                .onSuccess { json ->
+                    val ok = json.optBoolean("ok", false)
+                    val walletBal = json.optLong("wallet_balance", 0L)
+                    val ledgerSum = json.optLong("ledger_sum", 0L)
+                    val delta = json.optLong("delta", walletBal - ledgerSum)
+                    val msg = if (ok) {
+                        "Verified OK: ${formatIqd(walletBal)}"
+                    } else {
+                        "Mismatch: wallet=${formatIqd(walletBal)} vs ledger=${formatIqd(ledgerSum)} (delta=$delta)"
+                    }
+                    onResult(ok, msg)
+                }
+                .onFailure { err ->
+                    onResult(false, safeError(err, ErrorFallback.ACTION))
+                }
+        }
+    }
+
+    fun checkAllWalletMismatches(onResult: (Boolean, String) -> Unit) {
+        viewModelScope.launch {
+            repository.checkAllWalletMismatches()
+                .onSuccess { json ->
+                    val count = json.optInt("mismatch_count", 0)
+                    onResult(count == 0, if (count == 0) "All wallets match ledger." else "$count wallet mismatch(es) found.")
+                }
+                .onFailure { err ->
+                    onResult(false, safeError(err, ErrorFallback.ACTION))
+                }
         }
     }
 
@@ -1477,13 +1535,9 @@ class NovaKenoViewModel(
     private fun <T> Flow<T>.toUiStateFlow(fallbackMessage: String): StateFlow<UiState<T>> =
         this.map<T, UiState<T>> { UiState.Success(it) }
             .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
-                val rootError = firestoreError ?: error
-                Log.w(TAG, fallbackMessage, rootError)
-                emit(UiState.Error(rootError.message ?: fallbackMessage))
+                if (error is CancellationException) throw error
+                Log.w(TAG, fallbackMessage, error)
+                emit(UiState.Error(error.message ?: fallbackMessage))
             }
             .stateIn(
                 scope = viewModelScope,

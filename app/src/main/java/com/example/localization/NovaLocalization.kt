@@ -1428,12 +1428,12 @@ private fun soraniStrings(): NovaStrings = NovaStrings(
 
 private fun badiniStrings(): NovaStrings = NovaStrings(
     auth = AuthStrings(
-        headline = "کینۆیا لایڤ.\nهەر ٣ خولەکان.",
-        subtitle = "ژمارێن خو هەلبژێرە و یاریا دیناری ب شێوەیێ لایڤ بکە.",
+        headline = "کێنۆیا لایڤ،\nهەر ٣ خولەکان جارەکێ!",
+        subtitle = "ژمارێن خۆ هەلبژێرە و ئەنجامێ یاریێ ب شێوەیێ ڕاستەوخۆ ببینە.",
         continueWithGoogle = "دگەل گۆگڵ بەردەوام بە",
-        signingIn = "چوونە ژوور...",
-        newHereBonus = "نویی؟ هەژمارێ دروست بکە یان پرۆمۆ کۆد بکاربینە",
-        footerAgePrefix = "١٨+ · بەرپرسانە یاری بکە · ",
+        signingIn = "چوونا ژوور...",
+        newHereBonus = "دروستکرنا هەژمارێ",
+        footerAgePrefix = "١٨+ · بەرپرسانە یاریێ بکە · ",
         terms = "مەرج",
         privacy = "نهێنی",
         darkLabel = "تاری",

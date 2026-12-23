@@ -3,7 +3,6 @@ package com.example.data
 import com.example.model.AdminMember
 import com.example.model.AppNotification
 import com.example.model.BalanceLog
-import com.example.model.BetType
 import com.example.model.GameConfig
 import com.example.model.KenoPayoutEngine
 import com.example.model.KenoRound
@@ -17,41 +16,86 @@ import com.example.model.SupportMessage
 import com.example.model.TelegramBotConfig
 import com.example.model.UserProfile
 import com.example.model.WalletRequest
-import com.example.model.WalletRequestType
 import com.example.model.formatIqd
-import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.FirebaseFirestoreException
-import com.google.firebase.firestore.Query
-import com.google.firebase.firestore.SetOptions
-import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.tasks.await
-import kotlin.math.max
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
 
-class NovaKenoRepository(
-    private val db: FirebaseFirestore,
-    private val auth: FirebaseAuth = Firebase.auth
-) {
+/**
+ * Supabase PostgreSQL + Realtime implementation of NovaKenoRepository.
+ *
+ * Key architectural upgrades over Firestore:
+ * 1. Single version-guarded BalanceStore (ONE scoped Realtime channel on own `wallets` row).
+ * 2. All money mutations run inside atomic, idempotent SECURITY DEFINER Postgres RPCs
+ *    (`place_bet`, `cancel_bet`, `settle_round`, `request_deposit`, `request_withdraw`,
+ *    `approve_deposit`, `reject_deposit`, `approve_withdraw`, `reject_withdraw`,
+ *    `apply_promo`, `admin_adjust_balance`).
+ * 3. Server clock synchronization via `get_server_time` RPC (1 call per session).
+ * 4. Static config & payment methods cached in memory.
+ * 5. Paginated, bounded queries (20–50 rows); zero whole-table Realtime subscriptions.
+ */
+class NovaKenoRepository {
+
     companion object {
-        const val BOOTSTRAP_ADMIN_EMAIL = "rayanitawfiq@gmail.com"
+        const val BOOTSTRAP_ADMIN_EMAIL = SupabaseConfig.BOOTSTRAP_ADMIN_EMAIL
         const val CONFIG_DOC_ID = "live_settings"
+
+        @Volatile
+        private var serverClockOffsetMs: Long = 0L
+
+        @Volatile
+        private var serverClockSyncedAtMs: Long = 0L
+
+        private val cachedConfig = MutableStateFlow<GameConfig?>(null)
+        private val cachedPaymentMethods = MutableStateFlow<List<PaymentMethod>?>(null)
+        private val requestTypeCache = ConcurrentHashMap<String, String>()
+        private val mutationTicks = MutableSharedFlow<String>(extraBufferCapacity = 32)
+
+        private fun notifyMutation(topic: String) {
+            mutationTicks.tryEmit(topic)
+        }
     }
 
     private fun requireUserId(): String =
-        auth.currentUser?.uid
-            ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
+        SupabaseAuthManager.currentUserOrNull?.uid
+            ?: throw IllegalStateException("User must be signed in before accessing NovaKeno.")
+
+    // --- SERVER CLOCK OFFSET ---
+
+    suspend fun syncServerClock(force: Boolean = false): Long {
+        val now = System.currentTimeMillis()
+        if (!force && serverClockSyncedAtMs > 0L && now - serverClockSyncedAtMs < 5 * 60 * 1000L) {
+            return serverClockOffsetMs
+        }
+        val t0 = System.currentTimeMillis()
+        val resp = SupabaseHttpClient.rpc("get_server_time")
+        val t1 = System.currentTimeMillis()
+        if (resp.isSuccessful) {
+            val epochMs = resp.asJsonObject().optLong("epoch_ms", -1L)
+            if (epochMs > 0L) {
+                val rttHalf = (t1 - t0) / 2L
+                serverClockOffsetMs = epochMs + rttHalf - t1
+                serverClockSyncedAtMs = t1
+            }
+        }
+        return serverClockOffsetMs
+    }
+
+    fun getServerNowMs(): Long = System.currentTimeMillis() + serverClockOffsetMs
+
+    // --- PROFILE & SINGLE BALANCE STORE ---
 
     suspend fun ensureUserProfile(
         uid: String,
@@ -59,180 +103,274 @@ class NovaKenoRepository(
         email: String,
         avatarUrl: String?
     ): Result<UserProfile> {
-        val docPath = "users/$uid"
         return try {
             val activeUid = requireUserId()
             check(activeUid == uid) { "Authenticated user changed during profile sync." }
-            val docRef = db.collection("users").document(uid)
-            val snap = docRef.get().await()
-            if (snap.exists()) {
-                val existing = snap.toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                    ?: UserProfile(id = uid, userId = uid, displayName = displayName, email = email)
-                Result.success(existing)
-            } else {
-                val cleanName = displayName.trim().ifBlank { "Nova Player" }.take(50)
-                val cleanEmail = email.trim().take(120)
-                val payload = mutableMapOf<String, Any>(
-                    "userId" to uid,
-                    "displayName" to cleanName,
-                    "email" to cleanEmail,
-                    "role" to "player",
-                    "status" to "active",
-                    "balance" to 0L,
-                    "totalWagered" to 0L,
-                    "totalWon" to 0L,
-                    "gamesPlayed" to 0L,
-                    "gamesWon" to 0L,
-                    "bestMultiplier" to 0.0,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-                if (!avatarUrl.isNullOrBlank()) {
-                    payload["avatarUrl"] = avatarUrl.take(500)
-                }
-                docRef.set(payload).await()
-                val created = docRef.get().await()
-                    .toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                    ?: UserProfile(id = uid, userId = uid, displayName = cleanName, email = cleanEmail)
-                Result.success(created)
+
+            val delResp = SupabaseHttpClient.getRest("deleted_users", "user_id=eq.$uid&select=user_id")
+            if (delResp.isSuccessful && delResp.asJsonArray().length() > 0) {
+                SupabaseAuthManager.signOut()
+                return Result.failure(IllegalStateException("Account has been deleted."))
             }
+
+            val profResp = SupabaseHttpClient.getRest("profiles", "id=eq.$uid&select=*")
+            val walletResp = SupabaseHttpClient.getRest("wallets", "user_id=eq.$uid&select=balance,version")
+            val roleResp = SupabaseHttpClient.getRest("user_roles", "user_id=eq.$uid&select=*")
+
+            val walletRow = walletResp.asJsonArray().optJSONObject(0)
+            if (walletRow != null) {
+                BalanceStore.applyServer(
+                    userId = uid,
+                    balance = walletRow.optLong("balance", 0L),
+                    version = walletRow.optLong("version", 0L)
+                )
+            }
+            val roleRow = roleResp.asJsonArray().optJSONObject(0)
+            val profRow = profResp.asJsonArray().optJSONObject(0)
+            val mapped = if (profRow != null) {
+                SupabaseMappers.mapProfile(profRow, walletRow?.optLong("balance"), roleRow)
+            } else {
+                UserProfile(
+                    id = uid,
+                    userId = uid,
+                    displayName = displayName.ifBlank { "Nova Player" },
+                    email = email,
+                    avatarUrl = avatarUrl,
+                    balance = BalanceStore.currentBalance
+                )
+            }
+            Result.success(mapped)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, docPath)
             Result.failure(e)
         }
     }
 
-    fun observeUserProfile(uid: String): Flow<UserProfile?> = flow {
+    fun observeUserProfile(uid: String): Flow<UserProfile?> = channelFlow {
         require(uid.isNotBlank()) { "User ID must not be blank." }
-        val path = "users/$uid"
-        emitAll(
-            db.collection("users").document(uid)
-                .snapshots()
-                .map { snap ->
-                    if (snap.exists()) {
-                        snap.toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                    } else null
+        var latestProfile: UserProfile? = null
+
+        suspend fun fetchProfileAndWallet() {
+            val profResp = SupabaseHttpClient.getRest("profiles", "id=eq.$uid&select=*")
+            val walletResp = SupabaseHttpClient.getRest("wallets", "user_id=eq.$uid&select=balance,version")
+            val roleResp = SupabaseHttpClient.getRest("user_roles", "user_id=eq.$uid&select=*")
+
+            val wRow = walletResp.asJsonArray().optJSONObject(0)
+            if (wRow != null) {
+                BalanceStore.applyServer(uid, wRow.optLong("balance", 0L), wRow.optLong("version", 0L))
+            }
+            val rRow = roleResp.asJsonArray().optJSONObject(0)
+            val pRow = profResp.asJsonArray().optJSONObject(0)
+            if (pRow != null) {
+                val bal = if (BalanceStore.state.value.userId == uid && BalanceStore.currentVersion >= 0L) {
+                    BalanceStore.currentBalance
+                } else {
+                    wRow?.optLong("balance", 0L) ?: 0L
                 }
-                .catch { error ->
-                    logStreamErrorIfActive(error, OperationType.GET, path, uid)
-                    throw error
+                latestProfile = SupabaseMappers.mapProfile(pRow, bal, rRow)
+                send(latestProfile)
+            }
+        }
+
+        fetchProfileAndWallet()
+
+        // Single authoritative BalanceStore observer (updates UI balance without touching profile)
+        launch {
+            BalanceStore.state.collect { snap ->
+                val cur = latestProfile
+                if (cur != null && snap.userId == uid && snap.version >= 0L) {
+                    val updated = cur.copy(balance = snap.displayedBalance)
+                    latestProfile = updated
+                    send(updated)
                 }
-        )
+            }
+        }
+
+        // Single scoped Realtime subscription on own wallets row
+        launch {
+            SupabaseRealtimeClient.subscribePostgresChanges(
+                channelTopic = "wallet_self_$uid",
+                table = "wallets",
+                filter = "user_id=eq.$uid",
+                event = "*"
+            ).collect { ev ->
+                val rec = ev.newRecord ?: return@collect
+                val bal = rec.optLong("balance", -1L)
+                val ver = rec.optLong("version", -1L)
+                if (bal >= 0L) {
+                    BalanceStore.applyServer(uid, bal, ver)
+                }
+            }
+        }
+
+        // Refresh profile metadata only when mutated locally (displayName, terms, DOB, settlement stats)
+        launch {
+            mutationTicks.collect { topic ->
+                if (topic == "profile" || topic == "bets" || topic == "wallet") {
+                    runCatching { fetchProfileAndWallet() }
+                }
+            }
+        }
     }
 
-    fun observeAdminMember(uid: String, email: String?): Flow<AdminMember?> = flow {
+    fun observeAdminMember(uid: String, email: String?): Flow<AdminMember?> = channelFlow {
         require(uid.isNotBlank()) { "User ID must not be blank." }
         val isBootstrapPro = email?.equals(BOOTSTRAP_ADMIN_EMAIL, ignoreCase = true) == true &&
-            auth.currentUser?.isEmailVerified == true
+            SupabaseAuthManager.currentUserOrNull?.isEmailVerified == true
         if (isBootstrapPro) {
-            emit(
+            send(
                 AdminMember(
                     id = uid,
                     email = email.orEmpty(),
-                    displayName = auth.currentUser?.displayName ?: "Admin Pro",
+                    displayName = SupabaseAuthManager.currentUserOrNull?.displayName ?: "Admin Pro",
                     adminTier = "pro",
                     adminBalance = 0L,
                     disabled = false
                 )
             )
-            return@flow
+            return@channelFlow
         }
-        val path = "admins/$uid"
-        emitAll(
-            db.collection("admins").document(uid)
-                .snapshots()
-                .map { snap ->
-                    if (snap.exists()) {
-                        snap.toObject(AdminMember::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                            ?.copy(id = snap.id)
-                    } else null
-                }
-                .catch { error ->
-                    val fsErr = extractFirestoreError(error)
-                    if (fsErr == null && error is CancellationException) throw error
-                    if (fsErr?.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) {
-                        logStreamErrorIfActive(error, OperationType.GET, path, uid)
-                    }
-                    emit(null)
-                }
-        )
+
+        suspend fun load() {
+            val resp = SupabaseHttpClient.getRest("user_roles", "user_id=eq.$uid&select=*")
+            val row = resp.asJsonArray().optJSONObject(0)
+            send(if (row != null) SupabaseMappers.mapAdminMember(row) else null)
+        }
+        load()
+        mutationTicks.collect { topic ->
+            if (topic == "admins" || topic == "users" || topic == "wallet") {
+                runCatching { load() }
+            }
+        }
     }
 
     fun observeIsAdmin(uid: String, email: String?): Flow<Boolean> =
         observeAdminMember(uid, email).map { member -> member != null && !member.disabled }
 
-    fun observeUserTickets(uid: String): Flow<List<KenoTicket>> = flow {
+    // --- SCOPED REALTIME SUBSCRIPTIONS (BETS, ROUNDS, CONFIG) ---
+
+    fun observeUserTickets(uid: String): Flow<List<KenoTicket>> = channelFlow {
         require(uid.isNotBlank()) { "User ID must not be blank." }
-        val path = "users/$uid/tickets"
-        emitAll(
-            db.collection("users").document(uid).collection("tickets")
-                .orderBy("createdAt", Query.Direction.DESCENDING)
-                .limit(60)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(KenoTicket::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                }
-                .catch { error ->
-                    logStreamErrorIfActive(error, OperationType.LIST, path, uid)
-                    throw error
-                }
-        )
-    }
+        var current = mutableListOf<KenoTicket>()
 
-    fun observeRecentRounds(): Flow<List<KenoRound>> = flow {
-        val uid = requireUserId()
-        val path = "keno_rounds"
-        emitAll(
-            db.collection(path)
-                .orderBy("roundNumber", Query.Direction.DESCENDING)
-                .limit(20)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(KenoRound::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                }
-                .catch { error ->
-                    logStreamErrorIfActive(error, OperationType.LIST, path, uid)
-                    throw error
-                }
-        )
-    }
-
-    fun observeGameConfig(): Flow<GameConfig> = flow {
-        val uid = requireUserId()
-        val path = "game_config/$CONFIG_DOC_ID"
-        emitAll(
-            db.collection("game_config").document(CONFIG_DOC_ID)
-                .snapshots()
-                .map { snap ->
-                    if (snap.exists()) {
-                        snap.toObject(GameConfig::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                            ?: GameConfig()
-                    } else GameConfig()
-                }
-                .catch { error ->
-                    logStreamErrorIfActive(error, OperationType.GET, path, uid)
-                    throw error
-                }
-        )
-    }
-
-    fun observePublicGameConfig(): Flow<GameConfig> =
-        db.collection("game_config").document(CONFIG_DOC_ID)
-            .snapshots()
-            .map { snap ->
-                if (snap.exists()) {
-                    snap.toObject(GameConfig::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                        ?: GameConfig()
-                } else GameConfig()
+        suspend fun loadInitial() {
+            val resp = SupabaseHttpClient.getRest(
+                "bets",
+                "user_id=eq.$uid&select=*&order=created_at.desc&limit=20"
+            )
+            if (resp.isSuccessful) {
+                val list = ArrayList<KenoTicket>()
+                SupabaseMappers.mapArray(resp.asJsonArray()) { list.add(SupabaseMappers.mapBet(it)) }
+                current = list
+                send(current.toList())
             }
-            .catch { emit(GameConfig()) }
+        }
 
-    /**
-     * Places one or multiple staged Keno tickets (sets) for the active synchronized round.
-     * Enforces minimum 1,000 IQD per set.
-     */
+        loadInitial()
+
+        launch {
+            SupabaseRealtimeClient.subscribePostgresChanges(
+                channelTopic = "bets_self_$uid",
+                table = "bets",
+                filter = "user_id=eq.$uid",
+                event = "*"
+            ).collect { ev ->
+                val rec = ev.newRecord ?: return@collect
+                val mapped = SupabaseMappers.mapBet(rec)
+                val idx = current.indexOfFirst { it.id == mapped.id }
+                if (idx >= 0) current[idx] = mapped else current.add(0, mapped)
+                current.sortByDescending { it.createdAt?.seconds ?: Long.MAX_VALUE }
+                if (current.size > 40) current = current.take(40).toMutableList()
+                send(current.toList())
+            }
+        }
+
+        launch {
+            mutationTicks.collect { topic ->
+                if (topic == "bets") runCatching { loadInitial() }
+            }
+        }
+    }
+
+    fun observeRecentRounds(): Flow<List<KenoRound>> = channelFlow {
+        var current = mutableListOf<KenoRound>()
+
+        suspend fun loadInitial() {
+            val resp = SupabaseHttpClient.getRest(
+                "rounds",
+                "select=*&order=round_number.desc&limit=20"
+            )
+            if (resp.isSuccessful) {
+                val list = ArrayList<KenoRound>()
+                SupabaseMappers.mapArray(resp.asJsonArray()) { list.add(SupabaseMappers.mapRound(it)) }
+                current = list
+                send(current.toList())
+            }
+        }
+
+        loadInitial()
+
+        launch {
+            SupabaseRealtimeClient.subscribePostgresChanges(
+                channelTopic = "live_rounds_scoped",
+                table = "rounds",
+                filter = null,
+                event = "*"
+            ).collect { ev ->
+                val rec = ev.newRecord ?: return@collect
+                val mapped = SupabaseMappers.mapRound(rec)
+                val idx = current.indexOfFirst { it.roundNumber == mapped.roundNumber }
+                if (idx >= 0) current[idx] = mapped else current.add(0, mapped)
+                current.sortByDescending { it.roundNumber }
+                if (current.size > 20) current = current.take(20).toMutableList()
+                send(current.toList())
+            }
+        }
+
+        launch {
+            mutationTicks.collect { topic ->
+                if (topic == "rounds") runCatching { loadInitial() }
+            }
+        }
+    }
+
+    fun observeGameConfig(): Flow<GameConfig> = observePublicGameConfig()
+
+    fun observePublicGameConfig(): Flow<GameConfig> = channelFlow {
+        val mem = cachedConfig.value
+        if (mem != null) {
+            send(mem)
+        } else {
+            val resp = SupabaseHttpClient.getRest("config", "id=eq.$CONFIG_DOC_ID&select=*", publicAnonOnly = true)
+            val row = resp.asJsonArray().optJSONObject(0)
+            val cfg = if (row != null) SupabaseMappers.mapConfig(row) else GameConfig()
+            cachedConfig.value = cfg
+            send(cfg)
+        }
+
+        launch {
+            cachedConfig.collect { cfg ->
+                if (cfg != null) send(cfg)
+            }
+        }
+
+        launch {
+            SupabaseRealtimeClient.subscribePostgresChanges(
+                channelTopic = "public_live_config",
+                table = "config",
+                filter = "id=eq.$CONFIG_DOC_ID",
+                event = "*"
+            ).collect { ev ->
+                val rec = ev.newRecord ?: return@collect
+                val cfg = SupabaseMappers.mapConfig(rec)
+                cachedConfig.value = cfg
+            }
+        }
+    }
+
+    // --- ATOMIC SERVER-SIDE MONEY & ROUND RPCs ---
+
     suspend fun placeMultiTicketsForRound(
         uid: String,
         currentProfile: UserProfile,
@@ -240,7 +378,6 @@ class NovaKenoRepository(
         drafts: List<StagedTicketDraft>,
         config: GameConfig = GameConfig()
     ): Result<Int> {
-        val path = "users/$uid/tickets"
         return try {
             val activeUid = requireUserId()
             check(activeUid == uid) { "Authenticated user mismatch." }
@@ -250,172 +387,89 @@ class NovaKenoRepository(
             val totalStake = drafts.sumOf { it.stake }
             require(totalStake <= currentProfile.balance) { "Insufficient IQD balance for ${drafts.size} sets." }
 
-            drafts.forEach { d ->
-                require(d.selectedNumbers.size in 1..10) { "Each set must have 1 to 10 numbers." }
-                require(d.stake in config.minStake..config.maxStake) {
+            val betsArray = JSONArray()
+            drafts.forEach { draft ->
+                require(draft.selectedNumbers.size in 1..10) { "Each set must have 1 to 10 numbers." }
+                require(draft.stake in config.minStake..config.maxStake) {
                     "Stake must be ${formatIqd(config.minStake)} – ${formatIqd(config.maxStake)} per set."
                 }
+                val cleanNums = draft.selectedNumbers.distinct().filter { it in 1..80 }.sorted()
+                betsArray.put(
+                    JSONObject().apply {
+                        put("picks", JSONArray(cleanNums))
+                        put("stake", draft.stake)
+                        put("bet_type", draft.betType.name)
+                        put("combinations", 1)
+                        put("stake_per_combo", draft.stake)
+                        put("group_size", 0)
+                    }
+                )
             }
 
-            db.runTransaction { tx ->
-                val userRef = db.collection("users").document(uid)
-                val roundStatsRef = userRef.collection("round_stats").document("round_$roundNumber")
-                val userSnap = tx.get(userRef)
-                val statsSnap = tx.get(roundStatsRef)
-                val bal = userSnap.getLong("balance") ?: currentProfile.balance
-                val wagered = userSnap.getLong("totalWagered") ?: currentProfile.totalWagered
-                val userStatus = userSnap.getString("status") ?: currentProfile.status
-                check(userStatus == "active") { "Account is currently suspended." }
-                check(bal >= totalStake) { "Insufficient IQD balance for ${drafts.size} sets." }
-
-                val prevCount = (statsSnap.getLong("betsCount") ?: 0L).toInt()
-                val prevStake = statsSnap.getLong("totalStake") ?: 0L
-                val nextCount = prevCount + drafts.size
-                val nextStake = prevStake + totalStake
-                check(nextCount <= config.maxBetsPerUserPerRound) {
-                    "Sorry, you cannot buy more than ${config.maxBetsPerUserPerRound} sets."
-                }
-                check(nextStake <= config.maxStakePerUserPerRound) {
-                    val remAmt = (config.maxStakePerUserPerRound - prevStake).coerceAtLeast(0L)
-                    val remSets = (config.maxBetsPerUserPerRound - prevCount).coerceAtLeast(0)
-                    "Round limit exceeded. You can still bet ${formatIqd(remAmt)} or $remSets more sets."
-                }
-
-                tx.set(
-                    roundStatsRef,
-                    mapOf(
-                        "roundNumber" to roundNumber,
-                        "betsCount" to nextCount,
-                        "totalStake" to nextStake,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
+            BalanceStore.setPendingDelta(uid, -totalStake)
+            val params = JSONObject().apply {
+                put("p_round_number", roundNumber)
+                put("p_bets", betsArray)
+                put("p_request_id", SupabaseHttpClient.newRequestId("bet"))
+            }
+            val resp = SupabaseHttpClient.rpc("place_bet", params)
+            if (!resp.isSuccessful) {
+                BalanceStore.clearPendingDelta(uid)
+                return Result.failure(IllegalStateException(resp.errorMessage("Failed to place bets.")))
+            }
+            val json = resp.asJsonObject()
+            if (json.has("new_balance")) {
+                BalanceStore.applyServer(
+                    userId = uid,
+                    balance = json.optLong("new_balance", currentProfile.balance),
+                    version = json.optLong("wallet_version", BalanceStore.currentVersion + 1L)
                 )
-
-                val ticketsColl = userRef.collection("tickets")
-                drafts.forEach { draft ->
-                    val cleanNums = draft.selectedNumbers.distinct().filter { it in 1..80 }.sorted()
-                    val docRef = ticketsColl.document()
-                    tx.set(
-                        docRef,
-                        mapOf(
-                            "userId" to uid,
-                            "roundNumber" to roundNumber,
-                            "selectedNumbers" to cleanNums,
-                            "drawnNumbers" to emptyList<Int>(),
-                            "matchedNumbers" to emptyList<Int>(),
-                            "stake" to draft.stake,
-                            "multiplier" to 0.0,
-                            "betType" to draft.betType.name,
-                            "payout" to 0L,
-                            "rawPayout" to 0L,
-                            "reductionPercent" to 0.0,
-                            "combinations" to 1,
-                            "stakePerCombo" to draft.stake,
-                            "groupSize" to 0,
-                            "status" to "PENDING",
-                            "createdAt" to FieldValue.serverTimestamp(),
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    )
-                }
-
-                tx.update(
-                    userRef,
-                    mapOf(
-                        "balance" to (bal - totalStake).coerceAtLeast(0L),
-                        "totalWagered" to (wagered + totalStake),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
-            }.await()
+            } else {
+                BalanceStore.clearPendingDelta(uid)
+            }
+            notifyMutation("bets")
             Result.success(drafts.size)
         } catch (e: CancellationException) {
+            BalanceStore.clearPendingDelta(uid)
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, path)
+            BalanceStore.clearPendingDelta(uid)
             Result.failure(e)
         }
     }
 
-    suspend fun saveTermsAccepted(uid: String): Result<Unit> {
-        val path = "users/$uid"
-        return try {
-            val activeUid = requireUserId()
-            check(activeUid == uid)
-            db.collection("users").document(uid).update(
-                mapOf(
-                    "termsAcceptedAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, path)
-            Result.failure(e)
-        }
-    }
-
-    /**
-     * Gets or atomically creates the deterministic global live round document `round_{roundNumber}`
-     * so ALL players across ALL devices watch the exact same 20 balls!
-     */
     suspend fun getOrCreateGlobalRound(
         roundNumber: Long,
         boostMultiplier: Double
     ): Result<KenoRound> {
-        val roundId = "round_$roundNumber"
-        val path = "keno_rounds/$roundId"
         return try {
-            val uid = requireUserId()
-            val roundRef = db.collection("keno_rounds").document(roundId)
-            val existingSnap = roundRef.get().await()
-            if (existingSnap.exists()) {
-                val round = existingSnap.toObject(KenoRound::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                if (round != null && round.drawnNumbers.size == 20) {
-                    return Result.success(round)
-                }
+            requireUserId()
+            val first = SupabaseHttpClient.getRest("rounds", "round_number=eq.$roundNumber&select=*")
+            val existingRow = first.asJsonArray().optJSONObject(0)
+            if (existingRow != null) {
+                val mapped = SupabaseMappers.mapRound(existingRow)
+                if (mapped.drawnNumbers.size == 20) return Result.success(mapped)
             }
 
-            val drawn = KenoPayoutEngine.drawTwentyNumbersInOrder()
-            val payload = mapOf(
-                "roundNumber" to roundNumber,
-                "drawnNumbers" to drawn,
-                "status" to "COMPLETED",
-                "boostMultiplier" to boostMultiplier.coerceIn(1.0, KenoPayoutEngine.MAX_BOOST_MULTIPLIER),
-                "totalPool" to 0L,
-                "createdByUid" to uid,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-            try {
-                roundRef.set(payload).await()
-                val created = roundRef.get().await()
-                    .toObject(KenoRound::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                    ?: KenoRound(id = roundId, roundNumber = roundNumber, drawnNumbers = drawn, status = "COMPLETED")
-                Result.success(created)
-            } catch (writeErr: Exception) {
-                // Another player may have just created round_{roundNumber} concurrently -> read authoritative doc
-                val fallbackSnap = roundRef.get().await()
-                val round = fallbackSnap.toObject(KenoRound::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                if (round != null && round.drawnNumbers.size == 20) {
-                    Result.success(round)
-                } else {
-                    throw writeErr
+            // Server-side CSPRNG draw trigger if round boundary reached
+            SupabaseHttpClient.rpc("ensure_round_synced")
+            val retry = SupabaseHttpClient.getRest("rounds", "round_number=eq.$roundNumber&select=*")
+            val row = retry.asJsonArray().optJSONObject(0)
+            if (row != null) {
+                val mapped = SupabaseMappers.mapRound(row)
+                if (mapped.drawnNumbers.size == 20) {
+                    notifyMutation("rounds")
+                    return Result.success(mapped)
                 }
             }
+            Result.failure(IllegalStateException("Round $roundNumber numbers are not ready yet."))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
     }
 
-    /**
-     * Settles all PENDING tickets belonging to the signed-in player for `roundNumber`.
-     */
     suspend fun settlePendingTicketsForRound(
         uid: String,
         currentProfile: UserProfile,
@@ -424,95 +478,39 @@ class NovaKenoRepository(
         boostMultiplier: Double,
         config: GameConfig = GameConfig()
     ): Result<Long> {
-        val path = "users/$uid/tickets"
         return try {
             val activeUid = requireUserId()
             check(activeUid == uid)
             if (drawnNumbers.size != 20) return Result.success(0L)
 
-            val pendingSnap = db.collection("users").document(uid).collection("tickets")
-                .whereEqualTo("roundNumber", roundNumber)
-                .whereEqualTo("status", "PENDING")
-                .get()
-                .await()
-
-            val pendingTickets = pendingSnap.toObjects(KenoTicket::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-            if (pendingTickets.isEmpty()) return Result.success(0L)
-
-            val safeBoost = boostMultiplier.coerceIn(1.0, KenoPayoutEngine.MAX_BOOST_MULTIPLIER)
-            val plannedById = KenoPayoutEngine.settleRoundPayouts(config, pendingTickets, drawnNumbers, safeBoost)
-                .associateBy { it.id }
-            var totalPayout = 0L
-
-            for (ticket in pendingTickets) {
-                var ticketPayout = 0L
-                db.runTransaction { tx ->
-                    val userRef = db.collection("users").document(uid)
-                    val roundRef = db.collection("keno_rounds").document("round_$roundNumber")
-                    val ticketRef = db.collection("users").document(uid).collection("tickets").document(ticket.id)
-
-                    val uSnap = tx.get(userRef)
-                    val rSnap = tx.get(roundRef)
-                    val tSnap = tx.get(ticketRef)
-
-                    if (!uSnap.exists() || !tSnap.exists() || !rSnap.exists()) return@runTransaction
-                    if (tSnap.getString("status") != "PENDING") return@runTransaction
-                    if (rSnap.getString("status") != "COMPLETED") return@runTransaction
-
-                    val authDrawn = (rSnap.get("drawnNumbers") as? List<*>)
-                        ?.mapNotNull { (it as? Number)?.toInt() }
-                        ?.takeIf { it.size == 20 }
-                        ?: drawnNumbers
-                    val planned = plannedById[ticket.id]
-                        ?: KenoPayoutEngine.settleRoundPayouts(config, listOf(ticket), authDrawn, safeBoost).first()
-                    val payout = planned.finalPayout.coerceIn(0L, config.maxPayoutPerUserPerRound)
-                    val rawPayout = planned.rawPayout.coerceAtLeast(0L)
-                    val reductionPercent = planned.reductionPercent
-                    val matched = planned.matchedNumbers
-                    val mult = planned.multiplier
-                    val finalStatus = if (payout > 0L) "WIN" else "LOST"
-                    ticketPayout = payout
-
-                    tx.update(
-                        ticketRef,
-                        mapOf(
-                            "drawnNumbers" to authDrawn,
-                            "matchedNumbers" to matched,
-                            "multiplier" to mult,
-                            "payout" to payout,
-                            "rawPayout" to rawPayout,
-                            "reductionPercent" to reductionPercent,
-                            "status" to finalStatus,
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    )
-
-                    val curBal = (uSnap.getLong("balance") ?: 0L).coerceAtLeast(0L)
-                    val curWon = (uSnap.getLong("totalWon") ?: 0L).coerceAtLeast(0L)
-                    val curPlayed = (uSnap.getLong("gamesPlayed") ?: 0L).coerceAtLeast(0L)
-                    val curGamesWon = (uSnap.getLong("gamesWon") ?: 0L).coerceAtLeast(0L)
-                    val curBest = uSnap.getDouble("bestMultiplier") ?: 0.0
-
-                    val userPatch = hashMapOf<String, Any>(
-                        "gamesPlayed" to (curPlayed + 1L),
-                        "gamesWon" to (curGamesWon + if (payout > 0L) 1L else 0L),
-                        "bestMultiplier" to max(curBest, mult),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                    if (payout > 0L) {
-                        userPatch["balance"] = (curBal + payout).coerceIn(0L, 100_000_000_000L)
-                        userPatch["totalWon"] = curWon + payout
-                        userPatch["lastSettledTicketId"] = ticket.id
-                    }
-                    tx.update(userRef, userPatch)
-                }.await()
-                totalPayout += ticketPayout
+            val resp = SupabaseHttpClient.rpc(
+                "settle_round",
+                JSONObject().put("p_round_number", roundNumber)
+            )
+            if (!resp.isSuccessful) {
+                return Result.failure(IllegalStateException(resp.errorMessage("Failed to settle round.")))
             }
-            Result.success(totalPayout)
+            // Refresh authoritative wallet balance & own bets for this round to compute user payout
+            val wResp = SupabaseHttpClient.getRest("wallets", "user_id=eq.$uid&select=balance,version")
+            val wRow = wResp.asJsonArray().optJSONObject(0)
+            if (wRow != null) {
+                BalanceStore.applyServer(uid, wRow.optLong("balance", 0L), wRow.optLong("version", 0L))
+            }
+            val betsResp = SupabaseHttpClient.getRest(
+                "bets",
+                "user_id=eq.$uid&round_number=eq.$roundNumber&select=payout,status"
+            )
+            var totalWon = 0L
+            SupabaseMappers.mapArray(betsResp.asJsonArray()) { row ->
+                if (row.optString("status") == "WIN") {
+                    totalWon += row.optLong("payout", 0L)
+                }
+            }
+            notifyMutation("bets")
+            Result.success(totalWon)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
     }
@@ -522,69 +520,33 @@ class NovaKenoRepository(
         ticketId: String,
         roundDurationSeconds: Int
     ): Result<Long> {
-        val path = "users/$uid/tickets/$ticketId"
         return try {
             val activeUid = requireUserId()
             check(activeUid == uid) { "Authenticated user mismatch." }
-            val dur = roundDurationSeconds.coerceIn(30, 300).toLong()
-            val refundedStake = db.runTransaction { tx ->
-                val uRef = db.collection("users").document(uid)
-                val tRef = uRef.collection("tickets").document(ticketId)
-                val uSnap = tx.get(uRef)
-                val tSnap = tx.get(tRef)
-                check(uSnap.exists() && tSnap.exists()) { "Ticket not found." }
-                check(tSnap.getString("status") == "PENDING") { "Only pending tickets can be cancelled." }
-                val roundNum = tSnap.getLong("roundNumber") ?: 0L
-                val roundEndMs = (roundNum - 839850L + 1L) * dur * 1000L
-                val secsLeft = (roundEndMs - System.currentTimeMillis()) / 1000L
-                check(secsLeft > 5L) { "Too late to cancel (draw starts in under 5 seconds)." }
-                val rRef = db.collection("keno_rounds").document("round_$roundNum")
-                val rSnap = tx.get(rRef)
-                if (rSnap.exists()) {
-                    check(rSnap.getString("status") == "OPEN") { "Round draw has already started." }
-                }
-                val stake = (tSnap.getLong("stake") ?: 0L).coerceAtLeast(0L)
-                val curBal = (uSnap.getLong("balance") ?: 0L).coerceAtLeast(0L)
-                tx.update(
-                    tRef,
-                    mapOf(
-                        "status" to "CANCELLED",
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
+            val resp = SupabaseHttpClient.rpc(
+                "cancel_bet",
+                JSONObject()
+                    .put("p_bet_id", ticketId)
+                    .put("p_request_id", SupabaseHttpClient.newRequestId("cancel"))
+            )
+            if (!resp.isSuccessful) {
+                return Result.failure(IllegalStateException(resp.errorMessage("Could not cancel ticket.")))
+            }
+            val obj = resp.asJsonObject()
+            if (obj.has("new_balance")) {
+                BalanceStore.applyServer(
+                    userId = uid,
+                    balance = obj.optLong("new_balance", 0L),
+                    version = obj.optLong("wallet_version", BalanceStore.currentVersion + 1L)
                 )
-                tx.update(
-                    uRef,
-                    mapOf(
-                        "balance" to (curBal + stake),
-                        "lastCancelledTicketId" to ticketId,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
-                stake
-            }.await()
-            Result.success(refundedStake)
+            }
+            notifyMutation("bets")
+            Result.success(obj.optLong("refunded_stake", 0L))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
-    }
-
-    suspend fun updateNotifsReadAtMs(uid: String, readAtMs: Long): Result<Unit> = try {
-        val activeUid = requireUserId()
-        check(activeUid == uid)
-        db.collection("users").document(uid).update(
-            mapOf(
-                "notifsReadAtMs" to readAtMs.coerceAtLeast(0L),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-        ).await()
-        Result.success(Unit)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        Result.failure(e)
     }
 
     suspend fun redeemPromoCode(
@@ -593,633 +555,139 @@ class NovaKenoRepository(
         rawCode: String
     ): Result<Long> {
         val codeId = rawCode.trim().uppercase().replace(Regex("[^A-Z0-9_\\-]"), "")
-        val promoPath = "promo_codes/$codeId"
         return try {
             val activeUid = requireUserId()
             check(activeUid == uid) { "Authenticated user mismatch." }
             require(codeId.length in 3..24) { "Promo code must be 3–24 characters." }
-
-            val promoSnap = db.collection("promo_codes").document(codeId).get().await()
-            require(promoSnap.exists()) { "Promo code '$codeId' does not exist." }
-
-            val promo = promoSnap.toObject(PromoCode::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                ?: error("Invalid promo code payload.")
-            require(promo.active) { "Promo code '$codeId' is currently inactive." }
-            require(promo.usedCount < promo.maxUses) { "Promo code '$codeId' has reached its redemption limit." }
-
-            val redeemedRef = db.collection("users").document(uid)
-                .collection("redeemed_promos").document(codeId)
-            val alreadyRedeemed = redeemedRef.get().await().exists()
-            require(!alreadyRedeemed) { "You already redeemed '$codeId'." }
-
-            val newBalance = (currentBalance + promo.rewardCoins).coerceAtMost(100_000_000_000L)
-            val batch = db.batch()
-            batch.update(
-                db.collection("promo_codes").document(codeId),
-                mapOf(
-                    "usedCount" to (promo.usedCount + 1L),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
+            val resp = SupabaseHttpClient.rpc(
+                "apply_promo",
+                JSONObject()
+                    .put("p_code", codeId)
+                    .put("p_request_id", SupabaseHttpClient.newRequestId("promo"))
             )
-            batch.set(
-                redeemedRef,
-                mapOf(
-                    "userId" to uid,
-                    "code" to codeId,
-                    "rewardCoins" to promo.rewardCoins,
-                    "createdAt" to FieldValue.serverTimestamp()
+            if (!resp.isSuccessful) {
+                return Result.failure(IllegalStateException(resp.errorMessage("Promo code redemption failed.")))
+            }
+            val obj = resp.asJsonObject()
+            if (obj.has("new_balance")) {
+                BalanceStore.applyServer(
+                    userId = uid,
+                    balance = obj.optLong("new_balance", currentBalance),
+                    version = obj.optLong("wallet_version", BalanceStore.currentVersion + 1L)
                 )
-            )
-            batch.update(
-                db.collection("users").document(uid),
-                mapOf(
-                    "balance" to newBalance,
-                    "lastRedeemedCode" to codeId,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-            batch.commit().await()
-            Result.success(promo.rewardCoins)
+            }
+            notifyMutation("wallet")
+            Result.success(obj.optLong("reward_coins", 0L))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, promoPath)
             Result.failure(e)
         }
     }
+
+    // --- OWN PROFILE UPDATES ---
+
+    suspend fun saveTermsAccepted(uid: String): Result<Unit> = updateOwnProfile(
+        uid,
+        JSONObject().put("terms_accepted_at", SupabaseHttpClient.nowIsoUtc())
+    )
+
+    suspend fun saveDateOfBirth(uid: String, dobIso: String): Result<Unit> = updateOwnProfile(
+        uid,
+        JSONObject()
+            .put("date_of_birth", dobIso.trim())
+            .put("age_verified_at", SupabaseHttpClient.nowIsoUtc())
+    )
+
+    suspend fun updateNotifsReadAtMs(uid: String, readAtMs: Long): Result<Unit> = updateOwnProfile(
+        uid,
+        JSONObject().put("notifs_read_at_ms", readAtMs.coerceAtLeast(0L))
+    )
 
     suspend fun updateDisplayName(uid: String, newName: String): Result<Unit> {
-        val docPath = "users/$uid"
-        return try {
-            val activeUid = requireUserId()
-            check(activeUid == uid)
-            val clean = newName.trim()
-            require(clean.length in 1..50) { "Name must be 1 to 50 characters." }
-            db.collection("users").document(uid).update(
-                mapOf(
-                    "displayName" to clean,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+        val clean = newName.trim()
+        if (clean.length !in 1..50) return Result.failure(IllegalArgumentException("Name must be 1 to 50 characters."))
+        return updateOwnProfile(uid, JSONObject().put("display_name", clean))
+    }
+
+    private suspend fun updateOwnProfile(uid: String, patch: JSONObject): Result<Unit> = try {
+        val activeUid = requireUserId()
+        check(activeUid == uid)
+        val resp = SupabaseHttpClient.patchRest("profiles", "id=eq.$uid", patch)
+        if (!resp.isSuccessful) {
+            Result.failure(IllegalStateException(resp.errorMessage("Failed to update profile.")))
+        } else {
+            notifyMutation("profile")
             Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, docPath)
-            Result.failure(e)
         }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
     }
 
-    // --- ADMIN OPERATIONS ---
+    // --- WALLET DEPOSITS & WITHDRAWALS ---
 
-    fun observeAllUsers(): Flow<List<UserProfile>> = flow {
-        val uid = requireUserId()
-        val path = "users"
-        emitAll(
-            db.collection(path)
-                .orderBy("updatedAt", Query.Direction.DESCENDING)
-                .limit(50)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                }
-                .catch { error ->
-                    logStreamErrorIfActive(error, OperationType.LIST, path, uid)
-                    throw error
-                }
-        )
-    }
-
-    fun observePromoCodes(): Flow<List<PromoCode>> = flow {
-        val uid = requireUserId()
-        val path = "promo_codes"
-        emitAll(
-            db.collection(path)
-                .orderBy("createdAt", Query.Direction.DESCENDING)
-                .limit(50)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(PromoCode::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                }
-                .catch { error ->
-                    logStreamErrorIfActive(error, OperationType.LIST, path, uid)
-                    throw error
-                }
-        )
-    }
-
-    suspend fun saveGameConfig(
-        roundDurationSeconds: Int,
-        happyHourMultiplier: Double,
-        autoDrawEnabled: Boolean,
-        proModeBannerText: String,
-        maintenanceMode: Boolean,
-        extraConfig: GameConfig? = null
-    ): Result<Unit> {
-        val path = "game_config/$CONFIG_DOC_ID"
-        return try {
-            val uid = requireUserId()
-            require(roundDurationSeconds in 30..300) { "Round duration must be 30–300 seconds." }
-            val safeBoost = happyHourMultiplier.coerceIn(1.0, KenoPayoutEngine.MAX_BOOST_MULTIPLIER)
-            val banner = proModeBannerText.trim().take(120)
-            val c = extraConfig ?: GameConfig()
-            val minS = c.minStake.coerceAtLeast(100L)
-            val maxS = c.maxStake.coerceAtLeast(minS)
-            val maxBets = c.maxBetsPerUserPerRound.coerceIn(1, 500)
-            val maxRoundS = c.maxStakePerUserPerRound.coerceAtLeast(maxS)
-            val maxPayU = c.maxPayoutPerUserPerRound.coerceAtLeast(1000L)
-            val maxPayR = c.maxPayoutPerRound.coerceAtLeast(maxPayU)
-
-            db.collection("game_config").document(CONFIG_DOC_ID).set(
-                mapOf(
-                    "roundDurationSeconds" to roundDurationSeconds,
-                    "happyHourMultiplier" to safeBoost,
-                    "autoDrawEnabled" to autoDrawEnabled,
-                    "proModeBannerText" to banner,
-                    "maintenanceMode" to maintenanceMode,
-                    "depositMaintenance" to c.depositMaintenance,
-                    "withdrawMaintenance" to c.withdrawMaintenance,
-                    "maintenanceNote" to c.maintenanceNote.trim().take(240),
-                    "minStake" to minS,
-                    "maxStake" to maxS,
-                    "maxBetsPerUserPerRound" to maxBets,
-                    "maxStakePerUserPerRound" to maxRoundS,
-                    "maxPayoutPerUserPerRound" to maxPayU,
-                    "maxPayoutPerRound" to maxPayR,
-                    "targetRtp" to c.targetRtp.coerceIn(0.1, 0.99),
-                    "ballRevealSeconds" to c.ballRevealSeconds.coerceIn(1, 10),
-                    "minDepositIqd" to c.minDepositIqd.coerceAtLeast(500L),
-                    "minWithdrawIqd" to c.minWithdrawIqd.coerceAtLeast(500L),
-                    "maxWalletIqd" to c.maxWalletIqd.coerceAtLeast(maxOf(c.minDepositIqd, c.minWithdrawIqd)),
-                    "contactEmail" to c.contactEmail.trim().ifEmpty { "support@novvabet.com" }.take(120),
-                    "termsUpdatedDate" to c.termsUpdatedDate.ifEmpty { "2026-12-22" }.take(40),
-                    "payoutTable" to c.toFirestorePayoutTable(),
-                    "updatedByUid" to uid,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                ),
-                SetOptions.merge()
-            ).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, path)
-            Result.failure(e)
+    fun observePaymentMethods(): Flow<List<PaymentMethod>> = channelFlow {
+        val mem = cachedPaymentMethods.value
+        if (mem != null) {
+            send(mem)
+        } else {
+            val fresh = fetchPaymentMethodsFresh()
+            cachedPaymentMethods.value = fresh
+            send(fresh)
         }
-    }
-
-    suspend fun saveMaintenanceMode(
-        current: GameConfig,
-        maintenanceMode: Boolean,
-        depositMaintenance: Boolean,
-        withdrawMaintenance: Boolean,
-        maintenanceNote: String
-    ): Result<Unit> {
-        val path = "game_config/$CONFIG_DOC_ID"
-        return try {
-            val uid = requireUserId()
-            db.collection("game_config").document(CONFIG_DOC_ID).set(
-                mapOf(
-                    "roundDurationSeconds" to current.roundDurationSeconds.coerceIn(30, 300),
-                    "happyHourMultiplier" to current.happyHourMultiplier.coerceIn(1.0, KenoPayoutEngine.MAX_BOOST_MULTIPLIER),
-                    "autoDrawEnabled" to current.autoDrawEnabled,
-                    "proModeBannerText" to current.proModeBannerText.trim().take(120),
-                    "maintenanceMode" to maintenanceMode,
-                    "depositMaintenance" to depositMaintenance,
-                    "withdrawMaintenance" to withdrawMaintenance,
-                    "maintenanceNote" to maintenanceNote.trim().take(240),
-                    "updatedByUid" to uid,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                ),
-                SetOptions.merge()
-            ).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, path)
-            Result.failure(e)
-        }
-    }
-
-    suspend fun triggerAdminLiveDraw(
-        roundNumber: Long,
-        boostMultiplier: Double
-    ): Result<KenoRound> = getOrCreateGlobalRound(roundNumber, boostMultiplier)
-
-    suspend fun createPromoCode(
-        rawCode: String,
-        rewardCoins: Long,
-        maxUses: Long
-    ): Result<Unit> {
-        val codeId = rawCode.trim().uppercase().replace(Regex("[^A-Z0-9_\\-]"), "")
-        val path = "promo_codes/$codeId"
-        return try {
-            val uid = requireUserId()
-            require(codeId.length in 3..24) { "Code must be 3–24 alphanumeric characters." }
-            require(rewardCoins in 1000L..5_000_000L) { "Reward must be 1,000–5,000,000 IQD." }
-            require(maxUses in 1L..10_000L) { "Max uses must be 1–10,000." }
-
-            db.collection("promo_codes").document(codeId).set(
-                mapOf(
-                    "code" to codeId,
-                    "rewardCoins" to rewardCoins,
-                    "maxUses" to maxUses,
-                    "usedCount" to 0L,
-                    "active" to true,
-                    "createdByUid" to uid,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, path)
-            Result.failure(e)
-        }
-    }
-
-    suspend fun togglePromoCode(codeId: String, active: Boolean): Result<Unit> {
-        val path = "promo_codes/$codeId"
-        return try {
-            requireUserId()
-            db.collection("promo_codes").document(codeId).update(
-                mapOf(
-                    "active" to active,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, path)
-            Result.failure(e)
-        }
-    }
-
-    suspend fun deletePromoCode(codeId: String): Result<Unit> {
-        val path = "promo_codes/$codeId"
-        return try {
-            requireUserId()
-            db.collection("promo_codes").document(codeId).delete().await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, path)
-            Result.failure(e)
-        }
-    }
-
-    suspend fun adminAdjustUserBalance(targetUid: String, newBalance: Long): Result<Unit> {
-        val path = "users/$targetUid"
-        return try {
-            val adminUid = requireUserId()
-            val adminEmail = auth.currentUser?.email.orEmpty().take(120)
-            val clamped = newBalance.coerceIn(0L, 100_000_000_000L)
-            db.runTransaction { tx ->
-                val userRef = db.collection("users").document(targetUid)
-                val snap = tx.get(userRef)
-                check(snap.exists()) { "Player profile not found." }
-                val before = snap.getLong("balance") ?: 0L
-                val delta = clamped - before
-                val userName = (snap.getString("displayName") ?: "Player").take(60)
-                tx.update(
-                    userRef,
-                    mapOf(
-                        "balance" to clamped,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
-                if (delta != 0L) {
-                    val logRef = db.collection("balance_logs").document()
-                    tx.set(
-                        logRef,
-                        mapOf(
-                            "userId" to targetUid,
-                            "userName" to userName,
-                            "delta" to delta,
-                            "balanceBefore" to before,
-                            "balanceAfter" to clamped,
-                            "note" to "Admin adjustment",
-                            "adminUid" to adminUid,
-                            "adminEmail" to adminEmail,
-                            "createdAt" to FieldValue.serverTimestamp()
-                        )
-                    )
-                }
-            }.await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, path)
-            Result.failure(e)
-        }
-    }
-
-    suspend fun adminAdjustUserBalanceDelta(
-        targetUid: String,
-        delta: Long,
-        note: String,
-        enforceNormalAdminLimit: Boolean = false
-    ): Result<Long> {
-        val path = "users/$targetUid"
-        return try {
-            val adminUid = requireUserId()
-            val adminEmail = auth.currentUser?.email.orEmpty().take(120)
-            require(delta != 0L && delta in -100_000_000_000L..100_000_000_000L) {
-                "Enter a non-zero IQD amount."
+        launch {
+            cachedPaymentMethods.collect { list ->
+                if (list != null) send(list)
             }
-            val cleanNote = note.trim().ifBlank { "Admin adjustment" }.take(240)
-            val afterBalance = db.runTransaction { tx ->
-                val userRef = db.collection("users").document(targetUid)
-                val snap = tx.get(userRef)
-                check(snap.exists()) { "Player profile not found." }
-                val before = (snap.getLong("balance") ?: 0L).coerceAtLeast(0L)
-                val after = (before + delta).coerceIn(0L, 100_000_000_000L)
-                val actualDelta = after - before
-                check(actualDelta != 0L) { "Balance is already at the limit." }
-                val userName = (snap.getString("displayName") ?: "Player").take(60)
-
-                if (enforceNormalAdminLimit) {
-                    val createdBy = snap.getString("createdByUid") ?: ""
-                    check(createdBy == adminUid) { "You can only manage users you created." }
-                    val adminRef = db.collection("admins").document(adminUid)
-                    val adminSnap = tx.get(adminRef)
-                    check(adminSnap.exists()) { "Admin account not found." }
-                    check(adminSnap.getBoolean("disabled") != true) { "Your admin account is disabled." }
-                    val curLimit = (adminSnap.getLong("adminBalance") ?: 0L).coerceAtLeast(0L)
-                    if (actualDelta > 0L) {
-                        check(curLimit >= actualDelta) {
-                            "Insufficient admin credit limit (Remaining: ${formatIqd(curLimit)})."
-                        }
-                    }
-                    val nextLimit = (curLimit - actualDelta).coerceAtLeast(0L)
-                    tx.update(
-                        adminRef,
-                        mapOf(
-                            "adminBalance" to nextLimit,
-                            "lastTxUserId" to targetUid,
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    )
-                }
-
-                tx.update(
-                    userRef,
-                    mapOf(
-                        "balance" to after,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
-                val logRef = db.collection("balance_logs").document()
-                tx.set(
-                    logRef,
-                    mapOf(
-                        "userId" to targetUid,
-                        "userName" to userName,
-                        "delta" to actualDelta,
-                        "balanceBefore" to before,
-                        "balanceAfter" to after,
-                        "note" to cleanNote,
-                        "logType" to "ADMIN_ADJUST",
-                        "adminUid" to adminUid,
-                        "adminEmail" to adminEmail,
-                        "createdAt" to FieldValue.serverTimestamp()
-                    )
-                )
-                after
-            }.await()
-            Result.success(afterBalance)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, path)
-            Result.failure(e)
         }
     }
 
-    fun observeBalanceLogs(): Flow<List<BalanceLog>> = flow {
-        val uid = requireUserId()
-        val path = "balance_logs"
-        emitAll(
-            db.collection(path)
-                .orderBy("createdAt", Query.Direction.DESCENDING)
-                .limit(40)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(BalanceLog::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                }
-                .catch { error ->
-                    logStreamErrorIfActive(error, OperationType.LIST, path, uid)
-                    emit(emptyList())
-                }
-        )
+    private suspend fun fetchPaymentMethodsFresh(): List<PaymentMethod> {
+        val resp = SupabaseHttpClient.getRest("payment_methods", "select=*&order=created_at.asc&limit=40")
+        val list = ArrayList<PaymentMethod>()
+        if (resp.isSuccessful) {
+            SupabaseMappers.mapArray(resp.asJsonArray()) { list.add(SupabaseMappers.mapPaymentMethod(it)) }
+        }
+        return list
     }
 
-    fun observeTelegramConfig(): Flow<TelegramBotConfig> = flow {
-        val uid = requireUserId()
-        val path = "integration_settings/telegram"
-        emitAll(
-            db.collection("integration_settings").document("telegram")
-                .snapshots()
-                .map { snap ->
-                    if (snap.exists()) {
-                        snap.toObject(TelegramBotConfig::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                            ?: TelegramBotConfig()
-                    } else TelegramBotConfig()
-                }
-                .catch { error ->
-                    val fsErr = extractFirestoreError(error)
-                    if (fsErr == null && error is CancellationException) throw error
-                    if (fsErr?.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) {
-                        logStreamErrorIfActive(error, OperationType.GET, path, uid)
-                    }
-                    emit(TelegramBotConfig())
-                }
-        )
-    }
-
-    suspend fun saveTelegramConfig(
-        enabled: Boolean,
-        botToken: String,
-        chatId: String,
-        notifyDeposit: Boolean,
-        notifyWithdraw: Boolean
-    ): Result<Unit> {
-        val path = "integration_settings/telegram"
-        return try {
-            val uid = requireUserId()
-            val cleanToken = botToken.trim().take(140)
-            val cleanChatId = chatId.trim().take(64)
-            if (enabled) {
-                require(cleanToken.isNotEmpty() && cleanChatId.isNotEmpty()) {
-                    "Enter both Bot Token and Chat ID before enabling alerts."
-                }
+    fun observeUserWalletRequests(uid: String): Flow<List<WalletRequest>> =
+        polledOnDemandFlow(topicFilter = setOf("wallet"), intervalMs = 25_000L) {
+            val depResp = SupabaseHttpClient.getRest("deposits", "user_id=eq.$uid&select=*&order=created_at.desc&limit=20")
+            val wdResp = SupabaseHttpClient.getRest("withdrawals", "user_id=eq.$uid&select=*&order=created_at.desc&limit=20")
+            val merged = ArrayList<WalletRequest>()
+            SupabaseMappers.mapArray(depResp.asJsonArray()) {
+                val r = SupabaseMappers.mapDeposit(it)
+                requestTypeCache[r.id] = "DEPOSIT"
+                merged.add(r)
             }
-            db.collection("integration_settings").document("telegram").set(
-                mapOf(
-                    "enabled" to enabled,
-                    "botToken" to cleanToken,
-                    "chatId" to cleanChatId,
-                    "notifyDeposit" to notifyDeposit,
-                    "notifyWithdraw" to notifyWithdraw,
-                    "updatedByUid" to uid,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, path)
-            Result.failure(e)
-        }
-    }
-
-    suspend fun savePaymentMethod(
-        existingId: String?,
-        name: String,
-        accountHolderName: String,
-        accountNumber: String,
-        notes: String?,
-        depositEnabled: Boolean,
-        withdrawEnabled: Boolean,
-        existingCreatedAt: Timestamp?
-    ): Result<Unit> {
-        val path = "payment_methods"
-        return try {
-            val uid = requireUserId()
-            val cleanName = name.trim().take(60)
-            val cleanHolder = accountHolderName.trim().take(80)
-            val rawAccount = accountNumber.trim().take(80)
-            val cleanAccount = if (rawAccount.isEmpty() && !depositEnabled) "-" else rawAccount
-            val cleanNotes = notes?.trim()?.takeIf { it.isNotEmpty() }?.take(300)
-            require(cleanName.isNotEmpty()) { "Payment method name is required." }
-            require(cleanAccount.isNotEmpty()) { "Account / wallet number is required for deposit methods." }
-
-            val docRef = if (existingId.isNullOrBlank()) {
-                db.collection(path).document()
-            } else {
-                db.collection(path).document(existingId)
+            SupabaseMappers.mapArray(wdResp.asJsonArray()) {
+                val r = SupabaseMappers.mapWithdrawal(it)
+                requestTypeCache[r.id] = "WITHDRAW"
+                merged.add(r)
             }
-            val payload = mutableMapOf<String, Any>(
-                "name" to cleanName,
-                "accountHolderName" to cleanHolder,
-                "accountNumber" to cleanAccount,
-                "depositEnabled" to depositEnabled,
-                "withdrawEnabled" to withdrawEnabled,
-                "updatedByUid" to uid,
-                "createdAt" to (existingCreatedAt ?: FieldValue.serverTimestamp()),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-            if (cleanNotes != null) {
-                payload["notes"] = cleanNotes
+            merged.sortedByDescending { it.createdAt?.seconds ?: 0L }
+        }
+
+    fun observeAllWalletRequests(): Flow<List<WalletRequest>> =
+        polledOnDemandFlow(topicFilter = setOf("wallet"), intervalMs = 20_000L) {
+            val depResp = SupabaseHttpClient.getRest("deposits", "select=*&order=created_at.desc&limit=40")
+            val wdResp = SupabaseHttpClient.getRest("withdrawals", "select=*&order=created_at.desc&limit=40")
+            val merged = ArrayList<WalletRequest>()
+            SupabaseMappers.mapArray(depResp.asJsonArray()) {
+                val r = SupabaseMappers.mapDeposit(it)
+                requestTypeCache[r.id] = "DEPOSIT"
+                merged.add(r)
             }
-            docRef.set(payload, com.google.firebase.firestore.SetOptions.merge()).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, path)
-            Result.failure(e)
+            SupabaseMappers.mapArray(wdResp.asJsonArray()) {
+                val r = SupabaseMappers.mapWithdrawal(it)
+                requestTypeCache[r.id] = "WITHDRAW"
+                merged.add(r)
+            }
+            merged.sortedByDescending { it.createdAt?.seconds ?: 0L }
         }
-    }
-
-    suspend fun deletePaymentMethod(methodId: String): Result<Unit> {
-        val path = "payment_methods/$methodId"
-        return try {
-            requireUserId()
-            db.collection("payment_methods").document(methodId).delete().await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, path)
-            Result.failure(e)
-        }
-    }
-
-    suspend fun adminSetUserStatus(targetUid: String, status: String): Result<Unit> {
-        val path = "users/$targetUid"
-        return try {
-            requireUserId()
-            require(status in listOf("active", "suspended"))
-            db.collection("users").document(targetUid).update(
-                mapOf(
-                    "status" to status,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, path)
-            Result.failure(e)
-        }
-    }
-
-    // --- WALLET DEPOSIT & WITHDRAW REQUESTS ---
-
-    fun observeUserWalletRequests(uid: String): Flow<List<WalletRequest>> = flow {
-        require(uid.isNotBlank()) { "User ID must not be blank." }
-        val path = "wallet_requests"
-        emitAll(
-            db.collection(path)
-                .whereEqualTo("userId", uid)
-                .limit(30)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(WalletRequest::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
-                }
-                .catch { error ->
-                    logStreamErrorIfActive(error, OperationType.LIST, path, uid)
-                    throw error
-                }
-        )
-    }
-
-    fun observeAllWalletRequests(): Flow<List<WalletRequest>> = flow {
-        val uid = requireUserId()
-        val path = "wallet_requests"
-        emitAll(
-            db.collection(path)
-                .orderBy("createdAt", Query.Direction.DESCENDING)
-                .limit(50)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(WalletRequest::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                }
-                .catch { error ->
-                    logStreamErrorIfActive(error, OperationType.LIST, path, uid)
-                    throw error
-                }
-        )
-    }
-
-    fun observePaymentMethods(): Flow<List<PaymentMethod>> = flow {
-        val uid = requireUserId()
-        val path = "payment_methods"
-        emitAll(
-            db.collection(path)
-                .orderBy("createdAt", Query.Direction.ASCENDING)
-                .limit(40)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(PaymentMethod::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                }
-                .catch { error ->
-                    logStreamErrorIfActive(error, OperationType.LIST, path, uid)
-                    emit(emptyList())
-                }
-        )
-    }
 
     suspend fun submitDepositRequest(
         uid: String,
@@ -1231,48 +699,40 @@ class NovaKenoRepository(
         note: String,
         proofDataUrl: String? = null
     ): Result<Unit> {
-        val path = "wallet_requests"
         return try {
             val activeUid = requireUserId()
             check(activeUid == uid) { "Authenticated user mismatch." }
-            require(amount in 2000L..KenoPayoutEngine.MAX_WALLET_IQD) {
-                "Deposit amount must be 2,000 – 5,000,000 IQD."
-            }
             val cleanMethod = methodName.trim().take(60)
             require(cleanMethod.isNotEmpty()) { "Select a payment method." }
             val cleanAccount = accountNumber.trim().take(80)
             require(cleanAccount.length >= 4) { "Enter a valid sender phone / wallet number (min 4 characters)." }
-            val cleanNote = note.trim().take(240)
-            val cleanName = profile.displayName.trim().ifBlank { "Nova Player" }.take(60)
-            val cleanEmail = profile.email.trim().take(120)
-            val cleanProof = proofDataUrl?.takeIf { it.startsWith("data:image/") && it.length <= 245_000 }
-
-            val docPayload = mutableMapOf<String, Any>(
-                "userId" to uid,
-                "userName" to cleanName,
-                "userEmail" to cleanEmail,
-                "type" to WalletRequestType.DEPOSIT.id,
-                "method" to cleanMethod,
-                "amount" to amount,
-                "accountNumber" to cleanAccount,
-                "note" to cleanNote,
-                "status" to "PENDING",
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-            if (!methodId.isNullOrBlank()) {
-                docPayload["methodId"] = methodId.take(128)
+            val rawProof = proofDataUrl?.takeIf {
+                (it.startsWith("data:image/") && it.length <= 245_000) || it.startsWith("https://")
             }
-            if (cleanProof != null) {
-                docPayload["screenshotDataUrl"] = cleanProof
-            }
+            val cleanProof = if (rawProof != null) {
+                SupabaseHttpClient.uploadStorageDataUrl("deposit-receipts", uid, rawProof)
+            } else null
 
-            db.collection(path).document().set(docPayload).await()
+            val params = JSONObject().apply {
+                if (!methodId.isNullOrBlank()) put("p_method_id", methodId.take(128)) else put("p_method_id", JSONObject.NULL)
+                put("p_method_name", cleanMethod)
+                put("p_amount", amount)
+                put("p_amount_sent", amount)
+                put("p_sender_account_name", profile.displayName.trim().take(80))
+                put("p_account_number", cleanAccount)
+                if (cleanProof != null) put("p_screenshot_data_url", cleanProof) else put("p_screenshot_data_url", JSONObject.NULL)
+                put("p_note", note.trim().take(240))
+                put("p_request_id", SupabaseHttpClient.newRequestId("dep"))
+            }
+            val resp = SupabaseHttpClient.rpc("request_deposit", params)
+            if (!resp.isSuccessful) {
+                return Result.failure(IllegalStateException(resp.errorMessage("Failed to submit deposit request.")))
+            }
+            notifyMutation("wallet")
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, path)
             Result.failure(e)
         }
     }
@@ -1287,64 +747,53 @@ class NovaKenoRepository(
         note: String,
         proofDataUrl: String? = null
     ): Result<Unit> {
-        val path = "wallet_requests"
         return try {
             val activeUid = requireUserId()
             check(activeUid == uid) { "Authenticated user mismatch." }
-            require(amount in 10000L..KenoPayoutEngine.MAX_WALLET_IQD) {
-                "Withdraw amount must be 10,000 – 5,000,000 IQD."
-            }
             val cleanMethod = methodName.trim().take(60)
             require(cleanMethod.isNotEmpty()) { "Select a payout method." }
             val cleanAccount = accountNumber.trim().take(80)
             require(cleanAccount.length >= 4) { "Enter a valid recipient phone / wallet number (min 4 characters)." }
-            val cleanNote = note.trim().take(240)
-            val cleanName = profile.displayName.trim().ifBlank { "Nova Player" }.take(60)
-            val cleanEmail = profile.email.trim().take(120)
-            val cleanProof = proofDataUrl?.takeIf { it.startsWith("data:image/") && it.length <= 245_000 }
+            val rawProof = proofDataUrl?.takeIf {
+                (it.startsWith("data:image/") && it.length <= 245_000) || it.startsWith("https://")
+            }
+            val cleanProof = if (rawProof != null) {
+                SupabaseHttpClient.uploadStorageDataUrl("withdraw-qrs", uid, rawProof)
+            } else null
 
-            db.runTransaction { tx ->
-                val userRef = db.collection("users").document(uid)
-                val userSnap = tx.get(userRef)
-                check(userSnap.exists()) { "Player profile not found." }
-                val curBal = userSnap.getLong("balance") ?: 0L
-                check(curBal >= amount) { "Insufficient IQD balance." }
-
-                tx.update(
-                    userRef,
-                    mapOf(
-                        "balance" to (curBal - amount).coerceAtLeast(0L),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
+            BalanceStore.setPendingDelta(uid, -amount)
+            val params = JSONObject().apply {
+                if (!methodId.isNullOrBlank()) put("p_method_id", methodId.take(128)) else put("p_method_id", JSONObject.NULL)
+                put("p_method_name", cleanMethod)
+                put("p_amount", amount)
+                put("p_account_holder_name", profile.displayName.trim().take(80))
+                put("p_account_number", cleanAccount)
+                if (cleanProof != null) put("p_user_qr_data_url", cleanProof) else put("p_user_qr_data_url", JSONObject.NULL)
+                put("p_note", note.trim().take(240))
+                put("p_request_id", SupabaseHttpClient.newRequestId("wd"))
+            }
+            val resp = SupabaseHttpClient.rpc("request_withdraw", params)
+            if (!resp.isSuccessful) {
+                BalanceStore.clearPendingDelta(uid)
+                return Result.failure(IllegalStateException(resp.errorMessage("Failed to submit withdrawal request.")))
+            }
+            val obj = resp.asJsonObject()
+            if (obj.has("new_balance")) {
+                BalanceStore.applyServer(
+                    userId = uid,
+                    balance = obj.optLong("new_balance", profile.balance),
+                    version = obj.optLong("wallet_version", BalanceStore.currentVersion + 1L)
                 )
-
-                val reqRef = db.collection(path).document()
-                val docPayload = mutableMapOf<String, Any>(
-                    "userId" to uid,
-                    "userName" to cleanName,
-                    "userEmail" to cleanEmail,
-                    "type" to WalletRequestType.WITHDRAW.id,
-                    "method" to cleanMethod,
-                    "amount" to amount,
-                    "accountNumber" to cleanAccount,
-                    "note" to cleanNote,
-                    "status" to "PENDING",
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-                if (!methodId.isNullOrBlank()) {
-                    docPayload["methodId"] = methodId.take(128)
-                }
-                if (cleanProof != null) {
-                    docPayload["userQrDataUrl"] = cleanProof
-                }
-                tx.set(reqRef, docPayload)
-            }.await()
+            } else {
+                BalanceStore.clearPendingDelta(uid)
+            }
+            notifyMutation("wallet")
             Result.success(Unit)
         } catch (e: CancellationException) {
+            BalanceStore.clearPendingDelta(uid)
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, path)
+            BalanceStore.clearPendingDelta(uid)
             Result.failure(e)
         }
     }
@@ -1354,195 +803,597 @@ class NovaKenoRepository(
         nextStatus: String,
         adminNote: String = ""
     ): Result<Unit> {
-        val path = "wallet_requests/$requestId"
         return try {
-            val adminUid = requireUserId()
-            val adminEmail = auth.currentUser?.email.orEmpty().take(120)
+            requireUserId()
             require(nextStatus in listOf("APPROVED", "REJECTED")) { "Invalid target status." }
-            val cleanAdminNote = adminNote.trim().take(240)
-
-            val resolvedInfo = db.runTransaction { tx ->
-                val reqRef = db.collection("wallet_requests").document(requestId)
-                val reqSnap = tx.get(reqRef)
-                check(reqSnap.exists()) { "Wallet request not found." }
-                val status = reqSnap.getString("status") ?: ""
-                check(status == "PENDING") { "Wallet request already processed." }
-
-                val reqType = reqSnap.getString("type") ?: ""
-                val reqUid = reqSnap.getString("userId") ?: ""
-                val reqAmount = reqSnap.getLong("amount") ?: 0L
-                val reqMethod = (reqSnap.getString("method") ?: "").take(60)
-                val reqUserName = (reqSnap.getString("userName") ?: "Player").take(80)
-
-                val shouldCreditUser =
-                    (reqType == WalletRequestType.DEPOSIT.id && nextStatus == "APPROVED") ||
-                        (reqType == WalletRequestType.WITHDRAW.id && nextStatus == "REJECTED")
-
-                val userRef = if (reqUid.isNotBlank()) db.collection("users").document(reqUid) else null
-                val userSnap = if (shouldCreditUser && userRef != null && reqAmount > 0L) tx.get(userRef) else null
-
-                if (userSnap != null && userSnap.exists() && userRef != null) {
-                    val curBal = (userSnap.getLong("balance") ?: 0L).coerceAtLeast(0L)
-                    val nextBal = (curBal + reqAmount).coerceAtMost(100_000_000_000L)
-                    tx.update(
-                        userRef,
-                        mapOf(
-                            "balance" to nextBal,
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    )
-                    val logDelta = nextBal - curBal
-                    if (logDelta != 0L) {
-                        val logNote = if (reqType == WalletRequestType.DEPOSIT.id) {
-                            "Deposit approved${if (cleanAdminNote.isNotBlank()) ": $cleanAdminNote" else ""}"
-                        } else {
-                            "Withdraw rejected refund${if (cleanAdminNote.isNotBlank()) ": $cleanAdminNote" else ""}"
-                        }.take(240)
-                        tx.set(
-                            db.collection("balance_logs").document(),
-                            mapOf(
-                                "userId" to reqUid,
-                                "userName" to reqUserName.take(60),
-                                "delta" to logDelta,
-                                "balanceBefore" to curBal,
-                                "balanceAfter" to nextBal,
-                                "note" to logNote,
-                                "adminUid" to adminUid,
-                                "adminEmail" to adminEmail,
-                                "createdAt" to FieldValue.serverTimestamp()
-                            )
-                        )
-                    }
-                }
-
-                tx.update(
-                    reqRef,
-                    mapOf(
-                        "status" to nextStatus,
-                        "adminNote" to cleanAdminNote,
-                        "processedByUid" to adminUid,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
-
-                arrayOf(reqUid, reqUserName, reqType, reqMethod, reqAmount.toString())
-            }.await()
-
-            val targetUid = resolvedInfo[0]
-            if (targetUid.isNotBlank()) {
-                val targetName = resolvedInfo[1].ifBlank { "Player" }.take(80)
-                val reqType = resolvedInfo[2]
-                val reqMethod = resolvedInfo[3].take(60)
-                val reqAmount = resolvedInfo[4].toLongOrNull()?.coerceAtLeast(0L) ?: 0L
-                val isDeposit = reqType == WalletRequestType.DEPOSIT.id
-                val isApproved = nextStatus == "APPROVED"
-
-                val title = if (isDeposit) {
-                    if (isApproved) "Deposit Approved" else "Deposit Rejected"
-                } else {
-                    if (isApproved) "Withdrawal Approved" else "Withdrawal Rejected"
-                }.take(100)
-
-                val baseBody = if (isDeposit) {
-                    if (isApproved) {
-                        "Your deposit of ${formatIqd(reqAmount)} ($reqMethod) has been approved and added to your balance."
-                    } else {
-                        "Your deposit of ${formatIqd(reqAmount)} ($reqMethod) was rejected."
-                    }
-                } else {
-                    if (isApproved) {
-                        "Your withdrawal of ${formatIqd(reqAmount)} ($reqMethod) has been approved and processed."
-                    } else {
-                        "Your withdrawal of ${formatIqd(reqAmount)} ($reqMethod) was rejected and refunded to your balance."
-                    }
-                }
-                val fullBody = (if (cleanAdminNote.isNotBlank()) "$baseBody Note: $cleanAdminNote" else baseBody).take(500)
-
-                runCatching {
-                    db.collection("notifications").document().set(
-                        mapOf(
-                            "targetType" to "USER",
-                            "targetUid" to targetUid.take(128),
-                            "targetName" to targetName,
-                            "category" to "WALLET_STATUS",
-                            "title" to title,
-                            "body" to fullBody,
-                            "badgeText" to nextStatus.take(32),
-                            "relatedRequestId" to requestId.take(128),
-                            "walletType" to if (isDeposit) "DEPOSIT" else "WITHDRAW",
-                            "walletStatus" to nextStatus,
-                            "amount" to reqAmount,
-                            "method" to reqMethod,
-                            "senderUid" to adminUid,
-                            "createdAt" to FieldValue.serverTimestamp()
-                        )
-                    ).await()
-                }
+            var reqType = requestTypeCache[requestId]
+            if (reqType == null) {
+                val depCheck = SupabaseHttpClient.getRest("deposits", "id=eq.$requestId&select=id")
+                reqType = if (depCheck.isSuccessful && depCheck.asJsonArray().length() > 0) "DEPOSIT" else "WITHDRAW"
+                requestTypeCache[requestId] = reqType
             }
-
+            val isDeposit = reqType == "DEPOSIT"
+            val isApproved = nextStatus == "APPROVED"
+            val rpcName = when {
+                isDeposit && isApproved -> "approve_deposit"
+                isDeposit -> "reject_deposit"
+                isApproved -> "approve_withdraw"
+                else -> "reject_withdraw"
+            }
+            val idParam = if (isDeposit) "p_deposit_id" else "p_withdrawal_id"
+            val params = JSONObject().apply {
+                put(idParam, requestId)
+                put("p_admin_note", adminNote.trim().take(240).ifBlank { JSONObject.NULL })
+            }
+            val resp = SupabaseHttpClient.rpc(rpcName, params)
+            if (!resp.isSuccessful) {
+                return Result.failure(IllegalStateException(resp.errorMessage("Failed to resolve wallet request.")))
+            }
+            notifyMutation("wallet")
+            notifyMutation("users")
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }
 
-    // --- APP NOTIFICATIONS & ADMIN ADS ---
+    // --- ADMIN OPERATIONS & RECONCILIATION ---
 
-    fun observeUserNotifications(uid: String): Flow<List<AppNotification>> = flow {
-        require(uid.isNotBlank()) { "User ID must not be blank." }
-        val ownFlow = db.collection("notifications")
-            .whereEqualTo("targetUid", uid)
-            .limit(30)
-            .snapshots()
-            .map { snap ->
-                snap.toObjects(AppNotification::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-            }
-            .catch { error ->
-                logStreamErrorIfActive(error, OperationType.LIST, "notifications", uid)
-                emit(emptyList())
-            }
+    fun observeAllUsers(): Flow<List<UserProfile>> =
+        polledOnDemandFlow(topicFilter = setOf("users", "wallet"), intervalMs = 25_000L) {
+            fetchUsersWithWallets("select=*&order=updated_at.desc&limit=50")
+        }
 
-        val allFlow = db.collection("notifications")
-            .whereEqualTo("targetType", "ALL")
-            .limit(30)
-            .snapshots()
-            .map { snap ->
-                snap.toObjects(AppNotification::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-            }
-            .catch { error ->
-                logStreamErrorIfActive(error, OperationType.LIST, "notifications", uid)
-                emit(emptyList())
-            }
+    fun observeUsersCreatedBy(adminUid: String): Flow<List<UserProfile>> =
+        polledOnDemandFlow(topicFilter = setOf("users", "wallet"), intervalMs = 25_000L) {
+            fetchUsersWithWallets("created_by_uid=eq.$adminUid&select=*&order=updated_at.desc&limit=50")
+        }
 
-        emitAll(
-            combine(ownFlow, allFlow) { own, broadcast ->
-                (own + broadcast)
-                    .distinctBy { it.id }
-                    .sortedByDescending { it.createdAt?.seconds ?: Long.MAX_VALUE }
-            }
-        )
+    private suspend fun fetchUsersWithWallets(query: String): List<UserProfile> {
+        val profResp = SupabaseHttpClient.getRest("profiles", query)
+        if (!profResp.isSuccessful) return emptyList()
+        val profArr = profResp.asJsonArray()
+        if (profArr.length() == 0) return emptyList()
+
+        val ids = ArrayList<String>(profArr.length())
+        for (i in 0 until profArr.length()) {
+            profArr.optJSONObject(i)?.optString("id")?.takeIf { it.isNotBlank() }?.let { ids.add(it) }
+        }
+        val inClause = ids.joinToString(",")
+        val walletsResp = SupabaseHttpClient.getRest("wallets", "user_id=in.($inClause)&select=user_id,balance")
+        val rolesResp = SupabaseHttpClient.getRest("user_roles", "user_id=in.($inClause)&select=*")
+
+        val balMap = HashMap<String, Long>()
+        SupabaseMappers.mapArray(walletsResp.asJsonArray()) { w ->
+            balMap[w.optString("user_id")] = w.optLong("balance", 0L)
+        }
+        val roleMap = HashMap<String, JSONObject>()
+        SupabaseMappers.mapArray(rolesResp.asJsonArray()) { r ->
+            roleMap[r.optString("user_id")] = r
+        }
+
+        val out = ArrayList<UserProfile>(profArr.length())
+        SupabaseMappers.mapArray(profArr) { p ->
+            val id = p.optString("id")
+            out.add(SupabaseMappers.mapProfile(p, balMap[id] ?: 0L, roleMap[id]))
+        }
+        return out
     }
 
-    fun observeAllNotifications(): Flow<List<AppNotification>> = flow {
+    fun observeAllAdmins(): Flow<List<AdminMember>> =
+        polledOnDemandFlow(topicFilter = setOf("admins", "users"), intervalMs = 30_000L) {
+            val resp = SupabaseHttpClient.getRest("user_roles", "select=*&order=created_at.desc&limit=50")
+            val list = ArrayList<AdminMember>()
+            SupabaseMappers.mapArray(resp.asJsonArray()) { list.add(SupabaseMappers.mapAdminMember(it)) }
+            list
+        }
+
+    fun observePromoCodes(): Flow<List<PromoCode>> =
+        polledOnDemandFlow(topicFilter = setOf("promos"), intervalMs = 30_000L) {
+            val resp = SupabaseHttpClient.getRest("promo_codes", "select=*&order=created_at.desc&limit=50")
+            val list = ArrayList<PromoCode>()
+            SupabaseMappers.mapArray(resp.asJsonArray()) { list.add(SupabaseMappers.mapPromo(it)) }
+            list
+        }
+
+    fun observeBalanceLogs(): Flow<List<BalanceLog>> =
+        polledOnDemandFlow(topicFilter = setOf("wallet", "users"), intervalMs = 30_000L) {
+            val resp = SupabaseHttpClient.getRest("ledger", "select=*&order=created_at.desc&limit=50")
+            val list = ArrayList<BalanceLog>()
+            SupabaseMappers.mapArray(resp.asJsonArray()) { list.add(SupabaseMappers.mapLedger(it)) }
+            list
+        }
+
+    fun observeUserBalanceLogs(targetUid: String): Flow<List<BalanceLog>> =
+        polledOnDemandFlow(topicFilter = setOf("wallet"), intervalMs = 30_000L) {
+            val resp = SupabaseHttpClient.getRest("ledger", "user_id=eq.$targetUid&select=*&order=created_at.desc&limit=50")
+            val list = ArrayList<BalanceLog>()
+            SupabaseMappers.mapArray(resp.asJsonArray()) { row ->
+                val type = row.optString("entry_type", row.optString("type"))
+                if (type in listOf("ADMIN_ADJUST", "USER_CREATE_GRANT", "MIGRATION_OPENING")) {
+                    list.add(SupabaseMappers.mapLedger(row))
+                }
+            }
+            list
+        }
+
+    fun observeAdminOwnBalanceLogs(adminUid: String): Flow<List<BalanceLog>> =
+        polledOnDemandFlow(topicFilter = setOf("wallet", "users"), intervalMs = 30_000L) {
+            val resp = SupabaseHttpClient.getRest("ledger", "actor_id=eq.$adminUid&select=*&order=created_at.desc&limit=50")
+            val list = ArrayList<BalanceLog>()
+            SupabaseMappers.mapArray(resp.asJsonArray()) { list.add(SupabaseMappers.mapLedger(it)) }
+            list
+        }
+
+    fun observeUserRedeemedPromos(uid: String): Flow<List<RedeemedPromo>> =
+        polledOnDemandFlow(topicFilter = setOf("wallet"), intervalMs = 30_000L) {
+            val resp = SupabaseHttpClient.getRest("promo_redemptions", "user_id=eq.$uid&select=*&order=created_at.desc&limit=20")
+            val list = ArrayList<RedeemedPromo>()
+            SupabaseMappers.mapArray(resp.asJsonArray()) { list.add(SupabaseMappers.mapRedeemedPromo(it)) }
+            list
+        }
+
+    suspend fun saveGameConfig(
+        roundDurationSeconds: Int,
+        happyHourMultiplier: Double,
+        autoDrawEnabled: Boolean,
+        proModeBannerText: String,
+        maintenanceMode: Boolean,
+        extraConfig: GameConfig? = null
+    ): Result<Unit> {
+        return try {
+            val uid = requireUserId()
+            require(roundDurationSeconds in 30..300) { "Round duration must be 30–300 seconds." }
+            val c = extraConfig ?: GameConfig()
+            val payload = JSONObject().apply {
+                put("id", CONFIG_DOC_ID)
+                put("round_duration_seconds", roundDurationSeconds)
+                put("happy_hour_multiplier", happyHourMultiplier.coerceIn(1.0, KenoPayoutEngine.MAX_BOOST_MULTIPLIER))
+                put("auto_draw_enabled", autoDrawEnabled)
+                put("pro_mode_banner_text", proModeBannerText.trim().take(120))
+                put("maintenance_mode", maintenanceMode)
+                put("deposit_maintenance", c.depositMaintenance)
+                put("withdraw_maintenance", c.withdrawMaintenance)
+                put("maintenance_note", c.maintenanceNote.trim().take(240))
+                put("min_stake", c.minStake.coerceAtLeast(100L))
+                put("max_stake", c.maxStake.coerceAtLeast(c.minStake))
+                put("max_bets_per_user_per_round", c.maxBetsPerUserPerRound.coerceIn(1, 500))
+                put("max_stake_per_user_per_round", c.maxStakePerUserPerRound.coerceAtLeast(c.maxStake))
+                put("max_payout_per_user_per_round", c.maxPayoutPerUserPerRound.coerceAtLeast(1000L))
+                put("max_payout_per_round", c.maxPayoutPerRound.coerceAtLeast(c.maxPayoutPerUserPerRound))
+                put("target_rtp", c.targetRtp.coerceIn(0.1, 0.99))
+                put("ball_reveal_seconds", c.ballRevealSeconds.coerceIn(1, 10))
+                put("min_deposit_iqd", c.minDepositIqd.coerceAtLeast(500L))
+                put("min_withdraw_iqd", c.minWithdrawIqd.coerceAtLeast(500L))
+                put("max_wallet_iqd", c.maxWalletIqd.coerceAtLeast(maxOf(c.minDepositIqd, c.minWithdrawIqd)))
+                put("contact_email", c.contactEmail.trim().ifEmpty { "support@novvabet.com" }.take(120))
+                put("terms_updated_date", c.termsUpdatedDate.ifEmpty { "2026-12-22" }.take(40))
+                put("payout_table", JSONObject(c.toFirestorePayoutTable().mapValues { (_, row) -> JSONObject(row) }))
+                put("updated_by", uid)
+                put("updated_at", SupabaseHttpClient.nowIsoUtc())
+            }
+            val resp = SupabaseHttpClient.postRest(
+                "config",
+                payload,
+                prefer = "resolution=merge-duplicates,return=representation",
+                queryParams = "on_conflict=id"
+            )
+            if (!resp.isSuccessful) {
+                return Result.failure(IllegalStateException(resp.errorMessage("Failed to save game config.")))
+            }
+            resp.asJsonArray().optJSONObject(0)?.let { cachedConfig.value = SupabaseMappers.mapConfig(it) }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveMaintenanceMode(
+        current: GameConfig,
+        maintenanceMode: Boolean,
+        depositMaintenance: Boolean,
+        withdrawMaintenance: Boolean,
+        maintenanceNote: String
+    ): Result<Unit> = saveGameConfig(
+        roundDurationSeconds = current.roundDurationSeconds,
+        happyHourMultiplier = current.happyHourMultiplier,
+        autoDrawEnabled = current.autoDrawEnabled,
+        proModeBannerText = current.proModeBannerText,
+        maintenanceMode = maintenanceMode,
+        extraConfig = current.copy(
+            depositMaintenance = depositMaintenance,
+            withdrawMaintenance = withdrawMaintenance,
+            maintenanceNote = maintenanceNote
+        )
+    )
+
+    suspend fun triggerAdminLiveDraw(roundNumber: Long, boostMultiplier: Double): Result<KenoRound> =
+        getOrCreateGlobalRound(roundNumber, boostMultiplier)
+
+    suspend fun createPromoCode(rawCode: String, rewardCoins: Long, maxUses: Long): Result<Unit> {
+        val codeId = rawCode.trim().uppercase().replace(Regex("[^A-Z0-9_\\-]"), "")
+        return try {
+            val uid = requireUserId()
+            require(codeId.length in 3..24) { "Code must be 3–24 alphanumeric characters." }
+            val payload = JSONObject().apply {
+                put("code", codeId)
+                put("reward_coins", rewardCoins)
+                put("max_uses", maxUses)
+                put("used_count", 0L)
+                put("active", true)
+                put("created_by", uid)
+                put("updated_at", SupabaseHttpClient.nowIsoUtc())
+            }
+            val resp = SupabaseHttpClient.postRest("promo_codes", payload, prefer = "resolution=merge-duplicates,return=minimal", queryParams = "on_conflict=code")
+            if (!resp.isSuccessful) Result.failure(IllegalStateException(resp.errorMessage("Failed to create promo code.")))
+            else {
+                notifyMutation("promos")
+                Result.success(Unit)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun togglePromoCode(codeId: String, active: Boolean): Result<Unit> = try {
+        requireUserId()
+        val resp = SupabaseHttpClient.patchRest(
+            "promo_codes",
+            "code=eq.${SupabaseHttpClient.urlEncode(codeId)}",
+            JSONObject().put("active", active).put("updated_at", SupabaseHttpClient.nowIsoUtc())
+        )
+        if (!resp.isSuccessful) Result.failure(IllegalStateException(resp.errorMessage("Failed to update promo code.")))
+        else {
+            notifyMutation("promos")
+            Result.success(Unit)
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    suspend fun deletePromoCode(codeId: String): Result<Unit> = try {
+        requireUserId()
+        val resp = SupabaseHttpClient.deleteRest("promo_codes", "code=eq.${SupabaseHttpClient.urlEncode(codeId)}")
+        if (!resp.isSuccessful) Result.failure(IllegalStateException(resp.errorMessage("Failed to delete promo code.")))
+        else {
+            notifyMutation("promos")
+            Result.success(Unit)
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    suspend fun adminAdjustUserBalance(targetUid: String, newBalance: Long): Result<Unit> {
+        val wResp = SupabaseHttpClient.getRest("wallets", "user_id=eq.$targetUid&select=balance")
+        val cur = wResp.asJsonArray().optJSONObject(0)?.optLong("balance", 0L) ?: 0L
+        val delta = newBalance.coerceIn(0L, 100_000_000_000L) - cur
+        if (delta == 0L) return Result.success(Unit)
+        return adminAdjustUserBalanceDelta(targetUid, delta, "Admin adjustment", false).map { Unit }
+    }
+
+    suspend fun adminAdjustUserBalanceDelta(
+        targetUid: String,
+        delta: Long,
+        note: String,
+        enforceNormalAdminLimit: Boolean = false
+    ): Result<Long> {
+        return try {
+            requireUserId()
+            val params = JSONObject().apply {
+                put("p_target_user_id", targetUid)
+                put("p_delta", delta)
+                put("p_note", note.trim().ifBlank { "Admin adjustment" }.take(240))
+                put("p_request_id", SupabaseHttpClient.newRequestId("adj"))
+            }
+            val resp = SupabaseHttpClient.rpc("admin_adjust_balance", params)
+            if (!resp.isSuccessful) {
+                return Result.failure(IllegalStateException(resp.errorMessage("Balance adjustment failed.")))
+            }
+            val obj = resp.asJsonObject()
+            val newBal = obj.optLong("new_balance", 0L)
+            notifyMutation("users")
+            notifyMutation("wallet")
+            notifyMutation("admins")
+            Result.success(newBal)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adminSetUserStatus(targetUid: String, status: String): Result<Unit> = try {
+        requireUserId()
+        val resp = SupabaseHttpClient.patchRest(
+            "profiles",
+            "id=eq.$targetUid",
+            JSONObject().put("status", status)
+        )
+        if (!resp.isSuccessful) Result.failure(IllegalStateException(resp.errorMessage("Failed to update user status.")))
+        else {
+            notifyMutation("users")
+            Result.success(Unit)
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    suspend fun adjustNormalAdminLimit(
+        targetAdminUid: String,
+        mode: String,
+        amount: Long,
+        note: String
+    ): Result<Long> = try {
+        requireUserId()
+        val roleResp = SupabaseHttpClient.getRest("user_roles", "user_id=eq.$targetAdminUid&select=*")
+        val row = roleResp.asJsonArray().optJSONObject(0)
+            ?: return Result.failure(IllegalStateException("Normal admin not found."))
+        val before = row.optLong("admin_balance", 0L).coerceAtLeast(0L)
+        val computed = when (mode.uppercase()) {
+            "ADD" -> (before + amount).coerceIn(0L, 100_000_000_000L)
+            "REDUCE" -> (before - amount).coerceIn(0L, 100_000_000_000L)
+            "SET" -> amount.coerceIn(0L, 100_000_000_000L)
+            else -> before
+        }
+        val rpcResp = SupabaseHttpClient.rpc(
+            "admin_upsert_role",
+            JSONObject().apply {
+                put("p_target_user_id", targetAdminUid)
+                put("p_email", row.optString("email", ""))
+                put("p_display_name", row.optString("display_name", ""))
+                put("p_username", row.optString("username").ifBlank { JSONObject.NULL })
+                put("p_admin_tier", "normal")
+                put("p_admin_balance", computed)
+                put("p_disabled", row.optBoolean("disabled", false))
+            }
+        )
+        if (!rpcResp.isSuccessful) Result.failure(IllegalStateException(rpcResp.errorMessage("Failed to update admin limit.")))
+        else {
+            notifyMutation("admins")
+            Result.success(computed)
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    suspend fun toggleNormalAdminDisabled(targetAdminUid: String, disabled: Boolean): Result<Unit> = try {
+        requireUserId()
+        val roleResp = SupabaseHttpClient.getRest("user_roles", "user_id=eq.$targetAdminUid&select=*")
+        val row = roleResp.asJsonArray().optJSONObject(0)
+            ?: return Result.failure(IllegalStateException("Normal admin not found."))
+        val rpcResp = SupabaseHttpClient.rpc(
+            "admin_upsert_role",
+            JSONObject().apply {
+                put("p_target_user_id", targetAdminUid)
+                put("p_email", row.optString("email", ""))
+                put("p_display_name", row.optString("display_name", ""))
+                put("p_username", row.optString("username").ifBlank { JSONObject.NULL })
+                put("p_admin_tier", row.optString("admin_tier", "normal"))
+                put("p_admin_balance", row.optLong("admin_balance", 0L))
+                put("p_disabled", disabled)
+            }
+        )
+        if (!rpcResp.isSuccessful) Result.failure(IllegalStateException(rpcResp.errorMessage("Failed to update admin status.")))
+        else {
+            notifyMutation("admins")
+            Result.success(Unit)
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    suspend fun removeNormalAdmin(targetAdminUid: String): Result<Unit> = try {
+        requireUserId()
+        val resp = SupabaseHttpClient.deleteRest("user_roles", "user_id=eq.$targetAdminUid")
+        SupabaseHttpClient.patchRest("profiles", "id=eq.$targetAdminUid", JSONObject().put("role", "player"))
+        if (!resp.isSuccessful) Result.failure(IllegalStateException(resp.errorMessage("Failed to remove admin.")))
+        else {
+            notifyMutation("admins")
+            Result.success(Unit)
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    // --- PART E: SERVER-SIDE BALANCE RECONCILIATION ---
+
+    suspend fun verifyUserBalance(targetUid: String): Result<JSONObject> = try {
+        requireUserId()
+        val resp = SupabaseHttpClient.rpc("verify_user_balance", JSONObject().put("p_user_id", targetUid))
+        if (resp.isSuccessful) Result.success(resp.asJsonObject())
+        else Result.failure(IllegalStateException(resp.errorMessage("Balance verification failed.")))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    suspend fun checkAllWalletMismatches(): Result<JSONObject> = try {
+        requireUserId()
+        val resp = SupabaseHttpClient.rpc("check_all_wallet_mismatches")
+        if (resp.isSuccessful) Result.success(resp.asJsonObject())
+        else Result.failure(IllegalStateException(resp.errorMessage("Mismatch check failed.")))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    // --- TELEGRAM & PAYMENT METHODS ---
+
+    fun observeTelegramConfig(): Flow<TelegramBotConfig> =
+        polledOnDemandFlow(topicFilter = setOf("telegram"), intervalMs = 60_000L) {
+            val resp = SupabaseHttpClient.getRest("integration_settings", "id=eq.telegram&select=*")
+            val row = resp.asJsonArray().optJSONObject(0)
+            if (row != null) SupabaseMappers.mapTelegram(row) else TelegramBotConfig()
+        }
+
+    suspend fun saveTelegramConfig(
+        enabled: Boolean,
+        botToken: String,
+        chatId: String,
+        notifyDeposit: Boolean,
+        notifyWithdraw: Boolean
+    ): Result<Unit> = try {
         val uid = requireUserId()
-        val path = "notifications"
-        emitAll(
-            db.collection(path)
-                .orderBy("createdAt", Query.Direction.DESCENDING)
-                .limit(50)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(AppNotification::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                }
-                .catch { error ->
-                    logStreamErrorIfActive(error, OperationType.LIST, path, uid)
-                    emit(emptyList())
-                }
-        )
+        val payload = JSONObject().apply {
+            put("id", "telegram")
+            put("enabled", enabled)
+            put("bot_token", botToken.trim().take(140))
+            put("chat_id", chatId.trim().take(64))
+            put("notify_deposit", notifyDeposit)
+            put("notify_withdraw", notifyWithdraw)
+            put("updated_by", uid)
+            put("updated_at", SupabaseHttpClient.nowIsoUtc())
+        }
+        val resp = SupabaseHttpClient.postRest("integration_settings", payload, prefer = "resolution=merge-duplicates,return=minimal", queryParams = "on_conflict=id")
+        if (!resp.isSuccessful) Result.failure(IllegalStateException(resp.errorMessage("Failed to save Telegram settings.")))
+        else {
+            notifyMutation("telegram")
+            Result.success(Unit)
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
     }
+
+    suspend fun sendTestTelegramAlert(): Result<Unit> = try {
+        requireUserId()
+        val resp = SupabaseHttpClient.rpc("send_test_telegram")
+        if (resp.isSuccessful) Result.success(Unit)
+        else Result.failure(IllegalStateException(resp.errorMessage("Telegram test failed.")))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    suspend fun savePaymentMethod(
+        existingId: String?,
+        name: String,
+        accountHolderName: String,
+        accountNumber: String,
+        notes: String?,
+        depositEnabled: Boolean,
+        withdrawEnabled: Boolean,
+        existingCreatedAt: Timestamp?
+    ): Result<Unit> = try {
+        val uid = requireUserId()
+        val payload = JSONObject().apply {
+            put("name", name.trim().take(60))
+            put("account_holder_name", accountHolderName.trim().take(80))
+            put("account_number", accountNumber.trim().ifBlank { "-" }.take(80))
+            if (!notes.isNullOrBlank()) put("notes", notes.trim().take(300)) else put("notes", JSONObject.NULL)
+            put("deposit_enabled", depositEnabled)
+            put("withdraw_enabled", withdrawEnabled)
+            put("updated_by", uid)
+            put("updated_at", SupabaseHttpClient.nowIsoUtc())
+        }
+        val resp = if (existingId.isNullOrBlank()) {
+            SupabaseHttpClient.postRest("payment_methods", payload, prefer = "return=minimal")
+        } else {
+            SupabaseHttpClient.patchRest("payment_methods", "id=eq.$existingId", payload)
+        }
+        if (!resp.isSuccessful) Result.failure(IllegalStateException(resp.errorMessage("Failed to save payment method.")))
+        else {
+            cachedPaymentMethods.value = fetchPaymentMethodsFresh()
+            Result.success(Unit)
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    suspend fun deletePaymentMethod(methodId: String): Result<Unit> = try {
+        requireUserId()
+        val resp = SupabaseHttpClient.deleteRest("payment_methods", "id=eq.$methodId")
+        if (!resp.isSuccessful) Result.failure(IllegalStateException(resp.errorMessage("Failed to delete payment method.")))
+        else {
+            cachedPaymentMethods.value = fetchPaymentMethodsFresh()
+            Result.success(Unit)
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    // --- NOTIFICATIONS ---
+
+    fun observeUserNotifications(uid: String): Flow<List<AppNotification>> = channelFlow {
+        require(uid.isNotBlank()) { "User ID must not be blank." }
+        var own = mutableListOf<AppNotification>()
+        var all = mutableListOf<AppNotification>()
+
+        suspend fun emitMerged() {
+            val merged = (own + all)
+                .distinctBy { it.id }
+                .sortedByDescending { it.createdAt?.seconds ?: Long.MAX_VALUE }
+                .take(30)
+            send(merged)
+        }
+
+        val r1 = SupabaseHttpClient.getRest("notifications", "target_uid=eq.$uid&select=*&order=created_at.desc&limit=20")
+        val r2 = SupabaseHttpClient.getRest("notifications", "target_type=eq.ALL&select=*&order=created_at.desc&limit=20")
+        SupabaseMappers.mapArray(r1.asJsonArray()) { own.add(SupabaseMappers.mapNotification(it)) }
+        SupabaseMappers.mapArray(r2.asJsonArray()) { all.add(SupabaseMappers.mapNotification(it)) }
+        emitMerged()
+
+        launch {
+            SupabaseRealtimeClient.subscribePostgresChanges(
+                channelTopic = "notifs_self_$uid",
+                table = "notifications",
+                filter = "target_uid=eq.$uid",
+                event = "INSERT"
+            ).collect { ev ->
+                val rec = ev.newRecord ?: return@collect
+                own.add(0, SupabaseMappers.mapNotification(rec))
+                own = own.distinctBy { it.id }.take(20).toMutableList()
+                emitMerged()
+            }
+        }
+        launch {
+            SupabaseRealtimeClient.subscribePostgresChanges(
+                channelTopic = "notifs_all_$uid",
+                table = "notifications",
+                filter = "target_type=eq.ALL",
+                event = "INSERT"
+            ).collect { ev ->
+                val rec = ev.newRecord ?: return@collect
+                all.add(0, SupabaseMappers.mapNotification(rec))
+                all = all.distinctBy { it.id }.take(20).toMutableList()
+                emitMerged()
+            }
+        }
+    }
+
+    fun observeAllNotifications(): Flow<List<AppNotification>> =
+        polledOnDemandFlow(topicFilter = setOf("notifications"), intervalMs = 30_000L) {
+            val resp = SupabaseHttpClient.getRest("notifications", "select=*&order=created_at.desc&limit=50")
+            val list = ArrayList<AppNotification>()
+            SupabaseMappers.mapArray(resp.asJsonArray()) { list.add(SupabaseMappers.mapNotification(it)) }
+            list
+        }
 
     suspend fun sendCustomNotification(
         targetType: String,
@@ -1552,103 +1403,94 @@ class NovaKenoRepository(
         title: String,
         body: String,
         badgeText: String?
-    ): Result<Unit> {
-        val path = "notifications"
-        return try {
-            val adminUid = requireUserId()
-            val safeTargetType = if (targetType == "USER") "USER" else "ALL"
-            val safeUid = if (safeTargetType == "USER") targetUid.trim().take(128) else ""
-            val safeName = if (safeTargetType == "USER") targetName.trim().ifBlank { "Player" }.take(80) else "All Users"
-            if (safeTargetType == "USER") {
-                require(safeUid.isNotEmpty()) { "Select a target user first." }
-            }
-            val safeCat = if (category in listOf("AD", "PROMO", "ANNOUNCEMENT", "ALERT")) category else "AD"
-            val cleanTitle = title.trim().take(100)
-            val cleanBody = body.trim().take(500)
-            require(cleanTitle.isNotEmpty() && cleanBody.isNotEmpty()) {
-                "Notification title and message are required."
-            }
-            val cleanBadge = badgeText?.trim()?.takeIf { it.isNotEmpty() }?.take(32) ?: safeCat
-
-            db.collection(path).document().set(
-                mapOf(
-                    "targetType" to safeTargetType,
-                    "targetUid" to safeUid,
-                    "targetName" to safeName,
-                    "category" to safeCat,
-                    "title" to cleanTitle,
-                    "body" to cleanBody,
-                    "badgeText" to cleanBadge,
-                    "senderUid" to adminUid,
-                    "createdAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, path)
-            Result.failure(e)
+    ): Result<Unit> = try {
+        val adminUid = requireUserId()
+        val safeTargetType = if (targetType == "USER") "USER" else "ALL"
+        val payload = JSONObject().apply {
+            put("target_type", safeTargetType)
+            put("target_uid", if (safeTargetType == "USER") targetUid.trim() else JSONObject.NULL)
+            put("target_name", if (safeTargetType == "USER") targetName.trim().take(80) else "All Users")
+            put("category", category)
+            put("title", title.trim().take(100))
+            put("body", body.trim().take(500))
+            put("badge_text", badgeText?.trim()?.takeIf { it.isNotEmpty() } ?: category)
+            put("sender_uid", adminUid)
         }
+        val resp = SupabaseHttpClient.postRest("notifications", payload, prefer = "return=minimal")
+        if (!resp.isSuccessful) Result.failure(IllegalStateException(resp.errorMessage("Failed to send notification.")))
+        else {
+            notifyMutation("notifications")
+            Result.success(Unit)
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
     }
 
-    suspend fun deleteNotification(notifId: String): Result<Unit> {
-        val path = "notifications/$notifId"
-        return try {
-            requireUserId()
-            db.collection("notifications").document(notifId).delete().await()
+    suspend fun deleteNotification(notifId: String): Result<Unit> = try {
+        requireUserId()
+        val resp = SupabaseHttpClient.deleteRest("notifications", "id=eq.$notifId")
+        if (!resp.isSuccessful) Result.failure(IllegalStateException(resp.errorMessage("Failed to delete notification.")))
+        else {
+            notifyMutation("notifications")
             Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, path)
-            Result.failure(e)
         }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
     }
 
-    // --- Customer Support Chat (AI Assistant + Live Admin Desk) ---
+    // --- CUSTOMER SUPPORT CHAT ---
 
     fun observeUserSupportChat(uid: String): Flow<SupportChat?> =
-        db.collection("support_chats").document(uid)
-            .snapshots()
-            .map { snap -> snap.toObject(SupportChat::class.java) }
-            .catch { error ->
-                logStreamErrorIfActive(error, OperationType.GET, "support_chats/$uid", uid)
-                emit(null)
-            }
+        polledOnDemandFlow(topicFilter = setOf("support"), intervalMs = 20_000L) {
+            val resp = SupabaseHttpClient.getRest("support_chats", "chat_id=eq.$uid&select=*")
+            resp.asJsonArray().optJSONObject(0)?.let { SupabaseMappers.mapSupportChat(it) }
+        }
 
-    fun observeSupportMessages(chatId: String): Flow<List<SupportMessage>> =
-        db.collection("support_chats").document(chatId)
-            .collection("messages")
-            .orderBy("createdAt", Query.Direction.ASCENDING)
-            .limit(100)
-            .snapshots()
-            .map { snap -> snap.documents.mapNotNull { it.toObject(SupportMessage::class.java) } }
-            .catch { error ->
-                logStreamErrorIfActive(
-                    error,
-                    OperationType.LIST,
-                    "support_chats/$chatId/messages",
-                    auth.currentUser?.uid.orEmpty()
-                )
-                emit(emptyList())
+    fun observeSupportMessages(chatId: String): Flow<List<SupportMessage>> = channelFlow {
+        var list = mutableListOf<SupportMessage>()
+        suspend fun loadInitial() {
+            val resp = SupabaseHttpClient.getRest("support_messages", "chat_id=eq.$chatId&select=*&order=created_at.asc&limit=100")
+            if (resp.isSuccessful) {
+                val items = ArrayList<SupportMessage>()
+                SupabaseMappers.mapArray(resp.asJsonArray()) { items.add(SupabaseMappers.mapSupportMessage(it)) }
+                list = items
+                send(list.toList())
             }
+        }
+        loadInitial()
+        launch {
+            SupabaseRealtimeClient.subscribePostgresChanges(
+                channelTopic = "support_msg_$chatId",
+                table = "support_messages",
+                filter = "chat_id=eq.$chatId",
+                event = "INSERT"
+            ).collect { ev ->
+                val rec = ev.newRecord ?: return@collect
+                val msg = SupabaseMappers.mapSupportMessage(rec)
+                if (list.none { it.id == msg.id }) {
+                    list.add(msg)
+                    send(list.toList())
+                }
+            }
+        }
+        launch {
+            mutationTicks.collect { topic ->
+                if (topic == "support") runCatching { loadInitial() }
+            }
+        }
+    }
 
     fun observeAllSupportChats(): Flow<List<SupportChat>> =
-        db.collection("support_chats")
-            .orderBy("updatedAt", Query.Direction.DESCENDING)
-            .limit(80)
-            .snapshots()
-            .map { snap -> snap.documents.mapNotNull { it.toObject(SupportChat::class.java) } }
-            .catch { error ->
-                logStreamErrorIfActive(
-                    error,
-                    OperationType.LIST,
-                    "support_chats",
-                    auth.currentUser?.uid.orEmpty()
-                )
-                emit(emptyList())
-            }
+        polledOnDemandFlow(topicFilter = setOf("support"), intervalMs = 20_000L) {
+            val resp = SupabaseHttpClient.getRest("support_chats", "select=*&order=updated_at.desc&limit=40")
+            val list = ArrayList<SupportChat>()
+            SupabaseMappers.mapArray(resp.asJsonArray()) { list.add(SupabaseMappers.mapSupportChat(it)) }
+            list
+        }
 
     suspend fun sendUserSupportMessage(
         chatId: String,
@@ -1658,61 +1500,57 @@ class NovaKenoRepository(
         text: String,
         wasClosed: Boolean,
         wasLive: Boolean
-    ): Result<Unit> {
+    ): Result<Unit> = try {
+        val uid = requireUserId()
         val cleanText = text.trim().take(2000)
-        if (cleanText.isEmpty()) return Result.failure(IllegalArgumentException("Message cannot be empty."))
-        val path = "support_chats/$chatId"
-        return try {
-            val uid = requireUserId()
-            val safeName = userName.trim().ifBlank { "Nova Player" }.take(80)
-            val safeEmail = userEmail.trim().take(120)
-            val safeAvatar = avatarUrl?.trim()?.takeIf { it.isNotEmpty() }?.take(1024)
-            val chatRef = db.collection("support_chats").document(chatId)
-            val existing = chatRef.get().await()
-            val nextMode = "LIVE"
-            val nextAdminUnread = (existing.getLong("unreadForAdmin") ?: 0L) + 1L
-            val preview = cleanText.take(500)
+        require(cleanText.isNotEmpty()) { "Message cannot be empty." }
+        val nowIso = SupabaseHttpClient.nowIsoUtc()
+        val existingResp = SupabaseHttpClient.getRest("support_chats", "chat_id=eq.$chatId&select=unread_for_admin")
+        val prevUnread = existingResp.asJsonArray().optJSONObject(0)?.optLong("unread_for_admin", 0L) ?: 0L
 
-            val payload = hashMapOf<String, Any?>(
-                "chatId" to chatId,
-                "userId" to uid,
-                "userName" to safeName,
-                "userEmail" to safeEmail,
-                "avatarUrl" to safeAvatar,
-                "platform" to "Android",
-                "mode" to nextMode,
-                "status" to "OPEN",
-                "lastMessage" to preview,
-                "lastSenderRole" to "USER",
-                "unreadForAdmin" to nextAdminUnread,
-                "unreadForUser" to 0L,
-                "liveRequestedAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-            if (!existing.exists()) {
-                payload["createdAt"] = FieldValue.serverTimestamp()
-                chatRef.set(payload).await()
-            } else {
-                chatRef.update(payload).await()
-            }
-
-            chatRef.collection("messages").document().set(
-                mapOf(
-                    "chatId" to chatId,
-                    "senderUid" to uid,
-                    "senderRole" to "USER",
-                    "senderName" to safeName,
-                    "text" to cleanText,
-                    "createdAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+        SupabaseHttpClient.postRest(
+            "support_chats",
+            JSONObject().apply {
+                put("chat_id", chatId)
+                put("user_id", uid)
+                put("user_name", userName.trim().ifBlank { "Nova Player" }.take(80))
+                put("user_email", userEmail.trim().take(120))
+                if (!avatarUrl.isNullOrBlank()) put("avatar_url", avatarUrl.take(500)) else put("avatar_url", JSONObject.NULL)
+                put("platform", "Android")
+                put("mode", "LIVE")
+                put("status", "OPEN")
+                put("last_message", cleanText.take(200))
+                put("last_sender_role", "USER")
+                put("unread_for_admin", prevUnread + 1L)
+                put("unread_for_user", 0L)
+                put("live_requested_at", nowIso)
+                put("closed_at", JSONObject.NULL)
+                put("closed_by", JSONObject.NULL)
+                put("updated_at", nowIso)
+            },
+            prefer = "resolution=merge-duplicates,return=minimal",
+            queryParams = "on_conflict=chat_id"
+        )
+        val msgResp = SupabaseHttpClient.postRest(
+            "support_messages",
+            JSONObject().apply {
+                put("chat_id", chatId)
+                put("sender_uid", uid)
+                put("sender_role", "USER")
+                put("sender_name", userName.trim().ifBlank { "Nova Player" }.take(80))
+                put("text", cleanText)
+            },
+            prefer = "return=minimal"
+        )
+        if (!msgResp.isSuccessful) Result.failure(IllegalStateException(msgResp.errorMessage("Failed to send message.")))
+        else {
+            notifyMutation("support")
             Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, path)
-            Result.failure(e)
         }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
     }
 
     suspend fun appendSupportMessage(
@@ -1723,135 +1561,102 @@ class NovaKenoRepository(
         text: String,
         updateLastMessage: Boolean = true,
         incrementUserUnread: Boolean = false
-    ): Result<Unit> {
+    ): Result<Unit> = try {
+        requireUserId()
         val cleanText = text.trim().take(2000)
         if (cleanText.isEmpty()) return Result.success(Unit)
-        val path = "support_chats/$chatId/messages"
-        return try {
-            requireUserId()
-            val chatRef = db.collection("support_chats").document(chatId)
-            chatRef.collection("messages").document().set(
-                mapOf(
-                    "chatId" to chatId,
-                    "senderUid" to senderUid,
-                    "senderRole" to senderRole,
-                    "senderName" to senderName.trim().ifBlank { senderRole }.take(80),
-                    "text" to cleanText,
-                    "createdAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-
-            if (updateLastMessage) {
-                val updates = hashMapOf<String, Any>(
-                    "lastMessage" to cleanText.take(500),
-                    "lastSenderRole" to senderRole,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-                if (incrementUserUnread) {
-                    updates["unreadForUser"] = FieldValue.increment(1L)
-                }
-                chatRef.update(updates).await()
+        SupabaseHttpClient.postRest(
+            "support_messages",
+            JSONObject().apply {
+                put("chat_id", chatId)
+                put("sender_uid", senderUid)
+                put("sender_role", senderRole)
+                put("sender_name", senderName.trim().ifBlank { senderRole }.take(80))
+                put("text", cleanText)
+            },
+            prefer = "return=minimal"
+        )
+        if (updateLastMessage) {
+            val patch = JSONObject().apply {
+                put("last_message", cleanText.take(200))
+                put("last_sender_role", senderRole)
+                put("updated_at", SupabaseHttpClient.nowIsoUtc())
             }
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, path)
-            Result.failure(e)
+            if (incrementUserUnread) {
+                val cur = SupabaseHttpClient.getRest("support_chats", "chat_id=eq.$chatId&select=unread_for_user")
+                    .asJsonArray().optJSONObject(0)?.optLong("unread_for_user", 0L) ?: 0L
+                patch.put("unread_for_user", cur + 1L)
+            }
+            SupabaseHttpClient.patchRest("support_chats", "chat_id=eq.$chatId", patch)
         }
+        notifyMutation("support")
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
     }
 
-    /**
-     * Escalates a player's chat into LIVE support mode.
-     * Returns Result.success(true) only if it transitioned into LIVE/OPEN (so Telegram fires once).
-     */
     suspend fun escalateSupportChatToLive(
         chatId: String,
         userName: String,
         userEmail: String,
         avatarUrl: String?,
         connectedSystemMessage: String
-    ): Result<Boolean> {
-        val path = "support_chats/$chatId"
-        return try {
-            val uid = requireUserId()
-            val safeName = userName.trim().ifBlank { "Nova Player" }.take(80)
-            val safeEmail = userEmail.trim().take(120)
-            val safeAvatar = avatarUrl?.trim()?.takeIf { it.isNotEmpty() }?.take(1024)
-            val chatRef = db.collection("support_chats").document(chatId)
-            val existing = chatRef.get().await()
-            val alreadyLiveOpen = existing.exists() &&
-                existing.getString("mode") == "LIVE" &&
-                existing.getString("status") == "OPEN"
-
-            val preview = connectedSystemMessage.trim().take(500)
-            if (!existing.exists()) {
-                chatRef.set(
-                    hashMapOf(
-                        "chatId" to chatId,
-                        "userId" to uid,
-                        "userName" to safeName,
-                        "userEmail" to safeEmail,
-                        "avatarUrl" to safeAvatar,
-                        "platform" to "Android",
-                        "mode" to "LIVE",
-                        "status" to "OPEN",
-                        "lastMessage" to preview,
-                        "lastSenderRole" to "SYSTEM",
-                        "unreadForAdmin" to 1L,
-                        "unreadForUser" to 0L,
-                        "liveRequestedAt" to FieldValue.serverTimestamp(),
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            } else {
-                val updates = hashMapOf<String, Any?>(
-                    "userName" to safeName,
-                    "userEmail" to safeEmail,
-                    "avatarUrl" to safeAvatar,
-                    "platform" to "Android",
-                    "mode" to "LIVE",
-                    "status" to "OPEN",
-                    "unreadForAdmin" to ((existing.getLong("unreadForAdmin") ?: 0L) + if (alreadyLiveOpen) 0L else 1L),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-                if (!alreadyLiveOpen) {
-                    updates["lastMessage"] = preview
-                    updates["lastSenderRole"] = "SYSTEM"
-                    updates["liveRequestedAt"] = FieldValue.serverTimestamp()
-                }
-                chatRef.update(updates).await()
-            }
-
-            if (!alreadyLiveOpen) {
-                chatRef.collection("messages").document().set(
-                    mapOf(
-                        "chatId" to chatId,
-                        "senderUid" to uid,
-                        "senderRole" to "SYSTEM",
-                        "senderName" to "NovaKeno Support",
-                        "text" to connectedSystemMessage.trim().take(2000),
-                        "createdAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            }
-            Result.success(!alreadyLiveOpen)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, path)
-            Result.failure(e)
+    ): Result<Boolean> = try {
+        val uid = requireUserId()
+        val nowIso = SupabaseHttpClient.nowIsoUtc()
+        val existing = SupabaseHttpClient.getRest("support_chats", "chat_id=eq.$chatId&select=mode,status,unread_for_admin")
+            .asJsonArray().optJSONObject(0)
+        val alreadyLiveOpen = existing != null &&
+            existing.optString("mode") == "LIVE" &&
+            existing.optString("status") == "OPEN"
+        val prevUnread = existing?.optLong("unread_for_admin", 0L) ?: 0L
+        SupabaseHttpClient.postRest(
+            "support_chats",
+            JSONObject().apply {
+                put("chat_id", chatId)
+                put("user_id", uid)
+                put("user_name", userName.trim().ifBlank { "Nova Player" }.take(80))
+                put("user_email", userEmail.trim().take(120))
+                if (!avatarUrl.isNullOrBlank()) put("avatar_url", avatarUrl.take(500)) else put("avatar_url", JSONObject.NULL)
+                put("platform", "Android")
+                put("mode", "LIVE")
+                put("status", "OPEN")
+                put("last_message", connectedSystemMessage.trim().take(200))
+                put("last_sender_role", "SYSTEM")
+                put("unread_for_admin", prevUnread + if (alreadyLiveOpen) 0L else 1L)
+                put("unread_for_user", 0L)
+                put("live_requested_at", nowIso)
+                put("updated_at", nowIso)
+            },
+            prefer = "resolution=merge-duplicates,return=minimal",
+            queryParams = "on_conflict=chat_id"
+        )
+        if (!alreadyLiveOpen) {
+            SupabaseHttpClient.postRest(
+                "support_messages",
+                JSONObject().apply {
+                    put("chat_id", chatId)
+                    put("sender_uid", uid)
+                    put("sender_role", "SYSTEM")
+                    put("sender_name", "NovaKeno Support")
+                    put("text", connectedSystemMessage.trim().take(2000))
+                },
+                prefer = "return=minimal"
+            )
+            notifyMutation("support")
         }
+        Result.success(!alreadyLiveOpen)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
     }
 
     suspend fun markSupportReadForUser(chatId: String): Result<Unit> = try {
         requireUserId()
-        val ref = db.collection("support_chats").document(chatId)
-        val snap = ref.get().await()
-        if (snap.exists() && (snap.getLong("unreadForUser") ?: 0L) > 0L) {
-            ref.update("unreadForUser", 0L).await()
-        }
+        SupabaseHttpClient.patchRest("support_chats", "chat_id=eq.$chatId", JSONObject().put("unread_for_user", 0L))
         Result.success(Unit)
     } catch (e: CancellationException) {
         throw e
@@ -1861,11 +1666,7 @@ class NovaKenoRepository(
 
     suspend fun markSupportReadForAdmin(chatId: String): Result<Unit> = try {
         requireUserId()
-        val ref = db.collection("support_chats").document(chatId)
-        val snap = ref.get().await()
-        if (snap.exists() && (snap.getLong("unreadForAdmin") ?: 0L) > 0L) {
-            ref.update("unreadForAdmin", 0L).await()
-        }
+        SupabaseHttpClient.patchRest("support_chats", "chat_id=eq.$chatId", JSONObject().put("unread_for_admin", 0L))
         Result.success(Unit)
     } catch (e: CancellationException) {
         throw e
@@ -1878,351 +1679,120 @@ class NovaKenoRepository(
         adminUid: String,
         adminName: String,
         text: String
-    ): Result<Unit> {
+    ): Result<Unit> = try {
+        requireUserId()
         val cleanText = text.trim().take(2000)
-        if (cleanText.isEmpty()) return Result.failure(IllegalArgumentException("Reply cannot be empty."))
-        val path = "support_chats/$chatId"
-        return try {
-            requireUserId()
-            val chatRef = db.collection("support_chats").document(chatId)
-            val snap = chatRef.get().await()
-            val nextUserUnread = (snap.getLong("unreadForUser") ?: 0L) + 1L
-            chatRef.collection("messages").document().set(
-                mapOf(
-                    "chatId" to chatId,
-                    "senderUid" to adminUid,
-                    "senderRole" to "ADMIN",
-                    "senderName" to adminName.trim().ifBlank { "Support Agent" }.take(80),
-                    "text" to cleanText,
-                    "createdAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-            chatRef.update(
-                mapOf(
-                    "mode" to "LIVE",
-                    "status" to "OPEN",
-                    "lastMessage" to cleanText.take(500),
-                    "lastSenderRole" to "ADMIN",
-                    "unreadForAdmin" to 0L,
-                    "unreadForUser" to nextUserUnread,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, path)
-            Result.failure(e)
-        }
+        require(cleanText.isNotEmpty()) { "Reply cannot be empty." }
+        val curUnread = SupabaseHttpClient.getRest("support_chats", "chat_id=eq.$chatId&select=unread_for_user")
+            .asJsonArray().optJSONObject(0)?.optLong("unread_for_user", 0L) ?: 0L
+        SupabaseHttpClient.postRest(
+            "support_messages",
+            JSONObject().apply {
+                put("chat_id", chatId)
+                put("sender_uid", adminUid)
+                put("sender_role", "ADMIN")
+                put("sender_name", adminName.trim().ifBlank { "Support Agent" }.take(80))
+                put("text", cleanText)
+            },
+            prefer = "return=minimal"
+        )
+        SupabaseHttpClient.patchRest(
+            "support_chats",
+            "chat_id=eq.$chatId",
+            JSONObject().apply {
+                put("mode", "LIVE")
+                put("status", "OPEN")
+                put("last_message", cleanText.take(200))
+                put("last_sender_role", "ADMIN")
+                put("unread_for_admin", 0L)
+                put("unread_for_user", curUnread + 1L)
+                put("updated_at", SupabaseHttpClient.nowIsoUtc())
+            }
+        )
+        notifyMutation("support")
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
     }
 
     suspend fun adminCloseSupportChat(
         chatId: String,
         adminUid: String,
         closedSystemMessage: String
-    ): Result<Unit> {
-        val path = "support_chats/$chatId"
-        return try {
-            requireUserId()
-            val chatRef = db.collection("support_chats").document(chatId)
-            val cleanMsg = closedSystemMessage.trim().take(2000)
-            chatRef.collection("messages").document().set(
-                mapOf(
-                    "chatId" to chatId,
-                    "senderUid" to adminUid,
-                    "senderRole" to "SYSTEM",
-                    "senderName" to "NovaKeno Support",
-                    "text" to cleanMsg,
-                    "createdAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-            chatRef.update(
-                mapOf(
-                    "status" to "CLOSED",
-                    "mode" to "LIVE",
-                    "lastMessage" to cleanMsg.take(500),
-                    "lastSenderRole" to "SYSTEM",
-                    "unreadForAdmin" to 0L,
-                    "closedAt" to FieldValue.serverTimestamp(),
-                    "closedByUid" to adminUid,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, path)
-            Result.failure(e)
-        }
-    }
+    ): Result<Unit> = closeSupportChat(chatId, adminUid, "NovaKeno Support", closedSystemMessage, resetUserUnread = false)
 
     suspend fun userCloseSupportChat(
         chatId: String,
         closedSystemMessage: String,
         preGeneratedEndMessageId: String? = null
-    ): Result<Unit> {
-        val path = "support_chats/$chatId"
-        return try {
-            val uid = requireUserId()
-            val chatRef = db.collection("support_chats").document(chatId)
-            val cleanMsg = closedSystemMessage.trim().take(2000)
-            val msgDoc = if (!preGeneratedEndMessageId.isNullOrBlank()) {
-                chatRef.collection("messages").document(preGeneratedEndMessageId)
-            } else {
-                chatRef.collection("messages").document()
+    ): Result<Unit> = closeSupportChat(chatId, requireUserId(), "Support", closedSystemMessage, resetUserUnread = true)
+
+    private suspend fun closeSupportChat(
+        chatId: String,
+        actorUid: String,
+        senderName: String,
+        closedSystemMessage: String,
+        resetUserUnread: Boolean
+    ): Result<Unit> = try {
+        val nowIso = SupabaseHttpClient.nowIsoUtc()
+        val cleanMsg = closedSystemMessage.trim().take(2000)
+        SupabaseHttpClient.postRest(
+            "support_messages",
+            JSONObject().apply {
+                put("chat_id", chatId)
+                put("sender_uid", actorUid)
+                put("sender_role", "SYSTEM")
+                put("sender_name", senderName)
+                put("text", cleanMsg)
+            },
+            prefer = "return=minimal"
+        )
+        SupabaseHttpClient.patchRest(
+            "support_chats",
+            "chat_id=eq.$chatId",
+            JSONObject().apply {
+                put("status", "CLOSED")
+                put("mode", "LIVE")
+                put("last_message", cleanMsg.take(200))
+                put("last_sender_role", "SYSTEM")
+                put("unread_for_admin", 0L)
+                if (resetUserUnread) put("unread_for_user", 0L)
+                put("closed_at", nowIso)
+                put("closed_by", actorUid)
+                put("updated_at", nowIso)
             }
-            msgDoc.set(
-                mapOf(
-                    "chatId" to chatId,
-                    "senderUid" to uid,
-                    "senderRole" to "SYSTEM",
-                    "senderName" to "Support",
-                    "text" to cleanMsg,
-                    "createdAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-            chatRef.update(
-                mapOf(
-                    "status" to "CLOSED",
-                    "mode" to "LIVE",
-                    "lastMessage" to cleanMsg.take(500),
-                    "lastSenderRole" to "SYSTEM",
-                    "unreadForAdmin" to 0L,
-                    "unreadForUser" to 0L,
-                    "closedAt" to FieldValue.serverTimestamp(),
-                    "closedByUid" to uid,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, path)
-            Result.failure(e)
+        )
+        notifyMutation("support")
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    // --- HELPER: BOUNDED ON-DEMAND FLOW (ZERO WHOLE-TABLE REALTIME SUBSCRIPTIONS) ---
+
+    private fun <T> polledOnDemandFlow(
+        topicFilter: Set<String>,
+        intervalMs: Long,
+        loader: suspend () -> T
+    ): Flow<T> = channelFlow {
+        suspend fun emitFresh() {
+            runCatching { loader() }.onSuccess { send(it) }
         }
-    }
-
-    fun observeAllAdmins(): Flow<List<AdminMember>> = flow {
-        val uid = requireUserId()
-        val path = "admins"
-        emitAll(
-            db.collection(path)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(AdminMember::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
-                }
-                .catch { error ->
-                    val fsErr = extractFirestoreError(error)
-                    if (fsErr == null && error is CancellationException) throw error
-                    if (fsErr?.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) {
-                        logStreamErrorIfActive(error, OperationType.LIST, path, uid)
-                    }
-                    emit(emptyList())
-                }
-        )
-    }
-
-    fun observeUsersCreatedBy(adminUid: String): Flow<List<UserProfile>> = flow {
-        val uid = requireUserId()
-        val path = "users"
-        emitAll(
-            db.collection(path)
-                .whereEqualTo("createdByUid", adminUid)
-                .limit(100)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                        .sortedByDescending { it.updatedAt?.seconds ?: 0L }
-                }
-                .catch { error ->
-                    logStreamErrorIfActive(error, OperationType.LIST, path, uid)
-                    emit(emptyList())
-                }
-        )
-    }
-
-    fun observeUserBalanceLogs(targetUid: String): Flow<List<BalanceLog>> = flow {
-        require(targetUid.isNotBlank()) { "User ID must not be blank." }
-        val path = "balance_logs"
-        emitAll(
-            db.collection(path)
-                .whereEqualTo("userId", targetUid)
-                .limit(60)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(BalanceLog::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
-                }
-                .catch { error ->
-                    val fsErr = extractFirestoreError(error)
-                    if (fsErr == null && error is CancellationException) throw error
-                    if (fsErr?.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) {
-                        logStreamErrorIfActive(error, OperationType.LIST, path, targetUid)
-                    }
-                    emit(emptyList())
-                }
-        )
-    }
-
-    fun observeAdminOwnBalanceLogs(adminUid: String): Flow<List<BalanceLog>> = flow {
-        require(adminUid.isNotBlank()) { "Admin ID must not be blank." }
-        val path = "balance_logs"
-        emitAll(
-            db.collection(path)
-                .whereEqualTo("adminUid", adminUid)
-                .limit(60)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(BalanceLog::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
-                }
-                .catch { error ->
-                    val fsErr = extractFirestoreError(error)
-                    if (fsErr == null && error is CancellationException) throw error
-                    if (fsErr?.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) {
-                        logStreamErrorIfActive(error, OperationType.LIST, path, adminUid)
-                    }
-                    emit(emptyList())
-                }
-        )
-    }
-
-    fun observeUserRedeemedPromos(uid: String): Flow<List<RedeemedPromo>> = flow {
-        require(uid.isNotBlank()) { "User ID must not be blank." }
-        val path = "users/$uid/redeemed_promos"
-        emitAll(
-            db.collection("users").document(uid).collection("redeemed_promos")
-                .limit(50)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(RedeemedPromo::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
-                }
-                .catch { error ->
-                    val fsErr = extractFirestoreError(error)
-                    if (fsErr == null && error is CancellationException) throw error
-                    if (fsErr?.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) {
-                        logStreamErrorIfActive(error, OperationType.LIST, path, uid)
-                    }
-                    emit(emptyList())
-                }
-        )
-    }
-
-    suspend fun adjustNormalAdminLimit(
-        targetAdminUid: String,
-        mode: String,
-        amount: Long,
-        note: String
-    ): Result<Long> {
-        val path = "admins/$targetAdminUid"
-        return try {
-            val proUid = requireUserId()
-            val proEmail = auth.currentUser?.email.orEmpty().take(120)
-            require(amount >= 0L) { "Amount cannot be negative." }
-            val cleanNote = note.trim().ifBlank { "Admin credit limit update ($mode)" }.take(240)
-            val nextLimit = db.runTransaction { tx ->
-                val adminRef = db.collection("admins").document(targetAdminUid)
-                val snap = tx.get(adminRef)
-                check(snap.exists()) { "Normal admin not found." }
-                val before = (snap.getLong("adminBalance") ?: 0L).coerceAtLeast(0L)
-                val computed = when (mode.uppercase()) {
-                    "ADD" -> (before + amount).coerceIn(0L, 100_000_000_000L)
-                    "REDUCE" -> (before - amount).coerceIn(0L, 100_000_000_000L)
-                    "SET" -> amount.coerceIn(0L, 100_000_000_000L)
-                    else -> before
-                }
-                val displayName = (snap.getString("displayName") ?: snap.getString("username") ?: "Normal Admin").take(60)
-                tx.update(
-                    adminRef,
-                    mapOf(
-                        "adminBalance" to computed,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
-                val delta = computed - before
-                if (delta != 0L) {
-                    val logRef = db.collection("balance_logs").document()
-                    tx.set(
-                        logRef,
-                        mapOf(
-                            "userId" to targetAdminUid,
-                            "userName" to displayName,
-                            "delta" to delta,
-                            "balanceBefore" to before,
-                            "balanceAfter" to computed,
-                            "note" to cleanNote,
-                            "logType" to "ADMIN_LIMIT",
-                            "adminUid" to proUid,
-                            "adminEmail" to proEmail,
-                            "createdAt" to FieldValue.serverTimestamp()
-                        )
-                    )
-                }
-                computed
-            }.await()
-            Result.success(nextLimit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, path)
-            Result.failure(e)
+        emitFresh()
+        launch {
+            mutationTicks.collect { topic ->
+                if (topic in topicFilter) emitFresh()
+            }
         }
-    }
-
-    suspend fun toggleNormalAdminDisabled(targetAdminUid: String, disabled: Boolean): Result<Unit> {
-        val path = "admins/$targetAdminUid"
-        return try {
-            requireUserId()
-            db.collection("admins").document(targetAdminUid).update(
-                mapOf(
-                    "disabled" to disabled,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, path)
-            Result.failure(e)
-        }
-    }
-
-    suspend fun removeNormalAdmin(targetAdminUid: String): Result<Unit> {
-        val path = "admins/$targetAdminUid"
-        return try {
-            requireUserId()
-            db.collection("admins").document(targetAdminUid).delete().await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, path)
-            Result.failure(e)
-        }
-    }
-
-    private fun extractFirestoreError(error: Throwable): FirebaseFirestoreException? =
-        generateSequence(error) { it.cause }
-            .filterIsInstance<FirebaseFirestoreException>()
-            .firstOrNull()
-
-    private fun logStreamErrorIfActive(
-        error: Throwable,
-        op: OperationType,
-        path: String,
-        uid: String
-    ) {
-        val fsError = extractFirestoreError(error)
-        if (fsError == null && error is CancellationException) throw error
-        val exceptionToLog = fsError ?: (error as? Exception)
-        if (exceptionToLog != null && auth.currentUser?.uid == uid) {
-            handleFirestoreError(exceptionToLog, op, path)
+        launch {
+            while (isActive) {
+                delay(intervalMs)
+                emitFresh()
+            }
         }
     }
 }

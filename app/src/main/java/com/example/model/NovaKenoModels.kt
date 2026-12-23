@@ -51,6 +51,9 @@ data class UserProfile(
     val adminBalance: Long? = null,
     val notifsReadAtMs: Long = 0L,
     val termsAcceptedAt: Timestamp? = null,
+    val dateOfBirth: String? = null,
+    val ageVerifiedAt: Timestamp? = null,
+    val emailVerifiedAt: Timestamp? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )

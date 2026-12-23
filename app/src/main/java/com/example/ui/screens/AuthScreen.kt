@@ -91,16 +91,27 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import com.example.R
+import com.example.auth.AuthApiClient
 import com.example.auth.attemptAutoSignIn
 import com.example.auth.completePendingOAuthIfAny
 import com.example.auth.onGoogleSignInClicked
-import kotlinx.coroutines.Job
 import com.example.localization.AppLanguage
+import com.example.localization.ErrorFallback
+import com.example.localization.authSuiteCopyFor
+import com.example.localization.friendlyErrorMessage
 import com.example.localization.stringsFor
 import com.example.model.GameConfig
+import com.example.ui.components.CreateAccountModalDialog
+import com.example.ui.components.ForgotPasswordModalDialog
 import com.example.ui.components.LegalDocType
 import com.example.ui.components.LegalDocumentDialog
+import com.example.ui.components.OtpVerificationModalDialog
+import com.example.ui.components.SignInModalDialog
 import com.example.ui.theme.InterFontFamily
+import com.example.data.SupabaseAuthManager
+import com.example.data.SupabaseConfig
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 private val ChipAccentBlueDark = Color(0xFF60A5FA)
 private val ChipAccentBlueLight = Color(0xFF2563EB)
@@ -147,16 +158,26 @@ fun AuthScreen(
         runCatching { CredentialManager.create(context) }.getOrNull()
     }
     val strings = remember(language) { stringsFor(language) }
+    val authCopy = remember(language) { authSuiteCopyFor(language) }
 
     var visible by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var modalError by remember { mutableStateOf<String?>(null) }
+    var modalSuccess by remember { mutableStateOf<String?>(null) }
     var autoSignInJob by remember { mutableStateOf<Job?>(null) }
 
     var showLanguageMenu by remember { mutableStateOf(false) }
-    var showBonusSheet by remember { mutableStateOf(false) }
-    var signupDisplayName by remember { mutableStateOf("") }
-    var signupPromoCode by remember { mutableStateOf("") }
+    var activeModal by remember { mutableStateOf<String?>(null) } // null | "signin" | "register" | "otp" | "forgot"
+    var pendingRegEmail by remember { mutableStateOf("") }
+    var pendingRegFullName by remember { mutableStateOf("") }
+    var pendingRegUsername by remember { mutableStateOf("") }
+    var pendingRegDob by remember { mutableStateOf("") }
+    var pendingRegPassword by remember { mutableStateOf("") }
+    var pendingRegPromo by remember { mutableStateOf("") }
+    var forgotStep by remember { mutableStateOf(1) }
+    var forgotEmail by remember { mutableStateOf("") }
+    var forgotResetToken by remember { mutableStateOf("") }
     var activeLegalDoc by remember { mutableStateOf<MinimalLegalDoc?>(null) }
 
     // Gradient stops (never pure black, never pure white)
@@ -279,7 +300,7 @@ fun AuthScreen(
         completePendingOAuthIfAny(
             context = context,
             onAuthSuccess = onAuthSuccess,
-            onAuthError = { msg -> errorMessage = msg },
+            onAuthError = { msg -> errorMessage = friendlyErrorMessage(msg, language, ErrorFallback.SIGN_IN) },
             scope = scope
         )
         autoSignInJob = attemptAutoSignIn(
@@ -291,41 +312,116 @@ fun AuthScreen(
         )
     }
 
-    fun launchGoogleSignIn(withSignupExtras: Boolean) {
+    fun launchGoogleSignIn() {
         autoSignInJob?.cancel()
         autoSignInJob = null
         errorMessage = null
+        modalError = null
         isLoading = true
-        if (withSignupExtras) {
-            onPrepareSignupExtras(
-                signupDisplayName.trim().ifBlank { null },
-                signupPromoCode.trim().ifBlank { null }
-            )
-        } else {
-            onPrepareSignupExtras(null, null)
-        }
+        onPrepareSignupExtras(null, null)
         onGoogleSignInClicked(
             context = context,
             credentialManager = credentialManager,
             onAuthSuccess = {
                 isLoading = false
-                showBonusSheet = false
+                activeModal = null
                 onAuthSuccess()
             },
             onAuthError = { msg ->
                 isLoading = false
-                errorMessage = msg
+                val friendly = friendlyErrorMessage(msg, language, ErrorFallback.SIGN_IN)
+                if (activeModal != null) modalError = friendly else errorMessage = friendly
             },
             scope = scope,
-            onAuthCancelled = { detail ->
+            onAuthCancelled = { _ ->
                 isLoading = false
-                errorMessage = if (!detail.isNullOrBlank()) {
-                    "${strings.signInCancelled}\n$detail"
-                } else {
-                    strings.signInCancelled
-                }
+                if (activeModal != null) modalError = strings.signInCancelled else errorMessage = strings.signInCancelled
             }
         )
+    }
+
+    fun submitEmailOrUsernameSignIn(rawIdentifier: String, rawPassword: String) {
+        modalError = null
+        modalSuccess = null
+        if (rawIdentifier.isBlank()) {
+            modalError = authCopy.errEmail
+            return
+        }
+        if (rawPassword.length < 6) {
+            modalError = authCopy.errPasswordLen
+            return
+        }
+        scope.launch {
+            isLoading = true
+            try {
+                var emailToUse = rawIdentifier.trim().lowercase()
+                if (!emailToUse.contains("@")) {
+                    val res = AuthApiClient.resolveUsername(emailToUse)
+                    val resolvedEmail = res.json.optString("email", "")
+                    emailToUse = if (res.ok && resolvedEmail.isNotBlank()) {
+                        resolvedEmail
+                    } else {
+                        "${emailToUse}@${SupabaseConfig.USERNAME_SYNTHETIC_DOMAIN}"
+                    }
+                }
+                SupabaseAuthManager.signInWithEmailPassword(emailToUse, rawPassword).getOrThrow()
+                activeModal = null
+                onAuthSuccess()
+            } catch (_: Exception) {
+                modalError = authCopy.errInvalidCredentials
+            } finally {
+                isLoading = false
+            }
+        }
+    }
+
+    fun submitRegistration(
+        fullName: String,
+        username: String,
+        email: String,
+        dobIso: String,
+        password: String,
+        confirmPassword: String,
+        promoCode: String,
+        acceptedTerms: Boolean
+    ) {
+        modalError = null
+        when {
+            fullName.trim().length < 2 -> { modalError = authCopy.errFullName; return }
+            !AuthApiClient.isValidUsername(username) -> { modalError = authCopy.errUsername; return }
+            !AuthApiClient.isValidEmail(email) -> { modalError = authCopy.errEmail; return }
+            dobIso.isBlank() -> { modalError = authCopy.errDobRequired; return }
+            !AuthApiClient.isAdultDob(dobIso) -> { modalError = authCopy.errUnder18; return }
+            password.length < 6 -> { modalError = authCopy.errPasswordLen; return }
+            password != confirmPassword -> { modalError = authCopy.errPasswordMatch; return }
+            !acceptedTerms -> { modalError = authCopy.errTermsRequired; return }
+        }
+        pendingRegFullName = fullName.trim()
+        pendingRegUsername = username.trim().lowercase()
+        pendingRegEmail = email.trim().lowercase()
+        pendingRegDob = dobIso.trim()
+        pendingRegPassword = password
+        pendingRegPromo = promoCode.trim().uppercase()
+
+        scope.launch {
+            isLoading = true
+            val res = AuthApiClient.registerRequestOtp(
+                fullName = pendingRegFullName,
+                username = pendingRegUsername,
+                email = pendingRegEmail,
+                dateOfBirth = pendingRegDob,
+                password = pendingRegPassword,
+                promoCode = pendingRegPromo,
+                language = language.code
+            )
+            isLoading = false
+            if (res.ok) {
+                onPrepareSignupExtras(pendingRegFullName, pendingRegPromo.ifBlank { null })
+                activeModal = "otp"
+            } else {
+                modalError = AuthApiClient.mapError(res, authCopy)
+            }
+        }
     }
 
     Box(
@@ -674,9 +770,9 @@ fun AuthScreen(
 
                     Spacer(modifier = Modifier.height(26.dp))
 
-                    // 2. Short headline + slightly lighter subtitle
+                    // 2. Updated localized headline + subtitle (exact Badini copy preserved)
                     Text(
-                        text = strings.headline,
+                        text = authCopy.heroHeadline,
                         fontFamily = InterFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 32.sp,
@@ -689,7 +785,7 @@ fun AuthScreen(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     Text(
-                        text = strings.subtitle,
+                        text = authCopy.heroSubtitle,
                         fontFamily = InterFontFamily,
                         fontWeight = FontWeight.Normal,
                         fontSize = 16.sp,
@@ -700,89 +796,76 @@ fun AuthScreen(
 
                     Spacer(modifier = Modifier.height(34.dp))
 
-                    // 3. Large solid-white pill "Continue with Google" button (58dp, official 24dp G on left, #1F1F1F 16sp Medium)
-                    val googleInteractionSource = remember { MutableInteractionSource() }
-                    val isGooglePressed by googleInteractionSource.collectIsPressedAsState()
-                    val googleButtonScale by animateFloatAsState(
-                        targetValue = if (isGooglePressed) 0.975f else 1f,
+                    // 3. Compact, sleek blue "Sign In" pill button (opens centered auth modal)
+                    val signInInteractionSource = remember { MutableInteractionSource() }
+                    val isSignInPressed by signInInteractionSource.collectIsPressedAsState()
+                    val signInButtonScale by animateFloatAsState(
+                        targetValue = if (isSignInPressed) 0.97f else 1f,
                         animationSpec = tween(120),
-                        label = "google_btn_scale"
+                        label = "signin_btn_scale"
                     )
 
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = Color(0xFFFFFFFF),
+                        color = Color(0xFF1D8CFF),
                         border = BorderStroke(
                             width = 1.dp,
-                            color = if (isDarkMode) Color.White.copy(alpha = 0.65f) else Color(0xFFD5DCEB)
+                            color = Color(0xFF60A5FA).copy(alpha = 0.55f)
                         ),
-                        shadowElevation = if (isDarkMode) 10.dp else 6.dp,
+                        shadowElevation = if (isDarkMode) 12.dp else 8.dp,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(58.dp)
+                            .widthIn(min = 196.dp, max = 250.dp)
+                            .height(50.dp)
                             .graphicsLayer {
-                                scaleX = googleButtonScale
-                                scaleY = googleButtonScale
+                                scaleX = signInButtonScale
+                                scaleY = signInButtonScale
                             }
                             .clip(RoundedCornerShape(50))
                             .clickable(
-                                interactionSource = googleInteractionSource,
-                                indication = ripple(color = Color(0xFF0F172A).copy(alpha = 0.14f)),
+                                interactionSource = signInInteractionSource,
+                                indication = ripple(color = Color.White.copy(alpha = 0.20f)),
                                 enabled = !isLoading
-                            ) { launchGoogleSignIn(false) }
-                            .testTag("google_sign_in_button")
+                            ) {
+                                errorMessage = null
+                                modalError = null
+                                modalSuccess = null
+                                activeModal = "signin"
+                            }
+                            .testTag("sign_in_open_modal_button")
                     ) {
                         Box(
                             modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 20.dp),
+                                .padding(horizontal = 32.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            if (isLoading) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier
-                                        .align(Alignment.CenterStart)
-                                        .size(22.dp),
-                                    strokeWidth = 2.2.dp,
-                                    color = Color(0xFF1F1F1F)
-                                )
-                            } else {
-                                Image(
-                                    painter = painterResource(R.drawable.ic_google_g),
-                                    contentDescription = null,
-                                    modifier = Modifier
-                                        .align(Alignment.CenterStart)
-                                        .size(24.dp)
-                                )
-                            }
                             Text(
-                                text = if (isLoading) strings.signingIn else strings.continueWithGoogle,
+                                text = authCopy.homeSignInBtn,
                                 fontFamily = InterFontFamily,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 16.sp,
-                                letterSpacing = (-0.15).sp,
-                                color = Color(0xFF1F1F1F),
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(horizontal = 28.dp)
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 15.5.sp,
+                                color = Color.White,
+                                textAlign = TextAlign.Center
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                    // 4. Gold/amber accent text link: "New here? Get 25,000 IQD bonus"
+                    // 4. Gold/amber accent link: "Create Account"
                     TextButton(
                         onClick = {
                             errorMessage = null
-                            showBonusSheet = true
+                            modalError = null
+                            modalSuccess = null
+                            activeModal = "register"
                         },
                         enabled = !isLoading,
                         modifier = Modifier
                             .heightIn(min = 48.dp)
-                            .testTag("new_here_bonus_link")
+                            .testTag("create_account_link")
                     ) {
                         Text(
-                            text = strings.newHereBonus,
+                            text = authCopy.homeCreateAccount,
                             fontFamily = InterFontFamily,
                             fontWeight = FontWeight.Medium,
                             fontSize = 14.sp,
@@ -868,84 +951,196 @@ fun AuthScreen(
         }
     }
 
-    // Minimal Welcome Bonus Sheet
-    if (showBonusSheet) {
-        AlertDialog(
-            onDismissRequest = { if (!isLoading) showBonusSheet = false },
-            containerColor = sheetSurfaceColor,
-            shape = RoundedCornerShape(22.dp),
-            titleContentColor = labelPrimary,
-            textContentColor = labelSecondary,
-            title = {
-                Text(
-                    text = strings.bonusTitle,
-                    fontFamily = InterFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 19.sp
-                )
+    // Complete 4-language Auth Modal Suite
+    when (activeModal) {
+        "signin" -> SignInModalDialog(
+            language = language,
+            copy = authCopy,
+            isDarkMode = isDarkMode,
+            isLoading = isLoading,
+            errorMessage = modalError,
+            successMessage = modalSuccess,
+            onDismiss = {
+                modalError = null
+                modalSuccess = null
+                activeModal = null
             },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = strings.bonusCopy,
-                        fontFamily = InterFontFamily,
-                        fontSize = 14.sp,
-                        color = labelSecondary
-                    )
-                    OutlinedTextField(
-                        value = signupDisplayName,
-                        onValueChange = { if (it.length <= 40) signupDisplayName = it },
-                        label = { Text(strings.nicknameOptional, fontFamily = InterFontFamily) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = chipIconBlue,
-                            unfocusedBorderColor = sheetBorderColor,
-                            focusedTextColor = labelPrimary,
-                            unfocusedTextColor = labelPrimary
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("signup_name_input")
-                    )
-                    OutlinedTextField(
-                        value = signupPromoCode,
-                        onValueChange = { if (it.length <= 24) signupPromoCode = it.uppercase() },
-                        label = { Text(strings.promoOptional, fontFamily = InterFontFamily) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = chipIconBlue,
-                            unfocusedBorderColor = sheetBorderColor,
-                            focusedTextColor = labelPrimary,
-                            unfocusedTextColor = labelPrimary
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("signup_promo_input")
-                    )
+            onSubmitSignIn = ::submitEmailOrUsernameSignIn,
+            onOpenForgotPassword = {
+                modalError = null
+                modalSuccess = null
+                forgotStep = 1
+                forgotResetToken = ""
+                activeModal = "forgot"
+            },
+            onOpenCreateAccount = {
+                modalError = null
+                modalSuccess = null
+                activeModal = "register"
+            },
+            onContinueWithGoogle = ::launchGoogleSignIn
+        )
+
+        "register" -> CreateAccountModalDialog(
+            language = language,
+            copy = authCopy,
+            isDarkMode = isDarkMode,
+            isLoading = isLoading,
+            errorMessage = modalError,
+            termsLabel = strings.terms,
+            privacyLabel = strings.privacy,
+            onDismiss = {
+                modalError = null
+                activeModal = null
+            },
+            onOpenTerms = { activeLegalDoc = MinimalLegalDoc.TERMS },
+            onOpenPrivacy = { activeLegalDoc = MinimalLegalDoc.PRIVACY },
+            onOpenSignIn = {
+                modalError = null
+                modalSuccess = null
+                activeModal = "signin"
+            },
+            onSubmitRegister = ::submitRegistration
+        )
+
+        "otp" -> OtpVerificationModalDialog(
+            language = language,
+            copy = authCopy,
+            isDarkMode = isDarkMode,
+            email = pendingRegEmail,
+            isLoading = isLoading,
+            errorMessage = modalError,
+            onDismiss = {
+                modalError = null
+                activeModal = null
+            },
+            onBack = {
+                modalError = null
+                activeModal = "register"
+            },
+            onVerifyOtp = { code ->
+                if (code.length != 6) {
+                    modalError = authCopy.errOtpIncomplete
+                    return@OtpVerificationModalDialog
+                }
+                scope.launch {
+                    isLoading = true
+                    modalError = null
+                    val res = AuthApiClient.registerVerifyOtp(pendingRegEmail, code, pendingRegPassword)
+                    if (res.ok) {
+                        SupabaseAuthManager.signInWithEmailPassword(pendingRegEmail, pendingRegPassword)
+                            .onSuccess {
+                                activeModal = null
+                                onAuthSuccess()
+                            }
+                            .onFailure {
+                                modalError = authCopy.errServer
+                            }
+                    } else {
+                        modalError = AuthApiClient.mapError(res, authCopy)
+                    }
+                    isLoading = false
                 }
             },
-            dismissButton = {
-                TextButton(
-                    onClick = { showBonusSheet = false },
-                    enabled = !isLoading
-                ) {
-                    Text(strings.cancel, fontFamily = InterFontFamily, color = labelSecondary)
+            onResendOtp = {
+                scope.launch {
+                    isLoading = true
+                    modalError = null
+                    val res = AuthApiClient.registerRequestOtp(
+                        fullName = pendingRegFullName,
+                        username = pendingRegUsername,
+                        email = pendingRegEmail,
+                        dateOfBirth = pendingRegDob,
+                        password = pendingRegPassword,
+                        promoCode = pendingRegPromo,
+                        language = language.code
+                    )
+                    if (!res.ok) {
+                        modalError = AuthApiClient.mapError(res, authCopy)
+                    }
+                    isLoading = false
+                }
+            }
+        )
+
+        "forgot" -> ForgotPasswordModalDialog(
+            language = language,
+            copy = authCopy,
+            isDarkMode = isDarkMode,
+            step = forgotStep,
+            email = forgotEmail,
+            isLoading = isLoading,
+            errorMessage = modalError,
+            onDismiss = {
+                modalError = null
+                activeModal = null
+            },
+            onBack = {
+                modalError = null
+                if (forgotStep > 1) forgotStep -= 1 else activeModal = "signin"
+            },
+            onRequestOtp = { email ->
+                if (!AuthApiClient.isValidEmail(email)) {
+                    modalError = authCopy.errEmail
+                    return@ForgotPasswordModalDialog
+                }
+                forgotEmail = email.trim().lowercase()
+                scope.launch {
+                    isLoading = true
+                    modalError = null
+                    val res = AuthApiClient.resetRequestOtp(forgotEmail, language.code)
+                    if (res.ok) {
+                        forgotStep = 2
+                    } else {
+                        modalError = AuthApiClient.mapError(res, authCopy)
+                    }
+                    isLoading = false
                 }
             },
-            confirmButton = {
-                TextButton(
-                    onClick = { launchGoogleSignIn(true) },
-                    enabled = !isLoading,
-                    modifier = Modifier.testTag("google_sign_up_button")
-                ) {
-                    Text(
-                        text = strings.continueWithGoogle,
-                        fontFamily = InterFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        color = linkGoldColor
-                    )
+            onVerifyOtp = { code ->
+                if (code.length != 6) {
+                    modalError = authCopy.errOtpIncomplete
+                    return@ForgotPasswordModalDialog
+                }
+                scope.launch {
+                    isLoading = true
+                    modalError = null
+                    val res = AuthApiClient.resetVerifyOtp(forgotEmail, code)
+                    if (res.ok) {
+                        forgotResetToken = res.json.optString("resetToken", "")
+                        if (forgotResetToken.isNotBlank()) {
+                            forgotStep = 3
+                        } else {
+                            modalError = authCopy.errServer
+                        }
+                    } else {
+                        modalError = AuthApiClient.mapError(res, authCopy)
+                    }
+                    isLoading = false
+                }
+            },
+            onSaveNewPassword = { newPass, confirmPass ->
+                if (newPass.length < 6) {
+                    modalError = authCopy.errPasswordLen
+                    return@ForgotPasswordModalDialog
+                }
+                if (newPass != confirmPass) {
+                    modalError = authCopy.errPasswordMatch
+                    return@ForgotPasswordModalDialog
+                }
+                scope.launch {
+                    isLoading = true
+                    modalError = null
+                    val res = AuthApiClient.resetConfirm(forgotEmail, forgotResetToken, newPass)
+                    if (res.ok) {
+                        modalSuccess = authCopy.passwordResetSuccess
+                        forgotResetToken = ""
+                        forgotStep = 1
+                        activeModal = "signin"
+                    } else {
+                        modalError = AuthApiClient.mapError(res, authCopy)
+                    }
+                    isLoading = false
                 }
             }
         )

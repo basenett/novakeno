@@ -1,36 +1,61 @@
-import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
 import {
-  getAuth,
-  GoogleAuthProvider,
-  setPersistence,
-  browserLocalPersistence,
-  signInWithPopup,
-  signInWithRedirect,
-  getRedirectResult,
-  signInWithEmailAndPassword,
-  createUserWithEmailAndPassword,
-  sendPasswordResetEmail,
-  signOut,
-  onAuthStateChanged
-} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
-import {
-  getFirestore,
-  doc,
-  collection,
-  query,
-  where,
-  orderBy,
-  limit,
-  onSnapshot,
-  getDoc,
-  setDoc,
-  updateDoc,
-  deleteDoc,
-  runTransaction,
-  serverTimestamp
-} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
+  BOOTSTRAP_ADMIN_EMAIL,
+  USERNAME_SYNTHETIC_DOMAIN,
+  balanceStore,
+  syncServerClock,
+  getServerNowMs,
+  subscribeConfigOnce,
+  onAuthSessionChanged,
+  signInWithGoogleOAuth,
+  signInWithEmailPassword,
+  signOutSession,
+  sendPasswordReset,
+  fetchUserProfileAndRole,
+  updateOwnProfileFields,
+  subscribeRounds,
+  subscribeUserBets,
+  subscribeUserNotifications,
+  loadPaymentMethods,
+  loadUserDashboardData,
+  fetchOrSyncRound,
+  placeBetsBatchedRpc,
+  cancelBetRpc,
+  settleRoundRpc,
+  applyPromoRpc,
+  requestDepositRpc,
+  requestWithdrawRpc,
+  resolveWalletRequestRpc,
+  relayTelegramAlert,
+  loadUserSupportChat,
+  subscribeSupportThread,
+  upsertSupportChat,
+  updateSupportChat,
+  insertSupportMessage,
+  loadAdminUsersPage,
+  loadAdminMembers,
+  loadAdminWalletRequests,
+  loadAdminLedgerLogs,
+  loadAdminNotifications,
+  loadAdminSupportChats,
+  loadTelegramSettings,
+  saveTelegramSettings,
+  saveGameConfigRow,
+  savePaymentMethodRow,
+  deletePaymentMethodRow,
+  createPromoCodeRow,
+  adminAdjustBalanceRpc,
+  adminSetUserStatusRow,
+  adminUpsertRoleRpc,
+  adminRemoveRoleRow,
+  adminDeleteUserRpc,
+  adminCreateUserAccount,
+  sendNotificationRow,
+  deleteNotificationRow,
+  toCompatTimestamp
+} from './supabase-data.js?v=1';
 import { KenoStudioRenderer } from './keno-studio.js?v=13';
 import { KenoAudioEngine } from './audio.js?v=7';
+import { AUTH_I18N } from './auth-i18n.js?v=2';
 import {
   DEFAULT_GAME_CONFIG,
   normalizeGameConfig,
@@ -76,37 +101,17 @@ window.addEventListener('error', (ev) => {
   } catch (_) {}
 });
 
-// Shared Firebase Project & Named Firestore Database (synced 1:1 with NovaKeno Android!)
-const FIREBASE_CONFIG = {
-  apiKey: 'AIzaSyAf9mQBCfIHebfTYDw15zVCxwosoHyy3ck',
-  authDomain: 'gen-lang-client-0573799413.firebaseapp.com',
-  projectId: 'gen-lang-client-0573799413',
-  storageBucket: 'gen-lang-client-0573799413.firebasestorage.app',
-  messagingSenderId: '197618615495',
-  appId: '1:197618615495:android:d64f3b061560bbb9adeae2'
-};
-const FIRESTORE_DB_ID = 'ai-studio-android-novakeno-7555865c-4673-42f0-989a-4a9311007d84';
-const BOOTSTRAP_ADMIN_EMAIL = 'rayanitawfiq@gmail.com';
-const USERNAME_SYNTHETIC_DOMAIN = 'novakeno.app';
-// Single source of truth live limits & odds come from keno-config.js + Firestore /game_config/live_settings
+// Shared Supabase Backend (PostgreSQL + RLS + Atomic RPCs synced 1:1 with NovaKeno Android)
+// Single source of truth live limits & odds come from keno-config.js + Supabase public.config
 const MAX_BOOST_MULTIPLIER = 1.15;
 const getCfg = () => state.config || DEFAULT_GAME_CONFIG;
 
-const app = initializeApp(FIREBASE_CONFIG);
-const auth = getAuth(app);
-setPersistence(auth, browserLocalPersistence).catch(() => {});
-const db = getFirestore(app, FIRESTORE_DB_ID);
-const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: 'select_account' });
-
-// Secondary worker Auth instance so Admin creating a user never signs out the Admin session
-const adminWorkerApp = initializeApp(FIREBASE_CONFIG, 'admin-auth-worker');
-const adminWorkerAuth = getAuth(adminWorkerApp);
-
 const roundNumbersCache = new Map(); // roundNumber -> number[20]
 const roundFetchInFlight = new Set();
+const roundFetchCooldownUntil = new Map(); // roundNumber -> epoch ms (prevents per-second retry storms)
 const settledRoundsDone = new Set();
 const settlingRoundsInFlight = new Set();
+let activeSessionGen = 0;
 
 const state = {
   user: null,
@@ -203,6 +208,7 @@ const state = {
   adminSupportSearch: '',
   supportThreadUnsub: null,
   adminThreadUnsub: null,
+  userSupportUnsub: null,
   unsubs: [],
   adminUnsubs: []
 };
@@ -479,12 +485,18 @@ function getUserRoundTotals(roundNum) {
 }
 
 function animateDisplayedBalance(targetBal) {
-  const target = Math.max(0, Math.round(Number(targetBal || 0)));
+  const target = Math.max(0, Math.round(Number(targetBal ?? balanceStore.balance ?? 0)));
   const els = [
     document.getElementById('arena-balance'),
-    document.getElementById('dash-top-balance')
+    document.getElementById('dash-top-balance'),
+    document.getElementById('dash-balance'),
+    document.getElementById('deposit-current-balance'),
+    document.getElementById('withdraw-current-balance')
   ].filter(Boolean);
-  if (!els.length) return;
+  if (!els.length) {
+    state.displayedBalance = target;
+    return;
+  }
   const start = Number.isFinite(state.displayedBalance) ? state.displayedBalance : target;
   if (state.balAnimRaf) {
     cancelAnimationFrame(state.balAnimRaf);
@@ -502,6 +514,7 @@ function animateDisplayedBalance(targetBal) {
     const t = Math.min(1, (now - startTime) / duration);
     const eased = 1 - Math.pow(1 - t, 3);
     const val = Math.round(start + (target - start) * eased);
+    state.displayedBalance = val;
     els.forEach((el) => { el.textContent = formatIqd(val); });
     if (t < 1) {
       state.balAnimRaf = requestAnimationFrame(step);
@@ -1195,11 +1208,11 @@ const I18N = {
     shortLabel: 'بادینی',
     darkLabel: 'تاری',
     lightLabel: 'ڕوناهی',
-    headlineHtml: 'کینۆیا لایڤ.<br />هەر ٣ خولەکان.',
-    subtitle: 'ژمارێن خو هەلبژێرە و یاریا دیناری ب شێوەیێ لایڤ بکە.',
+    headlineHtml: 'کێنۆیا لایڤ،<br />هەر ٣ خولەکان جارەکێ!',
+    subtitle: 'ژمارێن خۆ هەلبژێرە و ئەنجامێ یاریێ ب شێوەیێ ڕاستەوخۆ ببینە.',
     continueGoogle: 'دگەل گۆگڵ بەردەوام بە',
-    newHereBonus: 'نویی؟ هەژمارێ دروست بکە یان پرۆمۆ کۆد بکاربینە',
-    footerPrefix: '١٨+ · بەرپرسانە یاری بکە · ',
+    newHereBonus: 'دروستکرنا هەژمارێ',
+    footerPrefix: '١٨+ · بەرپرسانە یاریێ بکە · ',
     terms: 'مەرج',
     privacy: 'نهێنی',
     bonusTitle: 'دروستکرنا هەژمارێ',
@@ -1937,7 +1950,7 @@ const MAINT_COPY = {
     savedOn: 'Maintenance mode enabled — only Pro Admin has access.',
     savedOff: 'Maintenance mode turned OFF — site & app are live.'
   },
-  ku: {
+  kmr: {
     badge: 'د دۆخێ چاککرنێدایە',
     fullTitle: 'سایت و ئەپ کار لسەر دهێتە کرن',
     fullMessage: 'سایت و ئەپ نوکە کار لسەر دهێتە کرن و چاککرن. هیڤیە چاڤەرێ بە — دێ ب زوترین دەم ڤەگەڕین.',
@@ -2163,33 +2176,28 @@ async function saveMaintenanceSettings({ maintenanceMode, depositMaintenance, wi
     maintenanceNote: String(maintenanceNote ?? cur.maintenanceNote ?? '').trim().slice(0, 240)
   });
   try {
-    await setDoc(doc(db, 'game_config', 'live_settings'), {
-      roundDurationSeconds: nextCfg.roundDurationSeconds,
-      happyHourMultiplier: nextCfg.happyHourMultiplier,
-      autoDrawEnabled: nextCfg.autoDrawEnabled,
-      proModeBannerText: nextCfg.proModeBannerText,
-      maintenanceMode: nextCfg.maintenanceMode,
-      depositMaintenance: nextCfg.depositMaintenance,
-      withdrawMaintenance: nextCfg.withdrawMaintenance,
-      maintenanceNote: nextCfg.maintenanceNote,
-      updatedByUid: state.user.uid,
-      updatedAt: serverTimestamp()
-    }, { merge: true });
+    await saveGameConfigRow(nextCfg, state.user.uid);
     state.config = nextCfg;
     populateAdminConfigInputs();
     renderMaintenanceUi();
     setBanner(nextCfg.maintenanceMode || nextCfg.depositMaintenance || nextCfg.withdrawMaintenance ? mc.savedOn : mc.savedOff);
   } catch (err) {
-    setBanner(err?.message || 'Failed to update maintenance mode');
+    setBanner(formatFriendlyError(err, 'save'));
   }
 }
 
-// Public real-time maintenance/config listener (runs even when signed out!)
+// Single shared real-time maintenance/config listener (cached in memory, runs even when signed out!)
 try {
-  onSnapshot(doc(db, 'game_config', 'live_settings'), (snap) => {
-    state.config = normalizeGameConfig(snap.exists() ? { ...DEFAULT_GAME_CONFIG, ...snap.data() } : DEFAULT_GAME_CONFIG);
+  subscribeConfigOnce((cfg) => {
+    state.config = cfg;
+    state.stake = Math.max(cfg.minStake, Math.min(cfg.maxStake, state.stake));
     renderMaintenanceUi();
-  }, () => {});
+    if (state.user) {
+      populateAdminConfigInputs();
+      renderOutcomeSection();
+      renderBetSlipControls();
+    }
+  });
 } catch (_) {}
 
 function applyLanguage(lang) {
@@ -2224,6 +2232,7 @@ function applyLanguage(lang) {
   if (nickInput) nickInput.placeholder = t.nicknamePlaceholder;
   const promoInput = document.getElementById('signup-promo');
   if (promoInput) promoInput.placeholder = t.promoPlaceholder;
+  applyAuthSuiteLanguage();
 
   const navArena = document.querySelector('[data-nav="arena"]');
   const navDash = document.querySelector('[data-nav="dashboard"]');
@@ -2563,20 +2572,170 @@ function openImageLightbox(src, caption = '') {
   modal?.classList.remove('hidden');
 }
 
-// --- MINIMAL AUTH FLOW & MODALS ---
+// --- MINIMAL AUTH FLOW & MODALS (FRIENDLY 4-LANGUAGE ERRORS, ZERO INTERNAL LEAKS) ---
+const FRIENDLY_ERRORS = {
+  en: {
+    signIn: 'Unable to sign in right now. Please try again.',
+    network: 'Connection problem. Please check your internet and try again.',
+    popupClosed: 'Sign-in was cancelled before completing.',
+    popupBlocked: 'Sign-in window was blocked. Please allow pop-ups and try again.',
+    unauthorizedDomain: 'Sign-in is temporarily unavailable on this address. Please try again later.',
+    invalidCredentials: 'Incorrect username, email, or password.',
+    invalidLoginInput: 'Please enter a valid username or email and password (at least 6 characters).',
+    emailInUse: 'This username or email is already registered.',
+    weakPassword: 'Please choose a stronger password (at least 6 characters).',
+    tooManyRequests: 'Too many attempts. Please wait a moment and try again.',
+    accountDisabled: 'This account is currently disabled. Please contact live support.',
+    permissionDenied: 'You do not have permission to perform this action.',
+    timeout: 'The request took too long. Please try again.',
+    save: 'Could not save changes right now. Please try again.',
+    sync: 'Unable to refresh data right now. Please try again shortly.',
+    action: 'Could not complete this action right now. Please try again.',
+    upload: 'File upload failed. Please choose a smaller image and try again.',
+    bet: 'Could not place your bet right now. Please try again.',
+    deposit: 'Could not submit deposit request. Please try again.',
+    withdraw: 'Could not submit withdrawal request. Please try again.',
+    support: 'Could not send your message right now. Please try again.',
+    telegram: 'Could not send Telegram alert. Please check your bot settings.',
+    generic: 'Something went wrong. Please try again.'
+  },
+  kmr: {
+    signIn: 'نوکە نەشیا بچیە ژوور. هیڤیە دوبارە هەول بدە.',
+    network: 'کێشە د هێلا ئینتەرنێتێ دا هەیە. هیڤیە ئینتەرنێتا خۆ ب پشکنە و دوبارە هەول بدە.',
+    popupClosed: 'چوونا ژوور بەری تەمام ببیت هاتە هەلوەشاندن.',
+    popupBlocked: 'پەنجەرەیا چوونا ژوور هاتە گرتن. هیڤیە رێکێ بدە popup و دوبارە هەول بدە.',
+    unauthorizedDomain: 'چوونا ژوور نوکە ل سەر ڤی ناونیشانی بەردەست نینە. هیڤیە پاشی هەول بدە.',
+    invalidCredentials: 'ناڤێ بکارئینەری، ئیمێل یان پەیڤا نهێنی خەلەتە.',
+    invalidLoginInput: 'هیڤیە ناڤێ بکارئینەری/ئیمێلەکی درست و پەیڤا نهێنی بنڤیسە (کێمتر نەبیت ژ ٦ پیتان).',
+    emailInUse: 'ئەڤ ناڤێ بکارئینەری یان ئیمێلە پێشتر هاتیە تۆمارکرن.',
+    weakPassword: 'هیڤیە پەیڤەکا نهێنی یا بهێزتر هەلبژێرە (کێمتر نەبیت ژ ٦ پیتان).',
+    tooManyRequests: 'تە گەلەک جاران هەولدا. هیڤیە پیچەکی چاڤەرێ بە و دوبارە هەول بدە.',
+    accountDisabled: 'ئەڤ هەژمارە نوکە هاتیە راگرتن. هیڤیە دگەل سەپورتا لایف باخڤە.',
+    permissionDenied: 'تە دەستهەلات نینە بو ئەنجامدانا ڤێ کارە.',
+    timeout: 'داخوازیا تە گەلەک دەم بر. هیڤیە دوبارە هەول بدە.',
+    save: 'نوکە نەشیا گورانکاریان تۆمار بکەت. هیڤیە دوبارە هەول بدە.',
+    sync: 'نوکە نەشیا زانیاریان نویکەتەڤە. هیڤیە پیچەکی چاڤەرێ بە.',
+    action: 'نوکە ئەڤ کارە سەرکەفتی نەبوو. هیڤیە دوبارە هەول بدە.',
+    upload: 'بلندکرنا وێنەی سەرکەفتی نەبوو. هیڤیە وێنەکی بچیكتر هەلبژێرە.',
+    bet: 'نوکە نەشیا سێت بهێتە کرین. هیڤیە دوبارە هەول بدە.',
+    deposit: 'ناردنا داخوازا پارە دانانێ سەرکەفتی نەبوو. هیڤیە دوبارە هەول بدە.',
+    withdraw: 'ناردنا داخوازا پارە راکێشانێ سەرکەفتی نەبوو. هیڤیە دوبارە هەول بدە.',
+    support: 'نوکە نەشیا نامە بهێتە ناردن. هیڤیە دوبارە هەول بدە.',
+    telegram: 'ناردنا ئاگەهداریا تێلێگرام سەرکەفتی نەبوو. زانیاریێن بوتی ب پشکنە.',
+    generic: 'کێشەیەک چێبوو. هیڤیە دوبارە هەول بدە.'
+  },
+  ckb: {
+    signIn: 'لە ئێستادا نەتوانرا بچیتە ژوورەوە. تکایە دووبارە هەوڵبدەرەوە.',
+    network: 'کێشە لە هێڵی ئینتەرنێت هەیە. تکایە ئینتەرنێتەکەت بپشکنە و دووبارە هەوڵبدەرەوە.',
+    popupClosed: 'چوونەژوورەوە پێش تەواوبوون هەڵوەشێندرایەوە.',
+    popupBlocked: 'پەنجەرەی چوونەژوورەوە بلۆک کرا. تکایە ڕێگە بە popup بدە و دووبارە هەوڵبدەرەوە.',
+    unauthorizedDomain: 'چوونەژوورەوە لە ئێستادا لەم ناونیشانەدا بەردەست نییە. تکایە دواتر هەوڵبدەرەوە.',
+    invalidCredentials: 'ناوی بەکارهێنەر، ئیمەیڵ یان وشەی نهێنی هەڵەیە.',
+    invalidLoginInput: 'تکایە ناوی بەکارهێنەر/ئیمەیڵی دروست و وشەی نهێنی بنووسە (لانیکەم ٦ پیت).',
+    emailInUse: 'ئەم ناوی بەکارهێنەرە یان ئیمەیڵە پێشتر تۆمارکراوە.',
+    weakPassword: 'تکایە وشەی نهێنی بەهێزتر هەڵبژێرە (لانیکەم ٦ پیت).',
+    tooManyRequests: 'هەوڵی زۆر دراوە. تکایە کەمێک چاوەڕێ بە و دووبارە هەوڵبدەرەوە.',
+    accountDisabled: 'ئەم هەژمارە لە ئێستادا ڕاگیراوە. تکایە پەیوەندی بە پشتگیری لایڤ بکە.',
+    permissionDenied: 'مۆڵەتت نییە بۆ ئەنجامدانی ئەم کارە.',
+    timeout: 'داواکارییەکە کاتی زۆری خایاند. تکایە دووبارە هەوڵبدەرەوە.',
+    save: 'لە ئێستادا نەتوانرا گۆڕانکارییەکان پاشەکەوت بکرێن. تکایە دووبارە هەوڵبدەرەوە.',
+    sync: 'لە ئێستادا نەتوانرا زانیارییەکان نوێ بکرێنەوە. تکایە کەمێکی تر هەوڵبدەرەوە.',
+    action: 'ئەم کارە سەرکەوتوو نەبوو. تکایە دووبارە هەوڵبدەرەوە.',
+    upload: 'بارکردنی وێنە سەرکەوتوو نەبوو. تکایە وێنەیەکی بچووکتر هەڵبژێرە.',
+    bet: 'لە ئێستادا نەتوانرا بلیت بکڕدرێت. تکایە دووبارە هەوڵبدەرەوە.',
+    deposit: 'ناردنی داواکاری دانانی پارە سەرکەوتوو نەبوو. تکایە دووبارە هەوڵبدەرەوە.',
+    withdraw: 'ناردنی داواکاری ڕاکێشانی پارە سەرکەوتوو نەبوو. تکایە دووبارە هەوڵبدەرەوە.',
+    support: 'لە ئێستادا نەتوانرا پەیام بنێردرێت. تکایە دووبارە هەوڵبدەرەوە.',
+    telegram: 'ناردنی ئاگاداری تێلێگرام سەرکەوتوو نەبوو. ڕێکخستنی بۆت بپشکنە.',
+    generic: 'هەڵەیەک ڕوویدا. تکایە دووبارە هەوڵبدەرەوە.'
+  },
+  ar: {
+    signIn: 'تعذّر تسجيل الدخول حالياً. يرجى المحاولة مرة أخرى.',
+    network: 'مشكلة في الاتصال بالإنترنت. يرجى التحقق من الشبكة والمحاولة مرة أخرى.',
+    popupClosed: 'تم إلغاء تسجيل الدخول قبل إكماله.',
+    popupBlocked: 'تم حظر نافذة تسجيل الدخول. يرجى السماح بالنوافذ المنبثقة والمحاولة مجدداً.',
+    unauthorizedDomain: 'تسجيل الدخول غير متاح حالياً على هذا العنوان. يرجى المحاولة لاحقاً.',
+    invalidCredentials: 'اسم المستخدم أو البريد الإلكتروني أو كلمة المرور غير صحيحة.',
+    invalidLoginInput: 'يرجى إدخال اسم مستخدم/بريد صحيح وكلمة مرور (6 أحرف على الأقل).',
+    emailInUse: 'اسم المستخدم أو البريد الإلكتروني مسجل مسبقاً.',
+    weakPassword: 'يرجى اختيار كلمة مرور أقوى (6 أحرف على الأقل).',
+    tooManyRequests: 'محاولات كثيرة جداً. يرجى الانتظار قليلاً والمحاولة مرة أخرى.',
+    accountDisabled: 'هذا الحساب معطّل حالياً. يرجى التواصل مع الدعم المباشر.',
+    permissionDenied: 'ليس لديك صلاحية لتنفيذ هذا الإجراء.',
+    timeout: 'انتهت مهلة الطلب. يرجى المحاولة مرة أخرى.',
+    save: 'تعذّر حفظ التغييرات حالياً. يرجى المحاولة مرة أخرى.',
+    sync: 'تعذّر تحديث البيانات حالياً. يرجى المحاولة بعد قليل.',
+    action: 'تعذّر إتمام هذا الإجراء حالياً. يرجى المحاولة مرة أخرى.',
+    upload: 'فشل رفع الصورة. يرجى اختيار صورة أصغر حجماً والمحاولة مجدداً.',
+    bet: 'تعذّر إتمام الرهان حالياً. يرجى المحاولة مرة أخرى.',
+    deposit: 'تعذّر إرسال طلب الإيداع. يرجى المحاولة مرة أخرى.',
+    withdraw: 'تعذّر إرسال طلب السحب. يرجى المحاولة مرة أخرى.',
+    support: 'تعذّر إرسال الرسالة حالياً. يرجى المحاولة مرة أخرى.',
+    telegram: 'تعذّر إرسال تنبيه تيليجرام. يرجى التحقق من إعدادات البوت.',
+    generic: 'حدث خطأ غير متوقع. يرجى المحاولة مرة أخرى.'
+  }
+};
+
+function getFriendlyErrDict() {
+  return FRIENDLY_ERRORS[currentLang] || FRIENDLY_ERRORS.en;
+}
+
+function isTechnicalErrorText(raw) {
+  const s = String(raw || '').toLowerCase();
+  if (!s) return false;
+  return /firebase|firestore|auth\/|googleapis|gstatic|gen-lang|firebaseapp|novakeno-7555|missing or insufficient|permission[-_ ]?denied|quota|resource-exhausted|exception|stack|typeerror|referenceerror|syntaxerror|failed to fetch|networkerror|load failed|abort|timeout|deadline-exceeded|internal error|http\s*\d{3}|status\s*code|json|token|bearer|credential|unauthenticated|already exists|not-found|invalid-argument|precondition|cancelled|unavailable|err_|0x[0-9a-f]+|api[-_ ]?key/.test(s);
+}
+
+function formatFriendlyError(err, fallbackKey = 'generic', customFallback = '') {
+  const dict = getFriendlyErrDict();
+  const code = String(err?.code || '').toLowerCase();
+  const raw = String(err?.message || (typeof err === 'string' ? err : '')).trim();
+  const low = raw.toLowerCase();
+
+  if (code === 'auth/network-request-failed' || code === 'unavailable' || low.includes('network-request-failed') || low.includes('failed to fetch') || low.includes('networkerror') || low.includes('offline') || low.includes('load failed')) {
+    return dict.network;
+  }
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request' || low.includes('popup-closed-by-user') || low.includes('cancelled-popup-request')) {
+    return dict.popupClosed;
+  }
+  if (code === 'auth/popup-blocked' || low.includes('popup-blocked')) {
+    return dict.popupBlocked;
+  }
+  if (code === 'auth/unauthorized-domain' || low.includes('unauthorized-domain')) {
+    return dict.unauthorizedDomain;
+  }
+  if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found' || code === 'auth/invalid-email' || code === 'auth/invalid-login-credentials') {
+    return dict.invalidCredentials;
+  }
+  if (code === 'auth/email-already-in-use') {
+    return dict.emailInUse;
+  }
+  if (code === 'auth/weak-password') {
+    return dict.weakPassword;
+  }
+  if (code === 'auth/too-many-requests' || code === 'resource-exhausted' || low.includes('too-many-requests')) {
+    return dict.tooManyRequests;
+  }
+  if (code === 'auth/user-disabled') {
+    return dict.accountDisabled;
+  }
+  if (code === 'permission-denied' || low.includes('permission-denied') || low.includes('missing or insufficient')) {
+    return dict.permissionDenied;
+  }
+  if (code === 'deadline-exceeded' || low.includes('deadline-exceeded') || low.includes('timed out')) {
+    return dict.timeout;
+  }
+
+  // Never expose raw Firebase/backend/system strings to users
+  if (!raw || isTechnicalErrorText(raw)) {
+    return customFallback || dict[fallbackKey] || dict.generic;
+  }
+  // Safe domain validation messages thrown directly by app code
+  return raw;
+}
+
 function formatAuthError(err) {
-  const code = err?.code || '';
-  if (code === 'auth/unauthorized-domain') {
-    const host = window.location.hostname || 'your-github-domain';
-    return `Domain "${host}" is not yet authorized in Firebase Auth. Add "${host}" under Firebase Console → Authentication → Settings → Authorized domains.`;
-  }
-  if (code === 'auth/popup-closed-by-user') {
-    return 'Google sign-in popup was closed before completing.';
-  }
-  if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
-    return 'Invalid username/email or password.';
-  }
-  return err?.message || 'Sign-in failed. Please try again.';
+  return formatFriendlyError(err, 'signIn');
 }
 
 async function handleGoogleLogin(isSignup = false) {
@@ -2596,81 +2755,523 @@ async function handleGoogleLogin(isSignup = false) {
   } catch (_) {}
 
   try {
-    await signInWithPopup(auth, googleProvider);
+    await signInWithGoogleOAuth();
     document.getElementById('bonus-modal')?.classList.add('hidden');
   } catch (err) {
-    if (err?.code === 'auth/popup-blocked' || err?.code === 'auth/operation-not-supported-in-this-environment') {
-      try {
-        await signInWithRedirect(auth, googleProvider);
-      } catch (redirErr) {
-        if (errBox) {
-          errBox.textContent = formatAuthError(redirErr);
-          errBox.classList.remove('hidden');
-        }
-      }
-    } else if (errBox) {
+    if (errBox) {
       errBox.textContent = formatAuthError(err);
       errBox.classList.remove('hidden');
     }
   }
 }
 
-document.getElementById('btn-google-signin')?.addEventListener('click', () => handleGoogleLogin(false));
-document.getElementById('btn-new-here-bonus')?.addEventListener('click', () => {
-  document.getElementById('bonus-modal')?.classList.remove('hidden');
-});
-document.getElementById('btn-close-bonus')?.addEventListener('click', () => {
-  document.getElementById('bonus-modal')?.classList.add('hidden');
-});
-document.getElementById('btn-google-signup')?.addEventListener('click', () => handleGoogleLogin(true));
+// --- COMPLETE AUTH MODAL SUITE (4-LANGUAGE, 18+ DOB, REAL OTP API, ZERO FAKE CODES) ---
+const AUTH_API_BASE = (window.NOVAKENO_AUTH_API_BASE || '').trim().replace(/\/+$/, '');
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const USERNAME_RE = /^[a-z0-9._-]{3,32}$/;
+const authFlow = {
+  regPending: null, // { fullName, username, email, dateOfBirth, password, promoCode }
+  regCountdown: 0,
+  regTimerId: null,
+  forgotEmail: '',
+  forgotResetToken: '',
+  forgotCountdown: 0,
+  forgotTimerId: null
+};
 
-document.getElementById('btn-open-username-signin')?.addEventListener('click', () => {
-  document.getElementById('username-auth-error')?.classList.add('hidden');
-  document.getElementById('username-auth-modal')?.classList.remove('hidden');
-});
-document.getElementById('btn-close-username-signin')?.addEventListener('click', () => {
-  document.getElementById('username-auth-modal')?.classList.add('hidden');
-});
-document.getElementById('btn-username-signin-submit')?.addEventListener('click', async () => {
-  const errEl = document.getElementById('username-auth-error');
-  const rawUser = document.getElementById('login-username-input')?.value || '';
-  const pass = document.getElementById('login-password-input')?.value || '';
-  const email = normalizeUsernameToEmail(rawUser);
-  if (errEl) errEl.classList.add('hidden');
-  if (!email || pass.length < 6) {
-    if (errEl) {
-      errEl.textContent = 'Enter a valid username/email and password (min 6 chars).';
-      errEl.classList.remove('hidden');
-    }
-    return;
+const aTr = () => AUTH_I18N[currentLang] || AUTH_I18N.en;
+
+function calcAgeYearsClient(dobStr) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dobStr || '').trim());
+  if (!m) return -1;
+  const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return -1;
+  const now = new Date();
+  let age = now.getUTCFullYear() - y;
+  const md = now.getUTCMonth() - (mo - 1);
+  if (md < 0 || (md === 0 && now.getUTCDate() < d)) age--;
+  return age;
+}
+
+function setAuthPill(id, msg, show = true) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  if (!show || !msg) {
+    el.textContent = '';
+    el.classList.add('hidden');
+  } else {
+    el.textContent = msg;
+    el.classList.remove('hidden');
+  }
+}
+
+function mapAuthApiError(code, extra = {}) {
+  const at = aTr();
+  switch (String(code || '')) {
+    case 'EMAIL_SERVICE_NOT_CONFIGURED': return at.errEmailServiceNotReady;
+    case 'INVALID_NAME': return at.errFullName;
+    case 'INVALID_USERNAME': return at.errUsername;
+    case 'INVALID_EMAIL': return at.errEmail;
+    case 'WEAK_PASSWORD': return at.errPasswordLen;
+    case 'TERMS_REQUIRED': return at.errTermsRequired;
+    case 'UNDERAGE_18': return at.errUnder18;
+    case 'EMAIL_IN_USE': return at.errEmailInUse;
+    case 'USERNAME_IN_USE': return at.errUsernameInUse;
+    case 'INVALID_OTP': return at.errOtpInvalid;
+    case 'OTP_EXPIRED': return at.errOtpExpired;
+    case 'OTP_MAX_ATTEMPTS': return at.errOtpMaxAttempts;
+    case 'RESEND_COOLDOWN': return at.errCooldown(extra.retryAfter || 60);
+    case 'RATE_LIMITED': return getFriendlyErrDict().tooManyRequests;
+    default: return at.errServer;
+  }
+}
+
+async function postAuthApi(path, payload) {
+  if (!AUTH_API_BASE) {
+    return { ok: false, error: 'EMAIL_SERVICE_NOT_CONFIGURED' };
   }
   try {
-    await signInWithEmailAndPassword(auth, email, pass);
-    document.getElementById('username-auth-modal')?.classList.add('hidden');
-  } catch (err) {
-    if (errEl) {
-      errEl.textContent = formatAuthError(err);
-      errEl.classList.remove('hidden');
+    const resp = await fetch(`${AUTH_API_BASE}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload || {})
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, error: data.error || 'SERVER_ERROR', retryAfter: data.retryAfter };
+    return { ok: true, ...data };
+  } catch (_) {
+    return { ok: false, error: 'SERVER_ERROR' };
+  }
+}
+
+function hideAllAuthModals() {
+  ['auth-signin-modal', 'auth-register-modal', 'auth-otp-modal', 'auth-forgot-modal'].forEach((id) => {
+    document.getElementById(id)?.classList.add('hidden');
+  });
+}
+
+function openAuthModal(id) {
+  hideAllAuthModals();
+  applyAuthSuiteLanguage();
+  document.getElementById(id)?.classList.remove('hidden');
+}
+
+function applyAuthSuiteLanguage() {
+  const at = aTr();
+  const t = I18N[currentLang] || I18N.en;
+  const setText = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+  const setPh = (id, val) => { const el = document.getElementById(id); if (el) el.placeholder = val; };
+
+  setText('home-signin-btn-text', at.homeSignInBtn);
+  setText('btn-new-here-bonus', at.homeCreateAccount);
+  setText('auth-signin-title', at.signInTitle);
+  setText('auth-signin-subtitle', at.signInSubtitle);
+  setPh('login-username-input', at.usernameOrEmail);
+  setPh('login-password-input', at.password);
+  setText('btn-signin-submit', at.signInTitle);
+  setText('btn-open-forgot-modal', at.forgotPasswordLink);
+  setText('btn-switch-to-register', at.createAccountLink);
+  setText('auth-or-label', at.orDivider);
+  setText('google-btn-text', at.continueWithGoogle);
+
+  setText('auth-register-title', at.registerTitle);
+  setText('auth-register-subtitle', at.registerSubtitle);
+  setPh('reg-fullname', at.fullName);
+  setPh('reg-username', at.username);
+  setPh('reg-email', at.emailAddress);
+  setText('reg-dob-label', at.dateOfBirth);
+  setPh('reg-password', at.password);
+  setPh('reg-confirm-password', at.confirmPassword);
+  setPh('reg-promo', at.promoOptional);
+  setText('reg-terms-prefix', at.termsAgreePrefix);
+  setText('reg-terms-and', at.andWord);
+  setText('btn-register-submit', at.createAccountBtn);
+  setText('btn-switch-to-signin', at.haveAccountLink);
+
+  setText('auth-otp-title', at.otpTitle);
+  setText('auth-otp-message', at.otpMessage);
+  setText('btn-otp-verify-submit', at.otpVerifyBtn);
+  setText('btn-otp-back', at.otpBackBtn);
+  const regResend = document.getElementById('btn-otp-resend');
+  if (regResend) {
+    regResend.textContent = authFlow.regCountdown > 0 ? at.otpResendIn(authFlow.regCountdown) : at.otpResendBtn;
+  }
+
+  setText('auth-forgot-title', at.forgotTitle);
+  setText('forgot-step1-sub', at.forgotStep1Sub);
+  setPh('forgot-email-input', at.emailAddress);
+  setText('btn-forgot-send-otp', at.forgotSendBtn);
+  setText('forgot-step2-sub', at.forgotStep2Sub);
+  setText('btn-forgot-verify-otp', at.otpVerifyBtn);
+  const fgResend = document.getElementById('btn-forgot-resend');
+  if (fgResend) {
+    fgResend.textContent = authFlow.forgotCountdown > 0 ? at.otpResendIn(authFlow.forgotCountdown) : at.otpResendBtn;
+  }
+  setText('forgot-step3-sub', at.forgotStep3Sub);
+  setPh('forgot-new-pass', at.newPassword);
+  setPh('forgot-confirm-pass', at.confirmNewPassword);
+  setText('btn-forgot-save-pass', at.saveNewPasswordBtn);
+
+  setText('auth-dob-title', at.dobGateTitle);
+  setText('auth-dob-sub', at.dobGateSub);
+  setText('dob-gate-label', at.dateOfBirth);
+  setText('btn-dob-gate-confirm', at.dobGateConfirmBtn);
+  setText('btn-dob-gate-signout', at.dobGateSignOutBtn);
+
+  setText('rebet-btn-title', at.rebetTitle);
+  document.querySelectorAll('[data-legal-link="terms"]').forEach((el) => { el.textContent = t.terms; });
+  document.querySelectorAll('[data-legal-link="privacy"]').forEach((el) => { el.textContent = t.privacy; });
+}
+
+function wireOtpBoxGroup(containerId) {
+  const wrap = document.getElementById(containerId);
+  if (!wrap) return;
+  const boxes = Array.from(wrap.querySelectorAll('.otp-digit-box'));
+  boxes.forEach((box, idx) => {
+    box.addEventListener('input', () => {
+      const digits = box.value.replace(/\D/g, '');
+      if (digits.length > 1) {
+        digits.slice(0, boxes.length).split('').forEach((d, i) => {
+          if (boxes[i]) boxes[i].value = d;
+        });
+        boxes[Math.min(digits.length, boxes.length - 1)]?.focus();
+        return;
+      }
+      box.value = digits;
+      if (digits && idx < boxes.length - 1) boxes[idx + 1].focus();
+    });
+    box.addEventListener('keydown', (e) => {
+      if (e.key === 'Backspace' && !box.value && idx > 0) {
+        boxes[idx - 1].value = '';
+        boxes[idx - 1].focus();
+      }
+    });
+    box.addEventListener('paste', (e) => {
+      e.preventDefault();
+      const text = (e.clipboardData || window.clipboardData)?.getData('text') || '';
+      const digits = text.replace(/\D/g, '').slice(0, boxes.length);
+      digits.split('').forEach((d, i) => {
+        if (boxes[i]) boxes[i].value = d;
+      });
+      if (digits.length) boxes[Math.min(digits.length - 1, boxes.length - 1)].focus();
+    });
+  });
+}
+
+function readOtpValue(containerId) {
+  const wrap = document.getElementById(containerId);
+  if (!wrap) return '';
+  return Array.from(wrap.querySelectorAll('.otp-digit-box')).map((b) => b.value.replace(/\D/g, '')).join('');
+}
+
+function clearOtpBoxes(containerId) {
+  const wrap = document.getElementById(containerId);
+  if (!wrap) return;
+  wrap.querySelectorAll('.otp-digit-box').forEach((b) => { b.value = ''; });
+}
+
+function startCountdown(kind, seconds = 60) {
+  const isReg = kind === 'reg';
+  if (isReg && authFlow.regTimerId) clearInterval(authFlow.regTimerId);
+  if (!isReg && authFlow.forgotTimerId) clearInterval(authFlow.forgotTimerId);
+  if (isReg) authFlow.regCountdown = seconds;
+  else authFlow.forgotCountdown = seconds;
+
+  const updateBtn = () => {
+    const at = aTr();
+    const btn = document.getElementById(isReg ? 'btn-otp-resend' : 'btn-forgot-resend');
+    const left = isReg ? authFlow.regCountdown : authFlow.forgotCountdown;
+    if (!btn) return;
+    btn.disabled = left > 0;
+    btn.textContent = left > 0 ? at.otpResendIn(left) : at.otpResendBtn;
+  };
+  updateBtn();
+  const id = setInterval(() => {
+    if (isReg) {
+      authFlow.regCountdown = Math.max(0, authFlow.regCountdown - 1);
+      if (authFlow.regCountdown === 0) { clearInterval(id); authFlow.regTimerId = null; }
+    } else {
+      authFlow.forgotCountdown = Math.max(0, authFlow.forgotCountdown - 1);
+      if (authFlow.forgotCountdown === 0) { clearInterval(id); authFlow.forgotTimerId = null; }
     }
+    updateBtn();
+  }, 1000);
+  if (isReg) authFlow.regTimerId = id;
+  else authFlow.forgotTimerId = id;
+}
+
+wireOtpBoxGroup('reg-otp-boxes');
+wireOtpBoxGroup('forgot-otp-boxes');
+
+// Password visibility toggles
+document.querySelectorAll('.auth-eye-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const inp = document.getElementById(btn.dataset.togglePass);
+    if (!inp) return;
+    inp.type = inp.type === 'password' ? 'text' : 'password';
+  });
+});
+
+// Close buttons & backdrop click
+document.getElementById('btn-open-signin-modal')?.addEventListener('click', () => {
+  setAuthPill('auth-signin-error', '', false);
+  setAuthPill('auth-signin-success', '', false);
+  openAuthModal('auth-signin-modal');
+});
+document.getElementById('btn-new-here-bonus')?.addEventListener('click', () => {
+  setAuthPill('auth-register-error', '', false);
+  openAuthModal('auth-register-modal');
+});
+document.getElementById('btn-close-signin-modal')?.addEventListener('click', hideAllAuthModals);
+document.getElementById('btn-close-register-modal')?.addEventListener('click', hideAllAuthModals);
+document.getElementById('btn-close-otp-modal')?.addEventListener('click', hideAllAuthModals);
+document.getElementById('btn-close-forgot-modal')?.addEventListener('click', hideAllAuthModals);
+document.getElementById('btn-switch-to-register')?.addEventListener('click', () => {
+  setAuthPill('auth-register-error', '', false);
+  openAuthModal('auth-register-modal');
+});
+document.getElementById('btn-switch-to-signin')?.addEventListener('click', () => {
+  setAuthPill('auth-signin-error', '', false);
+  openAuthModal('auth-signin-modal');
+});
+document.getElementById('btn-open-forgot-modal')?.addEventListener('click', () => {
+  document.getElementById('forgot-step-1')?.classList.remove('hidden');
+  document.getElementById('forgot-step-2')?.classList.add('hidden');
+  document.getElementById('forgot-step-3')?.classList.add('hidden');
+  setAuthPill('auth-forgot-error', '', false);
+  openAuthModal('auth-forgot-modal');
+});
+document.getElementById('btn-otp-back')?.addEventListener('click', () => openAuthModal('auth-register-modal'));
+document.getElementById('btn-google-signin')?.addEventListener('click', () => {
+  hideAllAuthModals();
+  handleGoogleLogin(false);
+});
+document.getElementById('btn-close-bonus')?.addEventListener('click', () => document.getElementById('bonus-modal')?.classList.add('hidden'));
+document.getElementById('btn-google-signup')?.addEventListener('click', () => handleGoogleLogin(true));
+
+// Sign In submit (supports username or email)
+document.getElementById('btn-signin-submit')?.addEventListener('click', async () => {
+  setAuthPill('auth-signin-error', '', false);
+  setAuthPill('auth-signin-success', '', false);
+  const rawUser = document.getElementById('login-username-input')?.value.trim() || '';
+  const pass = document.getElementById('login-password-input')?.value || '';
+  if (!rawUser || pass.length < 6) {
+    setAuthPill('auth-signin-error', getFriendlyErrDict().invalidLoginInput, true);
+    return;
+  }
+  const btn = document.getElementById('btn-signin-submit');
+  if (btn) btn.disabled = true;
+  try {
+    let email = normalizeUsernameToEmail(rawUser);
+    if (!rawUser.includes('@') && AUTH_API_BASE) {
+      const resolved = await postAuthApi('/auth/resolve-username', { username: rawUser });
+      if (resolved.ok && resolved.email) email = resolved.email;
+    }
+    await signInWithEmailPassword(email, pass);
+    hideAllAuthModals();
+  } catch (err) {
+    setAuthPill('auth-signin-error', formatAuthError(err), true);
+  } finally {
+    if (btn) btn.disabled = false;
   }
 });
 
-getRedirectResult(auth)
-  .then(() => {
-    try {
-      const savedName = sessionStorage.getItem('novakeno_pending_name');
-      const savedPromo = sessionStorage.getItem('novakeno_pending_promo');
-      if (savedName) state.pendingSignupName = savedName;
-      if (savedPromo) state.pendingPromoCode = savedPromo;
-    } catch (_) {}
-  })
-  .catch((err) => {
-    const errBox = document.getElementById('auth-error-box');
-    if (errBox && err) {
-      errBox.textContent = formatAuthError(err);
-      errBox.classList.remove('hidden');
+// Create Account -> Validate 18+ DOB -> Request real server-side 6-digit OTP
+document.getElementById('btn-register-submit')?.addEventListener('click', async () => {
+  const at = aTr();
+  setAuthPill('auth-register-error', '', false);
+  const fullName = document.getElementById('reg-fullname')?.value.trim() || '';
+  const username = (document.getElementById('reg-username')?.value || '').trim().toLowerCase();
+  const email = (document.getElementById('reg-email')?.value || '').trim().toLowerCase();
+  const dateOfBirth = document.getElementById('reg-dob')?.value || '';
+  const password = document.getElementById('reg-password')?.value || '';
+  const confirm = document.getElementById('reg-confirm-password')?.value || '';
+  const promoCode = (document.getElementById('reg-promo')?.value || '').trim().toUpperCase();
+  const acceptedTerms = Boolean(document.getElementById('reg-terms-cb')?.checked);
+
+  if (fullName.length < 2) { setAuthPill('auth-register-error', at.errFullName, true); return; }
+  if (!USERNAME_RE.test(username)) { setAuthPill('auth-register-error', at.errUsername, true); return; }
+  if (!EMAIL_RE.test(email)) { setAuthPill('auth-register-error', at.errEmail, true); return; }
+  if (!dateOfBirth) { setAuthPill('auth-register-error', at.errDobRequired, true); return; }
+  if (calcAgeYearsClient(dateOfBirth) < 18) { setAuthPill('auth-register-error', at.errUnder18, true); return; }
+  if (password.length < 6) { setAuthPill('auth-register-error', at.errPasswordLen, true); return; }
+  if (password !== confirm) { setAuthPill('auth-register-error', at.errPasswordMatch, true); return; }
+  if (!acceptedTerms) { setAuthPill('auth-register-error', at.errTermsRequired, true); return; }
+
+  const btn = document.getElementById('btn-register-submit');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await postAuthApi('/auth/register/request-otp', {
+      fullName, username, email, dateOfBirth, password, promoCode, acceptedTerms: true
+    });
+    if (!res.ok) {
+      setAuthPill('auth-register-error', mapAuthApiError(res.error, res), true);
+      return;
     }
-  });
+    authFlow.regPending = { fullName, username, email, dateOfBirth, password, promoCode };
+    clearOtpBoxes('reg-otp-boxes');
+    const pill = document.getElementById('auth-otp-email-pill');
+    if (pill) pill.textContent = email;
+    setAuthPill('auth-otp-error', '', false);
+    openAuthModal('auth-otp-modal');
+    startCountdown('reg', res.cooldownSec || 60);
+    document.querySelector('#reg-otp-boxes .otp-digit-box')?.focus();
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
+
+// Verify Registration OTP -> Auto sign in with custom token
+document.getElementById('btn-otp-verify-submit')?.addEventListener('click', async () => {
+  const at = aTr();
+  setAuthPill('auth-otp-error', '', false);
+  const otp = readOtpValue('reg-otp-boxes');
+  if (otp.length !== 6 || !authFlow.regPending) {
+    setAuthPill('auth-otp-error', at.errOtpIncomplete, true);
+    return;
+  }
+  const btn = document.getElementById('btn-otp-verify-submit');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await postAuthApi('/auth/register/verify-otp', {
+      email: authFlow.regPending.email,
+      otp,
+      password: authFlow.regPending.password
+    });
+    if (!res.ok || !res.customToken) {
+      setAuthPill('auth-otp-error', mapAuthApiError(res.error, res), true);
+      return;
+    }
+    await signInWithEmailPassword(authFlow.regPending.email, authFlow.regPending.password);
+    authFlow.regPending = null;
+    hideAllAuthModals();
+  } catch (err) {
+    setAuthPill('auth-otp-error', formatAuthError(err), true);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
+
+document.getElementById('btn-otp-resend')?.addEventListener('click', async () => {
+  if (!authFlow.regPending || authFlow.regCountdown > 0) return;
+  const res = await postAuthApi('/auth/register/request-otp', { ...authFlow.regPending, acceptedTerms: true });
+  if (!res.ok) {
+    setAuthPill('auth-otp-error', mapAuthApiError(res.error, res), true);
+    return;
+  }
+  setAuthPill('auth-otp-error', '', false);
+  startCountdown('reg', res.cooldownSec || 60);
+});
+
+// Forgot password 3-step flow
+document.getElementById('btn-forgot-send-otp')?.addEventListener('click', async () => {
+  const at = aTr();
+  setAuthPill('auth-forgot-error', '', false);
+  const email = (document.getElementById('forgot-email-input')?.value || '').trim().toLowerCase();
+  if (!EMAIL_RE.test(email)) { setAuthPill('auth-forgot-error', at.errEmail, true); return; }
+  const btn = document.getElementById('btn-forgot-send-otp');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await postAuthApi('/auth/reset/request-otp', { email });
+    if (!res.ok) { setAuthPill('auth-forgot-error', mapAuthApiError(res.error, res), true); return; }
+    authFlow.forgotEmail = email;
+    const pill = document.getElementById('forgot-email-pill');
+    if (pill) pill.textContent = email;
+    clearOtpBoxes('forgot-otp-boxes');
+    document.getElementById('forgot-step-1')?.classList.add('hidden');
+    document.getElementById('forgot-step-2')?.classList.remove('hidden');
+    startCountdown('forgot', res.cooldownSec || 60);
+    document.querySelector('#forgot-otp-boxes .otp-digit-box')?.focus();
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
+
+document.getElementById('btn-forgot-resend')?.addEventListener('click', async () => {
+  if (!authFlow.forgotEmail || authFlow.forgotCountdown > 0) return;
+  const res = await postAuthApi('/auth/reset/request-otp', { email: authFlow.forgotEmail });
+  if (!res.ok) { setAuthPill('auth-forgot-error', mapAuthApiError(res.error, res), true); return; }
+  setAuthPill('auth-forgot-error', '', false);
+  startCountdown('forgot', res.cooldownSec || 60);
+});
+
+document.getElementById('btn-forgot-verify-otp')?.addEventListener('click', async () => {
+  const at = aTr();
+  setAuthPill('auth-forgot-error', '', false);
+  const otp = readOtpValue('forgot-otp-boxes');
+  if (otp.length !== 6) { setAuthPill('auth-forgot-error', at.errOtpIncomplete, true); return; }
+  const btn = document.getElementById('btn-forgot-verify-otp');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await postAuthApi('/auth/reset/verify-otp', { email: authFlow.forgotEmail, otp });
+    if (!res.ok || !res.resetToken) { setAuthPill('auth-forgot-error', mapAuthApiError(res.error, res), true); return; }
+    authFlow.forgotResetToken = res.resetToken;
+    document.getElementById('forgot-step-2')?.classList.add('hidden');
+    document.getElementById('forgot-step-3')?.classList.remove('hidden');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
+
+document.getElementById('btn-forgot-save-pass')?.addEventListener('click', async () => {
+  const at = aTr();
+  setAuthPill('auth-forgot-error', '', false);
+  const newPassword = document.getElementById('forgot-new-pass')?.value || '';
+  const confirm = document.getElementById('forgot-confirm-pass')?.value || '';
+  if (newPassword.length < 6) { setAuthPill('auth-forgot-error', at.errPasswordLen, true); return; }
+  if (newPassword !== confirm) { setAuthPill('auth-forgot-error', at.errPasswordMatch, true); return; }
+  const btn = document.getElementById('btn-forgot-save-pass');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await postAuthApi('/auth/reset/confirm', {
+      email: authFlow.forgotEmail,
+      resetToken: authFlow.forgotResetToken,
+      newPassword
+    });
+    if (!res.ok) { setAuthPill('auth-forgot-error', mapAuthApiError(res.error, res), true); return; }
+    authFlow.forgotResetToken = '';
+    openAuthModal('auth-signin-modal');
+    setAuthPill('auth-signin-success', at.passwordResetSuccess, true);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
+
+// 18+ Date of Birth Gate for Google Sign-In & users missing dateOfBirth
+document.getElementById('btn-dob-gate-confirm')?.addEventListener('click', async () => {
+  const at = aTr();
+  setAuthPill('auth-dob-error', '', false);
+  const dob = document.getElementById('dob-gate-input')?.value || '';
+  if (!dob) { setAuthPill('auth-dob-error', at.errDobRequired, true); return; }
+  if (calcAgeYearsClient(dob) < 18) { setAuthPill('auth-dob-error', at.errUnder18, true); return; }
+  if (!state.user) return;
+  const btn = document.getElementById('btn-dob-gate-confirm');
+  if (btn) btn.disabled = true;
+  try {
+    await updateOwnProfileFields(state.user.uid, {
+      dateOfBirth: dob,
+      ageVerifiedAt: true
+    });
+    if (state.profile) state.profile.dateOfBirth = dob;
+    document.getElementById('auth-dob-modal')?.classList.add('hidden');
+  } catch (err) {
+    setAuthPill('auth-dob-error', formatFriendlyError(err, 'save'), true);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
+document.getElementById('btn-dob-gate-signout')?.addEventListener('click', () => {
+  document.getElementById('auth-dob-modal')?.classList.add('hidden');
+  signOutSession().catch(() => {});
+});
+
+try {
+  const savedName = sessionStorage.getItem('novakeno_pending_name');
+  const savedPromo = sessionStorage.getItem('novakeno_pending_promo');
+  if (savedName) state.pendingSignupName = savedName;
+  if (savedPromo) state.pendingPromoCode = savedPromo;
+} catch (_) {}
 
 // --- TERMS & CONDITIONS / PRIVACY POLICY MODAL ---
 function openLegalModal(type) {
@@ -2749,10 +3350,7 @@ document.getElementById('btn-confirm-terms-accept')?.addEventListener('click', a
   }
   errEl?.classList.add('hidden');
   try {
-    await updateDoc(doc(db, 'users', state.user.uid), {
-      termsAcceptedAt: serverTimestamp(),
-      updatedAt: serverTimestamp()
-    });
+    await updateOwnProfileFields(state.user.uid, { termsAcceptedAt: true });
     if (state.profile) state.profile.termsAcceptedAt = { seconds: Math.floor(Date.now() / 1000) };
     document.getElementById('terms-accept-modal')?.classList.add('hidden');
     const pending = state.pendingTermsDrafts;
@@ -2762,7 +3360,7 @@ document.getElementById('btn-confirm-terms-accept')?.addEventListener('click', a
     }
   } catch (err) {
     if (errEl) {
-      errEl.textContent = err?.message || 'Could not save acceptance.';
+      errEl.textContent = formatFriendlyError(err, 'save');
       errEl.classList.remove('hidden');
     }
   }
@@ -2778,18 +3376,20 @@ function forceKickBlockedUser(reasonText) {
     errBox.textContent = reasonText;
     errBox.classList.remove('hidden');
   }
-  signOut(auth).catch(() => {});
+  signOutSession().catch(() => {});
 }
 
 let authInitializedForAd = false;
 let prevAuthUidForAd = null;
 
-onAuthStateChanged(auth, async (user) => {
-  state.unsubs.forEach((u) => u());
+onAuthSessionChanged(async (user) => {
+  const myGen = ++activeSessionGen;
+  state.unsubs.forEach((u) => { try { u(); } catch (_) {} });
   state.unsubs = [];
-  state.adminUnsubs.forEach((u) => u());
+  state.adminUnsubs.forEach((u) => { try { u(); } catch (_) {} });
   state.adminUnsubs = [];
   state.adminListenersAttached = false;
+  balanceStore.reset();
   state.user = user;
   state.profile = null;
   state.isAdmin = false;
@@ -2823,6 +3423,10 @@ onAuthStateChanged(auth, async (user) => {
   if (typeof state.adminThreadUnsub === 'function') {
     state.adminThreadUnsub();
     state.adminThreadUnsub = null;
+  }
+  if (typeof state.userSupportUnsub === 'function') {
+    state.userSupportUnsub();
+    state.userSupportUnsub = null;
   }
   state.supportChat = null;
   state.supportMessages = [];
@@ -2915,71 +3519,83 @@ onAuthStateChanged(auth, async (user) => {
   }
   updateStudioDockUi();
 
+  await syncServerClock(true);
+  if (myGen !== activeSessionGen) return;
+
   const allowed = await ensureUserProfile(user);
-  if (!allowed) return;
+  if (!allowed || myGen !== activeSessionGen) return;
   attachListeners(user);
   syncLiveClockTick();
 });
 
 async function ensureUserProfile(user) {
-  const ref = doc(db, 'users', user.uid);
   const cleanEmail = (user.email || '').trim().slice(0, 120);
-  const cleanName = (state.pendingSignupName || user.displayName || cleanEmail.split('@')[0] || 'Nova Player').trim().slice(0, 50) || 'Nova Player';
   try {
-    const delSnap = await getDoc(doc(db, 'deleted_users', user.uid)).catch(() => null);
-    if (delSnap?.exists()) {
+    const { deleted, profile, roleRow } = await fetchUserProfileAndRole(user.uid);
+    if (deleted) {
       forceKickBlockedUser('This account has been deleted by an administrator.');
       return false;
     }
 
-    const snap = await getDoc(ref);
-    if (!snap.exists()) {
-      const payload = {
-        userId: user.uid,
-        displayName: cleanName,
-        email: cleanEmail,
-        role: 'player', // Required by firestore.rules on initial create!
-        status: 'active',
-        balance: 0,
-        totalWagered: 0,
-        totalWon: 0,
-        gamesPlayed: 0,
-        gamesWon: 0,
-        bestMultiplier: 0,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-      };
-      if (user.photoURL) payload.avatarUrl = String(user.photoURL).slice(0, 500);
-      await setDoc(ref, payload);
-      state.profile = { ...payload, balance: 0 };
-    } else {
-      state.profile = snap.data();
+    if (profile) {
+      state.profile = profile;
       if (state.profile.status === 'banned' || state.profile.status === 'suspended') {
         forceKickBlockedUser('Your account has been banned or suspended by an administrator.');
         return false;
       }
+      if (state.pendingSignupName && state.profile.displayName !== state.pendingSignupName) {
+        const cleanName = state.pendingSignupName.trim().slice(0, 50);
+        state.pendingSignupName = null;
+        if (cleanName) {
+          await updateOwnProfileFields(user.uid, { displayName: cleanName }).catch(() => {});
+          state.profile.displayName = cleanName;
+        }
+      }
+    } else {
+      state.profile = {
+        userId: user.uid,
+        displayName: user.displayName || 'Nova Player',
+        email: cleanEmail,
+        role: 'player',
+        status: 'active',
+        balance: balanceStore.balance,
+        totalWagered: 0,
+        totalWon: 0,
+        gamesPlayed: 0,
+        gamesWon: 0,
+        bestMultiplier: 0
+      };
+    }
+
+    const isBootAdmin = cleanEmail.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL && user.emailVerified;
+    state.adminDoc = roleRow;
+    if (isBootAdmin) {
+      state.isAdmin = true;
+      state.isProAdmin = true;
+      state.isNormalAdmin = false;
+    } else if (roleRow && !roleRow.disabled) {
+      state.isAdmin = true;
+      state.isProAdmin = roleRow.adminTier === 'pro';
+      state.isNormalAdmin = roleRow.adminTier === 'normal';
+      state.adminBalance = Math.max(0, Number(roleRow.adminBalance || 0));
+    } else {
+      state.isAdmin = false;
+      state.isProAdmin = false;
+      state.isNormalAdmin = false;
+      state.adminBalance = 0;
+    }
+    document.getElementById('nav-tab-admin')?.classList.toggle('hidden', !state.isAdmin);
+    applyAdminRoleUi();
+
+    // Require 18+ Date of Birth for any non-admin Google/legacy user missing dateOfBirth
+    if (!isBootAdmin && !state.profile?.dateOfBirth && !state.profile?.createdByAdmin) {
+      applyAuthSuiteLanguage();
+      document.getElementById('auth-dob-modal')?.classList.remove('hidden');
+    } else {
+      document.getElementById('auth-dob-modal')?.classList.add('hidden');
     }
   } catch (err) {
-    setBanner(err?.message || 'Profile sync error');
-  }
-
-  const isBootAdmin = cleanEmail.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL && user.emailVerified;
-  if (isBootAdmin) {
-    state.isAdmin = true;
-    state.isProAdmin = true;
-    state.isNormalAdmin = false;
-    document.getElementById('nav-tab-admin')?.classList.remove('hidden');
-    setDoc(doc(db, 'admins', user.uid), {
-      uid: user.uid,
-      email: cleanEmail,
-      grantedBy: user.uid,
-      adminTier: 'pro',
-      adminBalance: 0,
-      disabled: false,
-      displayName: String(state.profile?.displayName || 'Admin Pro').slice(0, 60),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp()
-    }, { merge: true }).catch(() => {});
+    setBanner(formatFriendlyError(err, 'sync'));
   }
 
   if (state.pendingPromoCode) {
@@ -2993,32 +3609,12 @@ async function ensureUserProfile(user) {
   return true;
 }
 
-async function redeemPromoInternal(uid, code) {
+async function redeemPromoInternal(_uid, code) {
   const cleanCode = code.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
   if (cleanCode.length < 3) throw new Error('Promo code must be 3–24 characters');
-  const pRef = doc(db, 'promo_codes', cleanCode);
-  const rRef = doc(db, 'users', uid, 'redeemed_promos', cleanCode);
-  const uRef = doc(db, 'users', uid);
-
-  return runTransaction(db, async (tx) => {
-    const pSnap = await tx.get(pRef);
-    if (!pSnap.exists() || !pSnap.data().active) throw new Error('Invalid or inactive promo code');
-    const rSnap = await tx.get(rRef);
-    if (rSnap.exists()) throw new Error('Already redeemed');
-    const pData = pSnap.data();
-    if (pData.usedCount >= pData.maxUses) throw new Error('Promo usage limit reached');
-    const uSnap = await tx.get(uRef);
-    if (!uSnap.exists()) throw new Error('Player profile not loaded');
-
-    tx.set(rRef, { userId: uid, code: cleanCode, rewardCoins: pData.rewardCoins, createdAt: serverTimestamp() });
-    tx.update(pRef, { usedCount: pData.usedCount + 1, updatedAt: serverTimestamp() });
-    tx.update(uRef, {
-      balance: (uSnap.data().balance || 0) + pData.rewardCoins,
-      lastRedeemedCode: cleanCode,
-      updatedAt: serverTimestamp()
-    });
-    return pData.rewardCoins;
-  });
+  const reward = await applyPromoRpc(cleanCode);
+  refreshDashboardData().catch(() => {});
+  return reward;
 }
 
 function getAdminSeenStorageKey() {
@@ -3114,384 +3710,179 @@ function detachAdminListeners() {
   state.adminListenerMode = '';
 }
 
+// Lazy on-demand paginated Admin loader (zero permanent collection listeners!)
+async function refreshAdminPageData(page = 'hub') {
+  if (!state.isAdmin || !state.user) return;
+  const isPro = Boolean(state.isProAdmin);
+  try {
+    if (page === 'hub' || page === 'users' || page === 'balance' || page === 'notify' || page === 'normal-admins') {
+      state.adminUsers = await loadAdminUsersPage({ isPro, adminUid: state.user.uid, limitCount: 50, offset: 0 });
+      applyAdminRoleUi();
+      renderAdminUsers();
+      renderAdminBalancePage();
+      renderAdminNotificationUserSelect();
+    }
+    if (page === 'hub' || page === 'balance') {
+      state.balanceLogs = await loadAdminLedgerLogs({ isPro, adminUid: state.user.uid, limitCount: 50 });
+      renderAdminBalanceLogs();
+    }
+    if (isPro) {
+      if (page === 'hub' || page === 'normal-admins') {
+        state.adminMembers = await loadAdminMembers(50);
+        renderAdminNormalAdmins();
+      }
+      if (page === 'hub' || page === 'deposit' || page === 'withdraw') {
+        state.adminWalletRequests = await loadAdminWalletRequests(40);
+        renderAdminWalletRequests();
+      }
+      if (page === 'hub' || page === 'notif-logs') {
+        state.adminNotifications = await loadAdminNotifications(50);
+        renderAdminNotificationsList();
+      }
+      if (page === 'hub' || page === 'support-open' || page === 'support-closed') {
+        state.adminSupportChats = await loadAdminSupportChats(40);
+        renderAdminSupportInbox();
+      }
+      if (page === 'telegram') {
+        const tg = await loadTelegramSettings();
+        if (tg) state.telegramConfig = tg;
+        renderAdminTelegramForm();
+      }
+      if (page === 'payments') {
+        state.paymentMethods = await loadPaymentMethods(true);
+        renderPaymentMethodSelectors();
+        renderAdminPaymentMethods();
+      }
+    }
+    renderAdminHubBadges();
+  } catch (err) {
+    console.warn('Admin data load warning:', err?.message || err);
+  }
+}
+
 function attachAdminListeners() {
   if (!state.isAdmin || !state.user) return;
   const desiredMode = state.isProAdmin ? 'pro' : 'normal';
   if (state.adminListenersAttached && state.adminListenerMode === desiredMode) return;
-  detachAdminListeners();
   state.adminListenersAttached = true;
   state.adminListenerMode = desiredMode;
-
-  if (desiredMode === 'normal') {
-    // Normal Admin ONLY sees users THEY created and logs THEY made
-    state.adminUnsubs.push(
-      onSnapshot(
-        query(collection(db, 'users'), where('createdByUid', '==', state.user.uid), limit(150)),
-        (snap) => {
-          state.adminUsers = snap.docs.map((d) => d.data());
-          applyAdminRoleUi();
-          renderAdminHubBadges();
-          renderAdminUsers();
-          renderAdminBalancePage();
-        },
-        () => {}
-      )
-    );
-    state.adminUnsubs.push(
-      onSnapshot(
-        query(collection(db, 'balance_logs'), where('adminUid', '==', state.user.uid), limit(50)),
-        (snap) => {
-          state.balanceLogs = snap.docs
-            .map((d) => ({ id: d.id, ...d.data() }))
-            .sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
-          renderAdminBalanceLogs();
-        },
-        () => {}
-      )
-    );
-    return;
+  if (state.activeNavTab === 'admin') {
+    refreshAdminPageData(state.adminPage || 'hub');
   }
+}
 
-  // Pro Admin sees everything
-  state.adminUnsubs.push(
-    onSnapshot(query(collection(db, 'users'), limit(150)), (snap) => {
-      state.adminUsers = snap.docs.map((d) => d.data());
-      renderAdminHubBadges();
-      renderAdminUsers();
-      renderAdminBalancePage();
-      renderAdminNotificationUserSelect();
-      renderAdminNormalAdmins();
-    }, () => {})
-  );
-
-  state.adminUnsubs.push(
-    onSnapshot(query(collection(db, 'admins'), limit(100)), (snap) => {
-      state.adminMembers = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      renderAdminHubBadges();
-      renderAdminNormalAdmins();
-    }, () => {})
-  );
-
-  state.adminUnsubs.push(
-    onSnapshot(query(collection(db, 'wallet_requests'), orderBy('createdAt', 'desc'), limit(80)), (snap) => {
-      state.adminWalletRequests = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      renderAdminHubBadges();
-      renderAdminWalletRequests();
-    }, () => {})
-  );
-
-  state.adminUnsubs.push(
-    onSnapshot(query(collection(db, 'balance_logs'), orderBy('createdAt', 'desc'), limit(50)), (snap) => {
-      state.balanceLogs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      renderAdminBalanceLogs();
-    }, () => {})
-  );
-
-  state.adminUnsubs.push(
-    onSnapshot(query(collection(db, 'notifications'), orderBy('createdAt', 'desc'), limit(50)), (snap) => {
-      state.adminNotifications = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      renderAdminHubBadges();
-      renderAdminNotificationsList();
-    }, () => {})
-  );
-
-  // Customer Support Inbox (single-field ordering avoids composite index)
-  state.adminUnsubs.push(
-    onSnapshot(query(collection(db, 'support_chats'), orderBy('updatedAt', 'desc'), limit(80)), (snap) => {
-      state.adminSupportChats = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      renderAdminHubBadges();
-      renderAdminSupportInbox();
-    }, () => {})
-  );
+async function refreshDashboardData() {
+  if (!state.user) return;
+  try {
+    const { walletRequests, userBalanceLogs, userRedeemedPromos } = await loadUserDashboardData(state.user.uid);
+    state.walletRequests = walletRequests;
+    state.userBalanceLogs = userBalanceLogs;
+    state.userRedeemedPromos = userRedeemedPromos;
+    renderDashboard();
+  } catch (_) {}
 }
 
 function attachListeners(user) {
+  // 1. SINGLE BalanceProvider/Store (1 Realtime subscription on own wallets row — zero flicker!)
   state.unsubs.push(
-    onSnapshot(doc(db, 'users', user.uid), (snap) => {
-      if (!snap.exists()) {
-        forceKickBlockedUser('Your account is no longer active.');
-        return;
+    balanceStore.subscribe((snap) => {
+      if (state.profile) {
+        state.profile.balance = snap.balance;
       }
-      state.profile = snap.data();
-      if (state.profile.status === 'banned' || state.profile.status === 'suspended') {
-        forceKickBlockedUser('Your account has been banned or suspended.');
-        return;
-      }
-      const isBoot = (user.email || '').toLowerCase() === BOOTSTRAP_ADMIN_EMAIL && user.emailVerified;
-      if (isBoot) {
-        state.isAdmin = true;
-        state.isProAdmin = true;
-        state.isNormalAdmin = false;
-      } else if (state.profile.role === 'admin' && !state.adminDoc) {
-        const tier = state.profile.adminTier === 'normal' ? 'normal' : 'pro';
-        state.isAdmin = true;
-        state.isProAdmin = tier === 'pro';
-        state.isNormalAdmin = tier === 'normal';
-        if (tier === 'normal') state.adminBalance = Number(state.profile.adminBalance || 0);
-      }
-      document.getElementById('nav-tab-admin')?.classList.toggle('hidden', !state.isAdmin);
-      if (state.isAdmin) attachAdminListeners();
-      applyAdminRoleUi();
-      renderAll();
-    }, (err) => setBanner(err?.message || 'Profile listener error'))
+      animateDisplayedBalance(snap.balance);
+      renderBetSlipControls();
+    })
   );
+  balanceStore.start(user.uid).catch(() => {});
+  state.unsubs.push(() => balanceStore.stop());
 
-  // Also check /admins/{uid} doc so Pro & Normal Admin tiers and limits sync live
+  // 2. Scoped Live Rounds (1 subscription, limit 20)
   state.unsubs.push(
-    onSnapshot(doc(db, 'admins', user.uid), (snap) => {
-      const isBoot = (user.email || '').toLowerCase() === BOOTSTRAP_ADMIN_EMAIL && user.emailVerified;
-      if (snap.exists()) {
-        const d = snap.data() || {};
-        state.adminDoc = d;
-        const disabled = Boolean(d.disabled);
-        const tier = d.adminTier === 'normal' ? 'normal' : 'pro';
-        if (disabled && !isBoot) {
-          state.isAdmin = false;
-          state.isProAdmin = false;
-          state.isNormalAdmin = false;
-          detachAdminListeners();
-        } else {
-          state.isAdmin = true;
-          state.isProAdmin = isBoot || tier === 'pro';
-          state.isNormalAdmin = !state.isProAdmin && tier === 'normal';
-          state.adminBalance = Math.max(0, Number(d.adminBalance || 0));
-          attachAdminListeners();
+    subscribeRounds((rounds) => {
+      state.rounds = rounds;
+      state.rounds.forEach((r) => {
+        if (Array.isArray(r.drawnNumbers) && r.drawnNumbers.length === 20) {
+          roundNumbersCache.set(Number(r.roundNumber), r.drawnNumbers);
         }
-        document.getElementById('nav-tab-admin')?.classList.toggle('hidden', !state.isAdmin);
-        applyAdminRoleUi();
-        renderDashboard();
-        renderMaintenanceUi();
-      } else if (!isBoot) {
-        state.adminDoc = null;
-        if (state.profile?.role !== 'admin') {
-          state.isAdmin = false;
-          state.isProAdmin = false;
-          state.isNormalAdmin = false;
-          detachAdminListeners();
-          document.getElementById('nav-tab-admin')?.classList.add('hidden');
-          renderMaintenanceUi();
-        }
-      }
-    }, () => {})
-  );
-
-  // Player's own balance logs (Admin credits/deducts) for Transactions history
-  state.unsubs.push(
-    onSnapshot(
-      query(collection(db, 'balance_logs'), where('userId', '==', user.uid), limit(60)),
-      (snap) => {
-        state.userBalanceLogs = snap.docs
-          .map((d) => ({ id: d.id, ...d.data() }))
-          .sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
-        renderDashboard();
-      },
-      () => {}
-    )
-  );
-
-  // Player's own redeemed promos / bonuses for Transactions history
-  state.unsubs.push(
-    onSnapshot(
-      query(collection(db, 'users', user.uid, 'redeemed_promos'), limit(40)),
-      (snap) => {
-        state.userRedeemedPromos = snap.docs
-          .map((d) => ({ id: d.id, ...d.data() }))
-          .sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
-        renderDashboard();
-      },
-      () => {}
-    )
-  );
-
-  // Synced 1:1 with firestore.rules -> /users/{userId}/tickets/{ticketId}
-  state.unsubs.push(
-    onSnapshot(
-      query(collection(db, 'users', user.uid, 'tickets'), orderBy('createdAt', 'desc'), limit(80)),
-      (snap) => {
-        state.tickets = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        renderAll();
-      },
-      (err) => setBanner(err?.message || 'Tickets listener error')
-    )
-  );
-
-  // Payment methods (Admin-managed Deposit & Withdraw channels)
-  state.unsubs.push(
-    onSnapshot(
-      query(collection(db, 'payment_methods'), orderBy('createdAt', 'asc'), limit(40)),
-      (snap) => {
-        state.paymentMethods = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        renderPaymentMethodSelectors();
-        renderAdminPaymentMethods();
-        renderAdminHubBadges();
-      },
-      () => {}
-    )
-  );
-
-  // Telegram Bot Alert Config (readable by signed-in users so instant alerts fire on Deposit/Withdraw)
-  state.unsubs.push(
-    onSnapshot(
-      doc(db, 'integration_settings', 'telegram'),
-      (snap) => {
-        if (snap.exists()) {
-          const d = snap.data() || {};
-          state.telegramConfig = {
-            enabled: Boolean(d.enabled),
-            botToken: String(d.botToken || ''),
-            chatId: String(d.chatId || ''),
-            notifyDeposit: d.notifyDeposit !== false,
-            notifyWithdraw: d.notifyWithdraw !== false
-          };
-        } else {
-          state.telegramConfig = { enabled: false, botToken: '', chatId: '', notifyDeposit: true, notifyWithdraw: true };
-        }
-        renderAdminTelegramForm();
-        renderAdminHubBadges();
-      },
-      () => {}
-    )
-  );
-
-  // Player Deposit & Withdraw requests (query matches rule: resource.data.userId == request.auth.uid)
-  state.unsubs.push(
-    onSnapshot(
-      query(collection(db, 'wallet_requests'), where('userId', '==', user.uid), limit(40)),
-      (snap) => {
-        state.walletRequests = snap.docs
-          .map((d) => ({ id: d.id, ...d.data() }))
-          .sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
-        renderDashboard();
-      },
-      () => {}
-    )
-  );
-
-  state.unsubs.push(
-    onSnapshot(
-      query(collection(db, 'keno_rounds'), orderBy('roundNumber', 'desc'), limit(20)),
-      (snap) => {
-        state.rounds = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        state.rounds.forEach((r) => {
-          if (Array.isArray(r.drawnNumbers) && r.drawnNumbers.length === 20) {
-            roundNumbersCache.set(Number(r.roundNumber), r.drawnNumbers);
-          }
-        });
-        renderAll();
-      }
-    )
-  );
-
-  // Synced 1:1 with firestore.rules -> /game_config/live_settings (single source of truth)
-  state.unsubs.push(
-    onSnapshot(doc(db, 'game_config', 'live_settings'), (snap) => {
-      state.config = normalizeGameConfig(snap.exists() ? { ...DEFAULT_GAME_CONFIG, ...snap.data() } : DEFAULT_GAME_CONFIG);
-      state.stake = Math.max(state.config.minStake, Math.min(state.config.maxStake, state.stake));
-      populateAdminConfigInputs();
-      renderAll();
+      });
+      renderStudioAndActiveSets();
+      renderHistorySection();
+      renderOutcomeSection();
     })
   );
 
-  // Notifications targeted to current user + global ALL broadcasts (no composite index needed)
+  // 3. Scoped Own Bets (1 subscription filtered to user_id=eq.uid, paginated 20)
   state.unsubs.push(
-    onSnapshot(
-      query(collection(db, 'notifications'), where('targetUid', '==', user.uid), limit(30)),
-      (snap) => {
-        state.userNotificationsOwn = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        const wasSynced = state.notificationsSyncedOwn;
-        state.notificationsSyncedOwn = true;
-        mergeAndNotifyUserAlerts(wasSynced);
-      },
-      () => {}
-    )
-  );
-  state.unsubs.push(
-    onSnapshot(
-      query(collection(db, 'notifications'), where('targetType', '==', 'ALL'), limit(30)),
-      (snap) => {
-        state.userNotificationsAll = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        const wasSynced = state.notificationsSyncedAll;
-        state.notificationsSyncedAll = true;
-        mergeAndNotifyUserAlerts(wasSynced);
-      },
-      () => {}
-    )
+    subscribeUserBets(user.uid, (bets) => {
+      state.tickets = bets;
+      renderStudioAndActiveSets();
+      renderHistorySection();
+      renderRebetLastRoundBar();
+      renderDashboard();
+    }, 20)
   );
 
-  // Player's personal Support Chat thread (/support_chats/{uid})
+  // 4. Scoped User Notifications (own + global ALL, limit 20 each)
+  state.unsubs.push(
+    subscribeUserNotifications(user.uid, (merged, isLive) => {
+      state.notifications = merged;
+      state.notificationsSyncedOwn = true;
+      state.notificationsSyncedAll = true;
+      renderUserNotificationsUi();
+      if (isLive && merged.length) {
+        const readSet = getIdSetFromStorage('read_notifs');
+        const readAtMs = getNotifsReadAtMs();
+        const newest = merged[0];
+        if (newest && !isNotifRead(newest, readSet, readAtMs)) {
+          showLiveNotifToast(newest);
+        }
+      }
+    })
+  );
+
+  // 5. Payment methods cached in memory (read once at startup, no permanent listener)
+  loadPaymentMethods(false).then((methods) => {
+    state.paymentMethods = methods;
+    renderPaymentMethodSelectors();
+    renderAdminPaymentMethods();
+    renderAdminHubBadges();
+  }).catch(() => {});
+
+  // 6. Support cleared local metadata + lightweight unread check (thread subscribes on open)
   const savedSupportClear = getSupportClearedState(user.uid);
   state.supportClearedAtMs = savedSupportClear.clearedAtMs;
   state.supportClearedIds = savedSupportClear.clearedIds;
   state.supportSessionCleared = false;
-
-  state.unsubs.push(
-    onSnapshot(doc(db, 'support_chats', user.uid), (snap) => {
-      state.supportChat = snap.exists() ? { id: snap.id, ...snap.data() } : null;
-      renderUserSupportUi();
-    }, () => {})
-  );
-
-  state.unsubs.push(
-    onSnapshot(
-      query(collection(db, 'support_chats', user.uid, 'messages'), orderBy('createdAt', 'asc'), limit(100)),
-      (snap) => {
-        state.supportMessages = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        renderUserSupportUi();
-      },
-      () => {}
-    )
-  );
+  loadUserSupportChat(user.uid).then(({ chat, messages }) => {
+    state.supportChat = chat;
+    state.supportMessages = messages;
+    renderUserSupportUi();
+  }).catch(() => {});
 
   if (state.isAdmin) attachAdminListeners();
+  renderAll();
 }
 
-// --- 100% CONTINUOUS EPOCH-SYNCHRONIZED LIVE DRAW ENGINE ---
+// --- 100% SERVER-AUTHORITATIVE EPOCH-SYNCHRONIZED LIVE DRAW ENGINE ---
 async function ensureGlobalRoundNumbers(roundNum) {
   const num = Number(roundNum);
   if (roundNumbersCache.has(num)) return roundNumbersCache.get(num);
   if (roundFetchInFlight.has(num) || !state.user) return null;
+  const now = Date.now();
+  const cooldownUntil = roundFetchCooldownUntil.get(num) || 0;
+  if (now < cooldownUntil) return null;
 
   roundFetchInFlight.add(num);
-  const roundRef = doc(db, 'keno_rounds', `round_${num}`);
   try {
-    const existing = await getDoc(roundRef);
-    if (existing.exists() && Array.isArray(existing.data()?.drawnNumbers) && existing.data().drawnNumbers.length === 20) {
-      const nums = existing.data().drawnNumbers;
-      roundNumbersCache.set(num, nums);
-      return nums;
+    const round = await fetchOrSyncRound(num);
+    if (round && Array.isArray(round.drawnNumbers) && round.drawnNumbers.length === 20) {
+      roundNumbersCache.set(num, round.drawnNumbers);
+      roundFetchCooldownUntil.delete(num);
+      return round.drawnNumbers;
     }
-
-    const roundData = await runTransaction(db, async (tx) => {
-      const snap = await tx.get(roundRef);
-      if (snap.exists() && Array.isArray(snap.data()?.drawnNumbers) && snap.data().drawnNumbers.length === 20) {
-        return snap.data();
-      }
-      const drawn = drawTwentyInOrder();
-      const created = {
-        roundNumber: num,
-        drawnNumbers: drawn,
-        status: 'COMPLETED',
-        boostMultiplier: clampBoost(state.config.happyHourMultiplier),
-        totalPool: 0,
-        createdByUid: state.user.uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-      };
-      tx.set(roundRef, created);
-      return created;
-    });
-    if (Array.isArray(roundData?.drawnNumbers) && roundData.drawnNumbers.length === 20) {
-      roundNumbersCache.set(num, roundData.drawnNumbers);
-      return roundData.drawnNumbers;
-    }
-  } catch (err) {
-    try {
-      const snap = await getDoc(roundRef);
-      if (snap.exists() && Array.isArray(snap.data()?.drawnNumbers)) {
-        roundNumbersCache.set(num, snap.data().drawnNumbers);
-        return snap.data().drawnNumbers;
-      }
-    } catch (_) {}
+    roundFetchCooldownUntil.set(num, Date.now() + 10_000);
+  } catch (_) {
+    roundFetchCooldownUntil.set(num, Date.now() + 10_000);
   } finally {
     roundFetchInFlight.delete(num);
   }
@@ -3503,7 +3894,7 @@ async function syncLiveClockTick() {
   const cfg = getCfg();
   const dur = Math.max(60, Math.min(300, Number(cfg.roundDurationSeconds || 180)));
   const revealMs = Math.max(1000, Math.min(10000, Number(cfg.ballRevealSeconds || 3) * 1000));
-  const nowMs = Date.now();
+  const nowMs = getServerNowMs();
   const cycleMs = dur * 1000;
   const currentRound = Math.floor(nowMs / cycleMs) + 839850;
   const elapsedMs = nowMs % cycleMs;
@@ -3629,103 +4020,20 @@ async function settlePendingTickets(roundNum, balls, boost) {
 
   settlingRoundsInFlight.add(rNum);
   const cfg = getCfg();
-  let totalPayout = 0;
-
-  const prevBalanceBeforeWin = Number(state.profile.balance || 0);
-  let optimisticWinCredited = 0;
 
   try {
-    // Pre-compute proportional capped settlement across this user's tickets for the round
+    // Estimate player win locally only for instant audio/banner feedback; server RPC is sole writer!
     const settledPlan = settleRoundPayouts(cfg, pending, balls, clampBoost(boost));
-    const planById = new Map(settledPlan.items.map((item) => [item.id, item]));
     const estTotalWin = settledPlan.items.reduce((s, item) => s + Math.max(0, Math.floor(item.finalPayout || 0)), 0);
 
-    // Instant optimistic balance credit as soon as the draw finishes!
-    if (estTotalWin > 0) {
-      optimisticWinCredited = estTotalWin;
-      state.profile.balance = Math.min(PRO_ADMIN_MAX_BALANCE_IQD, prevBalanceBeforeWin + estTotalWin);
-      animateDisplayedBalance(state.profile.balance);
-    }
-
-    for (const t of pending) {
-      let ticketPayout = 0;
-      await runTransaction(db, async (tx) => {
-        const userRef = doc(db, 'users', state.user.uid);
-        const roundRef = doc(db, 'keno_rounds', `round_${rNum}`);
-        const ticketRef = doc(db, 'users', state.user.uid, 'tickets', t.id);
-
-        const [uSnap, roundSnap, tSnap] = await Promise.all([
-          tx.get(userRef),
-          tx.get(roundRef),
-          tx.get(ticketRef)
-        ]);
-
-        if (!uSnap.exists() || !tSnap.exists()) return;
-        if (tSnap.data().status !== 'PENDING') return;
-        if (!roundSnap.exists() || roundSnap.data().status !== 'COMPLETED') return;
-
-        const uData = uSnap.data();
-        const tData = { id: t.id, ...tSnap.data() };
-        const authBalls = Array.isArray(roundSnap.data().drawnNumbers) && roundSnap.data().drawnNumbers.length === 20
-          ? roundSnap.data().drawnNumbers
-          : balls;
-
-        // Re-evaluate against authoritative drawnNumbers and apply user cap from config
-        const planned = planById.get(t.id) || settleRoundPayouts(cfg, [tData], authBalls, clampBoost(boost)).items[0];
-        const payout = Math.min(cfg.maxPayoutPerUserPerRound, Math.max(0, Math.floor(planned.finalPayout)));
-        const rawPayout = Math.max(0, Math.round(planned.rawPayout));
-        const reductionPercent = rawPayout > 0 && payout < rawPayout
-          ? Math.round(((rawPayout - payout) / rawPayout) * 10000) / 100
-          : 0;
-        const mult = planned.multiplier;
-        const matched = planned.matchedNumbers;
-        const finalStatus = payout > 0 ? 'WIN' : 'LOST';
-        const curBal = Number(uData.balance || 0);
-        const bestMult = Math.max(Number(uData.bestMultiplier || 0), mult);
-        ticketPayout = payout;
-
-        tx.update(ticketRef, {
-          drawnNumbers: authBalls,
-          matchedNumbers: matched,
-          multiplier: mult,
-          payout,
-          rawPayout,
-          reductionPercent,
-          status: finalStatus,
-          updatedAt: serverTimestamp()
-        });
-
-        const userPatch = {
-          gamesPlayed: Number(uData.gamesPlayed || 0) + 1,
-          gamesWon: Number(uData.gamesWon || 0) + (payout > 0 ? 1 : 0),
-          bestMultiplier: bestMult,
-          updatedAt: serverTimestamp()
-        };
-        if (payout > 0) {
-          userPatch.balance = Math.min(PRO_ADMIN_MAX_BALANCE_IQD, curBal + payout);
-          userPatch.totalWon = Number(uData.totalWon || 0) + payout;
-          userPatch.lastSettledTicketId = t.id;
-        }
-        tx.update(userRef, userPatch);
-      });
-      totalPayout += ticketPayout;
-    }
-
+    await settleRoundRpc(rNum);
     settledRoundsDone.add(rNum);
-    if (totalPayout !== optimisticWinCredited) {
-      state.profile.balance = Math.min(PRO_ADMIN_MAX_BALANCE_IQD, prevBalanceBeforeWin + totalPayout);
-      animateDisplayedBalance(state.profile.balance);
-    }
-    if (totalPayout > 0) {
+    if (estTotalWin > 0) {
       const tr = I18N[currentLang] || I18N.en;
-      setBanner(tr.msgRoundWon(rNum, formatIqd(totalPayout)));
-      kenoAudio.playWinFanfare(totalPayout);
+      setBanner(tr.msgRoundWon(rNum, formatIqd(estTotalWin)));
+      kenoAudio.playWinFanfare(estTotalWin);
     }
   } catch (err) {
-    if (optimisticWinCredited > 0) {
-      state.profile.balance = prevBalanceBeforeWin;
-      animateDisplayedBalance(prevBalanceBeforeWin);
-    }
     settledRoundsDone.delete(rNum);
     console.error('Settlement error:', err);
   } finally {
@@ -3733,7 +4041,7 @@ async function settlePendingTickets(roundNum, balls, boost) {
   }
 }
 
-// --- MULTI-SET BETTING (CONFIG-DRIVEN LIMITS + OPTIMISTIC BALANCE + AUTO-CLEAR + TERMS GATE) ---
+// --- MULTI-SET BETTING (SINGLE BATCHED ATOMIC RPC + VERSION-GUARDED BALANCE STORE) ---
 async function placeDrafts(drafts) {
   if (state.isPlacingBet) return;
   setSlipError(null);
@@ -3779,7 +4087,7 @@ async function placeDrafts(drafts) {
     drafts: sanitizedDrafts,
     existingRoundBetsCount: totals.count,
     existingRoundStake: totals.stake,
-    balance: Number(state.profile.balance || 0)
+    balance: Number(balanceStore.balance || 0)
   });
 
   if (!check.ok) {
@@ -3796,7 +4104,6 @@ async function placeDrafts(drafts) {
   }
 
   const totalStake = check.totalStake;
-  const previousBalance = Number(state.profile.balance || 0);
   const btn = document.getElementById('btn-place-all-bets');
   state.isPlacingBet = true;
   if (btn) {
@@ -3804,93 +4111,25 @@ async function placeDrafts(drafts) {
     btn.textContent = tr.placingBtn;
   }
 
-  // Optimistic instant balance deduction with animated count down
-  state.profile.balance = Math.max(0, previousBalance - totalStake);
-  animateDisplayedBalance(state.profile.balance);
+  // Temporary pending optimistic deduction — immediately replaced by server (new_balance, wallet_version)
+  balanceStore.setPendingDelta(-totalStake);
 
   try {
-    await runTransaction(db, async (tx) => {
-      const uRef = doc(db, 'users', state.user.uid);
-      const rRef = doc(db, 'keno_rounds', `round_${betRound}`);
-      const [uSnap, rSnap] = await Promise.all([tx.get(uRef), tx.get(rRef)]);
-
-      if (!uSnap.exists()) throw new Error(tr.errProfileSyncing);
-      const uData = uSnap.data();
-      if (uData.status !== 'active') throw new Error('Account is currently suspended.');
-      const bal = Number(uData.balance || 0);
-      if (bal < totalStake) throw new Error(rt.errLowBal(totalStake, check.remainingStake, check.remainingSets));
-
-      // Server-side round lock check: if chosen round already started drawing or completed, auto-assign NEXT round ID!
-      if (rSnap.exists() && rSnap.data().status !== 'OPEN') {
-        betRound = betRound + 1;
-      }
-
-      const rsRef = doc(db, 'users', state.user.uid, 'round_stats', `round_${betRound}`);
-      const rsSnap = await tx.get(rsRef);
-      const prevBets = rsSnap.exists() ? Number(rsSnap.data().betsCount || 0) : 0;
-      const prevStake = rsSnap.exists() ? Number(rsSnap.data().totalStake || 0) : 0;
-      const nextBets = prevBets + sanitizedDrafts.length;
-      const nextStake = prevStake + totalStake;
-
-      if (nextBets > cfg.maxBetsPerUserPerRound) {
-        throw new Error(rt.errMaxSets(cfg));
-      }
-      if (nextStake > cfg.maxStakePerUserPerRound) {
-        const remAmt = Math.max(0, cfg.maxStakePerUserPerRound - prevStake);
-        const remSets = Math.max(0, cfg.maxBetsPerUserPerRound - prevBets);
-        throw new Error(rt.errMaxRoundStake(cfg, remAmt, remSets));
-      }
-
-      tx.set(rsRef, {
-        roundNumber: betRound,
-        betsCount: nextBets,
-        totalStake: nextStake,
-        updatedAt: serverTimestamp()
-      });
-
-      tx.update(uRef, {
-        balance: Math.max(0, bal - totalStake),
-        totalWagered: Number(uData.totalWagered || 0) + totalStake,
-        updatedAt: serverTimestamp()
-      });
-
-      const ticketsColl = collection(db, 'users', state.user.uid, 'tickets');
-      sanitizedDrafts.forEach((d) => {
-        const tRef = doc(ticketsColl);
-        tx.set(tRef, {
-          userId: state.user.uid,
-          roundNumber: betRound,
-          selectedNumbers: d.selectedNumbers,
-          drawnNumbers: [],
-          matchedNumbers: [],
-          stake: d.stake,
-          multiplier: 0,
-          betType: d.betType,
-          payout: 0,
-          rawPayout: 0,
-          reductionPercent: 0,
-          combinations: Number(d.combinations || 1),
-          stakePerCombo: Number(d.stakePerCombo || d.stake),
-          groupSize: Number(d.groupSize || 0),
-          status: 'PENDING',
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp()
-        });
-      });
-    });
+    const res = await placeBetsBatchedRpc(betRound, sanitizedDrafts);
+    const confirmedRound = Number(res?.round_number || betRound);
 
     // Confirmed purchase: clear board picks, counter, highlights & typed stake field
     state.stagedDrafts = [];
     clearBoardSelectionAndStake();
     document.getElementById('bet-slip-modal')?.classList.add('hidden');
     setSlipError(null);
-    setBanner(tr.msgSetsLocked(sanitizedDrafts.length, betRound));
-    renderAll();
+    setBanner(tr.msgSetsLocked(sanitizedDrafts.length, confirmedRound));
+    renderBetSlipControls();
+    renderKenoGrid();
   } catch (e) {
-    // Roll back optimistic balance on failure; keep user's picks on board!
-    state.profile.balance = previousBalance;
-    animateDisplayedBalance(previousBalance);
-    const msg = e?.message || tr.errBetFailed;
+    // Clear pending optimistic delta on error; server value stays authoritative
+    balanceStore.clearPendingDelta();
+    const msg = formatFriendlyError(e, 'bet', tr.errBetFailed);
     setSlipError(msg);
     setBanner(msg);
   } finally {
@@ -4092,12 +4331,7 @@ async function sendTelegramPhotoDirect(botToken, chatId, caption, imageDataUrl) 
 }
 
 async function dispatchTelegramWalletAlert(reqInfo) {
-  const cfg = state.telegramConfig || {};
-  if (!cfg.enabled || !cfg.botToken || !cfg.chatId) return;
   const isDeposit = reqInfo.type === 'DEPOSIT';
-  if (isDeposit && cfg.notifyDeposit === false) return;
-  if (!isDeposit && cfg.notifyWithdraw === false) return;
-
   const lines = [
     isDeposit ? '🟢 NEW DEPOSIT REQUEST' : '🔵 NEW WITHDRAW REQUEST',
     `Platform: Web`,
@@ -4112,21 +4346,11 @@ async function dispatchTelegramWalletAlert(reqInfo) {
     reqInfo.note ? `Note: ${reqInfo.note}` : '',
     `Time: ${new Date().toLocaleString()}`
   ].filter(Boolean);
-  const textPayload = lines.join('\n');
-
-  try {
-    if (reqInfo.imageDataUrl && String(reqInfo.imageDataUrl).startsWith('data:image/')) {
-      try {
-        await sendTelegramPhotoDirect(cfg.botToken, cfg.chatId, textPayload, reqInfo.imageDataUrl);
-        return;
-      } catch (photoErr) {
-        console.warn('Telegram sendPhoto failed, falling back to sendMessage:', photoErr?.message || photoErr);
-      }
-    }
-    await sendTelegramMessageDirect(cfg.botToken, cfg.chatId, textPayload);
-  } catch (err) {
-    console.warn('Telegram alert delivery failed:', err?.message || err);
-  }
+  await relayTelegramAlert({
+    kind: isDeposit ? 'DEPOSIT' : 'WITHDRAW',
+    text: lines.join('\n'),
+    imageDataUrl: reqInfo.imageDataUrl || ''
+  });
 }
 
 // --- DEPOSIT & WITHDRAW (DASHBOARD WALLET PAGES) ---
@@ -4175,29 +4399,18 @@ async function submitDepositRequest() {
 
   if (btn) btn.disabled = true;
   try {
-    const reqRef = doc(collection(db, 'wallet_requests'));
     const safeSender = senderName || (state.profile.displayName || 'Nova Player').slice(0, 80);
     const safeSent = Math.max(0, Math.min(walletCfg.maxWalletIqd, amountSent || amt));
     const shotDataUrl = state.depositScreenshotDataUrl || '';
-    await setDoc(reqRef, {
-      userId: state.user.uid,
-      userName: (state.profile.displayName || 'Nova Player').slice(0, 60),
-      userEmail: (state.profile.email || state.user.email || '').slice(0, 120),
-      type: 'DEPOSIT',
+    await requestDepositRpc({
       methodId: pm.id,
-      method: pm.name.slice(0, 60),
+      methodName: pm.name.slice(0, 60),
       amount: amt,
       amountSent: safeSent,
-      transferReference: null,
       senderAccountName: safeSender,
       accountNumber: account,
       screenshotDataUrl: shotDataUrl,
-      note: '',
-      adminNote: null,
-      processedByUid: null,
-      status: 'PENDING',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp()
+      note: ''
     });
     dispatchTelegramWalletAlert({
       type: 'DEPOSIT',
@@ -4219,9 +4432,10 @@ async function submitDepositRequest() {
     if (shotFile) shotFile.value = '';
     const shotPrev = document.getElementById('deposit-screenshot-preview');
     if (shotPrev) { shotPrev.innerHTML = ''; shotPrev.classList.add('hidden'); }
+    refreshDashboardData().catch(() => {});
     showFb(tr.msgDepositSent(formatIqd(amt)), true);
   } catch (err) {
-    showFb(err?.message || tr.errDepositFailed, false);
+    showFb(formatFriendlyError(err, 'deposit', tr.errDepositFailed), false);
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -4277,37 +4491,14 @@ async function submitWithdrawRequest() {
   if (btn) btn.disabled = true;
   try {
     const wdQrDataUrl = state.withdrawQrDataUrl || '';
-    await runTransaction(db, async (tx) => {
-      const uRef = doc(db, 'users', state.user.uid);
-      const uSnap = await tx.get(uRef);
-      if (!uSnap.exists()) throw new Error(tr.errProfileSyncing);
-      const curBal = Number(uSnap.data().balance || 0);
-      if (curBal < amt) throw new Error(tr.errInsufficientAvail(formatIqd(curBal)));
-
-      tx.update(uRef, {
-        balance: curBal - amt,
-        updatedAt: serverTimestamp()
-      });
-
-      const reqRef = doc(collection(db, 'wallet_requests'));
-      tx.set(reqRef, {
-        userId: state.user.uid,
-        userName: (state.profile.displayName || 'Nova Player').slice(0, 60),
-        userEmail: (state.profile.email || state.user.email || '').slice(0, 120),
-        type: 'WITHDRAW',
-        methodId: pm.id,
-        method: pm.name.slice(0, 60),
-        amount: amt,
-        accountHolderName: holder,
-        accountNumber: account,
-        userQrDataUrl: wdQrDataUrl || null,
-        note,
-        adminNote: null,
-        processedByUid: null,
-        status: 'PENDING',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-      });
+    await requestWithdrawRpc({
+      methodId: pm.id,
+      methodName: pm.name.slice(0, 60),
+      amount: amt,
+      accountHolderName: holder,
+      accountNumber: account,
+      userQrDataUrl: wdQrDataUrl || null,
+      note
     });
     dispatchTelegramWalletAlert({
       type: 'WITHDRAW',
@@ -4328,9 +4519,10 @@ async function submitWithdrawRequest() {
     if (qrFile) qrFile.value = '';
     const qrPrev = document.getElementById('withdraw-qr-preview');
     if (qrPrev) { qrPrev.innerHTML = ''; qrPrev.classList.add('hidden'); }
+    refreshDashboardData().catch(() => {});
     showFb(tr.msgWithdrawSent(formatIqd(amt)), true);
   } catch (err) {
-    showFb(err?.message || tr.errWithdrawFailed, false);
+    showFb(formatFriendlyError(err, 'withdraw', tr.errWithdrawFailed), false);
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -4339,107 +4531,14 @@ async function submitWithdrawRequest() {
 async function resolveAdminWalletRequest(reqId, nextStatus, adminNoteRaw = '') {
   const tr = I18N[currentLang] || I18N.en;
   const adminNote = String(adminNoteRaw || '').trim().slice(0, 240);
+  const existing = (state.adminWalletRequests || []).find((r) => r.id === reqId);
+  const reqType = existing?.type || (state.adminPage === 'withdraw' ? 'WITHDRAW' : 'DEPOSIT');
   try {
-    const resolvedMeta = await runTransaction(db, async (tx) => {
-      // ALL READS FIRST
-      const rRef = doc(db, 'wallet_requests', reqId);
-      const rSnap = await tx.get(rRef);
-      if (!rSnap.exists()) throw new Error('Request missing');
-      const rData = rSnap.data();
-      if (rData.status !== 'PENDING') throw new Error('Request already processed');
-
-      const uRef = doc(db, 'users', rData.userId);
-      const uSnap = await tx.get(uRef);
-
-      const shouldCreditUser =
-        (rData.type === 'DEPOSIT' && nextStatus === 'APPROVED') ||
-        (rData.type === 'WITHDRAW' && nextStatus === 'REJECTED');
-
-      const deltaAmt = Number(rData.amount || 0);
-
-      // ALL WRITES AFTER ALL READS
-      if (shouldCreditUser && uSnap.exists() && deltaAmt > 0) {
-        const uData = uSnap.data();
-        const curBal = Number(uData.balance || 0);
-        const nextBal = Math.min(PRO_ADMIN_MAX_BALANCE_IQD, curBal + deltaAmt);
-        const appliedDelta = nextBal - curBal;
-        tx.update(uRef, {
-          balance: nextBal,
-          updatedAt: serverTimestamp()
-        });
-        if (appliedDelta !== 0) {
-          const logRef = doc(collection(db, 'balance_logs'));
-          const reasonTag = rData.type === 'DEPOSIT' ? 'Deposit approved' : 'Withdraw rejected refund';
-          tx.set(logRef, {
-            userId: rData.userId,
-            userName: String(uData.displayName || rData.userName || 'Player').slice(0, 60),
-            delta: appliedDelta,
-            balanceBefore: curBal,
-            balanceAfter: nextBal,
-            note: `${reasonTag} (${rData.method})${adminNote ? `: ${adminNote}` : ''}`.slice(0, 240),
-            adminUid: state.user.uid,
-            adminEmail: String(state.profile?.email || state.user?.email || '').slice(0, 120),
-            createdAt: serverTimestamp()
-          });
-        }
-      }
-
-      tx.update(rRef, {
-        status: nextStatus,
-        adminNote: adminNote || null,
-        processedByUid: state.user.uid,
-        updatedAt: serverTimestamp()
-      });
-
-      return {
-        userId: String(rData.userId || ''),
-        userName: String(uSnap.data()?.displayName || rData.userName || 'Player'),
-        type: String(rData.type || 'DEPOSIT'),
-        method: String(rData.method || ''),
-        amount: Math.round(Number(rData.amount || 0))
-      };
-    });
-
-    // Notify player in Firestore (/notifications) so both Android app & Web receive real-time push alert
-    if (resolvedMeta?.userId) {
-      try {
-        const isDeposit = resolvedMeta.type === 'DEPOSIT';
-        const isApproved = nextStatus === 'APPROVED';
-        const nTitle = isDeposit
-          ? (isApproved ? 'Deposit Approved' : 'Deposit Rejected')
-          : (isApproved ? 'Withdrawal Approved' : 'Withdrawal Rejected');
-        let nBody = isDeposit
-          ? (isApproved
-            ? `Your deposit of ${formatIqd(resolvedMeta.amount)} (${resolvedMeta.method}) has been approved and added to your balance.`
-            : `Your deposit of ${formatIqd(resolvedMeta.amount)} (${resolvedMeta.method}) was rejected.`)
-          : (isApproved
-            ? `Your withdrawal of ${formatIqd(resolvedMeta.amount)} (${resolvedMeta.method}) has been approved and processed.`
-            : `Your withdrawal of ${formatIqd(resolvedMeta.amount)} (${resolvedMeta.method}) was rejected and refunded to your balance.`);
-        if (adminNote) {
-          nBody = `${nBody} Note: ${adminNote}`;
-        }
-        await setDoc(doc(collection(db, 'notifications')), {
-          targetType: 'USER',
-          targetUid: resolvedMeta.userId.slice(0, 128),
-          targetName: resolvedMeta.userName.slice(0, 80) || 'Player',
-          category: 'WALLET_STATUS',
-          title: nTitle.slice(0, 100),
-          body: nBody.slice(0, 500),
-          badgeText: nextStatus.slice(0, 32),
-          relatedRequestId: String(reqId).slice(0, 128),
-          walletType: resolvedMeta.type === 'WITHDRAW' ? 'WITHDRAW' : 'DEPOSIT',
-          walletStatus: isApproved ? 'APPROVED' : 'REJECTED',
-          amount: Math.max(0, resolvedMeta.amount),
-          method: resolvedMeta.method.slice(0, 60),
-          senderUid: state.user.uid,
-          createdAt: serverTimestamp()
-        });
-      } catch (_) {}
-    }
-
+    await resolveWalletRequestRpc(reqType, reqId, nextStatus, adminNote);
+    await refreshAdminPageData(state.adminPage || 'hub');
     setBanner(tr.msgWalletResolved(statusLabel(nextStatus, tr)));
   } catch (err) {
-    setBanner(err?.message || 'Failed to resolve request');
+    setBanner(formatFriendlyError(err, 'action'));
   }
 }
 
@@ -4532,9 +4631,8 @@ async function saveAdminPaymentMethod() {
   }
 
   try {
-    const ref = existingId ? doc(db, 'payment_methods', existingId) : doc(collection(db, 'payment_methods'));
-    const existingPm = existingId ? state.paymentMethods.find((m) => m.id === existingId) : null;
-    await setDoc(ref, {
+    await savePaymentMethodRow({
+      id: existingId || null,
       name,
       logoDataUrl: state.pmLogoDataUrl || null,
       accountHolderName: holder,
@@ -4542,15 +4640,16 @@ async function saveAdminPaymentMethod() {
       qrDataUrl: state.pmQrDataUrl || null,
       notes: notes || null,
       depositEnabled,
-      withdrawEnabled,
-      updatedByUid: state.user.uid,
-      createdAt: existingPm?.createdAt || serverTimestamp(),
-      updatedAt: serverTimestamp()
-    });
+      withdrawEnabled
+    }, state.user.uid);
+    state.paymentMethods = await loadPaymentMethods(true);
+    renderPaymentMethodSelectors();
+    renderAdminPaymentMethods();
+    renderAdminHubBadges();
     resetAdminPaymentMethodForm();
     showFb(`Payment method "${name}" saved!`, true);
   } catch (err) {
-    showFb(err?.message || 'Failed to save payment method', false);
+    showFb(formatFriendlyError(err, 'save'), false);
   }
 }
 
@@ -4558,7 +4657,8 @@ async function toggleAdminPaymentMethodFlag(pm, field) {
   if (!state.isAdmin || !state.user || !pm) return;
   const nextVal = !(pm[field] !== false);
   try {
-    await setDoc(doc(db, 'payment_methods', pm.id), {
+    await savePaymentMethodRow({
+      id: pm.id,
       name: pm.name,
       logoDataUrl: pm.logoDataUrl || null,
       accountHolderName: pm.accountHolderName || '',
@@ -4566,13 +4666,14 @@ async function toggleAdminPaymentMethodFlag(pm, field) {
       qrDataUrl: pm.qrDataUrl || null,
       notes: pm.notes || null,
       depositEnabled: field === 'depositEnabled' ? nextVal : pm.depositEnabled !== false,
-      withdrawEnabled: field === 'withdrawEnabled' ? nextVal : pm.withdrawEnabled !== false,
-      updatedByUid: state.user.uid,
-      createdAt: pm.createdAt || serverTimestamp(),
-      updatedAt: serverTimestamp()
-    });
+      withdrawEnabled: field === 'withdrawEnabled' ? nextVal : pm.withdrawEnabled !== false
+    }, state.user.uid);
+    state.paymentMethods = await loadPaymentMethods(true);
+    renderPaymentMethodSelectors();
+    renderAdminPaymentMethods();
+    renderAdminHubBadges();
   } catch (err) {
-    setBanner(err?.message || 'Failed to update payment method');
+    setBanner(formatFriendlyError(err, 'save'));
   }
 }
 
@@ -4580,10 +4681,14 @@ async function deleteAdminPaymentMethod(pmId, pmName) {
   if (!state.isAdmin) return;
   if (!window.confirm(`Delete payment method "${pmName}"?`)) return;
   try {
-    await deleteDoc(doc(db, 'payment_methods', pmId));
+    await deletePaymentMethodRow(pmId);
+    state.paymentMethods = await loadPaymentMethods(true);
+    renderPaymentMethodSelectors();
+    renderAdminPaymentMethods();
+    renderAdminHubBadges();
     setBanner(`Deleted payment method "${pmName}".`);
   } catch (err) {
-    setBanner(err?.message || 'Failed to delete payment method');
+    setBanner(formatFriendlyError(err, 'action'));
   }
 }
 
@@ -4625,114 +4730,23 @@ async function createAdminUserDirectly() {
 
   if (btn) btn.disabled = true;
   try {
-    const cred = await createUserWithEmailAndPassword(adminWorkerAuth, email, password);
-    const newUid = cred.user.uid;
-    if (state.isNormalAdmin && !state.isProAdmin) {
-      await runTransaction(db, async (tx) => {
-        const aRef = doc(db, 'admins', state.user.uid);
-        const aSnap = await tx.get(aRef);
-        const curLimit = aSnap.exists() ? Number(aSnap.data().adminBalance || 0) : 0;
-        if (startBal > curLimit) throw new Error(`Insufficient admin balance! Remaining: ${formatIqd(curLimit)}`);
-        if (startBal > 0) {
-          tx.update(aRef, {
-            adminBalance: curLimit - startBal,
-            lastTxUserId: newUid,
-            updatedAt: serverTimestamp()
-          });
-        }
-        tx.set(doc(db, 'users', newUid), {
-          userId: newUid,
-          displayName,
-          username,
-          email: email.slice(0, 120),
-          role: 'player',
-          status: 'active',
-          balance: startBal,
-          totalWagered: 0,
-          totalWon: 0,
-          gamesPlayed: 0,
-          gamesWon: 0,
-          bestMultiplier: 0,
-          createdByAdmin: true,
-          createdByUid: state.user.uid,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp()
-        });
-        if (startBal > 0) {
-          tx.set(doc(collection(db, 'balance_logs')), {
-            userId: newUid,
-            userName: displayName,
-            delta: startBal,
-            balanceBefore: 0,
-            balanceAfter: startBal,
-            note: 'Starting balance (Normal Admin)',
-            adminUid: state.user.uid,
-            adminEmail: String(state.profile?.email || state.user?.email || '').slice(0, 120),
-            logType: 'USER_CREATE',
-            createdAt: serverTimestamp()
-          });
-        }
-      });
-    } else {
-      const userDoc = {
-        userId: newUid,
-        displayName,
-        username,
-        email: email.slice(0, 120),
-        role,
-        status: 'active',
-        balance: role === 'admin' && adminTier === 'normal' ? 0 : startBal,
-        totalWagered: 0,
-        totalWon: 0,
-        gamesPlayed: 0,
-        gamesWon: 0,
-        bestMultiplier: 0,
-        createdByAdmin: true,
-        createdByUid: state.user.uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-      };
-      if (adminTier) userDoc.adminTier = adminTier;
-      if (adminTier === 'normal') userDoc.adminBalance = startBal;
-      await setDoc(doc(db, 'users', newUid), userDoc);
-      if (role === 'admin') {
-        await setDoc(doc(db, 'admins', newUid), {
-          uid: newUid,
-          email: email.slice(0, 120),
-          displayName,
-          username,
-          grantedBy: state.user.uid,
-          adminTier: adminTier || 'pro',
-          adminBalance: adminTier === 'normal' ? startBal : 0,
-          disabled: false,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp()
-        });
-      }
-      if (startBal > 0 && adminTier !== 'normal') {
-        await setDoc(doc(collection(db, 'balance_logs')), {
-          userId: newUid,
-          userName: displayName,
-          delta: startBal,
-          balanceBefore: 0,
-          balanceAfter: startBal,
-          note: 'Starting balance (Admin Pro)',
-          adminUid: state.user.uid,
-          adminEmail: String(state.profile?.email || state.user?.email || '').slice(0, 120),
-          logType: 'USER_CREATE',
-          createdAt: serverTimestamp()
-        });
-      }
-    }
+    await adminCreateUserAccount({
+      email: email.slice(0, 120),
+      password,
+      displayName,
+      username,
+      role,
+      adminTier,
+      startBalance: startBal,
+      callerUid: state.user.uid
+    });
     document.getElementById('admin-cu-username').value = '';
     document.getElementById('admin-cu-password').value = '';
     showFb(`User "${displayName}" created & active! Login ID: ${rawUser.includes('@') ? email : username}`, true);
+    refreshAdminPageData('users');
   } catch (err) {
-    showFb(err?.code === 'auth/email-already-in-use'
-      ? 'That username/email is already registered.'
-      : (err?.message || 'Failed to create user.'), false);
+    showFb(formatFriendlyError(err, 'action'), false);
   } finally {
-    await signOut(adminWorkerAuth).catch(() => {});
     if (btn) btn.disabled = false;
   }
 }
@@ -4768,92 +4782,23 @@ async function adjustAdminUserBalance(isAdd) {
   }
 
   try {
-    let finalDelta = 0;
-    let finalBal = 0;
-    await runTransaction(db, async (tx) => {
-      const uRef = doc(db, 'users', uid);
-      const uSnap = await tx.get(uRef);
-      if (!uSnap.exists()) throw new Error('User profile not found');
-      const uData = uSnap.data();
-
-      if (state.isNormalAdmin && !state.isProAdmin) {
-        if (uData.createdByUid !== state.user.uid) {
-          throw new Error('You can only manage players you created.');
-        }
-        const aRef = doc(db, 'admins', state.user.uid);
-        const aSnap = await tx.get(aRef);
-        const curLimit = aSnap.exists() ? Number(aSnap.data().adminBalance || 0) : 0;
-        const curBal = Number(uData.balance || 0);
-        const rawDelta = isAdd ? amt : -amt;
-        const nextBal = Math.max(0, Math.min(PRO_ADMIN_MAX_BALANCE_IQD, curBal + rawDelta));
-        const appliedDelta = nextBal - curBal;
-        if (appliedDelta === 0) throw new Error(isAdd ? 'Maximum balance reached.' : 'User balance is already 0 IQD.');
-        if (isAdd && appliedDelta > curLimit) {
-          throw new Error(`Insufficient admin balance! Remaining limit: ${formatIqd(curLimit)}`);
-        }
-        const nextAdminLimit = curLimit - appliedDelta; // subtract when adding to user, refund exact delta when deducting
-        if (nextAdminLimit < 0) throw new Error('Admin balance limit reached (0 IQD).');
-
-        finalDelta = appliedDelta;
-        finalBal = nextBal;
-
-        tx.update(aRef, {
-          adminBalance: nextAdminLimit,
-          lastTxUserId: uid,
-          updatedAt: serverTimestamp()
-        });
-        tx.update(uRef, {
-          balance: nextBal,
-          updatedAt: serverTimestamp()
-        });
-        tx.set(doc(collection(db, 'balance_logs')), {
-          userId: uid,
-          userName: String(uData.displayName || 'Player').slice(0, 60),
-          delta: appliedDelta,
-          balanceBefore: curBal,
-          balanceAfter: nextBal,
-          note: note || (appliedDelta > 0 ? 'Normal Admin credit' : 'Normal Admin deduction'),
-          adminUid: state.user.uid,
-          adminEmail: String(state.profile?.email || state.user?.email || '').slice(0, 120),
-          logType: 'ADMIN_ADJUST',
-          createdAt: serverTimestamp()
-        });
-        return;
-      }
-
-      const curBal = Number(uData.balance || 0);
-      const rawDelta = isAdd ? amt : -amt;
-      const nextBal = Math.max(0, Math.min(PRO_ADMIN_MAX_BALANCE_IQD, curBal + rawDelta));
-      const appliedDelta = nextBal - curBal;
-      if (appliedDelta === 0) throw new Error(isAdd ? 'Maximum balance reached.' : 'User balance is already 0 IQD.');
-
-      finalDelta = appliedDelta;
-      finalBal = nextBal;
-
-      tx.update(uRef, {
-        balance: nextBal,
-        updatedAt: serverTimestamp()
-      });
-
-      const logRef = doc(collection(db, 'balance_logs'));
-      tx.set(logRef, {
-        userId: uid,
-        userName: String(uData.displayName || 'Player').slice(0, 60),
-        delta: appliedDelta,
-        balanceBefore: curBal,
-        balanceAfter: nextBal,
-        note: note || (appliedDelta > 0 ? 'Admin Pro credit' : 'Admin Pro deduction'),
-        adminUid: state.user.uid,
-        adminEmail: String(state.profile?.email || state.user?.email || '').slice(0, 120),
-        logType: 'ADMIN_ADJUST',
-        createdAt: serverTimestamp()
-      });
+    const rawDelta = isAdd ? amt : -amt;
+    const res = await adminAdjustBalanceRpc({
+      targetUid: uid,
+      delta: rawDelta,
+      note: note || (rawDelta > 0 ? 'Admin credit' : 'Admin deduction')
     });
-
+    const finalDelta = Number(res?.delta ?? rawDelta);
+    const finalBal = Number(res?.new_balance ?? 0);
+    if (res?.remaining_admin_balance != null && state.isNormalAdmin && !state.isProAdmin) {
+      state.adminBalance = Number(res.remaining_admin_balance);
+      updateAdminRoleUi();
+    }
     document.getElementById('admin-balance-modal')?.classList.add('hidden');
     setBanner(`Balance updated (${finalDelta > 0 ? '+' : ''}${formatIqd(finalDelta)}) → ${formatIqd(finalBal)}`);
+    refreshAdminPageData('balance');
   } catch (err) {
-    showFb(err?.message || 'Balance update failed', false);
+    showFb(formatFriendlyError(err, 'action'), false);
   }
 }
 
@@ -4868,30 +4813,19 @@ async function resetAllUsersBalanceToZero() {
   let updated = 0;
   try {
     for (const u of targets) {
-      await runTransaction(db, async (tx) => {
-        const uRef = doc(db, 'users', u.userId);
-        const uSnap = await tx.get(uRef);
-        if (!uSnap.exists()) return;
-        const curBal = Number(uSnap.data().balance || 0);
-        if (curBal <= 0) return;
-        tx.update(uRef, { balance: 0, updatedAt: serverTimestamp() });
-        tx.set(doc(collection(db, 'balance_logs')), {
-          userId: u.userId,
-          userName: String(uSnap.data().displayName || 'Player').slice(0, 60),
-          delta: -curBal,
-          balanceBefore: curBal,
-          balanceAfter: 0,
-          note: 'Admin bulk reset to 0 IQD',
-          adminUid: state.user.uid,
-          adminEmail: String(state.profile?.email || state.user?.email || '').slice(0, 120),
-          createdAt: serverTimestamp()
-        });
+      const curBal = Number(u.balance || 0);
+      if (curBal <= 0) continue;
+      await adminAdjustBalanceRpc({
+        targetUid: u.userId,
+        delta: -curBal,
+        note: 'Admin bulk reset to 0 IQD'
       });
       updated++;
     }
     setBanner(`Reset ${updated} player balance(s) to 0 IQD.`);
+    refreshAdminPageData('users');
   } catch (err) {
-    setBanner(err?.message || 'Failed to reset balances');
+    setBanner(formatFriendlyError(err, 'action'));
   }
 }
 
@@ -4903,13 +4837,11 @@ async function toggleBanAdminUser(u) {
   }
   const nextStatus = (u.status === 'banned' || u.status === 'suspended') ? 'active' : 'banned';
   try {
-    await updateDoc(doc(db, 'users', u.userId), {
-      status: nextStatus,
-      updatedAt: serverTimestamp()
-    });
+    await adminSetUserStatusRow(u.userId, nextStatus);
     setBanner(`${u.displayName || 'User'} status set to ${nextStatus.toUpperCase()}.`);
+    refreshAdminPageData('users');
   } catch (err) {
-    setBanner(err?.message || 'Failed to update user status');
+    setBanner(formatFriendlyError(err, 'action'));
   }
 }
 
@@ -4925,42 +4857,38 @@ async function toggleRoleAdminUser(u) {
   }
   const nextRole = u.role === 'admin' ? 'player' : 'admin';
   try {
-    await updateDoc(doc(db, 'users', u.userId), {
-      role: nextRole,
-      updatedAt: serverTimestamp()
-    });
     if (nextRole === 'admin') {
-      await setDoc(doc(db, 'admins', u.userId), {
-        uid: u.userId,
+      await adminUpsertRoleRpc({
+        targetUid: u.userId,
         email: String(u.email || `${u.userId}@${USERNAME_SYNTHETIC_DOMAIN}`).slice(0, 120),
-        grantedBy: state.user.uid,
-        createdAt: serverTimestamp()
+        displayName: u.displayName || '',
+        username: u.username || null,
+        tier: 'pro',
+        adminBalance: 0,
+        disabled: false
       });
     } else {
-      await deleteDoc(doc(db, 'admins', u.userId)).catch(() => {});
+      await adminRemoveRoleRow(u.userId);
     }
     setBanner(`${u.displayName || 'User'} role updated to ${nextRole.toUpperCase()}.`);
+    refreshAdminPageData('users');
   } catch (err) {
-    setBanner(err?.message || 'Failed to update user role');
+    setBanner(formatFriendlyError(err, 'action'));
   }
 }
 
 async function resetPasswordAdminUser(u) {
   if (!state.isAdmin || !u) return;
   try {
-    await updateDoc(doc(db, 'users', u.userId), {
-      forcePasswordReset: true,
-      updatedAt: serverTimestamp()
-    });
     const email = String(u.email || '');
     if (email && !email.endsWith(`@${USERNAME_SYNTHETIC_DOMAIN}`) && email.includes('@')) {
-      await sendPasswordResetEmail(auth, email);
+      await sendPasswordReset(email);
       setBanner(`Password reset email sent to ${email}.`);
     } else {
-      setBanner(`Marked "${u.displayName || u.username}" for password reset (update Auth password in Firebase Console → Users).`);
+      setBanner(`Marked "${u.displayName || u.username}" for password reset.`);
     }
   } catch (err) {
-    setBanner(err?.message || 'Password reset action failed');
+    setBanner(formatFriendlyError(err, 'action'));
   }
 }
 
@@ -4972,16 +4900,11 @@ async function deleteAdminUser(u) {
   }
   if (!window.confirm(`Permanently delete user "${u.displayName || u.email}"?`)) return;
   try {
-    await setDoc(doc(db, 'deleted_users', u.userId), {
-      userId: u.userId,
-      deletedByUid: state.user.uid,
-      createdAt: serverTimestamp()
-    });
-    await deleteDoc(doc(db, 'admins', u.userId)).catch(() => {});
-    await deleteDoc(doc(db, 'users', u.userId));
+    await adminDeleteUserRpc(u.userId, 'Deleted by admin');
     setBanner(`Deleted user "${u.displayName || u.userId}".`);
+    refreshAdminPageData('users');
   } catch (err) {
-    setBanner(err?.message || 'Failed to delete user');
+    setBanner(formatFriendlyError(err, 'action'));
   }
 }
 
@@ -5062,6 +4985,9 @@ function renderStudioAndActiveSets() {
       ? topWins.map((w, i) => `<div class="top3-row"><span class="medal" style="background:${['#ffd60a', '#d1d5db', '#d97736'][i]}">${i + 1}</span><span>${formatIqd(w.payout)}</span></div>`).join('')
       : `<p class="panel-copy">${escapeHtml(tr.noWinsYet)}</p>`;
   }
+
+  // One-click Re-bet Last Round button (appears immediately after the 20-ball draw completes!)
+  renderRebetLastRoundBar();
 
   // My Active Sets: compact collapsible summary BEFORE draw, auto-expanded & sorted by luck DURING live draw!
   const active = state.tickets.filter((t) => t.status === 'PENDING');
@@ -5266,7 +5192,7 @@ function renderOutcomeSection() {
 function getSecondsUntilRoundDraw(roundNum) {
   const dur = Math.max(30, Math.min(300, Number(state.config.roundDurationSeconds || 180)));
   const endMs = (Number(roundNum) - 839850 + 1) * dur * 1000;
-  return Math.floor((endMs - Date.now()) / 1000);
+  return Math.floor((endMs - getServerNowMs()) / 1000);
 }
 
 function canCancelTicket(t) {
@@ -5274,44 +5200,79 @@ function canCancelTicket(t) {
   return getSecondsUntilRoundDraw(t.roundNumber) > 5;
 }
 
+function getLastCompletedRoundTickets() {
+  const prev = (state.tickets || []).filter((t) =>
+    t &&
+    t.status !== 'CANCELLED' &&
+    Array.isArray(t.selectedNumbers) &&
+    t.selectedNumbers.length > 0 &&
+    Number(t.roundNumber) < Number(state.globalRoundNumber)
+  );
+  if (!prev.length) return [];
+  const maxRound = Math.max(...prev.map((t) => Number(t.roundNumber || 0)));
+  return prev.filter((t) => Number(t.roundNumber) === maxRound);
+}
+
+function renderRebetLastRoundBar() {
+  const bar = document.getElementById('rebet-last-round-bar');
+  const titleEl = document.getElementById('rebet-btn-title');
+  const subEl = document.getElementById('rebet-btn-sub');
+  const btn = document.getElementById('btn-rebet-last-round');
+  if (!bar) return;
+
+  // Show prominently right after the 20-ball draw finishes (not while drawing)
+  if (state.isDrawing || !state.user) {
+    bar.classList.add('hidden');
+    return;
+  }
+  const lastSets = getLastCompletedRoundTickets();
+  if (!lastSets.length) {
+    bar.classList.add('hidden');
+    return;
+  }
+  const at = aTr();
+  const totalStake = lastSets.reduce((s, t) => s + Number(t.stake || 0), 0);
+  if (titleEl) titleEl.textContent = at.rebetTitle;
+  if (subEl) subEl.textContent = at.rebetSub(lastSets.length, formatIqd(totalStake));
+  if (btn) btn.disabled = Boolean(state.isPlacingBet);
+  bar.classList.remove('hidden');
+}
+
+document.getElementById('btn-rebet-last-round')?.addEventListener('click', async () => {
+  if (state.isDrawing || state.isPlacingBet || !state.user) return;
+  const lastSets = getLastCompletedRoundTickets();
+  if (!lastSets.length) return;
+  const at = aTr();
+  const btn = document.getElementById('btn-rebet-last-round');
+  const titleEl = document.getElementById('rebet-btn-title');
+  if (btn) btn.disabled = true;
+  if (titleEl) titleEl.textContent = at.rebetConfirming;
+  try {
+    const drafts = lastSets.map((t) => ({
+      selectedNumbers: [...t.selectedNumbers],
+      betType: t.betType || 'SYSTEM',
+      stake: Number(t.stake || getCfg().minStake)
+    }));
+    await placeDrafts(drafts);
+  } finally {
+    if (btn) btn.disabled = false;
+    if (titleEl) titleEl.textContent = at.rebetTitle;
+    renderRebetLastRoundBar();
+  }
+});
+
 async function cancelPendingTicket(ticketId) {
   if (!state.user || !ticketId) return;
   const tr = I18N[currentLang] || I18N.en;
   try {
-    let refundedStake = 0;
-    await runTransaction(db, async (tx) => {
-      const uRef = doc(db, 'users', state.user.uid);
-      const tRef = doc(db, 'users', state.user.uid, 'tickets', ticketId);
-      const [uSnap, tSnap] = await Promise.all([tx.get(uRef), tx.get(tRef)]);
-      if (!uSnap.exists() || !tSnap.exists()) throw new Error('Ticket not found.');
-      const tData = tSnap.data();
-      if (tData.status !== 'PENDING') throw new Error('Only pending tickets can be cancelled.');
-      const secsLeft = getSecondsUntilRoundDraw(tData.roundNumber);
-      if (secsLeft <= 5) throw new Error('Too late to cancel (draw starts in under 5 seconds).');
-      const rRef = doc(db, 'keno_rounds', `round_${tData.roundNumber}`);
-      const rSnap = await tx.get(rRef);
-      if (rSnap.exists() && rSnap.data().status !== 'OPEN') {
-        throw new Error('Round draw has already started.');
-      }
-      const stake = Number(tData.stake || 0);
-      const curBal = Number(uSnap.data().balance || 0);
-      refundedStake = stake;
-      tx.update(tRef, {
-        status: 'CANCELLED',
-        updatedAt: serverTimestamp()
-      });
-      tx.update(uRef, {
-        balance: curBal + stake,
-        lastCancelledTicketId: ticketId,
-        updatedAt: serverTimestamp()
-      });
-    });
+    const res = await cancelBetRpc(ticketId);
+    const refundedStake = Number(res?.refunded_stake || 0);
     const msg = typeof tr.cancelRefundSuccess === 'function'
       ? tr.cancelRefundSuccess(formatIqd(refundedStake))
       : `Ticket cancelled & ${formatIqd(refundedStake)} refunded!`;
     setBanner(msg);
   } catch (err) {
-    setBanner(err?.message || 'Could not cancel ticket.');
+    setBanner(formatFriendlyError(err, 'action'));
   }
 }
 
@@ -5445,8 +5406,11 @@ function renderDashboard() {
   if (!state.profile) return;
   const tr = I18N[currentLang] || I18N.en;
   const p = state.profile;
-  const topBalEl = document.getElementById('dash-top-balance');
-  if (topBalEl) topBalEl.textContent = formatIqd(p.balance);
+  const liveBal = balanceStore.version >= 0 ? balanceStore.balance : p.balance;
+  if (!state.balAnimRaf) {
+    const topBalEl = document.getElementById('dash-top-balance');
+    if (topBalEl) topBalEl.textContent = formatIqd(liveBal);
+  }
   document.getElementById('dash-name').textContent = p.displayName || 'Nova Player';
   document.getElementById('dash-email').textContent = p.email || state.user?.email || '';
   const avatarWrap = document.getElementById('dash-profile-avatar');
@@ -5461,11 +5425,13 @@ function renderDashboard() {
   document.getElementById('dash-role-badge').textContent = state.isProAdmin
     ? tr.roleAdminPro
     : (state.isNormalAdmin ? (tr.roleAdminNormal || 'NORMAL ADMIN') : tr.roleProPlayer);
-  document.getElementById('dash-balance').textContent = formatIqd(p.balance);
-  const depBalEl = document.getElementById('deposit-current-balance');
-  if (depBalEl) depBalEl.textContent = formatIqd(p.balance);
-  const wdBalEl = document.getElementById('withdraw-current-balance');
-  if (wdBalEl) wdBalEl.textContent = formatIqd(p.balance);
+  if (!state.balAnimRaf) {
+    document.getElementById('dash-balance').textContent = formatIqd(liveBal);
+    const depBalEl = document.getElementById('deposit-current-balance');
+    if (depBalEl) depBalEl.textContent = formatIqd(liveBal);
+    const wdBalEl = document.getElementById('withdraw-current-balance');
+    if (wdBalEl) wdBalEl.textContent = formatIqd(liveBal);
+  }
 
   const wr = p.gamesPlayed > 0 ? Math.round((p.gamesWon * 100) / p.gamesPlayed) : 0;
   document.getElementById('dash-winrate').textContent = `${wr}%`;
@@ -5659,6 +5625,7 @@ function switchAdminPage(page = 'hub') {
     renderAdminSupportInbox();
   }
   renderAdminHubBadges();
+  refreshAdminPageData(state.adminPage);
 }
 
 function renderAdminHubBadges() {
@@ -6026,49 +5993,23 @@ async function createNormalAdminAccount() {
   const username = (rawUser.includes('@') ? rawUser.split('@')[0] : rawUser).slice(0, 40);
   if (btn) btn.disabled = true;
   try {
-    const cred = await createUserWithEmailAndPassword(adminWorkerAuth, email, password);
-    const newUid = cred.user.uid;
-    await setDoc(doc(db, 'users', newUid), {
-      userId: newUid,
+    await adminCreateUserAccount({
+      email: email.slice(0, 120),
+      password,
       displayName,
       username,
-      email: email.slice(0, 120),
       role: 'admin',
       adminTier: 'normal',
-      adminBalance: limitAmt,
-      status: 'active',
-      balance: 0,
-      totalWagered: 0,
-      totalWon: 0,
-      gamesPlayed: 0,
-      gamesWon: 0,
-      bestMultiplier: 0,
-      createdByAdmin: true,
-      createdByUid: state.user.uid,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp()
-    });
-    await setDoc(doc(db, 'admins', newUid), {
-      uid: newUid,
-      email: email.slice(0, 120),
-      displayName,
-      username,
-      grantedBy: state.user.uid,
-      adminTier: 'normal',
-      adminBalance: limitAmt,
-      disabled: false,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp()
+      startBalance: limitAmt,
+      callerUid: state.user.uid
     });
     document.getElementById('admin-na-username').value = '';
     document.getElementById('admin-na-password').value = '';
     showFb(`Normal Admin "${displayName}" created with limit ${formatIqd(limitAmt)}!`, true);
+    refreshAdminPageData('normal-admins');
   } catch (err) {
-    showFb(err?.code === 'auth/email-already-in-use'
-      ? 'That username/email is already registered.'
-      : (err?.message || 'Failed to create normal admin.'), false);
+    showFb(formatFriendlyError(err, 'action'), false);
   } finally {
-    await signOut(adminWorkerAuth).catch(() => {});
     if (btn) btn.disabled = false;
   }
 }
@@ -6094,53 +6035,50 @@ async function adjustNormalAdminBalance(mode) {
   };
   const uid = state.naBalModalTargetUid;
   const amt = Math.round(Number(document.getElementById('admin-na-bal-amount')?.value || 0));
-  const note = (document.getElementById('admin-na-bal-note')?.value || '').trim().slice(0, 200);
   if (!state.isProAdmin || !uid || amt < 0 || (mode !== 'set' && amt <= 0)) {
     showFb('Enter a valid amount.', false);
     return;
   }
   try {
-    let nextLimit = 0;
-    await runTransaction(db, async (tx) => {
-      const aRef = doc(db, 'admins', uid);
-      const aSnap = await tx.get(aRef);
-      if (!aSnap.exists()) throw new Error('Normal admin record not found');
-      const cur = Number(aSnap.data().adminBalance || 0);
-      nextLimit = mode === 'set' ? amt : (mode === 'add' ? cur + amt : Math.max(0, cur - amt));
-      nextLimit = Math.max(0, Math.min(PRO_ADMIN_MAX_BALANCE_IQD, nextLimit));
-      const delta = nextLimit - cur;
-      if (delta === 0) throw new Error('No balance change.');
-      tx.update(aRef, { adminBalance: nextLimit, updatedAt: serverTimestamp() });
-      tx.set(doc(collection(db, 'balance_logs')), {
-        userId: uid,
-        userName: String(aSnap.data().displayName || aSnap.data().email || 'Normal Admin').slice(0, 60),
-        delta,
-        balanceBefore: cur,
-        balanceAfter: nextLimit,
-        note: note || `Admin Pro limit ${mode}`,
-        adminUid: state.user.uid,
-        adminEmail: String(state.profile?.email || state.user?.email || '').slice(0, 120),
-        logType: 'ADMIN_LIMIT',
-        createdAt: serverTimestamp()
-      });
+    const member = (state.adminMembers || []).find((m) => m.uid === uid);
+    if (!member) throw new Error('Normal admin record not found');
+    const cur = Number(member.adminBalance || 0);
+    let nextLimit = mode === 'set' ? amt : (mode === 'add' ? cur + amt : Math.max(0, cur - amt));
+    nextLimit = Math.max(0, Math.min(PRO_ADMIN_MAX_BALANCE_IQD, nextLimit));
+    if (nextLimit === cur) throw new Error('No balance change.');
+    await adminUpsertRoleRpc({
+      targetUid: uid,
+      email: member.email || '',
+      displayName: member.displayName || '',
+      username: member.username || null,
+      tier: 'normal',
+      adminBalance: nextLimit,
+      disabled: Boolean(member.disabled)
     });
     document.getElementById('admin-normal-bal-modal')?.classList.add('hidden');
     setBanner(`Normal Admin limit updated → ${formatIqd(nextLimit)}`);
+    refreshAdminPageData('normal-admins');
   } catch (err) {
-    showFb(err?.message || 'Failed to update limit', false);
+    showFb(formatFriendlyError(err, 'save'), false);
   }
 }
 
 async function toggleNormalAdminDisabled(m) {
   if (!state.isProAdmin || !m) return;
   try {
-    await updateDoc(doc(db, 'admins', m.uid), {
-      disabled: !m.disabled,
-      updatedAt: serverTimestamp()
+    await adminUpsertRoleRpc({
+      targetUid: m.uid,
+      email: m.email || '',
+      displayName: m.displayName || '',
+      username: m.username || null,
+      tier: m.adminTier || 'normal',
+      adminBalance: Number(m.adminBalance || 0),
+      disabled: !m.disabled
     });
     setBanner(`${m.displayName || m.email} ${!m.disabled ? 'disabled' : 'enabled'}.`);
+    refreshAdminPageData('normal-admins');
   } catch (err) {
-    setBanner(err?.message || 'Update failed');
+    setBanner(formatFriendlyError(err, 'save'));
   }
 }
 
@@ -6148,11 +6086,11 @@ async function deleteNormalAdminDoc(m) {
   if (!state.isProAdmin || !m) return;
   if (!window.confirm(`Remove normal admin "${m.displayName || m.email}"?`)) return;
   try {
-    await deleteDoc(doc(db, 'admins', m.uid));
-    await updateDoc(doc(db, 'users', m.uid), { role: 'player', adminTier: null, adminBalance: 0, updatedAt: serverTimestamp() }).catch(() => {});
+    await adminRemoveRoleRow(m.uid);
     setBanner(`Removed normal admin "${m.displayName || m.email}".`);
+    refreshAdminPageData('normal-admins');
   } catch (err) {
-    setBanner(err?.message || 'Remove failed');
+    setBanner(formatFriendlyError(err, 'action'));
   }
 }
 
@@ -6251,18 +6189,19 @@ async function saveAdminTelegramSettings() {
   }
 
   try {
-    await setDoc(doc(db, 'integration_settings', 'telegram'), {
+    await saveTelegramSettings({
       enabled,
       botToken,
       chatId,
       notifyDeposit,
       notifyWithdraw,
-      updatedByUid: state.user.uid,
-      updatedAt: serverTimestamp()
+      updatedByUid: state.user.uid
     });
+    state.telegramConfig = { enabled, botToken, chatId, notifyDeposit, notifyWithdraw };
+    renderAdminHubBadges();
     showFb('Telegram bot settings saved!', true);
   } catch (err) {
-    showFb(err?.message || 'Failed to save Telegram settings', false);
+    showFb(formatFriendlyError(err, 'save'), false);
   }
 }
 
@@ -6288,7 +6227,7 @@ async function testAdminTelegramBot() {
     );
     showFb('Test message sent to your Telegram bot!', true);
   } catch (err) {
-    showFb(`Telegram error: ${err?.message || 'Failed to send test alert'}`, false);
+    showFb(formatFriendlyError(err, 'telegram'), false);
   }
 }
 
@@ -6331,10 +6270,7 @@ function saveNotifsReadAtMs(tsMs) {
   } catch (_) {}
   if (state.profile) state.profile.notifsReadAtMs = safeMs;
   if (state.user) {
-    updateDoc(doc(db, 'users', state.user.uid), {
-      notifsReadAtMs: safeMs,
-      updatedAt: serverTimestamp()
-    }).catch(() => {});
+    updateOwnProfileFields(state.user.uid, { notifsReadAtMs: safeMs }).catch(() => {});
   }
   return safeMs;
 }
@@ -6643,7 +6579,7 @@ async function sendAdminCustomNotification() {
   const btn = document.getElementById('btn-admin-send-notif');
   if (btn) btn.disabled = true;
   try {
-    await setDoc(doc(collection(db, 'notifications')), {
+    await sendNotificationRow({
       targetType,
       targetUid,
       targetName,
@@ -6651,8 +6587,7 @@ async function sendAdminCustomNotification() {
       title,
       body,
       badgeText: badgeText || safeCat,
-      senderUid: state.user.uid,
-      createdAt: serverTimestamp()
+      senderUid: state.user.uid
     });
     const titleInp = document.getElementById('admin-notif-title');
     const bodyInp = document.getElementById('admin-notif-body');
@@ -6661,8 +6596,9 @@ async function sendAdminCustomNotification() {
     if (bodyInp) bodyInp.value = '';
     if (badgeInp) badgeInp.value = '';
     showFb(tr.notifSentSuccess || 'Notification sent successfully!', true);
+    refreshAdminPageData('notif-logs');
   } catch (err) {
-    showFb(err?.message || 'Failed to send notification', false);
+    showFb(formatFriendlyError(err, 'action'), false);
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -6671,9 +6607,10 @@ async function sendAdminCustomNotification() {
 async function deleteAdminNotification(id) {
   if (!state.isAdmin || !id) return;
   try {
-    await deleteDoc(doc(db, 'notifications', id));
+    await deleteNotificationRow(id);
+    refreshAdminPageData('notif-logs');
   } catch (err) {
-    setBanner(err?.message || 'Failed to delete notification');
+    setBanner(formatFriendlyError(err, 'action'));
   }
 }
 
@@ -6698,8 +6635,6 @@ function setSupportError(msg) {
 }
 
 async function dispatchTelegramSupportAlert(info) {
-  const cfg = state.telegramConfig || {};
-  if (!cfg.enabled || !cfg.botToken || !cfg.chatId) return;
   const lines = [
     '💬 NEW LIVE SUPPORT CHAT',
     `Platform: ${info.platform || 'Web'}`,
@@ -6709,11 +6644,7 @@ async function dispatchTelegramSupportAlert(info) {
     info.question ? `Message: ${String(info.question).slice(0, 350)}` : '',
     `Time: ${new Date().toLocaleString()}`
   ].filter(Boolean);
-  try {
-    await sendTelegramMessageDirect(cfg.botToken, cfg.chatId, lines.join('\n'));
-  } catch (err) {
-    console.warn('Telegram support alert failed:', err?.message || err);
-  }
+  await relayTelegramAlert({ kind: 'SUPPORT', text: lines.join('\n') });
 }
 
 function syncSupportFullscreenBodyLock() {
@@ -6874,46 +6805,68 @@ async function endUserSupportChat() {
   const tr = I18N[currentLang] || I18N.en;
   const uid = state.user.uid;
   const endText = tr.supportUserClosedMsg || 'This support chat has been ended. Send a message anytime to reopen.';
-  const endMsgRef = doc(collection(db, 'support_chats', uid, 'messages'));
   setSupportError('');
-  clearUserSupportSessionLocal([endMsgRef.id]);
+  clearUserSupportSessionLocal();
   renderUserSupportUi();
   try {
-    await setDoc(endMsgRef, {
+    const endMsgId = await insertSupportMessage({
       chatId: uid,
       senderUid: uid,
       senderRole: 'SYSTEM',
       senderName: 'Live Support',
-      text: endText,
-      createdAt: serverTimestamp()
+      text: endText
     });
-    await updateDoc(doc(db, 'support_chats', uid), {
+    if (endMsgId) clearUserSupportSessionLocal([endMsgId]);
+    const nowIso = new Date().toISOString();
+    await updateSupportChat(uid, {
       status: 'CLOSED',
       mode: 'LIVE',
-      lastMessage: endText.slice(0, 200),
-      lastSenderRole: 'SYSTEM',
-      unreadForAdmin: 0,
-      unreadForUser: 0,
-      closedAt: serverTimestamp(),
-      closedByUid: uid,
-      updatedAt: serverTimestamp()
+      last_message: endText.slice(0, 200),
+      last_sender_role: 'SYSTEM',
+      unread_for_admin: 0,
+      unread_for_user: 0,
+      closed_at: nowIso,
+      closed_by_uid: uid,
+      updated_at: nowIso
     });
+    if (state.supportChat) {
+      state.supportChat = { ...state.supportChat, status: 'CLOSED', unreadForUser: 0, closedAt: toCompatTimestamp(nowIso) };
+    }
+    renderUserSupportUi();
   } catch (err) {
-    setSupportError(err?.message || 'Could not end chat right now.');
+    setSupportError(formatFriendlyError(err, 'support'));
   }
 }
 
 async function ensureUserSupportDoc(initialText = '') {
   if (!state.user) return null;
   const uid = state.user.uid;
-  const ref = doc(db, 'support_chats', uid);
   const existing = state.supportChat;
   const displayName = String(state.profile?.displayName || state.user.displayName || 'Nova Player').slice(0, 80);
   const email = String(state.profile?.email || state.user.email || '').slice(0, 120);
   const avatarUrl = state.profile?.avatarUrl || state.user.photoURL || null;
+  const nowIso = new Date().toISOString();
 
   if (!existing) {
-    const payload = {
+    await upsertSupportChat(uid, {
+      user_id: uid,
+      user_name: displayName,
+      user_email: email,
+      avatar_url: avatarUrl ? String(avatarUrl).slice(0, 500) : null,
+      platform: 'Web',
+      mode: 'LIVE',
+      status: 'OPEN',
+      last_message: String(initialText || '').slice(0, 200),
+      last_sender_role: 'USER',
+      unread_for_admin: 0,
+      unread_for_user: 0,
+      live_requested_at: nowIso,
+      closed_at: null,
+      closed_by_uid: null,
+      updated_at: nowIso
+    });
+    state.supportChat = {
+      id: uid,
       chatId: uid,
       userId: uid,
       userName: displayName,
@@ -6926,25 +6879,24 @@ async function ensureUserSupportDoc(initialText = '') {
       lastSenderRole: 'USER',
       unreadForAdmin: 0,
       unreadForUser: 0,
-      liveRequestedAt: serverTimestamp(),
+      liveRequestedAt: toCompatTimestamp(nowIso),
       closedAt: null,
       closedByUid: null,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp()
+      createdAt: toCompatTimestamp(nowIso),
+      updatedAt: toCompatTimestamp(nowIso)
     };
-    await setDoc(ref, payload);
-    state.supportChat = payload;
   }
-  return ref;
+  return uid;
 }
 
 async function markSupportReadForUser() {
   if (!state.user || !state.supportChat || Number(state.supportChat.unreadForUser || 0) === 0) return;
   try {
-    await updateDoc(doc(db, 'support_chats', state.user.uid), {
-      unreadForUser: 0,
-      updatedAt: serverTimestamp()
+    await updateSupportChat(state.user.uid, {
+      unread_for_user: 0,
+      updated_at: new Date().toISOString()
     });
+    state.supportChat.unreadForUser = 0;
   } catch (_) {}
 }
 
@@ -6962,32 +6914,32 @@ async function sendUserSupportMessage(forcedText = '') {
   state.supportSessionCleared = false;
 
   try {
-    const ref = await ensureUserSupportDoc(raw);
+    await ensureUserSupportDoc(raw);
     const nextUnreadAdmin = Math.max(0, Number(state.supportChat?.unreadForAdmin || 0)) + 1;
-    await updateDoc(ref, {
-      userName: displayName,
-      userEmail: String(state.profile?.email || state.user.email || '').slice(0, 120),
-      avatarUrl: (state.profile?.avatarUrl || state.user.photoURL) ? String(state.profile?.avatarUrl || state.user.photoURL).slice(0, 500) : null,
+    const nowIso = new Date().toISOString();
+    await updateSupportChat(uid, {
+      user_name: displayName,
+      user_email: String(state.profile?.email || state.user.email || '').slice(0, 120),
+      avatar_url: (state.profile?.avatarUrl || state.user.photoURL) ? String(state.profile?.avatarUrl || state.user.photoURL).slice(0, 500) : null,
       platform: 'Web',
       mode: 'LIVE',
       status: 'OPEN',
-      lastMessage: raw.slice(0, 200),
-      lastSenderRole: 'USER',
-      unreadForAdmin: nextUnreadAdmin,
-      unreadForUser: 0,
-      liveRequestedAt: serverTimestamp(),
-      closedAt: null,
-      closedByUid: null,
-      updatedAt: serverTimestamp()
+      last_message: raw.slice(0, 200),
+      last_sender_role: 'USER',
+      unread_for_admin: nextUnreadAdmin,
+      unread_for_user: 0,
+      live_requested_at: nowIso,
+      closed_at: null,
+      closed_by_uid: null,
+      updated_at: nowIso
     });
 
-    await setDoc(doc(collection(db, 'support_chats', uid, 'messages')), {
+    await insertSupportMessage({
       chatId: uid,
       senderUid: uid,
       senderRole: 'USER',
       senderName: displayName,
-      text: raw,
-      createdAt: serverTimestamp()
+      text: raw
     });
 
     if (wasNewOrClosed) {
@@ -7000,7 +6952,7 @@ async function sendUserSupportMessage(forcedText = '') {
       });
     }
   } catch (err) {
-    setSupportError(err?.message || 'Could not send support message.');
+    setSupportError(formatFriendlyError(err, 'support'));
     renderUserSupportUi();
   }
 }
@@ -7019,18 +6971,21 @@ function selectAdminSupportChat(chatId) {
 
   const chat = state.adminSupportChats.find((c) => c.id === state.selectedAdminChatId);
   if (chat && Number(chat.unreadForAdmin || 0) > 0) {
-    updateDoc(doc(db, 'support_chats', chat.id), {
-      unreadForAdmin: 0
-    }).catch(() => {});
+    updateSupportChat(chat.id, { unread_for_admin: 0 }).catch(() => {});
+    chat.unreadForAdmin = 0;
   }
 
-  state.adminThreadUnsub = onSnapshot(
-    query(collection(db, 'support_chats', state.selectedAdminChatId, 'messages'), orderBy('createdAt', 'asc'), limit(120)),
-    (snap) => {
-      state.adminSupportMessages = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  state.adminThreadUnsub = subscribeSupportThread(
+    state.selectedAdminChatId,
+    (msgs) => {
+      state.adminSupportMessages = msgs;
       renderAdminSupportThread();
     },
-    () => {}
+    (updatedChat) => {
+      const idx = state.adminSupportChats.findIndex((c) => c.id === updatedChat.id);
+      if (idx >= 0) state.adminSupportChats[idx] = updatedChat;
+      renderAdminSupportInbox();
+    }
   );
   renderAdminSupportInbox();
 }
@@ -7162,25 +7117,25 @@ async function sendAdminSupportReply() {
   const chat = state.adminSupportChats.find((c) => c.id === chatId);
   const adminName = 'Support';
   try {
-    await setDoc(doc(collection(db, 'support_chats', chatId, 'messages')), {
+    const nowIso = new Date().toISOString();
+    await insertSupportMessage({
       chatId,
       senderUid: state.user.uid,
       senderRole: 'ADMIN',
       senderName: adminName,
-      text,
-      createdAt: serverTimestamp()
+      text
     });
-    await updateDoc(doc(db, 'support_chats', chatId), {
+    await updateSupportChat(chatId, {
       mode: 'LIVE',
       status: 'OPEN',
-      lastMessage: text.slice(0, 200),
-      lastSenderRole: 'ADMIN',
-      unreadForAdmin: 0,
-      unreadForUser: Math.max(1, Number(chat?.unreadForUser || 0) + 1),
-      updatedAt: serverTimestamp()
+      last_message: text.slice(0, 200),
+      last_sender_role: 'ADMIN',
+      unread_for_admin: 0,
+      unread_for_user: Math.max(1, Number(chat?.unreadForUser || 0) + 1),
+      updated_at: nowIso
     });
   } catch (err) {
-    setBanner(err?.message || 'Failed to send reply');
+    setBanner(formatFriendlyError(err, 'support'));
   }
 }
 
@@ -7190,28 +7145,29 @@ async function endAdminSupportChat() {
   const chatId = state.selectedAdminChatId;
   const endText = tr.supportChatClosedMsg || 'This support chat has been ended by support. Send a message anytime to reopen.';
   try {
-    await setDoc(doc(collection(db, 'support_chats', chatId, 'messages')), {
+    const nowIso = new Date().toISOString();
+    await insertSupportMessage({
       chatId,
       senderUid: state.user.uid,
       senderRole: 'SYSTEM',
       senderName: 'NovaKeno Support',
-      text: endText,
-      createdAt: serverTimestamp()
+      text: endText
     });
-    await updateDoc(doc(db, 'support_chats', chatId), {
+    await updateSupportChat(chatId, {
       status: 'CLOSED',
       mode: 'LIVE',
-      lastMessage: endText.slice(0, 200),
-      lastSenderRole: 'SYSTEM',
-      unreadForAdmin: 0,
-      closedAt: serverTimestamp(),
-      closedByUid: state.user.uid,
-      updatedAt: serverTimestamp()
+      last_message: endText.slice(0, 200),
+      last_sender_role: 'SYSTEM',
+      unread_for_admin: 0,
+      closed_at: nowIso,
+      closed_by_uid: state.user.uid,
+      updated_at: nowIso
     });
     state.adminSupportTab = 'CLOSED';
+    refreshAdminPageData('support-closed');
     renderAdminSupportInbox();
   } catch (err) {
-    setBanner(err?.message || 'Failed to end chat');
+    setBanner(formatFriendlyError(err, 'support'));
   }
 }
 
@@ -7232,6 +7188,8 @@ document.querySelectorAll('[data-nav]').forEach((btn) => {
     state.activeNavTab = tab;
     ['arena', 'dashboard', 'admin'].forEach((t) => document.getElementById(`tab-${t}`)?.classList.toggle('hidden', t !== tab));
     syncAudioState();
+    if (tab === 'dashboard') refreshDashboardData();
+    else if (tab === 'admin') refreshAdminPageData(state.adminPage || 'hub');
   });
 });
 
@@ -7275,7 +7233,7 @@ document.getElementById('deposit-screenshot-file')?.addEventListener('change', a
     state.depositScreenshotDataUrl = await fileToCompressedDataUrl(file, 800, 190000);
     renderUploadThumb('deposit-screenshot-preview', state.depositScreenshotDataUrl, 'Screenshot Ready (Tap to Preview)');
   } catch (err) {
-    setBanner(err?.message || 'Screenshot upload failed');
+    setBanner(formatFriendlyError(err, 'upload'));
   }
 });
 document.getElementById('withdraw-qr-file')?.addEventListener('change', async (e) => {
@@ -7285,7 +7243,7 @@ document.getElementById('withdraw-qr-file')?.addEventListener('change', async (e
     state.withdrawQrDataUrl = await fileToCompressedDataUrl(file, 640, 160000);
     renderUploadThumb('withdraw-qr-preview', state.withdrawQrDataUrl, 'QR Ready (Tap to Preview)');
   } catch (err) {
-    setBanner(err?.message || 'QR upload failed');
+    setBanner(formatFriendlyError(err, 'upload'));
   }
 });
 document.getElementById('admin-pm-logo-file')?.addEventListener('change', async (e) => {
@@ -7295,7 +7253,7 @@ document.getElementById('admin-pm-logo-file')?.addEventListener('change', async 
     state.pmLogoDataUrl = await fileToCompressedDataUrl(file, 240, 80000);
     renderUploadThumb('admin-pm-logo-preview', state.pmLogoDataUrl, 'Logo Ready');
   } catch (err) {
-    setBanner(err?.message || 'Logo upload failed');
+    setBanner(formatFriendlyError(err, 'upload'));
   }
 });
 document.getElementById('admin-pm-qr-file')?.addEventListener('change', async (e) => {
@@ -7305,7 +7263,7 @@ document.getElementById('admin-pm-qr-file')?.addEventListener('change', async (e
     state.pmQrDataUrl = await fileToCompressedDataUrl(file, 640, 160000);
     renderUploadThumb('admin-pm-qr-preview', state.pmQrDataUrl, 'QR Ready');
   } catch (err) {
-    setBanner(err?.message || 'QR upload failed');
+    setBanner(formatFriendlyError(err, 'upload'));
   }
 });
 
@@ -7367,6 +7325,7 @@ document.querySelectorAll('#past-sets-filter-row [data-sets-filter]').forEach((b
 });
 
 document.getElementById('btn-open-transactions')?.addEventListener('click', () => {
+  refreshDashboardData();
   renderTransactionsModal();
   document.getElementById('transactions-modal')?.classList.remove('hidden');
 });
@@ -7454,6 +7413,29 @@ document.getElementById('btn-toggle-withdraw-history')?.addEventListener('click'
 
 document.getElementById('btn-open-support-chat')?.addEventListener('click', () => {
   setSupportError('');
+  if (state.user) {
+    loadUserSupportChat(state.user.uid).then(({ chat, messages }) => {
+      state.supportChat = chat;
+      state.supportMessages = messages;
+      if (state.supportChat?.status === 'CLOSED') {
+        clearUserSupportSessionLocal();
+      }
+      renderUserSupportUi();
+      markSupportReadForUser();
+    }).catch(() => {});
+    if (typeof state.userSupportUnsub === 'function') state.userSupportUnsub();
+    state.userSupportUnsub = subscribeSupportThread(
+      state.user.uid,
+      (msgs) => {
+        state.supportMessages = msgs;
+        renderUserSupportUi();
+      },
+      (updatedChat) => {
+        state.supportChat = updatedChat;
+        renderUserSupportUi();
+      }
+    );
+  }
   if (state.supportChat?.status === 'CLOSED') {
     clearUserSupportSessionLocal();
   }
@@ -7464,6 +7446,10 @@ document.getElementById('btn-open-support-chat')?.addEventListener('click', () =
 });
 document.getElementById('btn-close-support-chat')?.addEventListener('click', () => {
   document.getElementById('support-chat-modal')?.classList.add('hidden');
+  if (typeof state.userSupportUnsub === 'function') {
+    state.userSupportUnsub();
+    state.userSupportUnsub = null;
+  }
   if (state.supportChat?.status === 'CLOSED') {
     clearUserSupportSessionLocal();
     renderUserSupportUi();
@@ -7627,10 +7613,7 @@ document.getElementById('btn-save-edit-name')?.addEventListener('click', async (
     btn.textContent = tr.savingNameBtn || 'Saving…';
   }
   try {
-    await updateDoc(doc(db, 'users', state.user.uid), {
-      displayName: nextName,
-      updatedAt: serverTimestamp()
-    });
+    await updateOwnProfileFields(state.user.uid, { displayName: nextName });
     if (state.profile) state.profile.displayName = nextName;
     const nameEl = document.getElementById('dash-name');
     if (nameEl) nameEl.textContent = nextName;
@@ -7638,7 +7621,7 @@ document.getElementById('btn-save-edit-name')?.addEventListener('click', async (
     closeEditNameModal();
   } catch (err) {
     if (fb) {
-      fb.textContent = err?.message || 'Could not update display name.';
+      fb.textContent = formatFriendlyError(err, 'save');
       fb.className = 'promo-feedback error';
     }
   } finally {
@@ -7789,7 +7772,7 @@ document.querySelectorAll('[data-history]').forEach((btn) => {
   });
 });
 
-document.getElementById('btn-sign-out')?.addEventListener('click', () => signOut(auth));
+document.getElementById('btn-sign-out')?.addEventListener('click', () => signOutSession());
 document.getElementById('btn-open-promo')?.addEventListener('click', () => document.getElementById('promo-modal')?.classList.remove('hidden'));
 document.getElementById('btn-dash-promo')?.addEventListener('click', () => document.getElementById('promo-modal')?.classList.remove('hidden'));
 document.getElementById('btn-close-promo')?.addEventListener('click', () => document.getElementById('promo-modal')?.classList.add('hidden'));
@@ -7803,7 +7786,7 @@ document.getElementById('btn-redeem-promo')?.addEventListener('click', async () 
     fb.textContent = `+${formatIqd(reward)} ${tr.creditedSuffix}`;
     fb.style.color = '#30d158';
   } catch (e) {
-    fb.textContent = e.message || tr.redeemFailed;
+    fb.textContent = formatFriendlyError(e, 'action', tr.redeemFailed);
     fb.style.color = '#ff453a';
   }
 });
@@ -7859,7 +7842,7 @@ document.getElementById('btn-maint-admin-signin')?.addEventListener('click', () 
   handleGoogleLogin(false);
 });
 document.getElementById('btn-maint-signout')?.addEventListener('click', () => {
-  signOut(auth).catch(() => {});
+  signOutSession().catch(() => {});
 });
 document.getElementById('btn-pro-maint-turn-off')?.addEventListener('click', () => {
   saveMaintenanceSettings({
@@ -7919,19 +7902,17 @@ document.getElementById('btn-admin-save-config')?.addEventListener('click', asyn
       contactEmail: String(document.getElementById('cfg-contact-email')?.value || 'support@novvabet.com').trim(),
       payoutTable: parsedTable
     });
-    await setDoc(doc(db, 'game_config', 'live_settings'), {
+    await saveGameConfigRow({
       ...nextCfg,
       autoDrawEnabled: true,
-      termsUpdatedDate: new Date().toISOString().slice(0, 10),
-      updatedByUid: state.user.uid,
-      updatedAt: serverTimestamp()
-    }, { merge: true });
+      termsUpdatedDate: new Date().toISOString().slice(0, 10)
+    }, state.user.uid);
     state.config = nextCfg;
     populateAdminConfigInputs();
     renderAll();
     setBanner(tr.msgAdminSaved);
   } catch (err) {
-    setBanner(err?.message || 'Failed to save config');
+    setBanner(formatFriendlyError(err, 'save'));
   }
 });
 document.getElementById('btn-admin-create-promo')?.addEventListener('click', async () => {
@@ -7940,13 +7921,15 @@ document.getElementById('btn-admin-create-promo')?.addEventListener('click', asy
   const reward = Math.max(1000, Math.min(5000000, Math.round(Number(document.getElementById('admin-promo-reward').value) || 5000)));
   if (code.length < 3) return;
   try {
-    await setDoc(doc(db, 'promo_codes', code), {
-      code, rewardCoins: reward, maxUses: 100, usedCount: 0, active: true,
-      createdByUid: state.user.uid, createdAt: serverTimestamp(), updatedAt: serverTimestamp()
+    await createPromoCodeRow({
+      code,
+      rewardCoins: reward,
+      maxUses: 100,
+      createdByUid: state.user.uid
     });
     setBanner(tr.msgPromoPublished(code, formatIqd(reward)));
   } catch (err) {
-    setBanner(err?.message || 'Failed to publish promo code');
+    setBanner(formatFriendlyError(err, 'action'));
   }
 });
 
