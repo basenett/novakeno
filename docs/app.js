@@ -40,6 +40,7 @@ import {
   insertSupportMessage,
   loadAdminUsersPage,
   loadAdminMembers,
+  fetchOwnAdminRoleRow,
   loadAdminWalletRequests,
   loadAdminLedgerLogs,
   loadAdminNotifications,
@@ -66,7 +67,7 @@ import {
   sendNotificationRow,
   deleteNotificationRow,
   toCompatTimestamp
-} from './supabase-data.js?v=7';
+} from './supabase-data.js?v=8';
 import { KenoStudioRenderer } from './keno-studio.js?v=13';
 import { KenoAudioEngine } from './audio.js?v=7';
 import { AUTH_I18N } from './auth-i18n.js?v=2';
@@ -388,7 +389,6 @@ const RULES_I18N = {
     kpiRoundStake: 'Max Stake / User',
     kpiUserCap: 'Max Payout / User',
     kpiRoundCap: 'Max Payout / Draw',
-    kpiRtp: 'Target RTP',
     kpiReveal: 'Draw Timing',
     picksCol: 'Picks',
     multsCol: 'Hits → Multiplier',
@@ -419,7 +419,6 @@ const RULES_I18N = {
     kpiRoundStake: 'زۆرترین گرەوی بەکارهێنەر',
     kpiUserCap: 'زۆرترین بردنەوە/بەکارهێنەر',
     kpiRoundCap: 'زۆرترین بردنەوە/گەڕ',
-    kpiRtp: 'ڕێژەی RTP',
     kpiReveal: 'کاتی دەرکەوتنی تۆپ',
     picksCol: 'هەڵبژاردە',
     multsCol: 'بەرکەوتن → چەند جارە',
@@ -450,7 +449,6 @@ const RULES_I18N = {
     kpiRoundStake: 'زۆرترین گرەو/کەس',
     kpiUserCap: 'زۆرترین خەلات/کەس',
     kpiRoundCap: 'زۆرترین خەلات/گەڕ',
-    kpiRtp: 'ڕێژا RTP',
     kpiReveal: 'دەمێ تەپکان',
     picksCol: 'هەلبژاردن',
     multsCol: 'بەرکەتن → لێکدەر',
@@ -481,7 +479,6 @@ const RULES_I18N = {
     kpiRoundStake: 'أقصى رهان/لاعب',
     kpiUserCap: 'أقصى ربح/لاعب',
     kpiRoundCap: 'أقصى ربح/جولة',
-    kpiRtp: 'نسبة RTP',
     kpiReveal: 'توقيت الكرات',
     picksCol: 'الاختيارات',
     multsCol: 'المطابقات → المضاعف',
@@ -2869,6 +2866,16 @@ function formatFriendlyError(err, fallbackKey = 'generic', customFallback = '') 
   if (code === 'permission-denied' || low.includes('permission-denied') || low.includes('missing or insufficient')) {
     return dict.permissionDenied;
   }
+  if (low.includes('insufficient_admin_pool') || low.includes('insufficient_admin_balance')) {
+    const m = raw.match(/insufficient_admin_pool:(\d+)/i);
+    return m ? `Insufficient admin limit. Remaining: ${formatIqd(Number(m[1]))}` : 'Insufficient admin balance limit.';
+  }
+  if (low.includes('forbidden_outside_agent_scope')) {
+    return 'You can only manage players that you created.';
+  }
+  if (low.includes('insufficient_balance')) {
+    return 'Player does not have enough balance for this deduction.';
+  }
   if (code === 'deadline-exceeded' || low.includes('deadline-exceeded') || low.includes('timed out')) {
     return dict.timeout;
   }
@@ -3534,14 +3541,13 @@ function renderRulesSheet() {
   if (!body) return;
   const c = getCfg();
   const rt = rTr();
-  const rtps = calculateAllRtps(c.payoutTable);
   const rowsHtml = Array.from({ length: 10 }, (_, i) => i + 1).map((n) => {
     const row = c.payoutTable[n] || {};
     const entries = Object.entries(row)
       .sort((a, b) => Number(a[0]) - Number(b[0]))
       .map(([k, m]) => `${k}: <strong>${m}x</strong>`)
       .join(' · ');
-    return `<tr><td class="mono"><strong>${n}</strong></td><td dir="ltr">${entries}</td><td class="mono">${(rtps[n] * 100).toFixed(2)}%</td></tr>`;
+    return `<tr><td class="mono"><strong>${n}</strong></td><td dir="ltr">${entries}</td></tr>`;
   }).join('');
   body.innerHTML = `
     <p style="margin:0 0 8px;">${escapeHtml(rt.rulesIntro(c))}</p>
@@ -3551,12 +3557,12 @@ function renderRulesSheet() {
       <div class="rules-kpi-card"><small>${escapeHtml(rt.kpiRoundStake)}</small><strong class="mono">${formatIqdConfig(c.maxStakePerUserPerRound)}</strong></div>
       <div class="rules-kpi-card"><small>${escapeHtml(rt.kpiUserCap)}</small><strong class="mono">${formatIqdConfig(c.maxPayoutPerUserPerRound)}</strong></div>
       <div class="rules-kpi-card"><small>${escapeHtml(rt.kpiRoundCap)}</small><strong class="mono">${formatIqdConfig(c.maxPayoutPerRound)}</strong></div>
-      <div class="rules-kpi-card"><small>${escapeHtml(rt.kpiRtp)} / ${escapeHtml(rt.kpiReveal)}</small><strong class="mono">${(c.targetRtp * 100).toFixed(0)}% · ${c.ballRevealSeconds}s</strong></div>
+      <div class="rules-kpi-card"><small>${escapeHtml(rt.kpiReveal)}</small><strong class="mono">${c.ballRevealSeconds}s</strong></div>
     </div>
     <p class="slip-cap-note" style="margin-bottom:10px;">${escapeHtml(rt.capNote(c))}</p>
     <div class="rules-table-wrap">
       <table class="rules-payout-table">
-        <thead><tr><th>${escapeHtml(rt.picksCol)}</th><th>${escapeHtml(rt.multsCol)}</th><th>RTP</th></tr></thead>
+        <thead><tr><th>${escapeHtml(rt.picksCol)}</th><th>${escapeHtml(rt.multsCol)}</th></tr></thead>
         <tbody>${rowsHtml}</tbody>
       </table>
     </div>
@@ -4124,8 +4130,25 @@ async function refreshAdminPageData(page = 'hub') {
   if (!state.isAdmin || !state.user) return;
   const isPro = Boolean(state.isProAdmin);
   try {
+    if (!isPro && state.isNormalAdmin) {
+      const ownRole = await fetchOwnAdminRoleRow(state.user.uid).catch(() => null);
+      if (ownRole) {
+        state.adminDoc = ownRole;
+        state.adminBalance = Math.max(0, Number(ownRole.adminBalance || 0));
+        if (ownRole.disabled) {
+          state.isAdmin = false;
+          state.isNormalAdmin = false;
+          document.getElementById('nav-tab-admin')?.classList.add('hidden');
+          switchNavTab('dashboard');
+          return;
+        }
+      }
+    }
     if (page === 'hub' || page === 'users' || page === 'balance' || page === 'notify' || page === 'normal-admins') {
-      state.adminUsers = await loadAdminUsersPage({ isPro, adminUid: state.user.uid, limitCount: 50, offset: 0 });
+      const rawUsers = await loadAdminUsersPage({ isPro, adminUid: state.user.uid, limitCount: 50, offset: 0 });
+      state.adminUsers = isPro
+        ? rawUsers
+        : rawUsers.filter((u) => u.createdByUid === state.user.uid && u.userId !== state.user.uid && u.role !== 'admin');
       applyAdminRoleUi();
       renderAdminUsers();
       renderAdminBalancePage();
@@ -5237,6 +5260,10 @@ async function createAdminUserDirectly() {
     if (!createRes?.ok) {
       throw new Error('Could not confirm user creation. Please try again.');
     }
+    if (createRes?.remaining_admin_balance != null && state.isNormalAdmin && !state.isProAdmin) {
+      state.adminBalance = Math.max(0, Number(createRes.remaining_admin_balance));
+      applyAdminRoleUi();
+    }
     document.getElementById('admin-cu-username').value = '';
     document.getElementById('admin-cu-password').value = '';
     const balEl = document.getElementById('admin-cu-balance');
@@ -5290,8 +5317,8 @@ async function adjustAdminUserBalance(isAdd) {
     const finalDelta = Number(res?.delta ?? rawDelta);
     const finalBal = Number(res?.balance_after ?? res?.new_balance ?? res?.balance ?? 0);
     if (res?.remaining_admin_balance != null && state.isNormalAdmin && !state.isProAdmin) {
-      state.adminBalance = Number(res.remaining_admin_balance);
-      updateAdminRoleUi();
+      state.adminBalance = Math.max(0, Number(res.remaining_admin_balance));
+      applyAdminRoleUi();
     }
     document.getElementById('admin-balance-modal')?.classList.add('hidden');
     setBanner(`Balance updated (${finalDelta > 0 ? '+' : ''}${formatIqd(finalDelta)}) → ${formatIqd(finalBal)}`);
@@ -6417,8 +6444,13 @@ function renderAdminUsers() {
   const listEl = document.getElementById('admin-users-list');
   if (!listEl) return;
 
+  const isNormalOnly = Boolean(state.isNormalAdmin && !state.isProAdmin);
+  const scopedUsers = isNormalOnly
+    ? state.adminUsers.filter((u) => u.createdByUid === state.user?.uid && u.userId !== state.user?.uid && u.role !== 'admin')
+    : state.adminUsers;
+
   const q = state.adminUserSearch.trim().toLowerCase();
-  const filtered = state.adminUsers.filter((u) => {
+  const filtered = scopedUsers.filter((u) => {
     if (!q) return true;
     return (
       String(u.displayName || '').toLowerCase().includes(q) ||
@@ -6528,7 +6560,7 @@ async function createNormalAdminAccount() {
   };
   const rawUser = (document.getElementById('admin-na-username')?.value || '').trim();
   const password = document.getElementById('admin-na-password')?.value || '';
-  const limitAmt = Math.max(0, Math.min(PRO_ADMIN_MAX_BALANCE_IQD, Math.round(Number(document.getElementById('admin-na-balance')?.value || 0))));
+  const limitAmt = Math.max(0, Math.min(PRO_ADMIN_MAX_BALANCE_IQD, parseIqdInput(document.getElementById('admin-na-balance')?.value)));
   const email = normalizeUsernameToEmail(rawUser);
   if (rawUser.length < 2 || !email) {
     showFb('Enter a valid username or email.', false);
@@ -6583,8 +6615,8 @@ async function adjustNormalAdminBalance(mode) {
     fb.classList.remove('hidden');
   };
   const uid = state.naBalModalTargetUid;
-  const amt = Math.round(Number(document.getElementById('admin-na-bal-amount')?.value || 0));
-  if (!state.isProAdmin || !uid || amt < 0 || (mode !== 'set' && amt <= 0)) {
+  const amt = parseIqdInput(document.getElementById('admin-na-bal-amount')?.value);
+  if (!state.isProAdmin || !uid || !Number.isFinite(amt) || amt < 0 || (mode !== 'set' && amt <= 0)) {
     showFb('Enter a valid amount.', false);
     return;
   }
@@ -6670,8 +6702,12 @@ function renderAdminBalanceLogs() {
 function renderAdminBalancePage() {
   const listEl = document.getElementById('admin-bal-users-list');
   if (!listEl) return;
+  const isNormalOnly = Boolean(state.isNormalAdmin && !state.isProAdmin);
+  const scopedUsers = isNormalOnly
+    ? state.adminUsers.filter((u) => u.createdByUid === state.user?.uid && u.userId !== state.user?.uid && u.role !== 'admin')
+    : state.adminUsers;
   const q = (state.adminBalSearch || '').trim().toLowerCase();
-  const filtered = state.adminUsers.filter((u) => {
+  const filtered = scopedUsers.filter((u) => {
     if (!q) return true;
     return (
       String(u.displayName || '').toLowerCase().includes(q) ||

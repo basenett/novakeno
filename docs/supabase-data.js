@@ -1396,7 +1396,7 @@ export async function loadAdminUsersPage({ isPro, adminUid, limitCount = 50, off
     .order('created_at', { ascending: false })
     .range(offset, offset + limitCount - 1);
   if (!isPro && adminUid) {
-    q = q.eq('created_by_uid', adminUid);
+    q = q.eq('created_by_uid', adminUid).eq('role', 'player').neq('id', adminUid);
   }
   const { data: profiles, error: profErr } = await q;
   if (profErr) {
@@ -1419,6 +1419,12 @@ export async function loadAdminMembers(limitCount = 50) {
   if (!supabase) return [];
   const { data } = await supabase.from('user_roles').select('*').order('created_at', { ascending: false }).limit(limitCount);
   return (data || []).map(mapAdminRoleRow);
+}
+
+export async function fetchOwnAdminRoleRow(uid) {
+  if (!supabase || !uid) return null;
+  const { data } = await supabase.from('user_roles').select('*').eq('user_id', uid).maybeSingle();
+  return data ? mapAdminRoleRow(data) : null;
 }
 
 export async function loadAdminWalletRequests(limitCount = 40) {
@@ -1616,13 +1622,10 @@ export async function adminSetUserStatusRow(targetUid, status) {
   if (error) throw error;
 }
 
-export async function adminUpsertRoleRpc({ targetUid, email, displayName, username, tier, adminBalance, disabled = false }) {
+export async function adminUpsertRoleRpc({ targetUid, tier, adminBalance, disabled = false }) {
   if (!supabase) throw new Error('Supabase client is not configured yet.');
   const { data, error } = await supabase.rpc('admin_upsert_role', {
     p_target_user_id: targetUid,
-    p_email: email || '',
-    p_display_name: displayName || '',
-    p_username: username || null,
     p_admin_tier: tier || 'pro',
     p_admin_balance: Math.max(0, Math.round(Number(adminBalance || 0))),
     p_disabled: Boolean(disabled)
@@ -1679,7 +1682,7 @@ export async function adminCreateUserAccount({ email, password, displayName, use
   if (rpcErr && !rpcMissing) {
     if (/EMAIL_ALREADY_EXISTS/i.test(rpcMsg)) throw new Error('This email/username is already registered.');
     if (/USERNAME_ALREADY_EXISTS/i.test(rpcMsg)) throw new Error('This username is already taken.');
-    if (/INSUFFICIENT_ADMIN_BALANCE/i.test(rpcMsg)) throw new Error('Insufficient admin balance limit.');
+    if (/INSUFFICIENT_ADMIN_(BALANCE|POOL)/i.test(rpcMsg)) throw new Error('Insufficient admin balance limit.');
     if (/PASSWORD_TOO_SHORT/i.test(rpcMsg)) throw new Error('Password must be at least 6 characters.');
     if (/FORBIDDEN/i.test(rpcMsg)) throw new Error('Admin privileges required.');
     throw rpcErr;

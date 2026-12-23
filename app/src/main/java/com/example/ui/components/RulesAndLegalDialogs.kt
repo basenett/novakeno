@@ -55,12 +55,10 @@ import com.example.localization.buildDynamicPrivacyParagraphs
 import com.example.localization.buildDynamicTermsParagraphs
 import com.example.localization.rulesCopyFor
 import com.example.model.GameConfig
-import com.example.model.KenoPayoutEngine
 import com.example.model.formatIqd
 import com.example.ui.theme.AppleEmerald
 import com.example.ui.theme.AppleGold
 import com.example.ui.theme.JetBrainsMonoFamily
-import kotlin.math.roundToInt
 
 enum class LegalDocType { TERMS, PRIVACY }
 
@@ -74,7 +72,6 @@ fun RulesAndLimitsBottomSheet(
 ) {
     val copy = remember(language) { rulesCopyFor(language) }
     val table = remember(gameConfig) { gameConfig.resolvedPayoutTable() }
-    val rtps = remember(table) { KenoPayoutEngine.calculateAllRtps(table) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
@@ -130,7 +127,6 @@ fun RulesAndLimitsBottomSheet(
                 copy.maxRoundStakeLabel to formatIqd(gameConfig.maxStakePerUserPerRound),
                 copy.maxUserPayoutLabel to formatIqd(gameConfig.maxPayoutPerUserPerRound),
                 copy.maxRoundPayoutLabel to formatIqd(gameConfig.maxPayoutPerRound),
-                copy.targetRtpLabel to "${(gameConfig.targetRtp * 100.0).roundToInt()}%",
                 copy.ballRevealLabel to "${gameConfig.ballRevealSeconds}s"
             )
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -193,7 +189,6 @@ fun RulesAndLimitsBottomSheet(
                             val ms = if (m >= 100.0 || m % 1.0 == 0.0) m.toInt().toString() else m.toString()
                             "$h→${ms}x"
                         }
-                        val rtpStr = String.format(java.util.Locale.US, "%.2f%%", (rtps[picks] ?: 0.0) * 100.0)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -212,13 +207,7 @@ fun RulesAndLimitsBottomSheet(
                                 fontFamily = JetBrainsMonoFamily,
                                 fontSize = 10.sp,
                                 color = Color.White,
-                                modifier = Modifier.weight(1f).padding(horizontal = 6.dp)
-                            )
-                            Text(
-                                text = rtpStr,
-                                fontFamily = JetBrainsMonoFamily,
-                                fontSize = 10.sp,
-                                color = AppleEmerald
+                                modifier = Modifier.weight(1f).padding(start = 6.dp)
                             )
                         }
                         if (picks < 10) HorizontalDivider(color = Color(0xFF252A34))

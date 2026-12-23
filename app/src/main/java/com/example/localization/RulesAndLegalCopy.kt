@@ -4,7 +4,6 @@ import com.example.model.GameConfig
 import com.example.model.formatIqd
 import java.text.NumberFormat
 import java.util.Locale
-import kotlin.math.roundToInt
 
 data class RulesCopy(
     val rulesTitle: String,
@@ -212,7 +211,6 @@ fun buildDynamicTermsParagraphs(language: AppLanguage, config: GameConfig): List
     val maxRoundS = formatIqd(config.maxStakePerUserPerRound)
     val maxUserWin = formatIqd(config.maxPayoutPerUserPerRound)
     val maxRoundWin = formatIqd(config.maxPayoutPerRound)
-    val rtpPct = (config.targetRtp * 100.0).roundToInt()
     val reveal = config.ballRevealSeconds
     val dur = config.roundDurationSeconds
     val minDep = formatIqd(config.minDepositIqd)
@@ -223,7 +221,7 @@ fun buildDynamicTermsParagraphs(language: AppLanguage, config: GameConfig): List
     return when (language) {
         AppLanguage.EN -> listOf(
             "1. Eligibility & Responsible Play" to "You must be at least 18 years old to use NovaKeno (novvabet.com). You agree to play responsibly and only with funds you can afford.",
-            "2. Game Format & RTP" to "Each Keno round draws 20 unique balls from 1 to 80 using a cryptographic RNG. Round cycle: ${dur}s (${reveal}s per ball reveal). Target RTP: ${rtpPct}% (rows 1–10 calibrated within 74%–76%).",
+            "2. Game Format" to "Each Keno round draws 20 unique balls from 1 to 80 using a cryptographic RNG. Round cycle: ${dur}s (${reveal}s per ball reveal).",
             "3. Live Limits" to "Min stake: $minS • Max per slip: $maxS • Max sets per round: ${fmtNum(maxSets.toLong())} • Max stake per player per round: $maxRoundS.",
             "4. Settlement & Proportional Cap" to "Raw win = stake × multiplier. Per-user payout cap: $maxUserWin. Combined round payout cap: $maxRoundWin. If combined wins exceed the round cap, all payouts scale down proportionally (rounded down).",
             "5. Pre-Draw Cancellation" to "Pending bets may be cancelled and refunded atomically up to 5 seconds before the round starts.",
@@ -232,7 +230,7 @@ fun buildDynamicTermsParagraphs(language: AppLanguage, config: GameConfig): List
         )
         AppLanguage.SORANI -> listOf(
             "١. تەمەن و یاری بەرپرسیارانە" to "پێویستە تەمەنت لایەنی کەم ١٨ ساڵ بێت بۆ بەکارهێنانی NovaKeno.",
-            "٢. شێوازی یاری و RTP" to "لە هەر گەڕێکدا ٢٠ تۆپی جیاواز لە ١ تا ٨٠ دەردەهێنرێن. ماوەی گەڕ: ${dur} چرکە (${reveal} چرکە بۆ هەر تۆپێک). RTPی ئامانج: ${rtpPct}%.",
+            "٢. شێوازی یاری" to "لە هەر گەڕێکدا ٢٠ تۆپی جیاواز لە ١ تا ٨٠ دەردەهێنرێن. ماوەی گەڕ: ${dur} چرکە (${reveal} چرکە بۆ هەر تۆپێک).",
             "٣. سنوورە زیندووەکان" to "کەمترین گرەو: $minS • زۆرترین لەسەر سێت: $maxS • زۆرترین سێت لە گەڕێکدا: ${fmtNum(maxSets.toLong())} • زۆرترین پارە بۆ هەر یاریزانێک لە گەڕێکدا: $maxRoundS.",
             "٤. یەکلاکردنەوە و سنووری ڕێژەیی" to "بردنەوەی خاو = گرەو × چەندجارە. سنووری یاریزان: $maxUserWin. سنووری گەڕ: $maxRoundWin. ئەگەر کۆی بردنەوەکان زیاتر بێت، هەموویان بە ڕێژەیی کەم دەکرێنەوە.",
             "٥. هەڵوەشاندنەوە پێش یاری" to "دەتوانیت گرەوە چاوەڕوانەکان تا ٥ چرکە پێش دەستپێکردنی گەڕ هەڵبوەشێنیتەوە.",
@@ -241,7 +239,7 @@ fun buildDynamicTermsParagraphs(language: AppLanguage, config: GameConfig): List
         )
         AppLanguage.BADINI -> listOf(
             "١. ژی و یاریا بەرپرسیارانە" to "پێدڤیە ژیێ تە ل کێم ١٨ سال بیت بۆ بکارئینانا NovaKeno.",
-            "٢. شێوازێ یاریێ و RTP" to "د هەر گەڕەکێدا ٢٠ تەپکێن جودا ژ ١ تا ٨٠ دهێنە دەرێخستن. ماوێ گەڕێ: ${dur} چرکە (${reveal} چرکە بۆ هەر تەپکەکێ). RTP یا ئارمانج: ${rtpPct}%.",
+            "٢. شێوازێ یاریێ" to "د هەر گەڕەکێدا ٢٠ تەپکێن جودا ژ ١ تا ٨٠ دهێنە دەرێخستن. ماوێ گەڕێ: ${dur} چرکە (${reveal} چرکە بۆ هەر تەپکەکێ).",
             "٣. سنوورێن زیندی" to "کێمترین گرەو: $minS • زۆرترین ل سەر سێتێ: $maxS • زۆرترین سێت د گەڕێدا: ${fmtNum(maxSets.toLong())} • زۆرترین پارە بۆ هەر یاریزانەکی د گەڕێدا: $maxRoundS.",
             "٤. حیسابکرن و سنوورێ ڕێژەیی" to "بردنەوا خاو = گرەو × چەندجارە. سنوورێ یاریزانی: $maxUserWin. سنوورێ گەڕێ: $maxRoundWin. ئەگەر کۆما بردنەوان زێدەتر بیت، هەمی ب ڕێژەیی دهێنە کێمکرن.",
             "٥. هەلوەشاندن بەری یاریێ" to "تو دشێی گرەوێن ل هێڤیێ تا ٥ چرکان بەری دەسپێکرنا گەڕێ هەلبوەشینی.",
@@ -250,7 +248,7 @@ fun buildDynamicTermsParagraphs(language: AppLanguage, config: GameConfig): List
         )
         AppLanguage.ARABIC -> listOf(
             "1. الأهلية واللعب المسؤول" to "يجب أن يكون عمرك 18 عاماً على الأقل لاستخدام NovaKeno.",
-            "2. نظام اللعبة وRTP" to "يتم سحب 20 كرة فريدة من 1 إلى 80 في كل جولة. مدة الجولة: ${dur} ثانية (${reveal} ثوانٍ لكل كرة). نسبة RTP المستهدفة: ${rtpPct}%.",
+            "2. نظام اللعبة" to "يتم سحب 20 كرة فريدة من 1 إلى 80 في كل جولة. مدة الجولة: ${dur} ثانية (${reveal} ثوانٍ لكل كرة).",
             "3. الحدود المباشرة" to "الحد الأدنى: $minS • الحد الأقصى للورقة: $maxS • أقصى عدد أوراق/جولة: ${fmtNum(maxSets.toLong())} • أقصى رهان للاعب/جولة: $maxRoundS.",
             "4. التسوية والسقف النسبي" to "الربح الخام = الرهان × المضاعف. سقف اللاعب: $maxUserWin. سقف الجولة: $maxRoundWin. إذا تجاوز مجموع الأرباح سقف الجولة، يتم التقليص بالتناسب.",
             "5. الإلغاء قبل السحب" to "يمكن إلغاء الرهانات المعلقة واسترداد مبلغها قبل 5 ثوانٍ من بدء الجولة.",

@@ -31,13 +31,6 @@
     th, td { padding:8px 10px; border-bottom:1px solid rgba(255,255,255,0.07); text-align:start; }
     th { background:rgba(255,255,255,0.05); color:var(--gold); }
     .callout { padding:12px 14px; border-radius:12px; background:rgba(244,196,78,0.1); border:1px solid rgba(244,196,78,0.3); color:#f8df94; font-size:13px; }
-    .live-rtp-box { margin-top:16px; background:rgba(19,23,34,0.92); border:1px solid var(--border); border-radius:18px; padding:18px 20px; }
-    .live-rtp-box h3 { margin:0 0 4px; font-size:15px; color:var(--gold); }
-    .live-rtp-box p { margin:0 0 12px; font-size:12.5px; color:var(--muted); }
-    .live-rtp-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:10px; }
-    .live-rtp-tile { background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.09); border-radius:12px; padding:11px 12px; }
-    .live-rtp-tile small { display:block; font-size:11px; color:var(--muted); margin-bottom:2px; }
-    .live-rtp-tile strong { font-size:15px; color:#7dd3fc; font-family:'JetBrains Mono',monospace; }
     .nav-footer { margin-top:24px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; font-size:13px; }
     a { color:var(--accent); text-decoration:none; }
     a:hover { text-decoration:underline; }
@@ -55,7 +48,6 @@
       </div>
     </header>
     <main class="card" id="legal-content"></main>
-    <section class="live-rtp-box" id="live-rtp-stats-box" aria-live="polite"></section>
     <footer class="nav-footer">
       <a href="./index.html" id="back-link">← Back to NovaKeno</a>
       <div><a href="./privacy.html" id="other-link">Privacy Policy</a></div>
@@ -65,7 +57,7 @@
   <script type="module">
     import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
     import { getFirestore, doc, getDoc } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
-    import { DEFAULT_GAME_CONFIG, normalizeGameConfig, formatIqdConfig, formatNumConfig, calculateAllRtps } from './keno-config.js?v=15';
+    import { DEFAULT_GAME_CONFIG, normalizeGameConfig, formatIqdConfig, formatNumConfig } from './keno-config.js?v=15';
 
     let cfg = normalizeGameConfig(DEFAULT_GAME_CONFIG);
     let lang = (localStorage.getItem('novakeno_lang') || new URLSearchParams(location.search).get('lang') || 'en');
@@ -79,8 +71,8 @@
         s1b: (c) => `NovaKeno is strictly restricted to individuals who are at least 18 years old. By registering or placing any bet, you confirm your age and accept these Terms. You are responsible for safeguarding your account credentials. Contact ${c.contactEmail} for account support.`,
         s2: '2. Live Keno Rules & Limits',
         s2b: (c) => `Each round selects 20 unique random numbers out of 80 using cryptographically strong randomness. Balls are revealed one at a time every ${c.ballRevealSeconds} seconds (${20 * c.ballRevealSeconds}s draw inside a ${c.roundDurationSeconds}s cycle). All limits are read live from the active configuration:`,
-        s3: '3. Payout Table & Target RTP',
-        s3b: (c) => `System and group bets evaluate every combination using the same payout table below. Target Return-to-Player (RTP) is ${(c.targetRtp * 100).toFixed(0)}%.`,
+        s3: '3. Payout Table',
+        s3b: () => 'System and group bets evaluate every combination using the same payout table below.',
         s4: '4. Payout Cap & Proportional Reduction',
         s4b: (c) => `Total payouts are first capped per user at ${formatIqdConfig(c.maxPayoutPerUserPerRound)} per round. If the combined winning payouts across all players in one draw exceed ${formatIqdConfig(c.maxPayoutPerRound)}, every winning payout is scaled proportionally (rounded down to whole IQD). Original payout, reduction percentage, and final paid amount are recorded transparently in bet history.`,
         s5: '5. Bet Cancellation & Deposits / Withdrawals',
@@ -89,8 +81,8 @@
         s6b: () => 'Play strictly for entertainment and never wager more than you can afford to lose. Automated bots, multi-account abuse, tampering with clients, or exploiting bugs are strictly prohibited and may result in suspension.',
         s7: '7. Contact & Changes',
         s7b: (c) => `We may update these Terms and live game configuration at any time; updates take effect when published here. Questions: ${c.contactEmail}.`,
-        kpi: ['Min / Max Slip', 'Max Sets / Round', 'Max Stake / User', 'Max Payout / User', 'Max Payout / Draw', 'Target RTP'],
-        cols: ['Picks', 'Hits → Multiplier', 'Exact RTP']
+        kpi: ['Min / Max Slip', 'Max Sets / Round', 'Max Stake / User', 'Max Payout / User', 'Max Payout / Draw', 'Draw Timing'],
+        cols: ['Picks', 'Hits → Multiplier']
       },
       ckb: {
         dir: 'rtl', title: 'مەرج و ڕێساکان', back: '→ گەڕانەوە بۆ NovaKeno', other: 'سیاسەتی نهێنی',
@@ -99,8 +91,8 @@
         s1b: (c) => `NovaKeno تەنها بۆ کەسانی تەمەن ١٨ ساڵ یان زیاترە. بە دانانی هەر گرەوێک، تەمەن و ڕازیبوونت پشتڕاست دەکەیتەوە. پەیوەندی: ${c.contactEmail}.`,
         s2: '٢. یاسا و سنوورەکانی کینۆی لایف',
         s2b: (c) => `هەر گەڕێک ٢٠ ژمارەی هەڕەمەکی لە ٨٠ هەڵدەبژێرێت (${c.ballRevealSeconds} چرکە بۆ هەر تۆپێک = ${20 * c.ballRevealSeconds} چرکە کێشان لە خولی ${c.roundDurationSeconds} چرکەیی).`,
-        s3: '٣. خشتەی بردنەوە و RTP',
-        s3b: (c) => `گرەوی سیستەم/گرووپ هەمان خشتەی خوارەوە بۆ هەر تێکەڵەیەک بەکاردێنێت. ڕێژەی RTP ی ئامانج ${(c.targetRtp * 100).toFixed(0)}% ـە.`,
+        s3: '٣. خشتەی بردنەوە',
+        s3b: () => 'گرەوی سیستەم/گرووپ هەمان خشتەی خوارەوە بۆ هەر تێکەڵەیەک بەکاردێنێت.',
         s4: '٤. سنووری زۆرترین بردنەوە و کەمکردنەوەی ڕێژەیی',
         s4b: (c) => `زۆرترین بردنەوە بۆ هەر بەکارهێنەرێک ${formatIqdConfig(c.maxPayoutPerUserPerRound)} ـە لە هەر گەڕێکدا. ئەگەر کۆی هەموو بردنەوەکانی گەڕێک لە ${formatIqdConfig(c.maxPayoutPerRound)} زیاتر بوو، هەموو بردنەوەکان بە ڕێژەی هاوسەنگ کەم دەکرێنەوە و بڕی بنەڕەتی و کەمکراوە لە مێژوو نیشان دەدرێن.`,
         s5: '٥. هەڵوەشاندنەوەی گرەو و پارەدانان / ڕاکێشان',
@@ -109,8 +101,8 @@
         s6b: () => 'بۆ چێژ وەرگرتن یاری بکە. بۆت و ساختەکاری و دەستکاری ئەپ بە تەواوی قەدەغەن.',
         s7: '٧. پەیوەندی',
         s7b: (c) => `ئەگەر پرسیارت هەیە، پەیوەندی بکە بە: ${c.contactEmail}.`,
-        kpi: ['کەمترین / زۆرترین', 'زۆرترین سێت', 'زۆرترین گرەو/کەس', 'زۆرترین بردنەوە/کەس', 'زۆرترین بردنەوە/گەڕ', 'RTP'],
-        cols: ['هەڵبژاردە', 'بەرکەوتن → چەند جارە', 'RTP']
+        kpi: ['کەمترین / زۆرترین', 'زۆرترین سێت', 'زۆرترین گرەو/کەس', 'زۆرترین بردنەوە/کەس', 'زۆرترین بردنەوە/گەڕ', 'کاتی دەرکەوتنی تۆپ'],
+        cols: ['هەڵبژاردە', 'بەرکەوتن → چەند جارە']
       },
       kmr: {
         dir: 'rtl', title: 'مەرج و یاسا', back: '→ زڤڕین بۆ NovaKeno', other: 'پاراستنا نهێنیان',
@@ -119,8 +111,8 @@
         s1b: (c) => `NovaKeno تنێ بۆ کەسێن ١٨+ سالانە. ب گرەوکرنێ تو تەمەن و مەرجان قەبوول دکەی. پەیوەندی: ${c.contactEmail}.`,
         s2: '٢. یاسا و سنوورێن یاریێ',
         s2b: (c) => `هەر گەڕەک ٢٠ ژماران ژ ٨٠ هەلدبژێریت (${c.ballRevealSeconds} چرکە بۆ هەر تەپکەکێ = ${20 * c.ballRevealSeconds} چرکە د گەڕا ${c.roundDurationSeconds} چرکەییدا).`,
-        s3: '٣. خشتێ خەلاتان و RTP',
-        s3b: (c) => `گرەوێن سیستەم/گرووپ هەمان خشتەی بکاردهێنن. RTP یا ئارمانج ${(c.targetRtp * 100).toFixed(0)}% یە.`,
+        s3: '٣. خشتێ خەلاتان',
+        s3b: () => 'گرەوێن سیستەم/گرووپ هەمان خشتەی بکاردهێنن.',
         s4: '٤. سنوورێ بردنێ و کێمکرنا رێژەیی',
         s4b: (c) => `زۆرترین بردن بۆ هەر کەسەکێ ${formatIqdConfig(c.maxPayoutPerUserPerRound)} یە. ئەگەر کۆمێ خەلاتێن هەمی یاریزانان د گەڕەکێدا ژ ${formatIqdConfig(c.maxPayoutPerRound)} زێدەتر بیت ب شێوێ رێژەیی دێ هێتە کێمکرن.`,
         s5: '٥. کانسلکرن و پارەدانان / ڕاکێشان',
@@ -129,8 +121,8 @@
         s6b: () => 'ب بەرپرسیاری یاری بکە. بکارئینانا بۆتان و دەستکاریا سیستەمی یا قەدەغەیە.',
         s7: '٧. پەیوەندی',
         s7b: (c) => `بۆ هەر پسیارەکێ: ${c.contactEmail}.`,
-        kpi: ['کێمترین / زۆرترین', 'زۆرترین سێت', 'زۆرترین گرەو/کەس', 'زۆرترین خەلات/کەس', 'زۆرترین خەلات/گەڕ', 'RTP'],
-        cols: ['هەلبژاردن', 'بەرکەتن → لێکدەر', 'RTP']
+        kpi: ['کێمترین / زۆرترین', 'زۆرترین سێت', 'زۆرترین گرەو/کەس', 'زۆرترین خەلات/کەس', 'زۆرترین خەلات/گەڕ', 'دەمێ تەپکان'],
+        cols: ['هەلبژاردن', 'بەرکەتن → لێکدەر']
       },
       ar: {
         dir: 'rtl', title: 'الشروط والأحكام', back: '→ العودة إلى NovaKeno', other: 'سياسة الخصوصية',
@@ -139,8 +131,8 @@
         s1b: (c) => `NovaKeno مخصص حصرياً لمن هم بعمر 18 عاماً فأكثر. بوضع أي رهان فإنك تؤكد أهليتك وموافقتك على هذه الشروط. للتواصل: ${c.contactEmail}.`,
         s2: '٢. قواعد وحدود كينو المباشر',
         s2b: (c) => `يتم سحب ٢٠ رقماً عشوائياً من أصل ٨٠ كل جولة (${c.ballRevealSeconds} ثوانٍ لكل كرة = ${20 * c.ballRevealSeconds} ثانية ضمن دورة ${c.roundDurationSeconds} ثانية).`,
-        s3: '٣. جدول الأرباح ونسبة RTP',
-        s3b: (c) => `رهانات النظام/المجموعة تستخدم نفس الجدول لكل تركيبة. نسبة RTP المستهدفة هي ${(c.targetRtp * 100).toFixed(0)}%.`,
+        s3: '٣. جدول الأرباح',
+        s3b: () => 'رهانات النظام/المجموعة تستخدم نفس الجدول لكل تركيبة.',
         s4: '٤. سقف الأرباح والتخفيض التناسبي',
         s4b: (c) => `الحد الأقصى للربح لكل لاعب في الجولة هو ${formatIqdConfig(c.maxPayoutPerUserPerRound)}. إذا تجاوز إجمالي جوائز جميع اللاعبين في السحب الواحد ${formatIqdConfig(c.maxPayoutPerRound)}، يتم تخفيض الأرباح بالتناسب (مع التقريب للأسفل) وتظهر التفاصيل في السجل.`,
         s5: '٥. الإلغاء والإيداع والسحب',
@@ -149,8 +141,8 @@
         s6b: () => 'العب بمسؤولية وللترفيه فقط. يُمنع استخدام البوتات أو التلاعب بالنظام أو إنشاء حسابات متعددة.',
         s7: '٧. التواصل',
         s7b: (c) => `للاستفسارات: ${c.contactEmail}.`,
-        kpi: ['أدنى / أقصى قسيمة', 'أقصى مجموعات', 'أقصى رهان/لاعب', 'أقصى ربح/لاعب', 'أقصى ربح/جولة', 'RTP'],
-        cols: ['الاختيارات', 'المطابقات → المضاعف', 'RTP']
+        kpi: ['أدنى / أقصى قسيمة', 'أقصى مجموعات', 'أقصى رهان/لاعب', 'أقصى ربح/لاعب', 'أقصى ربح/جولة', 'توقيت الكرات'],
+        cols: ['الاختيارات', 'المطابقات → المضاعف']
       }
     };
 
@@ -161,10 +153,9 @@
       document.querySelectorAll('.lang-btn').forEach((b) => b.classList.toggle('active', b.dataset.lang === lang));
       document.getElementById('back-link').textContent = t.back;
       document.getElementById('other-link').textContent = t.other;
-      const rtps = calculateAllRtps(cfg.payoutTable);
       const rows = Array.from({ length: 10 }, (_, i) => i + 1).map((n) => {
         const list = Object.entries(cfg.payoutTable[n] || {}).sort((a, b) => Number(a[0]) - Number(b[0])).map(([k, v]) => `${k}: <strong>${v}x</strong>`).join(' · ');
-        return `<tr><td><strong>${n}</strong></td><td dir="ltr">${list}</td><td dir="ltr">${(rtps[n] * 100).toFixed(2)}%</td></tr>`;
+        return `<tr><td><strong>${n}</strong></td><td dir="ltr">${list}</td></tr>`;
       }).join('');
       document.getElementById('legal-content').innerHTML = `
         <h1>${t.title}</h1>
@@ -177,10 +168,10 @@
           <div class="kpi"><small>${t.kpi[2]}</small><strong>${formatIqdConfig(cfg.maxStakePerUserPerRound)}</strong></div>
           <div class="kpi"><small>${t.kpi[3]}</small><strong>${formatIqdConfig(cfg.maxPayoutPerUserPerRound)}</strong></div>
           <div class="kpi"><small>${t.kpi[4]}</small><strong>${formatIqdConfig(cfg.maxPayoutPerRound)}</strong></div>
-          <div class="kpi"><small>${t.kpi[5]}</small><strong>${(cfg.targetRtp * 100).toFixed(0)}%</strong></div>
+          <div class="kpi"><small>${t.kpi[5]}</small><strong>${cfg.ballRevealSeconds}s</strong></div>
         </div>
         <h2>${t.s3}</h2><p>${t.s3b(cfg)}</p>
-        <div class="tbl-wrap"><table><thead><tr><th>${t.cols[0]}</th><th>${t.cols[1]}</th><th>${t.cols[2]}</th></tr></thead><tbody>${rows}</tbody></table></div>
+        <div class="tbl-wrap"><table><thead><tr><th>${t.cols[0]}</th><th>${t.cols[1]}</th></tr></thead><tbody>${rows}</tbody></table></div>
         <h2>${t.s4}</h2><p class="callout">${t.s4b(cfg)}</p>
         <h2>${t.s5}</h2><p>${t.s5b(cfg)}</p>
         <h2>${t.s6}</h2><p>${t.s6b(cfg)}</p>
@@ -213,60 +204,6 @@
       if (snap.exists()) {
         cfg = normalizeGameConfig({ ...DEFAULT_GAME_CONFIG, ...snap.data() });
         render();
-      }
-    } catch (_) {}
-
-    // Live public non-sensitive aggregate RTP stats from Supabase
-    try {
-      const { SUPABASE_URL, SUPABASE_ANON_KEY, isSupabaseConfigured } = await import('./supabase-config.js');
-      const liveCopy = {
-        en: { h: 'Live RTP Statistics (30-Day Aggregate)', s: 'Non-personal aggregate figures calculated directly from settled rounds on our server.', k1: 'Target RTP', k2: 'Realized RTP (30d)', k3: 'Settled Rounds (30d)', offline: 'Live stats unavailable right now.' },
-        ckb: { h: 'ئاماری زیندووی RTP (کۆی ٣٠ ڕۆژ)', s: 'ئاماری گشتی بێ زانیاری کەسی کە ڕاستەوخۆ لە گەڕە تەواوبووەکانی سێرڤەرەوە دەژمێردرێت.', k1: 'RTP ی ئامانج', k2: 'RTP ی ڕاستەقینە (٣٠ ڕۆژ)', k3: 'گەڕە تەواوبووەکان (٣٠ ڕۆژ)', offline: 'ئاماری زیندوو ئێستا بەردەست نییە.' },
-        kmr: { h: 'ئامارێن زیندی یێن RTP (٣٠ رۆژ)', s: 'ئامارێن گشتی بێ زانیاریێن کەسی ژ گەڕێن تەمامبوویی لسەر سێرڤەری.', k1: 'RTP یا ئارمانج', k2: 'RTP یا واقعی (٣٠ رۆژ)', k3: 'گەڕێن تەمامبوویی (٣٠ رۆژ)', offline: 'ئامارێن زیندی نوکە د بەردەست نینن.' },
-        ar: { h: 'إحصاءات RTP المباشرة (آخر 30 يوماً)', s: 'أرقام إجمالية غير شخصية تُحسب مباشرة من الجولات المكتملة على الخادم.', k1: 'RTP المستهدف', k2: 'RTP الفعلي (30 يوماً)', k3: 'الجولات المكتملة (30 يوماً)', offline: 'الإحصاءات المباشرة غير متاحة حالياً.' }
-      };
-      let publicStats = null;
-      const box = document.getElementById('live-rtp-stats-box');
-      const renderLiveStats = () => {
-        if (!box) return;
-        const t = liveCopy[lang] || liveCopy.en;
-        const fmtPct = (v) => {
-          const n = Number(v);
-          return Number.isFinite(n) ? `${(n * 100).toFixed(2).replace(/\.00$/, '').replace(/(\.\d)0$/, '$1')}%` : '—';
-        };
-        if (!publicStats) {
-          box.innerHTML = `<h3>${t.h}</h3><p>${t.offline}</p>`;
-          return;
-        }
-        box.innerHTML = `
-          <h3>${t.h}</h3>
-          <p>${t.s}</p>
-          <div class="live-rtp-grid">
-            <div class="live-rtp-tile"><small>${t.k1}</small><strong dir="ltr">${fmtPct(publicStats.target_rtp)}</strong></div>
-            <div class="live-rtp-tile"><small>${t.k2}</small><strong dir="ltr">${publicStats.realized_rtp_30d === null || publicStats.realized_rtp_30d === undefined ? '—' : fmtPct(publicStats.realized_rtp_30d)}</strong></div>
-            <div class="live-rtp-tile"><small>${t.k3}</small><strong dir="ltr">${Number(publicStats.rounds_30d || 0).toLocaleString()}</strong></div>
-          </div>
-        `;
-      };
-      renderLiveStats();
-      document.querySelectorAll('.lang-btn').forEach((b) => b.addEventListener('click', () => setTimeout(renderLiveStats, 0)));
-      if (isSupabaseConfigured()) {
-        const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/get_public_rtp_stats`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            apikey: SUPABASE_ANON_KEY,
-            Authorization: `Bearer ${SUPABASE_ANON_KEY}`
-          },
-          body: '{}'
-        });
-        if (res.ok) {
-          const data = await res.json();
-          if (data && typeof data === 'object') {
-            publicStats = data;
-            renderLiveStats();
-          }
-        }
       }
     } catch (_) {}
   </script>
