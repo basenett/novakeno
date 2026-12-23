@@ -12,6 +12,7 @@ import {
   verifyEmailOtp,
   resendSignupOtp,
   updateAuthenticatedPassword,
+  changeOwnPassword,
   checkUsernameAvailable,
   signOutSession,
   sendPasswordReset,
@@ -57,7 +58,7 @@ import {
   sendNotificationRow,
   deleteNotificationRow,
   toCompatTimestamp
-} from './supabase-data.js?v=2';
+} from './supabase-data.js?v=3';
 import { KenoStudioRenderer } from './keno-studio.js?v=13';
 import { KenoAudioEngine } from './audio.js?v=7';
 import { AUTH_I18N } from './auth-i18n.js?v=2';
@@ -67,12 +68,13 @@ import {
   formatIqdConfig,
   formatNumConfig,
   calculateAllRtps,
+  scalePayoutTableToRtp,
   getMultiplier,
   getMaxMultiplier,
   calcCappedMaxWin,
   validateBetPlacement,
   settleRoundPayouts
-} from './keno-config.js?v=16';
+} from './keno-config.js?v=17';
 
 // iOS Safari double-tap zoom guard (never blocks inputs or scrollable containers)
 (function installDoubleTapGuard() {
@@ -80,7 +82,7 @@ import {
   document.addEventListener('touchend', (ev) => {
     const target = ev.target;
     if (!target || typeof target.closest !== 'function') return;
-    if (target.closest('input, textarea, select, [contenteditable="true"], .rules-modal-body, .legal-modal-body, .staged-list, .ledger-list, .support-messages-box, .keno-grid-scroll')) {
+    if (target.closest('input, textarea, select, [contenteditable="true"], .add-set-btn, .q-chip, .rules-modal-body, .legal-modal-body, .staged-list, .ledger-list, .support-messages-box, .keno-grid-scroll')) {
       return;
     }
     const now = Date.now();
@@ -2322,6 +2324,22 @@ function applyLanguage(lang) {
   setText('dash-lbl-winrate', t.dashWinRate);
   setText('dash-lbl-bestmult', t.dashBestMult);
   setText('dash-lbl-net', t.dashNet);
+  const pwCopyMap = {
+    en: { title: 'Change Password', sub: 'Enter your current password and choose a new password (min 6 characters).', cur: 'Current Password', nw: 'New Password', cf: 'Confirm New Password', btn: 'Update Password' },
+    kmr: { title: 'گوهۆڕینا پاسوردێ', sub: 'پاسوردێ کەڤن و دوو جار پاسوردێ نوی بنڤیسە (کێمتر ژ ٦ پیتان نەبیت).', cur: 'پاسوردێ کەڤن', nw: 'پاسوردێ نوی', cf: 'دوپاتکرنا پاسوردێ نوی', btn: 'گوهۆڕینا پاسوردێ' },
+    ckb: { title: 'گۆڕینی وشەی نهێنی', sub: 'وشەی نهێنی کۆن و دوو جار وشەی نهێنی نوێ بنووسە (لانیکەم ٦ پیت).', cur: 'وشەی نهێنی کۆن', nw: 'وشەی نهێنی نوێ', cf: 'دووبارەکردنەوەی وشەی نهێنی نوێ', btn: 'نوێکردنەوەی وشەی نهێنی' },
+    ar: { title: 'تغيير كلمة المرور', sub: 'أدخل كلمة المرور الحالية ثم كلمة المرور الجديدة مرتين (6 أحرف على الأقل).', cur: 'كلمة المرور الحالية', nw: 'كلمة المرور الجديدة', cf: 'تأكيد كلمة المرور الجديدة', btn: 'تحديث كلمة المرور' }
+  };
+  const pwCopy = pwCopyMap[currentLang] || pwCopyMap.en;
+  setText('dash-pw-title', pwCopy.title);
+  setText('dash-pw-sub', pwCopy.sub);
+  setText('btn-change-password-submit', pwCopy.btn);
+  const pwCurEl = document.getElementById('dash-pw-current');
+  if (pwCurEl) pwCurEl.placeholder = pwCopy.cur;
+  const pwNewEl = document.getElementById('dash-pw-new');
+  if (pwNewEl) pwNewEl.placeholder = pwCopy.nw;
+  const pwCfEl = document.getElementById('dash-pw-confirm');
+  if (pwCfEl) pwCfEl.placeholder = pwCopy.cf;
   setText('dash-btn-past-sets-title', t.dashPastSetsTitle || 'View Past Sets');
   setText('dash-btn-past-sets-sub', t.dashPastSetsSub || 'Wins, losses & ticket details');
   setText('past-sets-modal-title', t.dashPastSetsTitle || 'View Past Sets');
@@ -4139,7 +4157,7 @@ async function settlePendingTickets(roundNum, balls, boost) {
     const settledPlan = settleRoundPayouts(cfg, pending, balls, clampBoost(boost));
     const estTotalWin = settledPlan.items.reduce((s, item) => s + Math.max(0, Math.floor(item.finalPayout || 0)), 0);
 
-    await settleRoundRpc(rNum);
+    await settleRoundRpc(rNum, state.isProAdmin);
     settledRoundsDone.add(rNum);
     if (estTotalWin > 0) {
       const tr = I18N[currentLang] || I18N.en;
@@ -4312,21 +4330,25 @@ function renderSelectedDepositMethodDetails() {
   const logoHtml = pm.logoDataUrl
     ? `<img src="${escapeHtml(pm.logoDataUrl)}" alt="${escapeHtml(pm.name)}" class="method-logo-img" />`
     : `<span class="method-logo-fallback notranslate" translate="no">${letter}</span>`;
+  const typeCode = String(pm.methodType || 'IRAQI_BANK').toUpperCase();
+  const typeBadgeInfo = PM_TYPE_META[typeCode] || PM_TYPE_META.IRAQI_BANK;
+  const netLabel = pm.network ? ` • ${escapeHtml(pm.network)}` : '';
 
   box.innerHTML = `
     <div class="pm-detail-head">
       <div class="pm-detail-brand">
         ${logoHtml}
-        <div>
+        <div style="min-width:0;">
           <strong class="notranslate" translate="no">${escapeHtml(pm.name)}</strong>
+          <div style="margin-top:2px;"><span class="pm-type-badge ${escapeHtml(typeCode.toLowerCase())}">${escapeHtml(typeBadgeInfo.short)}${netLabel}</span></div>
           ${pm.accountHolderName ? `<div class="muted-small notranslate" translate="no">${escapeHtml(pm.accountHolderName)}</div>` : ''}
         </div>
       </div>
-      ${pm.qrDataUrl ? `<img src="${escapeHtml(pm.qrDataUrl)}" alt="Payment QR" class="upload-thumb" data-lightbox-src="${escapeHtml(pm.qrDataUrl)}" data-lightbox-cap="${escapeHtml(pm.name)} QR" />` : ''}
+      ${pm.qrDataUrl ? `<img src="${escapeHtml(pm.qrDataUrl)}" alt="Payment QR" class="upload-thumb" style="flex-shrink:0;" data-lightbox-src="${escapeHtml(pm.qrDataUrl)}" data-lightbox-cap="${escapeHtml(pm.name)} QR" />` : ''}
     </div>
     ${pm.accountNumber && pm.accountNumber.trim() !== '-' ? `
     <div class="pm-account-box">
-      <strong class="mono notranslate" translate="no">${escapeHtml(pm.accountNumber)}</strong>
+      <strong class="mono pm-account-text notranslate" translate="no">${escapeHtml(pm.accountNumber)}</strong>
       <button type="button" class="copy-mini-btn" id="btn-copy-pm-acct">${escapeHtml(tr.copyBtn || 'Copy')}</button>
     </div>` : ''}
     ${pm.notes ? `<div class="muted-small">${escapeHtml(pm.notes)}</div>` : ''}
@@ -4471,10 +4493,10 @@ async function submitDepositRequest() {
   const tr = I18N[currentLang] || I18N.en;
   const fb = document.getElementById('deposit-feedback');
   const btn = document.getElementById('btn-submit-deposit');
-  const amt = Math.round(Number(document.getElementById('deposit-amount-input')?.value || 0));
-  const amountSent = Math.round(Number(document.getElementById('deposit-sent-input')?.value || amt));
+  const amt = parseIqdInput(document.getElementById('deposit-amount-input')?.value);
+  const amountSent = amt;
   const senderName = (document.getElementById('deposit-sender-name-input')?.value || '').trim().slice(0, 80);
-  const account = (document.getElementById('deposit-account-input')?.value || '').trim().slice(0, 80);
+  const account = (document.getElementById('deposit-account-input')?.value || '').trim().slice(0, 160);
   const pm = state.paymentMethods.find((m) => m.id === state.depositMethodId && m.depositEnabled !== false);
 
   const showFb = (msg, ok) => {
@@ -4558,9 +4580,9 @@ async function submitWithdrawRequest() {
   const tr = I18N[currentLang] || I18N.en;
   const fb = document.getElementById('withdraw-feedback');
   const btn = document.getElementById('btn-submit-withdraw');
-  const amt = Math.round(Number(document.getElementById('withdraw-amount-input')?.value || 0));
+  const amt = parseIqdInput(document.getElementById('withdraw-amount-input')?.value);
   const holder = (document.getElementById('withdraw-holder-input')?.value || '').trim().slice(0, 80);
-  const account = (document.getElementById('withdraw-account-input')?.value || '').trim().slice(0, 80);
+  const account = (document.getElementById('withdraw-account-input')?.value || '').trim().slice(0, 160);
   const note = (document.getElementById('withdraw-note-input')?.value || '').trim().slice(0, 240);
   const pm = state.paymentMethods.find((m) => m.id === state.withdrawMethodId && m.withdrawEnabled !== false);
 
@@ -4655,6 +4677,48 @@ async function resolveAdminWalletRequest(reqId, nextStatus, adminNoteRaw = '') {
   }
 }
 
+// --- IQD COMMA FORMATTERS & PAYMENT CATEGORY METADATA ---
+function parseIqdInput(raw) {
+  const digits = String(raw ?? '').replace(/[^0-9]/g, '');
+  if (!digits) return 0;
+  return Math.round(Number(digits) || 0);
+}
+
+function attachIqdCommaFormatter(id) {
+  const el = document.getElementById(id);
+  if (!el || el.dataset.iqdFmtBound === '1') return;
+  el.dataset.iqdFmtBound = '1';
+  const formatNow = () => {
+    const digits = String(el.value || '').replace(/[^0-9]/g, '');
+    el.value = digits ? formatNumConfig(Number(digits)) : '';
+  };
+  el.addEventListener('input', formatNow);
+  if (el.value) formatNow();
+}
+
+const PM_TYPE_META = {
+  IRAQI_BANK: { short: 'Iraqi Bank', nameLbl: 'Bank / Wallet Name', namePh: 'FIB, ZainCash, AsiaHawala, FastPay...', holderLbl: 'Account Holder Name', holderPh: 'Full name on Iraqi bank / wallet', acctLbl: 'Phone / IBAN / Account Number', acctPh: '0750 123 4567 / IQ.. IBAN', netLbl: 'Currency / Branch (Optional)', netPh: 'IQD, Erbil, Baghdad...' },
+  CRYPTO: { short: 'Crypto', nameLbl: 'Coin / Token Name', namePh: 'USDT TRC20, BTC, ETH...', holderLbl: 'Exchange / Label (Optional)', holderPh: 'Binance / Trust Wallet / OKX', acctLbl: 'Wallet Address (Long supported)', acctPh: 'T... / 0x... / bc1...', netLbl: 'Network (Important)', netPh: 'TRC20, ERC20, BEP20, SOL...' },
+  CARD_TOPUP: { short: 'Card Top-Up', nameLbl: 'Card / Voucher Type', namePh: 'Asiacell, Korek, Zain, Visa Gift...', holderLbl: 'Provider / Label', holderPh: 'Voucher instructions label', acctLbl: 'Instructions / Serial Note', acctPh: 'Send card code via screenshot', netLbl: 'Region / Currency', netPh: 'Iraq IQD / USD...' },
+  INTL_BANK: { short: 'EU / Intl Bank', nameLbl: 'Bank Name', namePh: 'Wise, Revolut, N26, HSBC...', holderLbl: 'Beneficiary Full Name', holderPh: 'Full legal account name', acctLbl: 'IBAN / Account Number', acctPh: 'DE89 3704 0044 ...', netLbl: 'SWIFT / BIC / Currency', netPh: 'SEPA / EUR / USD / SWIFT...' },
+  WALLET: { short: 'E-Wallet', nameLbl: 'Wallet Name', namePh: 'Skrill, PayPal, Payeer, PerfectMoney...', holderLbl: 'Account Name', holderPh: 'Wallet owner name', acctLbl: 'Email / Wallet ID', acctPh: 'name@email.com / U1234567', netLbl: 'Currency (Optional)', netPh: 'USD, EUR, IQD...' }
+};
+
+function applyAdminPmTypeLabels() {
+  const type = String(document.getElementById('admin-pm-type')?.value || 'IRAQI_BANK').toUpperCase();
+  const m = PM_TYPE_META[type] || PM_TYPE_META.IRAQI_BANK;
+  const setLbl = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  const setPh = (id, v) => { const el = document.getElementById(id); if (el) el.placeholder = v; };
+  setLbl('admin-pm-name-lbl', m.nameLbl);
+  setPh('admin-pm-name', m.namePh);
+  setLbl('admin-pm-holder-lbl', m.holderLbl);
+  setPh('admin-pm-holder', m.holderPh);
+  setLbl('admin-pm-account-lbl', m.acctLbl);
+  setPh('admin-pm-account', m.acctPh);
+  setLbl('admin-pm-network-lbl', m.netLbl);
+  setPh('admin-pm-network', m.netPh);
+}
+
 // --- ADMIN PAYMENT METHODS MANAGER ---
 function resetAdminPaymentMethodForm() {
   const setVal = (id, v) => {
@@ -4662,10 +4726,13 @@ function resetAdminPaymentMethodForm() {
     if (el) el.value = v;
   };
   setVal('admin-pm-id', '');
+  setVal('admin-pm-type', 'IRAQI_BANK');
+  setVal('admin-pm-network', '');
   setVal('admin-pm-name', '');
   setVal('admin-pm-holder', '');
   setVal('admin-pm-account', '');
   setVal('admin-pm-notes', '');
+  applyAdminPmTypeLabels();
   const depChk = document.getElementById('admin-pm-deposit-enabled');
   if (depChk) depChk.checked = true;
   const wdChk = document.getElementById('admin-pm-withdraw-enabled');
@@ -4702,6 +4769,11 @@ function renderUploadThumb(previewId, src, caption) {
 function editAdminPaymentMethod(pm) {
   if (!pm) return;
   document.getElementById('admin-pm-id').value = pm.id;
+  const typeEl = document.getElementById('admin-pm-type');
+  if (typeEl) typeEl.value = pm.methodType || 'IRAQI_BANK';
+  const netEl = document.getElementById('admin-pm-network');
+  if (netEl) netEl.value = pm.network || '';
+  applyAdminPmTypeLabels();
   document.getElementById('admin-pm-name').value = pm.name || '';
   document.getElementById('admin-pm-holder').value = pm.accountHolderName || '';
   document.getElementById('admin-pm-account').value = pm.accountNumber && pm.accountNumber.trim() !== '-' ? pm.accountNumber : '';
@@ -4726,9 +4798,11 @@ async function saveAdminPaymentMethod() {
   if (!state.isAdmin || !state.user) return;
 
   const existingId = (document.getElementById('admin-pm-id')?.value || '').trim();
+  const methodType = String(document.getElementById('admin-pm-type')?.value || 'IRAQI_BANK').toUpperCase();
+  const network = (document.getElementById('admin-pm-network')?.value || '').trim().slice(0, 40);
   const name = (document.getElementById('admin-pm-name')?.value || '').trim().slice(0, 60);
   const holder = (document.getElementById('admin-pm-holder')?.value || '').trim().slice(0, 80);
-  const rawAccount = (document.getElementById('admin-pm-account')?.value || '').trim().slice(0, 80);
+  const rawAccount = (document.getElementById('admin-pm-account')?.value || '').trim().slice(0, 160);
   const notes = (document.getElementById('admin-pm-notes')?.value || '').trim().slice(0, 300);
   const depositEnabled = Boolean(document.getElementById('admin-pm-deposit-enabled')?.checked);
   const withdrawEnabled = Boolean(document.getElementById('admin-pm-withdraw-enabled')?.checked);
@@ -4739,13 +4813,15 @@ async function saveAdminPaymentMethod() {
     return;
   }
   if (depositEnabled && account.length < 1) {
-    showFb('Account number is required for deposit methods.', false);
+    showFb('Account / address is required for deposit methods.', false);
     return;
   }
 
   try {
     await savePaymentMethodRow({
       id: existingId || null,
+      methodType,
+      network,
       name,
       logoDataUrl: state.pmLogoDataUrl || null,
       accountHolderName: holder,
@@ -4772,6 +4848,8 @@ async function toggleAdminPaymentMethodFlag(pm, field) {
   try {
     await savePaymentMethodRow({
       id: pm.id,
+      methodType: pm.methodType || 'IRAQI_BANK',
+      network: pm.network || '',
       name: pm.name,
       logoDataUrl: pm.logoDataUrl || null,
       accountHolderName: pm.accountHolderName || '',
@@ -4822,7 +4900,7 @@ async function createAdminUserDirectly() {
   const rawRole = state.isProAdmin ? (document.getElementById('admin-cu-role')?.value || 'player') : 'player';
   const role = (rawRole === 'admin' || rawRole === 'normal_admin') ? 'admin' : 'player';
   const adminTier = rawRole === 'normal_admin' ? 'normal' : (rawRole === 'admin' ? 'pro' : null);
-  const startBal = Math.max(0, Math.min(PRO_ADMIN_MAX_BALANCE_IQD, Math.round(Number(document.getElementById('admin-cu-balance')?.value || 0))));
+  const startBal = Math.max(0, Math.min(PRO_ADMIN_MAX_BALANCE_IQD, parseIqdInput(document.getElementById('admin-cu-balance')?.value)));
 
   const email = normalizeUsernameToEmail(rawUser);
   if (rawUser.length < 2 || !email) {
@@ -4872,7 +4950,7 @@ function openBalanceModal(u) {
     ? ` • My Limit: ${formatIqd(state.adminBalance)}`
     : '';
   if (sum) sum.textContent = `${u.displayName || 'Player'} (${u.username || u.email || u.userId}) • Current: ${formatIqd(u.balance)}${limitNote}`;
-  document.getElementById('admin-bal-amount').value = '5000';
+  document.getElementById('admin-bal-amount').value = formatNumConfig(5000);
   document.getElementById('admin-bal-note').value = '';
   document.getElementById('admin-bal-feedback')?.classList.add('hidden');
   document.getElementById('admin-balance-modal')?.classList.remove('hidden');
@@ -4887,7 +4965,7 @@ async function adjustAdminUserBalance(isAdd) {
     fb.classList.remove('hidden');
   };
   const uid = state.balanceModalTargetUid;
-  const amt = Math.round(Number(document.getElementById('admin-bal-amount')?.value || 0));
+  const amt = parseIqdInput(document.getElementById('admin-bal-amount')?.value);
   const note = (document.getElementById('admin-bal-note')?.value || '').trim().slice(0, 200);
   if (!uid || !state.isAdmin || amt <= 0) {
     showFb('Enter a valid amount above 0 IQD.', false);
@@ -4902,7 +4980,7 @@ async function adjustAdminUserBalance(isAdd) {
       note: note || (rawDelta > 0 ? 'Admin credit' : 'Admin deduction')
     });
     const finalDelta = Number(res?.delta ?? rawDelta);
-    const finalBal = Number(res?.new_balance ?? 0);
+    const finalBal = Number(res?.balance_after ?? res?.new_balance ?? res?.balance ?? 0);
     if (res?.remaining_admin_balance != null && state.isNormalAdmin && !state.isProAdmin) {
       state.adminBalance = Number(res.remaining_admin_balance);
       updateAdminRoleUi();
@@ -5546,11 +5624,40 @@ function renderDashboard() {
     if (wdBalEl) wdBalEl.textContent = formatIqd(liveBal);
   }
 
-  const wr = p.gamesPlayed > 0 ? Math.round((p.gamesWon * 100) / p.gamesPlayed) : 0;
+  const settledTickets = (state.tickets || []).filter((t) => t.status === 'WIN' || t.status === 'LOST');
+  const calcWagered = settledTickets.reduce((s, t) => s + Number(t.stake || 0), 0);
+  const calcWon = settledTickets.reduce((s, t) => s + Number(t.payout || 0), 0);
+  const calcWins = settledTickets.filter((t) => t.status === 'WIN').length;
+  const calcBestMult = settledTickets.reduce((m, t) => Math.max(m, Number(t.multiplier || 0)), 0);
+
+  const realGamesPlayed = Math.max(Number(p.gamesPlayed || 0), settledTickets.length);
+  const realGamesWon = Math.max(Number(p.gamesWon || 0), calcWins);
+  const realWagered = Math.max(Number(p.totalWagered || 0), calcWagered);
+  const realWon = Math.max(Number(p.totalWon || 0), calcWon);
+  const realBestMult = Math.max(Number(p.bestMultiplier || 0), calcBestMult);
+
+  const wr = realGamesPlayed > 0 ? Math.round((realGamesWon * 100) / realGamesPlayed) : 0;
   document.getElementById('dash-winrate').textContent = `${wr}%`;
-  document.getElementById('dash-bestmult').textContent = `${p.bestMultiplier || 0}x`;
-  const net = (p.totalWon || 0) - (p.totalWagered || 0);
-  document.getElementById('dash-net').textContent = net >= 0 ? `+${formatIqd(net)}` : `-${formatIqd(-net)}`;
+  document.getElementById('dash-bestmult').textContent = `${realBestMult}x`;
+  const net = realWon - realWagered;
+  const netEl = document.getElementById('dash-net');
+  if (netEl) {
+    netEl.textContent = net >= 0 ? `+${formatIqd(net)}` : `-${formatIqd(-net)}`;
+    netEl.style.color = net >= 0 ? '#30d158' : '#ff453a';
+  }
+  const netSubEl = document.getElementById('dash-net-sub');
+  if (netSubEl) {
+    netSubEl.textContent = `${formatNumConfig(realWagered)} / +${formatNumConfig(realWon)} IQD`;
+  }
+
+  // Show Change Password card for email / username+password users (hide for Google-only users)
+  const pwCard = document.getElementById('dash-change-password-card');
+  if (pwCard) {
+    const providerIds = Array.isArray(state.user?.providerData) ? state.user.providerData.map((d) => d.providerId) : [];
+    const appProvider = String(state.user?.rawUser?.app_metadata?.provider || '').toLowerCase();
+    const isPasswordAccount = providerIds.includes('password') || appProvider === 'email' || (!providerIds.includes('google.com') && Boolean(state.user?.email));
+    pwCard.classList.toggle('hidden', !isPasswordAccount);
+  }
 
   const bindThumbs = (container) => {
     container?.querySelectorAll('[data-lightbox-src]').forEach((img) => {
@@ -5924,17 +6031,21 @@ function renderAdminPaymentMethods() {
     const letter = escapeHtml((pm.name || 'P').charAt(0).toUpperCase());
     const cleanAcct = pm.accountNumber && pm.accountNumber.trim() !== '-' ? pm.accountNumber.trim() : '';
     const subParts = [pm.accountHolderName || '', cleanAcct].filter(Boolean);
+    const typeCode = String(pm.methodType || 'IRAQI_BANK').toUpperCase();
+    const typeBadgeInfo = PM_TYPE_META[typeCode] || PM_TYPE_META.IRAQI_BANK;
+    const netLabel = pm.network ? ` • ${escapeHtml(pm.network)}` : '';
     return `
       <div class="ledger-card">
         <div class="pm-detail-head">
           <div class="pm-detail-brand">
             ${pm.logoDataUrl ? `<img src="${escapeHtml(pm.logoDataUrl)}" alt="${escapeHtml(pm.name)}" class="method-logo-img" />` : `<span class="method-logo-fallback notranslate" translate="no">${letter}</span>`}
-            <div>
+            <div style="min-width:0;flex:1 1 auto;">
               <strong class="notranslate" translate="no">${escapeHtml(pm.name)}</strong>
-              ${subParts.length ? `<div class="muted-small notranslate" translate="no">${escapeHtml(subParts.join(' • '))}</div>` : ''}
+              <div style="margin-top:2px;"><span class="pm-type-badge ${escapeHtml(typeCode.toLowerCase())}">${escapeHtml(typeBadgeInfo.short)}${netLabel}</span></div>
+              ${subParts.length ? `<div class="muted-small notranslate" style="overflow-wrap:anywhere;word-break:break-word;" translate="no">${escapeHtml(subParts.join(' • '))}</div>` : ''}
             </div>
           </div>
-          ${pm.qrDataUrl ? `<img src="${escapeHtml(pm.qrDataUrl)}" alt="QR" class="upload-thumb" style="width:42px;height:42px;" data-lightbox-src="${escapeHtml(pm.qrDataUrl)}" data-lightbox-cap="${escapeHtml(pm.name)} QR" />` : ''}
+          ${pm.qrDataUrl ? `<img src="${escapeHtml(pm.qrDataUrl)}" alt="QR" class="upload-thumb" style="width:42px;height:42px;flex-shrink:0;" data-lightbox-src="${escapeHtml(pm.qrDataUrl)}" data-lightbox-cap="${escapeHtml(pm.name)} QR" />` : ''}
         </div>
         ${pm.notes ? `<div class="muted-small" style="margin-top:4px;">${escapeHtml(pm.notes)}</div>` : ''}
         <div class="admin-user-actions">
@@ -7324,17 +7435,72 @@ document.getElementById('btn-open-withdraw-page')?.addEventListener('click', () 
 document.querySelectorAll('[data-dep-amt]').forEach((btn) => {
   btn.addEventListener('click', () => {
     const inp = document.getElementById('deposit-amount-input');
-    const sent = document.getElementById('deposit-sent-input');
-    if (inp) inp.value = btn.dataset.depAmt;
-    if (sent) sent.value = btn.dataset.depAmt;
+    if (inp) inp.value = formatNumConfig(Number(btn.dataset.depAmt) || 0);
   });
 });
 document.querySelectorAll('[data-wd-amt]').forEach((btn) => {
   btn.addEventListener('click', () => {
     const inp = document.getElementById('withdraw-amount-input');
-    if (inp) inp.value = btn.dataset.wdAmt;
+    if (inp) inp.value = formatNumConfig(Number(btn.dataset.wdAmt) || 0);
   });
 });
+[
+  'deposit-amount-input',
+  'withdraw-amount-input',
+  'admin-bal-amount',
+  'admin-cu-balance',
+  'cfg-min-stake',
+  'cfg-max-stake',
+  'cfg-max-stake-round',
+  'cfg-max-payout-user',
+  'cfg-max-payout-round',
+  'cfg-min-deposit',
+  'cfg-min-withdraw',
+  'cfg-max-wallet',
+  'admin-promo-reward'
+].forEach(attachIqdCommaFormatter);
+document.getElementById('admin-pm-type')?.addEventListener('change', applyAdminPmTypeLabels);
+applyAdminPmTypeLabels();
+
+document.getElementById('btn-change-password-submit')?.addEventListener('click', async () => {
+  const fb = document.getElementById('dash-pw-feedback');
+  const btn = document.getElementById('btn-change-password-submit');
+  const curEl = document.getElementById('dash-pw-current');
+  const newEl = document.getElementById('dash-pw-new');
+  const cfEl = document.getElementById('dash-pw-confirm');
+  const currentPassword = String(curEl?.value || '');
+  const newPassword = String(newEl?.value || '');
+  const confirmPassword = String(cfEl?.value || '');
+  const showFb = (msg, ok) => {
+    if (!fb) return;
+    fb.textContent = msg;
+    fb.style.color = ok ? '#30d158' : '#ff453a';
+    fb.classList.remove('hidden');
+  };
+  const msgMap = {
+    en: { curReq: 'Please enter your current password.', short: 'New password must be at least 6 characters.', mismatch: 'New passwords do not match.', ok: 'Password updated successfully!' },
+    kmr: { curReq: 'هیڤیدارین پاسوردێ کەڤن بنڤیسە.', short: 'پاسوردێ نوی دڤێت کێمتر ژ ٦ پیتان نەبیت.', mismatch: 'هەردوو پاسوردێن نوی وەک ئێک نینن.', ok: 'پاسورد ب سەرکەفتی هاتە گوهۆڕین!' },
+    ckb: { curReq: 'تکایە وشەی نهێنی کۆن بنووسە.', short: 'وشەی نهێنی نوێ دەبێت لانیکەم ٦ پیت بێت.', mismatch: 'وشە نهێنییە نوێیەکان وەک یەک نین.', ok: 'وشەی نهێنی بە سەرکەوتوویی گۆڕدرا!' },
+    ar: { curReq: 'يرجى إدخال كلمة المرور الحالية.', short: 'يجب أن تكون كلمة المرور الجديدة 6 أحرف على الأقل.', mismatch: 'كلمتا المرور الجديدتان غير متطابقتين.', ok: 'تم تحديث كلمة المرور بنجاح!' }
+  };
+  const m = msgMap[currentLang] || msgMap.en;
+  if (!currentPassword) { showFb(m.curReq, false); return; }
+  if (newPassword.length < 6) { showFb(m.short, false); return; }
+  if (newPassword !== confirmPassword) { showFb(m.mismatch, false); return; }
+  if (btn) btn.disabled = true;
+  try {
+    await changeOwnPassword({ currentPassword, newPassword });
+    if (curEl) curEl.value = '';
+    if (newEl) newEl.value = '';
+    if (cfEl) cfEl.value = '';
+    showFb(m.ok, true);
+  } catch (err) {
+    showFb(formatFriendlyError(err, 'action', err?.message || 'Failed to update password.'), false);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
+
 document.getElementById('btn-submit-deposit')?.addEventListener('click', submitDepositRequest);
 document.getElementById('btn-submit-withdraw')?.addEventListener('click', submitWithdrawRequest);
 
@@ -7821,8 +7987,28 @@ document.getElementById('btn-open-slip-chip')?.addEventListener('click', () => {
 document.getElementById('btn-close-slip')?.addEventListener('click', () => document.getElementById('bet-slip-modal')?.classList.add('hidden'));
 document.getElementById('toggle-one-click')?.addEventListener('change', (e) => { state.oneClickBet = e.target.checked; renderBetSlipControls(); });
 document.getElementById('btn-add-another-set')?.addEventListener('click', () => {
-  document.getElementById('btn-quick-random')?.click();
-  document.getElementById('btn-confirm-set')?.click();
+  const count = Math.max(1, Math.min(10, Number(state.randomCount) || 5));
+  const pool = Array.from({ length: 80 }, (_, i) => i + 1);
+  const picks = [];
+  for (let i = 0; i < count; i++) {
+    picks.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+  }
+  picks.sort((a, b) => a - b);
+  const draft = {
+    id: (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}_${Math.random()}`),
+    selectedNumbers: picks,
+    betType: state.betType,
+    stake: state.stake,
+    maxMultiplier: maxMultiplierFor(picks.length, state.betType, state.config.happyHourMultiplier)
+  };
+  if (state.oneClickBet) {
+    placeDrafts([draft]);
+    return;
+  }
+  state.stagedDrafts.push(draft);
+  setSlipError(null);
+  document.getElementById('bet-slip-modal')?.classList.remove('hidden');
+  renderBetSlipControls();
 });
 function applyStakeValue(nextVal, syncInput = true) {
   const cfg = getCfg();
@@ -7917,6 +8103,18 @@ function renderAdminRtpPreview(table) {
   }
 }
 
+function updateRtpReadoutUi(rawRtp) {
+  const clamped = Math.max(0, Math.min(1, Number.isFinite(Number(rawRtp)) ? Number(rawRtp) : 0.92));
+  const pct = Math.round(clamped * 100);
+  const housePct = Math.max(0, 100 - pct);
+  const pEl = document.getElementById('cfg-player-rtp-readout');
+  const hEl = document.getElementById('cfg-house-edge-readout');
+  const sEl = document.getElementById('cfg-rtp-slider');
+  if (pEl) pEl.textContent = `Players RTP: ${pct}%`;
+  if (hEl) hEl.textContent = `House Profit: ${housePct}%`;
+  if (sEl && document.activeElement !== sEl) sEl.value = String(pct);
+}
+
 function populateAdminConfigInputs() {
   const c = getCfg();
   const setVal = (id, v) => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.value = v; };
@@ -7924,17 +8122,18 @@ function populateAdminConfigInputs() {
   const dv = document.getElementById('admin-dur-val');
   if (dv) dv.textContent = `${c.roundDurationSeconds}s`;
   setVal('admin-boost-select', String(c.happyHourMultiplier));
-  setVal('cfg-min-stake', String(c.minStake));
-  setVal('cfg-max-stake', String(c.maxStake));
+  setVal('cfg-min-stake', formatNumConfig(c.minStake));
+  setVal('cfg-max-stake', formatNumConfig(c.maxStake));
   setVal('cfg-max-bets-round', String(c.maxBetsPerUserPerRound));
-  setVal('cfg-max-stake-round', String(c.maxStakePerUserPerRound));
-  setVal('cfg-max-payout-user', String(c.maxPayoutPerUserPerRound));
-  setVal('cfg-max-payout-round', String(c.maxPayoutPerRound));
+  setVal('cfg-max-stake-round', formatNumConfig(c.maxStakePerUserPerRound));
+  setVal('cfg-max-payout-user', formatNumConfig(c.maxPayoutPerUserPerRound));
+  setVal('cfg-max-payout-round', formatNumConfig(c.maxPayoutPerRound));
   setVal('cfg-target-rtp', String(c.targetRtp));
+  updateRtpReadoutUi(c.targetRtp);
   setVal('cfg-ball-reveal', String(c.ballRevealSeconds));
-  setVal('cfg-min-deposit', String(c.minDepositIqd));
-  setVal('cfg-min-withdraw', String(c.minWithdrawIqd));
-  setVal('cfg-max-wallet', String(c.maxWalletIqd));
+  setVal('cfg-min-deposit', formatNumConfig(c.minDepositIqd));
+  setVal('cfg-min-withdraw', formatNumConfig(c.minWithdrawIqd));
+  setVal('cfg-max-wallet', formatNumConfig(c.maxWalletIqd));
   setVal('cfg-contact-email', String(c.contactEmail));
   setVal('cfg-payout-json', JSON.stringify(c.payoutTable, null, 2));
   const setChk = (id, v) => { const el = document.getElementById(id); if (el) el.checked = Boolean(v); };
@@ -7985,6 +8184,27 @@ document.getElementById('cfg-payout-json')?.addEventListener('input', (e) => {
     if (el) el.textContent = 'Invalid JSON syntax';
   }
 });
+document.getElementById('cfg-rtp-slider')?.addEventListener('input', (e) => {
+  const pct = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+  const rtp = Number((pct / 100).toFixed(2));
+  const inp = document.getElementById('cfg-target-rtp');
+  if (inp) inp.value = String(rtp);
+  updateRtpReadoutUi(rtp);
+});
+document.getElementById('cfg-target-rtp')?.addEventListener('input', (e) => {
+  const rtp = Math.max(0, Math.min(1, Number(e.target.value)));
+  if (Number.isFinite(rtp)) updateRtpReadoutUi(rtp);
+});
+document.getElementById('btn-scale-payout-rtp')?.addEventListener('click', () => {
+  const rtp = Math.max(0, Math.min(1, Number(document.getElementById('cfg-target-rtp')?.value ?? 0.92)));
+  const scaled = scalePayoutTableToRtp(rtp, DEFAULT_GAME_CONFIG.payoutTable);
+  const jsonEl = document.getElementById('cfg-payout-json');
+  if (jsonEl) jsonEl.value = JSON.stringify(scaled, null, 2);
+  renderAdminRtpPreview(scaled);
+  updateRtpReadoutUi(rtp);
+  setBanner(`Payout table scaled to ${Math.round(rtp * 100)}% RTP (${100 - Math.round(rtp * 100)}% House Profit). Tap Save Live Settings to apply.`);
+});
+
 document.getElementById('btn-admin-save-config')?.addEventListener('click', async () => {
   const tr = I18N[currentLang] || I18N.en;
   try {
@@ -8001,17 +8221,17 @@ document.getElementById('btn-admin-save-config')?.addEventListener('click', asyn
       depositMaintenance: Boolean(document.getElementById('cfg-maint-deposit')?.checked ?? getCfg().depositMaintenance),
       withdrawMaintenance: Boolean(document.getElementById('cfg-maint-withdraw')?.checked ?? getCfg().withdrawMaintenance),
       maintenanceNote: String(document.getElementById('cfg-maint-note')?.value ?? getCfg().maintenanceNote ?? '').trim(),
-      minStake: Number(document.getElementById('cfg-min-stake')?.value),
-      maxStake: Number(document.getElementById('cfg-max-stake')?.value),
+      minStake: parseIqdInput(document.getElementById('cfg-min-stake')?.value),
+      maxStake: parseIqdInput(document.getElementById('cfg-max-stake')?.value),
       maxBetsPerUserPerRound: Number(document.getElementById('cfg-max-bets-round')?.value),
-      maxStakePerUserPerRound: Number(document.getElementById('cfg-max-stake-round')?.value),
-      maxPayoutPerUserPerRound: Number(document.getElementById('cfg-max-payout-user')?.value),
-      maxPayoutPerRound: Number(document.getElementById('cfg-max-payout-round')?.value),
+      maxStakePerUserPerRound: parseIqdInput(document.getElementById('cfg-max-stake-round')?.value),
+      maxPayoutPerUserPerRound: parseIqdInput(document.getElementById('cfg-max-payout-user')?.value),
+      maxPayoutPerRound: parseIqdInput(document.getElementById('cfg-max-payout-round')?.value),
       targetRtp: Number(document.getElementById('cfg-target-rtp')?.value),
       ballRevealSeconds: Number(document.getElementById('cfg-ball-reveal')?.value),
-      minDepositIqd: Number(document.getElementById('cfg-min-deposit')?.value),
-      minWithdrawIqd: Number(document.getElementById('cfg-min-withdraw')?.value),
-      maxWalletIqd: Number(document.getElementById('cfg-max-wallet')?.value),
+      minDepositIqd: parseIqdInput(document.getElementById('cfg-min-deposit')?.value),
+      minWithdrawIqd: parseIqdInput(document.getElementById('cfg-min-withdraw')?.value),
+      maxWalletIqd: parseIqdInput(document.getElementById('cfg-max-wallet')?.value),
       contactEmail: String(document.getElementById('cfg-contact-email')?.value || 'support@novvabet.com').trim(),
       payoutTable: parsedTable
     });
@@ -8031,7 +8251,7 @@ document.getElementById('btn-admin-save-config')?.addEventListener('click', asyn
 document.getElementById('btn-admin-create-promo')?.addEventListener('click', async () => {
   const tr = I18N[currentLang] || I18N.en;
   const code = document.getElementById('admin-promo-code').value.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
-  const reward = Math.max(1000, Math.min(5000000, Math.round(Number(document.getElementById('admin-promo-reward').value) || 5000)));
+  const reward = Math.max(1000, Math.min(5000000, parseIqdInput(document.getElementById('admin-promo-reward').value) || 5000));
   if (code.length < 3) return;
   try {
     await createPromoCodeRow({

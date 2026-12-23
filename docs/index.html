@@ -537,7 +537,41 @@
             <div class="glass-card bento-tile"><span id="dash-lbl-balance" class="tile-k">IQD Balance</span><strong id="dash-balance" class="mono">0 IQD</strong></div>
             <div class="glass-card bento-tile"><span id="dash-lbl-winrate" class="tile-k">Win Rate</span><strong id="dash-winrate" class="mono">0%</strong></div>
             <div class="glass-card bento-tile"><span id="dash-lbl-bestmult" class="tile-k">Best Mult</span><strong id="dash-bestmult" class="mono">0.0x</strong></div>
-            <div class="glass-card bento-tile"><span id="dash-lbl-net" class="tile-k">Net P/L</span><strong id="dash-net" class="mono">0 IQD</strong></div>
+            <div class="glass-card bento-tile">
+              <span id="dash-lbl-net" class="tile-k">Net P/L</span>
+              <strong id="dash-net" class="mono">0 IQD</strong>
+              <small id="dash-net-sub" class="dash-net-sub mono"></small>
+            </div>
+          </div>
+
+          <!-- Change Password Card (for Email / Username + Password accounts) -->
+          <div id="dash-change-password-card" class="glass-card dash-pass-card hidden">
+            <div class="card-header-row" style="margin-bottom:2px;">
+              <h3 id="dash-pw-title" class="section-title" style="margin:0;">Change Password</h3>
+            </div>
+            <p id="dash-pw-sub" class="panel-copy" style="margin:0;">Enter your current password and choose a new password (min 6 characters).</p>
+            <div class="auth-form-stack">
+              <div class="auth-pass-wrap">
+                <input id="dash-pw-current" type="password" autocomplete="current-password" placeholder="Current Password" class="apple-input auth-pass-input" />
+                <button type="button" class="auth-eye-btn" data-toggle-pass="dash-pw-current" aria-label="Toggle password visibility">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                </button>
+              </div>
+              <div class="auth-pass-wrap">
+                <input id="dash-pw-new" type="password" autocomplete="new-password" placeholder="New Password" class="apple-input auth-pass-input" />
+                <button type="button" class="auth-eye-btn" data-toggle-pass="dash-pw-new" aria-label="Toggle password visibility">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                </button>
+              </div>
+              <div class="auth-pass-wrap">
+                <input id="dash-pw-confirm" type="password" autocomplete="new-password" placeholder="Confirm New Password" class="apple-input auth-pass-input" />
+                <button type="button" class="auth-eye-btn" data-toggle-pass="dash-pw-confirm" aria-label="Toggle password visibility">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                </button>
+              </div>
+              <div id="dash-pw-feedback" class="promo-feedback hidden"></div>
+              <button id="btn-change-password-submit" class="apple-pill-btn primary small" type="button">Update Password</button>
+            </div>
           </div>
 
           <!-- Modern Quick Navigation Buttons (Set History & Transactions) -->
@@ -621,7 +655,7 @@
 
             <label class="field-label">
               <span id="deposit-amt-label">Amount (IQD • Min 2,000)</span>
-              <input id="deposit-amount-input" type="number" min="2000" max="5000000" step="1000" value="10000" class="apple-input mono" />
+              <input id="deposit-amount-input" type="text" inputmode="numeric" value="10,000" class="apple-input mono" />
             </label>
 
             <div class="section-subtitle" id="deposit-choose-method-label">Choose Payment Method</div>
@@ -632,16 +666,12 @@
 
             <div class="admin-form" style="margin-top:12px;">
               <label class="field-label">
-                <span id="deposit-sent-label">Amount Sent (IQD)</span>
-                <input id="deposit-sent-input" type="number" min="2000" max="5000000" step="500" value="10000" class="apple-input mono" />
-              </label>
-              <label class="field-label">
                 <span id="deposit-sender-name-label">Sender Account Name</span>
                 <input id="deposit-sender-name-input" type="text" maxlength="80" placeholder="Your wallet / bank account name" class="apple-input" />
               </label>
               <label class="field-label">
                 <span id="deposit-acct-label">Sender Phone / Wallet Number</span>
-                <input id="deposit-account-input" type="text" maxlength="40" placeholder="0780 123 4567" class="apple-input" />
+                <input id="deposit-account-input" type="text" maxlength="160" placeholder="0780 123 4567" class="apple-input" />
               </label>
               <div class="field-label">
                 <span id="deposit-shot-label">Transaction Screenshot (Required)</span>
@@ -711,7 +741,7 @@
 
             <label class="field-label">
               <span id="withdraw-amt-label">Withdraw Amount (IQD • Min 10,000)</span>
-              <input id="withdraw-amount-input" type="number" min="10000" max="5000000" step="1000" value="10000" class="apple-input mono" />
+              <input id="withdraw-amount-input" type="text" inputmode="numeric" value="10,000" class="apple-input mono" />
             </label>
 
             <div class="section-subtitle" id="withdraw-choose-method-label">Choose Payout Method</div>
@@ -724,7 +754,7 @@
               </label>
               <label class="field-label">
                 <span id="withdraw-acct-label">Recipient Account / Phone Number</span>
-                <input id="withdraw-account-input" type="text" maxlength="40" placeholder="0770 123 4567" class="apple-input" />
+                <input id="withdraw-account-input" type="text" maxlength="160" placeholder="0770 123 4567" class="apple-input" />
               </label>
               <div class="field-label">
                 <span id="withdraw-qr-label">Your QR Code Image (Optional)</span>
@@ -1007,15 +1037,29 @@
             <div class="admin-form">
               <input id="admin-pm-id" type="hidden" value="" />
               <div class="two-col-grid">
-                <label class="field-label"><span>Method Name</span>
+                <label class="field-label"><span>Payment Category</span>
+                  <select id="admin-pm-type" class="keno-select">
+                    <option value="IRAQI_BANK">Iraqi Bank / Mobile Wallet</option>
+                    <option value="CRYPTO">Crypto (USDT / BTC / ETH)</option>
+                    <option value="CARD_TOPUP">Card / Top-Up Voucher</option>
+                    <option value="INTL_BANK">European / International Bank</option>
+                    <option value="WALLET">Digital E-Wallet (Skrill / PayPal)</option>
+                  </select>
+                </label>
+                <label class="field-label"><span id="admin-pm-network-lbl">Network / Currency (Optional)</span>
+                  <input id="admin-pm-network" type="text" maxlength="40" placeholder="TRC20, SEPA, IQD..." class="apple-input notranslate" translate="no" />
+                </label>
+              </div>
+              <div class="two-col-grid">
+                <label class="field-label"><span id="admin-pm-name-lbl">Method Name</span>
                   <input id="admin-pm-name" type="text" maxlength="60" placeholder="FIB, ZainCash, AsiaHawala..." class="apple-input notranslate" translate="no" />
                 </label>
-                <label class="field-label"><span>Account Holder Name</span>
+                <label class="field-label"><span id="admin-pm-holder-lbl">Account Holder Name</span>
                   <input id="admin-pm-holder" type="text" maxlength="80" placeholder="Account owner name" class="apple-input notranslate" translate="no" />
                 </label>
               </div>
-              <label class="field-label"><span>Account / Wallet Number</span>
-                <input id="admin-pm-account" type="text" maxlength="80" placeholder="0750 123 4567 / IBAN" class="apple-input notranslate" translate="no" />
+              <label class="field-label"><span id="admin-pm-account-lbl">Account / Wallet Number</span>
+                <input id="admin-pm-account" type="text" maxlength="160" dir="ltr" placeholder="0750 123 4567 / IBAN / Wallet Address" class="apple-input mono notranslate" translate="no" />
               </label>
               <div class="two-col-grid">
                 <div class="field-label">
@@ -1074,7 +1118,7 @@
                   </select>
                 </label>
                 <label class="field-label"><span>Starting Balance (IQD)</span>
-                  <input id="admin-cu-balance" type="number" min="0" max="1000000000" value="0" class="apple-input mono" />
+                  <input id="admin-cu-balance" type="text" inputmode="numeric" value="0" class="apple-input mono" />
                 </label>
               </div>
               <div id="admin-cu-feedback" class="promo-feedback hidden"></div>
@@ -1164,41 +1208,49 @@
               </label>
               <div class="admin-config-grid">
                 <label class="field-label"><span>Min Stake (IQD)</span>
-                  <input id="cfg-min-stake" type="number" inputmode="numeric" min="100" class="apple-input mono" />
+                  <input id="cfg-min-stake" type="text" inputmode="numeric" class="apple-input mono" />
                 </label>
                 <label class="field-label"><span>Max Stake / Slip (IQD)</span>
-                  <input id="cfg-max-stake" type="number" inputmode="numeric" min="100" class="apple-input mono" />
+                  <input id="cfg-max-stake" type="text" inputmode="numeric" class="apple-input mono" />
                 </label>
                 <label class="field-label"><span>Max Sets / User / Round</span>
                   <input id="cfg-max-bets-round" type="number" inputmode="numeric" min="1" max="500" class="apple-input mono" />
                 </label>
                 <label class="field-label"><span>Max Stake / User / Round</span>
-                  <input id="cfg-max-stake-round" type="number" inputmode="numeric" min="1000" class="apple-input mono" />
+                  <input id="cfg-max-stake-round" type="text" inputmode="numeric" class="apple-input mono" />
                 </label>
                 <label class="field-label"><span>Max Payout / User / Round</span>
-                  <input id="cfg-max-payout-user" type="number" inputmode="numeric" min="1000" class="apple-input mono" />
+                  <input id="cfg-max-payout-user" type="text" inputmode="numeric" class="apple-input mono" />
                 </label>
                 <label class="field-label"><span>Max Payout / Round (All)</span>
-                  <input id="cfg-max-payout-round" type="number" inputmode="numeric" min="1000" class="apple-input mono" />
+                  <input id="cfg-max-payout-round" type="text" inputmode="numeric" class="apple-input mono" />
                 </label>
-                <label class="field-label"><span>Target RTP (0.10 - 0.99)</span>
-                  <input id="cfg-target-rtp" type="number" step="0.01" min="0.1" max="0.99" class="apple-input mono" />
+                <label class="field-label"><span>Target RTP (0.00 - 1.00)</span>
+                  <input id="cfg-target-rtp" type="number" step="0.01" min="0" max="1" class="apple-input mono" />
                 </label>
                 <label class="field-label"><span>Ball Reveal Seconds</span>
                   <input id="cfg-ball-reveal" type="number" inputmode="numeric" min="1" max="10" class="apple-input mono" />
                 </label>
                 <label class="field-label"><span>Min Deposit (IQD)</span>
-                  <input id="cfg-min-deposit" type="number" inputmode="numeric" min="500" class="apple-input mono" />
+                  <input id="cfg-min-deposit" type="text" inputmode="numeric" class="apple-input mono" />
                 </label>
                 <label class="field-label"><span>Min Withdraw (IQD)</span>
-                  <input id="cfg-min-withdraw" type="number" inputmode="numeric" min="500" class="apple-input mono" />
+                  <input id="cfg-min-withdraw" type="text" inputmode="numeric" class="apple-input mono" />
                 </label>
                 <label class="field-label"><span>Max Wallet Request (IQD)</span>
-                  <input id="cfg-max-wallet" type="number" inputmode="numeric" min="1000" class="apple-input mono" />
+                  <input id="cfg-max-wallet" type="text" inputmode="numeric" class="apple-input mono" />
                 </label>
                 <label class="field-label"><span>Support Contact Email</span>
                   <input id="cfg-contact-email" type="email" class="apple-input" />
                 </label>
+              </div>
+              <div class="rtp-control-card">
+                <div class="rtp-control-metrics mono">
+                  <span id="cfg-player-rtp-readout" class="rtp-metric-player">Players RTP: 92%</span>
+                  <span id="cfg-house-edge-readout" class="rtp-metric-house">House Profit: 8%</span>
+                </div>
+                <input id="cfg-rtp-slider" type="range" min="0" max="100" step="1" value="92" />
+                <button id="btn-scale-payout-rtp" type="button" class="apple-pill-btn gold small">Apply RTP % to Payout Table</button>
               </div>
               <label class="field-label"><span>Payout Table JSON (picks 1..10 → hits: multiplier)</span>
                 <textarea id="cfg-payout-json" rows="6" class="apple-input mono cfg-json-area" dir="ltr" spellcheck="false"></textarea>
@@ -1215,7 +1267,7 @@
             <h3 id="admin-promo-title" class="section-title" style="margin-bottom:10px;">Create IQD Promo Code</h3>
             <div class="admin-form">
               <input id="admin-promo-code" type="text" placeholder="NOVAPRO" class="apple-input uppercase" />
-              <input id="admin-promo-reward" type="number" min="1000" max="5000000" value="5000" class="apple-input" />
+              <input id="admin-promo-reward" type="text" inputmode="numeric" value="5,000" class="apple-input mono" />
               <button id="btn-admin-create-promo" class="apple-pill-btn gold">Publish Promo Code</button>
             </div>
           </div>
@@ -1615,7 +1667,7 @@
           <button id="btn-close-admin-bal" class="close-btn" type="button">✕</button>
         </div>
         <p id="admin-bal-user-summary" class="ios-dialog-copy"></p>
-        <input id="admin-bal-amount" type="number" min="100" max="500000000" value="5000" placeholder="Amount (IQD)" class="ios-field mono" />
+        <input id="admin-bal-amount" type="text" inputmode="numeric" value="5,000" placeholder="Amount (IQD)" class="ios-field mono" />
         <input id="admin-bal-note" type="text" maxlength="200" placeholder="Transaction note (optional)" class="ios-field" />
         <div id="admin-bal-feedback" class="promo-feedback hidden"></div>
         <div class="dialog-actions">
@@ -1894,6 +1946,6 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js?v=22"></script>
+  <script type="module" src="./app.js?v=23"></script>
 </body>
 </html>

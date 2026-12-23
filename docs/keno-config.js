@@ -90,7 +90,7 @@ export function normalizeGameConfig(raw = {}) {
   const maxPayoutPerUser = Math.max(1000, Math.round(Number(raw.maxPayoutPerUserPerRound ?? d.maxPayoutPerUserPerRound)));
   const maxPayoutRound = Math.max(maxPayoutPerUser, Math.round(Number(raw.maxPayoutPerRound ?? d.maxPayoutPerRound)));
   const targetRtpRaw = Number(raw.targetRtp ?? d.targetRtp);
-  const targetRtp = Number.isFinite(targetRtpRaw) && targetRtpRaw > 0.1 && targetRtpRaw <= 0.99 ? targetRtpRaw : d.targetRtp;
+  const targetRtp = Number.isFinite(targetRtpRaw) && targetRtpRaw >= 0 && targetRtpRaw <= 1 ? Math.round(targetRtpRaw * 10000) / 10000 : d.targetRtp;
   const ballRevealSeconds = Math.max(1, Math.min(10, Math.round(Number(raw.ballRevealSeconds ?? d.ballRevealSeconds))));
   const roundDurationSeconds = Math.max(
     Math.max(60, 20 * ballRevealSeconds + 15),
@@ -174,6 +174,23 @@ export function calculateAllRtps(payoutTable) {
   const out = {};
   for (let n = 1; n <= 10; n++) {
     out[n] = calculateRowRtp(n, payoutTable[n] || payoutTable[String(n)]);
+  }
+  return out;
+}
+
+export function scalePayoutTableToRtp(targetRtp, baseTable = DEFAULT_GAME_CONFIG.payoutTable) {
+  const clamped = Math.max(0, Math.min(1, Number(targetRtp ?? 0.75)));
+  const out = {};
+  for (let n = 1; n <= 10; n++) {
+    const srcRow = (baseTable && (baseTable[n] || baseTable[String(n)])) || DEFAULT_GAME_CONFIG.payoutTable[n];
+    const baseRtp = calculateRowRtp(n, srcRow);
+    const factor = baseRtp > 0 ? clamped / baseRtp : 0;
+    const row = {};
+    Object.entries(srcRow).forEach(([k, v]) => {
+      const scaled = Math.max(0, Math.round(Number(v) * factor * 100) / 100);
+      row[k] = clamped === 0 ? 0 : Math.max(0.01, scaled);
+    });
+    out[n] = row;
   }
   return out;
 }

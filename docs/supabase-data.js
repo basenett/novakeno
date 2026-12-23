@@ -14,7 +14,7 @@ import {
   USERNAME_SYNTHETIC_DOMAIN,
   isSupabaseConfigured
 } from './supabase-config.js?v=2';
-import { DEFAULT_GAME_CONFIG, normalizeGameConfig } from './keno-config.js?v=16';
+import { DEFAULT_GAME_CONFIG, normalizeGameConfig } from './keno-config.js?v=17';
 
 export { SUPABASE_URL, BOOTSTRAP_ADMIN_EMAIL, USERNAME_SYNTHETIC_DOMAIN, isSupabaseConfigured };
 
@@ -328,16 +328,18 @@ export function mapConfigRow(row) {
 
 export function mapRoundRow(row) {
   if (!row) return null;
+  const rawDrawn = Array.isArray(row.drawn_numbers) ? row.drawn_numbers : (Array.isArray(row.numbers) ? row.numbers : []);
   return {
     id: `round_${row.round_number}`,
     roundNumber: Number(row.round_number),
-    drawnNumbers: Array.isArray(row.numbers) ? row.numbers.map(Number) : [],
+    drawnNumbers: rawDrawn.map(Number),
     status: row.status || 'OPEN',
     boostMultiplier: Number(row.boost_multiplier || 1.0),
     totalPool: Number(row.total_pool || 0),
-    startsAt: toCompatTimestamp(row.starts_at),
-    locksAt: toCompatTimestamp(row.locks_at),
-    drawsAt: toCompatTimestamp(row.draws_at),
+    totalPayout: Number(row.total_payout || 0),
+    startsAt: toCompatTimestamp(row.opens_at || row.starts_at),
+    locksAt: toCompatTimestamp(row.closes_at || row.locks_at),
+    drawsAt: toCompatTimestamp(row.draw_started_at || row.draws_at),
     createdAt: toCompatTimestamp(row.created_at),
     updatedAt: toCompatTimestamp(row.updated_at)
   };
@@ -345,11 +347,12 @@ export function mapRoundRow(row) {
 
 export function mapBetRow(row) {
   if (!row) return null;
+  const rawPicks = Array.isArray(row.selected_numbers) ? row.selected_numbers : (Array.isArray(row.picks) ? row.picks : []);
   return {
     id: row.id,
     userId: row.user_id,
     roundNumber: Number(row.round_number),
-    selectedNumbers: Array.isArray(row.picks) ? row.picks.map(Number) : [],
+    selectedNumbers: rawPicks.map(Number),
     drawnNumbers: Array.isArray(row.drawn_numbers) ? row.drawn_numbers.map(Number) : [],
     matchedNumbers: Array.isArray(row.matched_numbers) ? row.matched_numbers.map(Number) : [],
     stake: Number(row.stake || 0),
@@ -372,6 +375,8 @@ export function mapPaymentMethodRow(row) {
   return {
     id: row.id,
     name: row.name || '',
+    methodType: row.method_type || 'IRAQI_BANK',
+    network: row.network || '',
     logoDataUrl: row.logo_data_url || null,
     accountHolderName: row.account_holder_name || '',
     accountNumber: row.account_number || '-',
@@ -379,7 +384,7 @@ export function mapPaymentMethodRow(row) {
     notes: row.notes || null,
     depositEnabled: row.deposit_enabled !== false,
     withdrawEnabled: row.withdraw_enabled !== false,
-    updatedByUid: row.updated_by_uid || '',
+    updatedByUid: row.updated_by || row.updated_by_uid || '',
     createdAt: toCompatTimestamp(row.created_at),
     updatedAt: toCompatTimestamp(row.updated_at)
   };
@@ -687,6 +692,21 @@ export async function updateAuthenticatedPassword(newPassword) {
   if (error) throw error;
 }
 
+export async function changeOwnPassword({ currentPassword, newPassword }) {
+  if (!supabase) throw new Error('Supabase client is not configured yet.');
+  const { data: userData, error: userErr } = await supabase.auth.getUser();
+  if (userErr || !userData?.user?.email) throw new Error('NOT_SIGNED_IN');
+  const email = userData.user.email;
+  const { error: verifyErr } = await supabase.auth.signInWithPassword({
+    email,
+    password: String(currentPassword || '')
+  });
+  if (verifyErr) throw new Error('INVALID_CURRENT_PASSWORD');
+  const { error: updErr } = await supabase.auth.updateUser({ password: String(newPassword || '') });
+  if (updErr) throw updErr;
+  return true;
+}
+
 export async function checkUsernameAvailable(username) {
   if (!supabase) return true;
   const { data, error } = await supabase.rpc('is_username_available', { p_username: username });
@@ -904,14 +924,19 @@ export async function loadUserBetsPage(uid, offset = 0, limitCount = 20) {
 export async function fetchOrSyncRound(roundNumber) {
   if (!supabase) return null;
   const rn = Number(roundNumber);
+  const extractDrawn = (row) => {
+    if (!row) return null;
+    const arr = Array.isArray(row.drawn_numbers) ? row.drawn_numbers : (Array.isArray(row.numbers) ? row.numbers : []);
+    return arr.length === 20 ? mapRoundRow(row) : null;
+  };
   const { data } = await supabase
     .from('rounds')
     .select('*')
     .eq('round_number', rn)
     .maybeSingle();
-  if (data && Array.isArray(data.numbers) && data.numbers.length === 20) {
-    return mapRoundRow(data);
-  }
+  const ready = extractDrawn(data);
+  if (ready) return ready;
+
   // Safe boundary trigger fallback (server generates CSPRNG 20 numbers if round time reached)
   await supabase.rpc('ensure_round_synced').catch(() => {});
   const { data: retry } = await supabase
@@ -919,14 +944,14 @@ export async function fetchOrSyncRound(roundNumber) {
     .select('*')
     .eq('round_number', rn)
     .maybeSingle();
-  return retry && Array.isArray(retry.numbers) && retry.numbers.length === 20 ? mapRoundRow(retry) : null;
+  return extractDrawn(retry);
 }
 
 export async function placeBetsBatchedRpc(roundNumber, drafts) {
   if (!supabase) throw new Error('Supabase client is not configured yet.');
   const requestId = newRequestId('bet');
   const payload = drafts.map((d) => ({
-    picks: d.selectedNumbers,
+    selected_numbers: d.selectedNumbers,
     stake: Math.round(Number(d.stake)),
     bet_type: d.betType || 'SYSTEM',
     combinations: Number(d.combinations || 1),
@@ -940,8 +965,9 @@ export async function placeBetsBatchedRpc(roundNumber, drafts) {
     p_request_id: requestId
   });
   if (error) throw error;
-  if (data && data.new_balance !== undefined) {
-    balanceStore.applyServer(data.new_balance, data.wallet_version);
+  const nextBal = data?.balance ?? data?.new_balance;
+  if (nextBal !== undefined && nextBal !== null) {
+    balanceStore.applyServer(nextBal, data.wallet_version);
   }
   return data;
 }
@@ -953,18 +979,26 @@ export async function cancelBetRpc(betId) {
     p_request_id: newRequestId('cancel')
   });
   if (error) throw error;
-  if (data && data.new_balance !== undefined) {
-    balanceStore.applyServer(data.new_balance, data.wallet_version);
+  const nextBal = data?.balance ?? data?.new_balance;
+  if (nextBal !== undefined && nextBal !== null) {
+    balanceStore.applyServer(nextBal, data.wallet_version);
   }
   return data;
 }
 
-export async function settleRoundRpc(roundNumber) {
+export async function settleRoundRpc(roundNumber, isProAdmin = false) {
   if (!supabase) return null;
-  const { data, error } = await supabase.rpc('settle_round', {
-    p_round_number: Number(roundNumber)
-  });
-  if (error) throw error;
+  if (isProAdmin) {
+    const { data, error } = await supabase.rpc('settle_round', {
+      p_round_number: Number(roundNumber)
+    });
+    if (!error) {
+      await balanceStore.refresh();
+      return data;
+    }
+  }
+  // Safe server-authoritative settlement for all players (advance_live_rounds settles completed rounds)
+  const { data } = await supabase.rpc('ensure_round_synced');
   await balanceStore.refresh();
   return data;
 }
@@ -972,12 +1006,12 @@ export async function settleRoundRpc(roundNumber) {
 export async function applyPromoRpc(code) {
   if (!supabase) throw new Error('Supabase client is not configured yet.');
   const { data, error } = await supabase.rpc('apply_promo', {
-    p_code: code,
-    p_request_id: newRequestId('promo')
+    p_code: String(code || '').trim().toUpperCase()
   });
   if (error) throw error;
-  if (data && data.new_balance !== undefined) {
-    balanceStore.applyServer(data.new_balance, data.wallet_version);
+  const nextBal = data?.balance ?? data?.new_balance;
+  if (nextBal !== undefined && nextBal !== null) {
+    balanceStore.applyServer(nextBal, data.wallet_version);
   }
   return Number(data?.reward_coins || 0);
 }
@@ -1059,8 +1093,9 @@ export async function requestWithdrawRpc({ methodId, methodName, amount, account
     p_request_id: newRequestId('wd')
   });
   if (error) throw error;
-  if (data && data.new_balance !== undefined) {
-    balanceStore.applyServer(data.new_balance, data.wallet_version);
+  const nextBal = data?.balance ?? data?.new_balance;
+  if (nextBal !== undefined && nextBal !== null) {
+    balanceStore.applyServer(nextBal, data.wallet_version);
   }
   return data;
 }
@@ -1320,7 +1355,7 @@ export async function savePaymentMethodRow(pm, updatedByUid) {
     pm.logoDataUrl ? uploadImageToStorageBucket('payment-assets', 'logos', pm.logoDataUrl) : Promise.resolve(null),
     pm.qrDataUrl ? uploadImageToStorageBucket('payment-assets', 'qrs', pm.qrDataUrl) : Promise.resolve(null)
   ]);
-  const payload = {
+  const basePayload = {
     name: pm.name,
     logo_data_url: uploadedLogo || null,
     account_holder_name: pm.accountHolderName || '',
@@ -1332,13 +1367,22 @@ export async function savePaymentMethodRow(pm, updatedByUid) {
     updated_by: updatedByUid || null,
     updated_at: new Date().toISOString()
   };
-  if (pm.id) {
-    const { error } = await supabase.from('payment_methods').update(payload).eq('id', pm.id);
-    if (error) throw error;
-  } else {
-    const { error } = await supabase.from('payment_methods').insert(payload);
-    if (error) throw error;
+  const extendedPayload = {
+    ...basePayload,
+    method_type: pm.methodType || 'IRAQI_BANK',
+    network: pm.network || null
+  };
+  const runWrite = async (row) => {
+    if (pm.id) {
+      return supabase.from('payment_methods').update(row).eq('id', pm.id);
+    }
+    return supabase.from('payment_methods').insert(row);
+  };
+  let { error } = await runWrite(extendedPayload);
+  if (error && String(error.message || '').match(/method_type|network|column/i)) {
+    ({ error } = await runWrite(basePayload));
   }
+  if (error) throw error;
   cachedPaymentMethods = null;
 }
 
