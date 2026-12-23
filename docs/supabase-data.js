@@ -541,11 +541,42 @@ export function mapSupportMessageRow(row) {
   };
 }
 
-// --- STATIC CONFIG MEMORY CACHE (Read once at startup + 1 Realtime subscription) ---
-let cachedConfig = normalizeGameConfig(DEFAULT_GAME_CONFIG);
+// --- STATIC CONFIG MEMORY + NON-BALANCE LOCAL CACHE (Instant shell paint + 1 Realtime subscription) ---
+const CFG_CACHE_KEY = 'novakeno_cfg_cache_v1';
+let cachedConfig = (() => {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(CFG_CACHE_KEY) : null;
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') return normalizeGameConfig({ ...DEFAULT_GAME_CONFIG, ...parsed });
+    }
+  } catch (_) {}
+  return normalizeGameConfig(DEFAULT_GAME_CONFIG);
+})();
 let configLoadedOnce = false;
 let configChannel = null;
 const configListeners = new Set();
+
+function persistPublicConfigCache(cfg) {
+  try {
+    if (typeof localStorage === 'undefined' || !cfg) return;
+    localStorage.setItem(CFG_CACHE_KEY, JSON.stringify({
+      roundDurationSeconds: cfg.roundDurationSeconds,
+      happyHourMultiplier: cfg.happyHourMultiplier,
+      autoDrawEnabled: cfg.autoDrawEnabled,
+      proModeBannerText: cfg.proModeBannerText,
+      maintenanceMode: Boolean(cfg.maintenanceMode),
+      depositMaintenance: Boolean(cfg.depositMaintenance),
+      withdrawMaintenance: Boolean(cfg.withdrawMaintenance),
+      kenoMaintenance: Boolean(cfg.kenoMaintenance),
+      maintenanceNote: String(cfg.maintenanceNote || ''),
+      minStake: cfg.minStake,
+      maxStake: cfg.maxStake,
+      ballRevealSeconds: cfg.ballRevealSeconds,
+      targetRtp: cfg.targetRtp
+    }));
+  } catch (_) {}
+}
 
 export function getCachedConfig() {
   return cachedConfig;
@@ -554,7 +585,7 @@ export function getCachedConfig() {
 export function subscribeConfigOnce(onUpdate) {
   if (typeof onUpdate === 'function') {
     configListeners.add(onUpdate);
-    if (configLoadedOnce) onUpdate(cachedConfig);
+    onUpdate(cachedConfig);
   }
   if (!supabase) return () => configListeners.delete(onUpdate);
 
@@ -568,6 +599,7 @@ export function subscribeConfigOnce(onUpdate) {
         if (data) {
           cachedConfig = mapConfigRow(data);
           configLoadedOnce = true;
+          persistPublicConfigCache(cachedConfig);
           configListeners.forEach((fn) => { try { fn(cachedConfig); } catch (_) {} });
         }
       })
@@ -582,6 +614,7 @@ export function subscribeConfigOnce(onUpdate) {
           if (payload?.new) {
             cachedConfig = mapConfigRow(payload.new);
             configLoadedOnce = true;
+            persistPublicConfigCache(cachedConfig);
             configListeners.forEach((fn) => { try { fn(cachedConfig); } catch (_) {} });
           }
         }
@@ -765,9 +798,17 @@ export async function updateOwnProfileFields(uid, patch) {
   if (error) throw error;
 }
 
-// --- SCOPED REALTIME SUBSCRIPTIONS (1 per data type, zero whole-table scans) ---
+// --- SCOPED REALTIME SUBSCRIPTIONS (1 per data type, zero duplicate channels) ---
+let _activeRoundsCh = null;
+let _activeBetsCh = null;
+let _activeNotifsCh = null;
+
 export function subscribeRounds(onRounds) {
   if (!supabase) return () => {};
+  if (_activeRoundsCh) {
+    supabase.removeChannel(_activeRoundsCh).catch(() => {});
+    _activeRoundsCh = null;
+  }
   let current = [];
   const load = async () => {
     const { data } = await supabase
@@ -795,14 +836,20 @@ export function subscribeRounds(onRounds) {
       onRounds([...current]);
     })
     .subscribe();
+  _activeRoundsCh = ch;
 
   return () => {
+    if (_activeRoundsCh === ch) _activeRoundsCh = null;
     supabase.removeChannel(ch).catch(() => {});
   };
 }
 
 export function subscribeUserBets(uid, onBets, pageLimit = 20) {
   if (!supabase || !uid) return () => {};
+  if (_activeBetsCh) {
+    supabase.removeChannel(_activeBetsCh).catch(() => {});
+    _activeBetsCh = null;
+  }
   let current = [];
   const load = async () => {
     const { data } = await supabase
@@ -835,14 +882,20 @@ export function subscribeUserBets(uid, onBets, pageLimit = 20) {
       }
     )
     .subscribe();
+  _activeBetsCh = ch;
 
   return () => {
+    if (_activeBetsCh === ch) _activeBetsCh = null;
     supabase.removeChannel(ch).catch(() => {});
   };
 }
 
 export function subscribeUserNotifications(uid, onAlerts) {
   if (!supabase || !uid) return () => {};
+  if (_activeNotifsCh) {
+    supabase.removeChannel(_activeNotifsCh).catch(() => {});
+    _activeNotifsCh = null;
+  }
   let own = [];
   let all = [];
   let initialLoaded = false;
@@ -883,8 +936,10 @@ export function subscribeUserNotifications(uid, onAlerts) {
       }
     })
     .subscribe();
+  _activeNotifsCh = ch;
 
   return () => {
+    if (_activeNotifsCh === ch) _activeNotifsCh = null;
     supabase.removeChannel(ch).catch(() => {});
   };
 }
@@ -919,7 +974,7 @@ export async function loadUserDashboardData(uid) {
   ].sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
 
   const userBalanceLogs = (ledgerRes.data || [])
-    .filter((l) => ['ADMIN_ADJUST', 'ADMIN_CREDIT', 'ADMIN_DEBIT', 'MIGRATION_OPENING'].includes(l.type))
+    .filter((l) => ['ADMIN_ADJUST', 'ADMIN_CREDIT', 'ADMIN_DEBIT', 'TIER_SURPRISE_BONUS', 'MIGRATION_OPENING'].includes(l.entry_type || l.type))
     .map(mapLedgerRow);
 
   const userRedeemedPromos = (promoRes.data || []).map(mapPromoRedemptionRow);
@@ -1018,31 +1073,43 @@ export async function loadUserTransactionsPage({
   };
 }
 
-// --- ROUNDS & MONEY RPCs (100% SERVER-AUTHORITATIVE) ---
+// --- ROUNDS & MONEY RPCs (100% SERVER-AUTHORITATIVE, IN-FLIGHT DEDUPED) ---
+const _roundRpcInFlight = new Map();
 export async function fetchOrSyncRound(roundNumber) {
   if (!supabase) return null;
   const rn = Number(roundNumber);
-  const extractDrawn = (row) => {
-    if (!row) return null;
-    const arr = Array.isArray(row.drawn_numbers) ? row.drawn_numbers : (Array.isArray(row.numbers) ? row.numbers : []);
-    return arr.length === 20 ? mapRoundRow(row) : null;
-  };
-  const { data } = await supabase
-    .from('rounds')
-    .select('*')
-    .eq('round_number', rn)
-    .maybeSingle();
-  const ready = extractDrawn(data);
-  if (ready) return ready;
+  if (_roundRpcInFlight.has(rn)) return _roundRpcInFlight.get(rn);
 
-  // Safe boundary trigger fallback (server generates CSPRNG 20 numbers if round time reached)
-  await supabase.rpc('ensure_round_synced').catch(() => {});
-  const { data: retry } = await supabase
-    .from('rounds')
-    .select('*')
-    .eq('round_number', rn)
-    .maybeSingle();
-  return extractDrawn(retry);
+  const work = (async () => {
+    const extractDrawn = (row) => {
+      if (!row) return null;
+      const arr = Array.isArray(row.drawn_numbers) ? row.drawn_numbers : (Array.isArray(row.numbers) ? row.numbers : []);
+      return arr.length === 20 ? mapRoundRow(row) : null;
+    };
+    const { data } = await supabase
+      .from('rounds')
+      .select('*')
+      .eq('round_number', rn)
+      .maybeSingle();
+    const ready = extractDrawn(data);
+    if (ready) return ready;
+
+    // Safe boundary trigger fallback (server generates CSPRNG 20 numbers if round time reached)
+    await supabase.rpc('ensure_round_synced').catch(() => {});
+    const { data: retry } = await supabase
+      .from('rounds')
+      .select('*')
+      .eq('round_number', rn)
+      .maybeSingle();
+    return extractDrawn(retry);
+  })();
+
+  _roundRpcInFlight.set(rn, work);
+  try {
+    return await work;
+  } finally {
+    _roundRpcInFlight.delete(rn);
+  }
 }
 
 export async function placeBetsBatchedRpc(roundNumber, drafts) {
@@ -1448,13 +1515,29 @@ export async function saveGameConfigRow(cfg, updatedByUid) {
     updated_by: updatedByUid || null,
     updated_at: new Date().toISOString()
   };
-  let { error } = await supabase.from('config').upsert(payload, { onConflict: 'id' });
+  // Use UPDATE (NOT upsert) because public.config RLS grants Pro Admin UPDATE policy only
+  const { id: _id, ...updatePayload } = payload;
+  let { data: updatedRows, error } = await supabase
+    .from('config')
+    .update(updatePayload)
+    .eq('id', 'live_settings')
+    .select('*');
   if (error && /keno_maintenance/i.test(String(error.message || ''))) {
-    const { keno_maintenance: _skip, ...legacyPayload } = payload;
-    ({ error } = await supabase.from('config').upsert(legacyPayload, { onConflict: 'id' }));
+    const { keno_maintenance: _skip, ...legacyPayload } = updatePayload;
+    ({ data: updatedRows, error } = await supabase
+      .from('config')
+      .update(legacyPayload)
+      .eq('id', 'live_settings')
+      .select('*'));
   }
   if (error) throw error;
-  cachedConfig = normalizeGameConfig(cfg);
+  if (Array.isArray(updatedRows) && updatedRows[0]) {
+    cachedConfig = mapConfigRow(updatedRows[0]);
+  } else {
+    cachedConfig = normalizeGameConfig(cfg);
+  }
+  persistPublicConfigCache(cachedConfig);
+  configListeners.forEach((fn) => { try { fn(cachedConfig); } catch (_) {} });
 }
 
 export async function savePaymentMethodRow(pm, updatedByUid) {
@@ -1705,6 +1788,273 @@ export async function loadAdminRtpAuditLogs(limitCount = 30) {
     .limit(safeLimit);
   if (error) throw error;
   return Array.isArray(data) ? data : [];
+}
+
+// --- MIGRATION #10: ATOMIC MAINTENANCE CONTROLS, TIER VAULT & UNIFIED TRANSACTIONS ---
+export async function adminSetMaintenanceControlsRpc({
+  maintenanceMode = false,
+  depositMaintenance = false,
+  withdrawMaintenance = false,
+  kenoMaintenance = false,
+  maintenanceNote = '',
+  updatedByUid = null
+} = {}) {
+  if (!supabase) throw new Error('Supabase client is not configured yet.');
+  const noteClean = String(maintenanceNote || '').trim().slice(0, 240);
+  const rpcRes = await supabase.rpc('admin_set_maintenance_controls', {
+    p_full: Boolean(maintenanceMode),
+    p_deposit: Boolean(depositMaintenance),
+    p_withdraw: Boolean(withdrawMaintenance),
+    p_keno: Boolean(kenoMaintenance),
+    p_note: noteClean
+  });
+
+  if (!rpcRes.error && rpcRes.data) {
+    cachedConfig = normalizeGameConfig({
+      ...cachedConfig,
+      maintenanceMode: Boolean(rpcRes.data.maintenance_mode),
+      depositMaintenance: Boolean(rpcRes.data.deposit_maintenance),
+      withdrawMaintenance: Boolean(rpcRes.data.withdraw_maintenance),
+      kenoMaintenance: Boolean(rpcRes.data.keno_maintenance),
+      maintenanceNote: String(rpcRes.data.maintenance_note ?? noteClean)
+    });
+    persistPublicConfigCache(cachedConfig);
+    configListeners.forEach((fn) => { try { fn(cachedConfig); } catch (_) {} });
+    return cachedConfig;
+  }
+
+  // Fallback to direct UPDATE if Migration #10 RPC isn't executed yet (never upsert!)
+  const updateBody = {
+    maintenance_mode: Boolean(maintenanceMode),
+    deposit_maintenance: Boolean(depositMaintenance),
+    withdraw_maintenance: Boolean(withdrawMaintenance),
+    keno_maintenance: Boolean(kenoMaintenance),
+    maintenance_note: noteClean,
+    updated_by: updatedByUid || null,
+    updated_at: new Date().toISOString()
+  };
+  let { data, error } = await supabase
+    .from('config')
+    .update(updateBody)
+    .eq('id', 'live_settings')
+    .select('*');
+  if (error && /keno_maintenance/i.test(String(error.message || ''))) {
+    const { keno_maintenance: _skip, ...legacyBody } = updateBody;
+    ({ data, error } = await supabase
+      .from('config')
+      .update(legacyBody)
+      .eq('id', 'live_settings')
+      .select('*'));
+  }
+  if (error) throw error;
+  if (Array.isArray(data) && data[0]) {
+    cachedConfig = mapConfigRow(data[0]);
+  } else {
+    cachedConfig = normalizeGameConfig({
+      ...cachedConfig,
+      maintenanceMode: Boolean(maintenanceMode),
+      depositMaintenance: Boolean(depositMaintenance),
+      withdrawMaintenance: Boolean(withdrawMaintenance),
+      kenoMaintenance: Boolean(kenoMaintenance),
+      maintenanceNote: noteClean
+    });
+  }
+  persistPublicConfigCache(cachedConfig);
+  configListeners.forEach((fn) => { try { fn(cachedConfig); } catch (_) {} });
+  return cachedConfig;
+}
+
+export async function getUserTierVaultRpc(uid = null) {
+  if (!supabase) throw new Error('Supabase client is not configured yet.');
+  const { data, error } = await supabase.rpc('get_user_tier_vault', uid ? { p_user_id: uid } : {});
+  if (!error && data) return data;
+
+  // Read-only fallback computing tier progress from approved deposits if Migration #10 not run yet
+  const targetUid = uid;
+  if (!targetUid) throw error || new Error('Tier vault unavailable');
+  const { data: deps, error: depErr } = await supabase
+    .from('deposits')
+    .select('amount, status')
+    .eq('user_id', targetUid)
+    .eq('status', 'APPROVED')
+    .limit(2000);
+  if (depErr) throw depErr;
+  const totalDep = (deps || []).reduce((acc, r) => acc + Math.max(0, Number(r.amount || 0)), 0);
+  const milestone = 1000000;
+  let tier = 'Bronze', nextTier = 'Gold', tierFloor = 0, nextThresh = 1000000;
+  if (totalDep >= 40000000) { tier = 'Ace'; nextTier = null; tierFloor = 40000000; nextThresh = null; }
+  else if (totalDep >= 15000000) { tier = 'Diamond'; nextTier = 'Ace'; tierFloor = 15000000; nextThresh = 40000000; }
+  else if (totalDep >= 5000000) { tier = 'Platinum'; nextTier = 'Diamond'; tierFloor = 5000000; nextThresh = 15000000; }
+  else if (totalDep >= 1000000) { tier = 'Gold'; nextTier = 'Platinum'; tierFloor = 1000000; nextThresh = 5000000; }
+  const totalMs = Math.floor(totalDep / milestone);
+  return {
+    tier,
+    next_tier: nextTier,
+    tier_floor: tierFloor,
+    next_tier_threshold: nextThresh,
+    total_approved_deposits: totalDep,
+    milestone_size: milestone,
+    total_milestones: totalMs,
+    claimed_count: 0,
+    claimable_count: totalMs,
+    has_unrevealed_surprise: totalMs > 0,
+    progress_to_next_milestone: totalDep % milestone,
+    remaining_to_next_milestone: milestone - (totalDep % milestone),
+    claims: [],
+    needsMigration: true
+  };
+}
+
+export async function claimTierSurpriseRpc() {
+  if (!supabase) throw new Error('Supabase client is not configured yet.');
+  const reqId = newRequestId('tier');
+  const { data, error } = await supabase.rpc('claim_tier_surprise', { p_request_id: reqId });
+  if (error) throw error;
+  if (data?.balance !== undefined && data?.wallet_version !== undefined) {
+    balanceStore.applyServer(data.balance, data.wallet_version);
+  } else {
+    await balanceStore.refresh();
+  }
+  return data;
+}
+
+export async function loadUserUnifiedTransactionsRpc({
+  uid,
+  type = 'ALL',
+  startIso = '',
+  endIso = '',
+  search = '',
+  offset = 0,
+  limitCount = 20
+} = {}) {
+  const empty = { rows: [], totalCount: 0, summary: { totalAmount: 0, approvedAmount: 0, count: 0 } };
+  if (!supabase || !uid) return empty;
+  const normType = String(type || 'ALL').toUpperCase();
+
+  try {
+    const { data, error } = await supabase.rpc('get_user_unified_transactions', {
+      p_type: normType,
+      p_start: startIso || null,
+      p_end: endIso || null,
+      p_search: String(search || '').trim().slice(0, 60),
+      p_limit: Math.max(1, Math.min(100, Number(limitCount) || 20)),
+      p_offset: Math.max(0, Number(offset) || 0)
+    });
+    if (!error && data && Array.isArray(data.rows)) {
+      return {
+        rows: data.rows.map((r) => ({
+          ...r,
+          createdAt: toCompatTimestamp(r.createdAt)
+        })),
+        totalCount: Number(data.totalCount || 0),
+        summary: data.summary || { totalAmount: 0, approvedAmount: 0, count: 0 }
+      };
+    }
+  } catch (_) {}
+
+  // Fallback for DEPOSIT / WITHDRAW if Migration #10 RPC isn't executed yet
+  if (normType === 'DEPOSIT' || normType === 'WITHDRAW') {
+    return loadUserTransactionsPage({ uid, type: normType, startIso, endIso, search, offset, limitCount });
+  }
+
+  // Fallback reading deposits + withdrawals + ledger client-side for ALL/BET/WIN/PROMO/REWARD
+  const cleanSearch = String(search || '').trim().toLowerCase();
+  const buildFilter = (q) => {
+    let query = q.eq('user_id', uid);
+    if (startIso) query = query.gte('created_at', startIso);
+    if (endIso) query = query.lte('created_at', endIso);
+    return query;
+  };
+  const [depRes, wdRes, ledRes] = await Promise.all([
+    (normType === 'ALL' || normType === 'DEPOSIT')
+      ? buildFilter(supabase.from('deposits').select('*')).order('created_at', { ascending: false }).limit(200)
+      : Promise.resolve({ data: [] }),
+    (normType === 'ALL' || normType === 'WITHDRAW')
+      ? buildFilter(supabase.from('withdrawals').select('*')).order('created_at', { ascending: false }).limit(200)
+      : Promise.resolve({ data: [] }),
+    (normType !== 'DEPOSIT' && normType !== 'WITHDRAW')
+      ? buildFilter(supabase.from('ledger').select('*')).order('created_at', { ascending: false }).limit(400)
+      : Promise.resolve({ data: [] })
+  ]);
+
+  const items = [];
+  for (const r of depRes.data || []) {
+    items.push({
+      id: r.id,
+      requestId: r.request_id || r.id,
+      category: 'DEPOSIT',
+      type: 'DEPOSIT',
+      method: r.method_name || 'Deposit',
+      status: String(r.status || 'PENDING').toUpperCase(),
+      amount: Math.max(0, Number(r.amount || 0)),
+      signedAmount: Math.max(0, Number(r.amount || 0)),
+      note: r.note || '',
+      createdAt: toCompatTimestamp(r.created_at)
+    });
+  }
+  for (const r of wdRes.data || []) {
+    items.push({
+      id: r.id,
+      requestId: r.request_id || r.id,
+      category: 'WITHDRAW',
+      type: 'WITHDRAW',
+      method: r.method_name || 'Withdrawal',
+      status: String(r.status || 'PENDING').toUpperCase(),
+      amount: Math.max(0, Number(r.amount || 0)),
+      signedAmount: -Math.max(0, Number(r.amount || 0)),
+      note: r.note || '',
+      createdAt: toCompatTimestamp(r.created_at)
+    });
+  }
+  const ledgerLabels = {
+    BET_PLACE: 'Live Keno Bet',
+    BET_CANCEL_REFUND: 'Bet Refund',
+    BET_WIN: 'Live Keno Win',
+    PROMO_BONUS: 'Promo Bonus',
+    TIER_SURPRISE_BONUS: 'Surprise Vault',
+    ADMIN_ADJUST: 'Balance Adjustment',
+    USER_CREATE_GRANT: 'Welcome Balance',
+    MIGRATION_OPENING: 'Opening Balance'
+  };
+  for (const l of ledRes.data || []) {
+    const et = String(l.entry_type || l.type || '').toUpperCase();
+    if (!ledgerLabels[et]) continue;
+    const cat = et === 'BET_WIN' ? 'WIN'
+      : (et === 'PROMO_BONUS' ? 'PROMO'
+        : ((et === 'BET_PLACE' || et === 'BET_CANCEL_REFUND') ? 'BET' : 'REWARD'));
+    if (normType !== 'ALL' && cat !== normType) continue;
+    items.push({
+      id: `led_${l.id}`,
+      requestId: l.ref_id || l.request_id || String(l.id),
+      category: cat,
+      type: et,
+      method: ledgerLabels[et],
+      status: et === 'BET_CANCEL_REFUND' ? 'REFUNDED' : 'COMPLETED',
+      amount: Math.abs(Number(l.amount || 0)),
+      signedAmount: Number(l.amount || 0),
+      note: l.note || '',
+      createdAt: toCompatTimestamp(l.created_at)
+    });
+  }
+
+  const filtered = cleanSearch
+    ? items.filter((it) =>
+        `${it.method} ${it.status} ${it.requestId} ${it.note} ${it.type}`.toLowerCase().includes(cleanSearch)
+      )
+    : items;
+  filtered.sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
+
+  let totalAmount = 0, approvedAmount = 0;
+  for (const it of filtered) {
+    totalAmount += Math.max(0, Number(it.amount || 0));
+    if (it.status === 'APPROVED' || it.status === 'COMPLETED') approvedAmount += Math.max(0, Number(it.amount || 0));
+  }
+  const paged = filtered.slice(offset, offset + Math.max(1, limitCount));
+  return {
+    rows: paged,
+    totalCount: filtered.length,
+    summary: { totalAmount, approvedAmount, count: filtered.length }
+  };
 }
 
 // Expose data-only reconciliation tools on window for admin diagnostics without altering UI markup

@@ -57,12 +57,16 @@ import {
   adminDeleteUserRpc,
   adminCreateUserAccount,
   adminSetTargetRtpRpc,
+  adminSetMaintenanceControlsRpc,
+  getUserTierVaultRpc,
+  claimTierSurpriseRpc,
+  loadUserUnifiedTransactionsRpc,
   loadAdminRtpAnalytics,
   loadAdminRtpAuditLogs,
   sendNotificationRow,
   deleteNotificationRow,
   toCompatTimestamp
-} from './supabase-data.js?v=6';
+} from './supabase-data.js?v=7';
 import { KenoStudioRenderer } from './keno-studio.js?v=13';
 import { KenoAudioEngine } from './audio.js?v=7';
 import { AUTH_I18N } from './auth-i18n.js?v=2';
@@ -546,14 +550,17 @@ function clearBoardSelectionAndStake() {
   if (input) input.value = formatNumConfig(cfg.minStake);
 }
 
-function setBanner(msg) {
+function setBanner(msg, isError = false) {
   const el = document.getElementById('arena-status-banner');
   if (!el) return;
   if (!msg) {
     el.classList.add('hidden');
+    el.classList.remove('is-error');
     el.textContent = '';
   } else {
+    const looksErr = Boolean(isError) || /connection problem|network|failed|could not|unable|permission|denied|not enough|insufficient|error/i.test(String(msg));
     el.textContent = msg;
+    el.classList.toggle('is-error', looksErr);
     el.classList.remove('hidden');
   }
 }
@@ -2218,22 +2225,46 @@ async function saveMaintenanceSettings({ maintenanceMode, depositMaintenance, wi
   if (!state.isProAdmin || !state.user) return;
   const mc = getMaintCopy();
   const cur = getCfg();
-  const nextCfg = normalizeGameConfig({
-    ...cur,
+  const btn = document.getElementById('btn-admin-save-maint');
+  const fb = document.getElementById('admin-maint-feedback');
+  const showMaintFb = (msg, isErr) => {
+    if (!fb) return;
+    fb.textContent = msg;
+    fb.classList.toggle('error', Boolean(isErr));
+    fb.classList.remove('hidden');
+  };
+
+  const payload = {
     maintenanceMode: Boolean(maintenanceMode),
     depositMaintenance: Boolean(depositMaintenance),
     withdrawMaintenance: Boolean(withdrawMaintenance),
     kenoMaintenance: Boolean(kenoMaintenance),
-    maintenanceNote: String(maintenanceNote ?? cur.maintenanceNote ?? '').trim().slice(0, 240)
-  });
+    maintenanceNote: String(maintenanceNote ?? cur.maintenanceNote ?? '').trim().slice(0, 240),
+    updatedByUid: state.user.uid
+  };
+
+  if (btn) btn.disabled = true;
+  if (fb) fb.classList.add('hidden');
   try {
-    await saveGameConfigRow(nextCfg, state.user.uid);
-    state.config = nextCfg;
+    const savedCfg = await adminSetMaintenanceControlsRpc(payload);
+    state.config = savedCfg || normalizeGameConfig({ ...cur, ...payload });
     populateAdminConfigInputs();
     renderMaintenanceUi();
-    setBanner(nextCfg.maintenanceMode || nextCfg.depositMaintenance || nextCfg.withdrawMaintenance || nextCfg.kenoMaintenance ? mc.savedOn : mc.savedOff);
+    const anyOn = Boolean(
+      state.config.maintenanceMode ||
+      state.config.depositMaintenance ||
+      state.config.withdrawMaintenance ||
+      state.config.kenoMaintenance
+    );
+    const doneMsg = anyOn ? mc.savedOn : mc.savedOff;
+    showMaintFb(doneMsg, false);
+    setBanner(doneMsg, false);
   } catch (err) {
-    setBanner(formatFriendlyError(err, 'save'));
+    const errMsg = formatFriendlyError(err, 'save');
+    showMaintFb(errMsg, true);
+    setBanner(errMsg, true);
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 
@@ -3547,7 +3578,156 @@ document.getElementById('btn-confirm-terms-accept')?.addEventListener('click', a
 document.getElementById('btn-close-legal')?.addEventListener('click', () => document.getElementById('legal-modal')?.classList.add('hidden'));
 document.getElementById('btn-accept-legal')?.addEventListener('click', () => document.getElementById('legal-modal')?.classList.add('hidden'));
 
+// --- PER-USER COLD-START HYDRATION SNAPSHOT (display-only cache; Supabase RLS/RPC stays 100% authoritative) ---
+const USER_SNAP_PREFIX = 'novakeno_user_snap_v1:';
+const LAST_UID_KEY = 'novakeno_last_uid_v1';
+let lastSnapWriteMs = 0;
+
+function readActiveSupabaseTokenUid() {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const k = localStorage.key(i);
+      if (!k || !/^sb-.*-auth-token$/.test(k)) continue;
+      const raw = localStorage.getItem(k);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw);
+      const uid = parsed?.user?.id || parsed?.currentSession?.user?.id || null;
+      if (uid && typeof uid === 'string') return uid;
+    }
+  } catch (_) {}
+  return null;
+}
+
+function readUserSnapshot(uid) {
+  if (!uid || typeof localStorage === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(`${USER_SNAP_PREFIX}${uid}`);
+    if (!raw) return null;
+    const snap = JSON.parse(raw);
+    if (!snap || snap.userId !== uid) return null;
+    return snap;
+  } catch (_) {
+    return null;
+  }
+}
+
+function writeUserSnapshot(uid, force = false) {
+  if (!uid || typeof localStorage === 'undefined' || !state.profile) return;
+  const now = Date.now();
+  if (!force && now - lastSnapWriteMs < 400) return;
+  lastSnapWriteMs = now;
+  try {
+    const p = state.profile;
+    const liveBal = balanceStore.version >= 0
+      ? balanceStore.balance
+      : (Number.isFinite(state.displayedBalance) ? state.displayedBalance : Number(p.balance || 0));
+    const settledTickets = (state.tickets || []).filter((t) => t.status === 'WIN' || t.status === 'LOST');
+    const calcWagered = settledTickets.reduce((s, t) => s + Number(t.stake || 0), 0);
+    const calcWon = settledTickets.reduce((s, t) => s + Number(t.payout || 0), 0);
+    const calcWins = settledTickets.filter((t) => t.status === 'WIN').length;
+    const calcBestMult = settledTickets.reduce((m, t) => Math.max(m, Number(t.multiplier || 0)), 0);
+
+    const payload = {
+      userId: uid,
+      displayName: String(p.displayName || state.user?.displayName || 'Nova Player').slice(0, 80),
+      username: p.username || null,
+      email: String(p.email || state.user?.email || '').slice(0, 120),
+      avatarUrl: p.avatarUrl || state.user?.photoURL || null,
+      role: p.role || 'player',
+      status: p.status || 'active',
+      balance: Math.max(0, Math.round(Number(liveBal || 0))),
+      gamesPlayed: Math.max(Number(p.gamesPlayed || 0), settledTickets.length),
+      gamesWon: Math.max(Number(p.gamesWon || 0), calcWins),
+      totalWagered: Math.max(Number(p.totalWagered || 0), calcWagered),
+      totalWon: Math.max(Number(p.totalWon || 0), calcWon),
+      bestMultiplier: Math.max(Number(p.bestMultiplier || 0), calcBestMult),
+      isAdmin: Boolean(state.isAdmin),
+      isProAdmin: Boolean(state.isProAdmin),
+      isNormalAdmin: Boolean(state.isNormalAdmin),
+      adminBalance: Math.max(0, Number(state.adminBalance || 0)),
+      savedAt: now
+    };
+    localStorage.setItem(`${USER_SNAP_PREFIX}${uid}`, JSON.stringify(payload));
+    localStorage.setItem(LAST_UID_KEY, uid);
+  } catch (_) {}
+}
+
+function clearUserSnapshot(uid) {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    const target = uid || localStorage.getItem(LAST_UID_KEY);
+    if (target) localStorage.removeItem(`${USER_SNAP_PREFIX}${target}`);
+    localStorage.removeItem(LAST_UID_KEY);
+  } catch (_) {}
+}
+
+function setDashboardHydrating(isLoading) {
+  state.isHydratingUser = Boolean(isLoading);
+  const dash = document.getElementById('tab-dashboard');
+  if (dash) dash.classList.toggle('is-hydrating', Boolean(isLoading));
+  const arenaBal = document.getElementById('arena-balance');
+  if (arenaBal) arenaBal.classList.toggle('is-hydrating-text', Boolean(isLoading));
+}
+
+function applyUserSnapshotToUi(snap) {
+  if (!snap || !snap.userId) return false;
+  const cachedBal = Math.max(0, Math.round(Number(snap.balance || 0)));
+  state.profile = {
+    userId: snap.userId,
+    displayName: snap.displayName || 'Nova Player',
+    username: snap.username || null,
+    email: snap.email || '',
+    avatarUrl: snap.avatarUrl || null,
+    role: snap.role || 'player',
+    status: snap.status || 'active',
+    balance: cachedBal,
+    totalWagered: Number(snap.totalWagered || 0),
+    totalWon: Number(snap.totalWon || 0),
+    gamesPlayed: Number(snap.gamesPlayed || 0),
+    gamesWon: Number(snap.gamesWon || 0),
+    bestMultiplier: Number(snap.bestMultiplier || 0),
+    fromCache: true
+  };
+  state.displayedBalance = cachedBal;
+  state.isAdmin = Boolean(snap.isAdmin);
+  state.isProAdmin = Boolean(snap.isProAdmin);
+  state.isNormalAdmin = Boolean(snap.isNormalAdmin);
+  state.adminBalance = Math.max(0, Number(snap.adminBalance || 0));
+
+  document.getElementById('nav-tab-admin')?.classList.toggle('hidden', !state.isAdmin);
+  setDashboardHydrating(false);
+  const balText = formatIqd(cachedBal);
+  ['arena-balance', 'dash-top-balance', 'dash-balance', 'deposit-current-balance', 'withdraw-current-balance', 'drawer-user-balance']
+    .forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = balText;
+    });
+  if (typeof renderDashboard === 'function') renderDashboard();
+  if (typeof applyAdminRoleUi === 'function') applyAdminRoleUi();
+  return true;
+}
+
+// Frame-0 pre-hydration before async auth session resolves (prevents 0 IQD / Nova Player flash)
+(() => {
+  try {
+    const tokenUid = readActiveSupabaseTokenUid();
+    const lastUid = typeof localStorage !== 'undefined' ? localStorage.getItem(LAST_UID_KEY) : null;
+    if (tokenUid && tokenUid === lastUid) {
+      const snap = readUserSnapshot(tokenUid);
+      if (snap) applyUserSnapshotToUi(snap);
+      else setDashboardHydrating(true);
+    } else if (tokenUid) {
+      const snap = readUserSnapshot(tokenUid);
+      if (snap) applyUserSnapshotToUi(snap);
+      else setDashboardHydrating(true);
+    }
+  } catch (_) {}
+})();
+
 function forceKickBlockedUser(reasonText) {
+  if (state.user?.uid) clearUserSnapshot(state.user.uid);
+  setDashboardHydrating(false);
   const errBox = document.getElementById('auth-error-box');
   if (errBox && reasonText) {
     errBox.textContent = reasonText;
@@ -3617,6 +3797,7 @@ onAuthSessionChanged(async (user) => {
   document.getElementById('support-chat-modal')?.classList.add('hidden');
 
   const isFreshSignIn = authInitializedForAd && Boolean(user) && user.uid !== prevAuthUidForAd;
+  const signedOutUid = !user ? prevAuthUidForAd : null;
   authInitializedForAd = true;
   prevAuthUidForAd = user ? user.uid : null;
 
@@ -3624,6 +3805,9 @@ onAuthSessionChanged(async (user) => {
   const shellView = document.getElementById('shell-view');
 
   if (!user) {
+    clearUserSnapshot(signedOutUid);
+    setDashboardHydrating(false);
+    document.getElementById('nav-tab-admin')?.classList.add('hidden');
     syncAudioState();
     authView.classList.remove('hidden');
     shellView.classList.add('hidden');
@@ -3632,10 +3816,21 @@ onAuthSessionChanged(async (user) => {
     return;
   }
 
-  // Instant recognition for bootstrap Pro Admin so they never see a flash of Maintenance screen
+  // Instant per-user cache-first hydration (zero 0-IQD / Nova Player / missing Admin Pro flash on reload)
+  const cachedSnap = readUserSnapshot(user.uid);
+  if (cachedSnap) {
+    applyUserSnapshotToUi(cachedSnap);
+  } else {
+    setDashboardHydrating(true);
+    document.getElementById('nav-tab-admin')?.classList.add('hidden');
+  }
+
+  // Instant recognition for bootstrap Pro Admin so they never see a flash of Maintenance or hidden Admin tab
   if ((user.email || '').toLowerCase() === BOOTSTRAP_ADMIN_EMAIL && user.emailVerified) {
     state.isAdmin = true;
     state.isProAdmin = true;
+    document.getElementById('nav-tab-admin')?.classList.remove('hidden');
+    if (typeof applyAdminRoleUi === 'function') applyAdminRoleUi();
   }
 
   authView.classList.add('hidden');
@@ -3696,10 +3891,11 @@ onAuthSessionChanged(async (user) => {
   }
   updateStudioDockUi();
 
-  await syncServerClock(true);
-  if (myGen !== activeSessionGen) return;
-
-  const allowed = await ensureUserProfile(user);
+  // Reconcile server clock & profile/role/wallet in parallel for fastest cold-start hydration
+  const [, allowed] = await Promise.all([
+    syncServerClock(true).catch(() => {}),
+    ensureUserProfile(user)
+  ]);
   if (!allowed || myGen !== activeSessionGen) return;
   attachListeners(user);
   syncLiveClockTick();
@@ -3710,13 +3906,15 @@ async function ensureUserProfile(user) {
   try {
     const { deleted, profile, roleRow } = await fetchUserProfileAndRole(user.uid);
     if (deleted) {
+      clearUserSnapshot(user.uid);
       forceKickBlockedUser('This account has been deleted by an administrator.');
       return false;
     }
 
     if (profile) {
-      state.profile = profile;
+      state.profile = { ...profile, fromCache: false };
       if (state.profile.status === 'banned' || state.profile.status === 'suspended') {
+        clearUserSnapshot(user.uid);
         forceKickBlockedUser('Your account has been banned or suspended by an administrator.');
         return false;
       }
@@ -3728,7 +3926,7 @@ async function ensureUserProfile(user) {
           state.profile.displayName = cleanName;
         }
       }
-    } else {
+    } else if (!state.profile) {
       state.profile = {
         userId: user.uid,
         displayName: user.displayName || 'Nova Player',
@@ -3763,6 +3961,9 @@ async function ensureUserProfile(user) {
     }
     document.getElementById('nav-tab-admin')?.classList.toggle('hidden', !state.isAdmin);
     applyAdminRoleUi();
+    setDashboardHydrating(false);
+    renderDashboard();
+    writeUserSnapshot(user.uid, true);
 
     // Require 18+ Date of Birth for any non-admin Google/legacy user missing dateOfBirth
     if (!isBootAdmin && !state.profile?.dateOfBirth && !state.profile?.createdByAdmin) {
@@ -3772,6 +3973,7 @@ async function ensureUserProfile(user) {
       document.getElementById('auth-dob-modal')?.classList.add('hidden');
     }
   } catch (err) {
+    setDashboardHydrating(false);
     setBanner(formatFriendlyError(err, 'sync'));
   }
 
@@ -3973,6 +4175,9 @@ function attachListeners(user) {
       }
       animateDisplayedBalance(snap.balance);
       renderBetSlipControls();
+      if (state.user?.uid && snap.version >= 0) {
+        writeUserSnapshot(state.user.uid);
+      }
     })
   );
   balanceStore.start(user.uid).catch(() => {});
@@ -3993,14 +4198,22 @@ function attachListeners(user) {
     })
   );
 
-  // 3. Scoped Own Bets (1 subscription filtered to user_id=eq.uid, paginated 20)
+  // 3. Scoped Own Bets (1 subscription filtered to user_id=eq.uid, paginated 20; RAF-coalesced render)
+  let betsRenderQueued = false;
   state.unsubs.push(
     subscribeUserBets(user.uid, (bets) => {
       state.tickets = bets;
-      renderStudioAndActiveSets();
-      renderHistorySection();
-      renderRebetLastRoundBar();
-      renderDashboard();
+      if (betsRenderQueued) return;
+      betsRenderQueued = true;
+      const flush = () => {
+        betsRenderQueued = false;
+        renderStudioAndActiveSets();
+        renderHistorySection();
+        renderRebetLastRoundBar();
+        if (state.activeNavTab === 'dashboard') renderDashboard();
+      };
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(flush);
+      else setTimeout(flush, 0);
     }, 20)
   );
 
@@ -5726,6 +5939,10 @@ function renderDashboard() {
   }
   const drSetsCount = document.getElementById('drawer-past-sets-count');
   if (drSetsCount) drSetsCount.textContent = String((state.tickets || []).length);
+
+  if (state.user?.uid && !p.fromCache) {
+    writeUserSnapshot(state.user.uid);
+  }
 
   // Legacy inline card guard (if present)
   const pwCard = document.getElementById('dash-change-password-card');
@@ -8787,7 +9004,7 @@ function isCurrentUserPasswordAccount() {
 }
 
 var txState = {
-  tab: 'DEPOSIT',
+  tab: 'ALL',
   range: 'today',
   startDate: null,
   endDate: null,
@@ -8796,6 +9013,7 @@ var txState = {
   pageSize: 20,
   totalCount: 0,
   loading: false,
+  error: '',
   reqToken: 0,
   rows: [],
   summary: { totalAmount: 0, approvedAmount: 0, pendingAmount: 0, count: 0 },
@@ -8886,6 +9104,10 @@ function applyStage1Language(lang) {
   setText('tx-loading', c.txLoading);
   setText('btn-tx-cal-reset', c.calReset);
 
+  if (typeof applyTxExtraTabLabels === 'function') applyTxExtraTabLabels();
+  if (typeof renderProfilePage === 'function' && !document.getElementById('profile-page')?.classList.contains('hidden')) {
+    renderProfilePage();
+  }
   if (typeof renderTxTable === 'function' && !document.getElementById('transactions-page')?.classList.contains('hidden')) {
     renderTxTable();
   }
@@ -8952,8 +9174,7 @@ sideDrawerEl?.addEventListener('touchend', (e) => {
 // Drawer menu item actions
 document.getElementById('drawer-item-profile')?.addEventListener('click', () => {
   closeSideDrawer();
-  document.querySelector('[data-nav="dashboard"]')?.click();
-  switchDashboardPage('overview');
+  openProfilePage();
 });
 document.getElementById('drawer-item-change-pw')?.addEventListener('click', () => {
   closeSideDrawer();
@@ -9086,6 +9307,7 @@ document.getElementById('btn-cp-submit')?.addEventListener('click', async () => 
 // --- FULL-SCREEN TRANSACTIONS PAGE & GLASS CALENDAR POPUP ---
 function updateTxDateLabels() {
   initTxDefaultDates();
+  const setText = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
   setText('tx-start-date-text', formatShortDate(txState.startDate));
   setText('tx-end-date-text', formatShortDate(txState.endDate));
 }
@@ -9116,17 +9338,107 @@ function applyTxQuickRange(rangeKey, triggerLoad = true) {
   if (triggerLoad) loadTransactionsPageData();
 }
 
+function getTxTabCopy(lang) {
+  const map = {
+    en: {
+      all: 'All', bet: 'Bets', win: 'Wins', promo: 'Promos', reward: 'Rewards',
+      totalAll: 'Total Volume', completed: 'Completed', refunded: 'Refunded',
+      profTitle: 'Profile', profEmail: 'Email', profUsername: 'Username', profName: 'Display Name',
+      profSave: 'Save Name', profSaving: 'Saving...', profSaved: 'Display name saved!', profNameReq: 'Please enter a valid display name.',
+      tierTitle: 'VIP Tier Progress', tierMax: 'Max Tier Reached', tierNext: (t) => `Next: ${t}`,
+      tierMilestone: (rem) => `${rem} to next surprise`,
+      vaultTitle: 'Mystery Surprise Vault',
+      vaultSub: 'Every 1,000,000 IQD in approved deposits unlocks a sealed surprise reward inside your vault.',
+      vaultLockedTitle: 'Vault Sealed',
+      vaultLockedDesc: 'Reach your next deposit milestone to unlock a hidden reward.',
+      vaultReadyTitle: (n) => `${n} Sealed ${n === 1 ? 'Surprise' : 'Surprises'} Ready!`,
+      vaultReadyDesc: 'Tap below to unseal your mystery reward and add it instantly to your IQD wallet.',
+      vaultClaimBtn: 'Reveal & Claim Surprise',
+      vaultClaiming: 'Revealing...',
+      vaultClaimedMsg: (amt) => `Surprise unlocked! +${amt} added to your balance.`,
+      vaultHistTitle: 'Claimed Surprises',
+      vaultNoneAvail: 'No unrevealed surprise available yet.',
+      vaultMigNote: 'Run SQL Migration #10 in Supabase to activate surprise claims.'
+    },
+    kmr: {
+      all: 'هەمی', bet: 'گرەو', win: 'بردنەوە', promo: 'پرۆمۆ', reward: 'خەڵات',
+      totalAll: 'کۆمێ گشتی', completed: 'تمامبوو', refunded: 'زڤڕاندن',
+      profTitle: 'پرۆفایل', profEmail: 'ئیمێل', profUsername: 'ناڤێ بکارئینەری', profName: 'ناڤێ دیارکری',
+      profSave: 'پاشەکەوتکرن', profSaving: 'دهێتە پاشەکەوتکرن...', profSaved: 'ناڤ هاتە گوهۆڕین!', profNameReq: 'ناڤەکێ دروست بنڤیسە.',
+      tierTitle: 'ئاستێ VIP', tierMax: 'ئاستێ هەرە بلند', tierNext: (t) => `دواتر: ${t}`,
+      tierMilestone: (rem) => `${rem} بو خەڵاتا دواتر`,
+      vaultTitle: 'سندوقا سۆپرایز یا نهێنی',
+      vaultSub: 'هەر ١٬٠٠٠٬٠٠٠ دینار پارەدانانا پەسەندکری خەڵاتەکێ نهێنی دڤەکەت.',
+      vaultLockedTitle: 'سندوق گرتییە',
+      vaultLockedDesc: 'بگەهە قۆناغا دواتر دا خەڵاتەکێ نهێنی ڤەبیت.',
+      vaultReadyTitle: (n) => `${n} سۆپرایزێن ئامادە!`,
+      vaultReadyDesc: 'کلیک بکە دا خەڵاتا نهێنی ڤەکەی و ئێکسەر زێدەی بالانسا تە ببیت.',
+      vaultClaimBtn: 'ڤەکرن و وەرگرتنا سۆپرایزێ',
+      vaultClaiming: 'دهێتە ڤەکرن...',
+      vaultClaimedMsg: (amt) => `پیرۆزە! +${amt} زێدەی بالانسا تە بوو.`,
+      vaultHistTitle: 'سۆپرایزێن وەرگرتی',
+      vaultNoneAvail: 'نوکە هیچ سۆپرایزەکا ئامادە نینە.',
+      vaultMigNote: 'SQL #10 د سوپابەیسێ دا جێبەجێ بکە.'
+    },
+    ckb: {
+      all: 'هەمووی', bet: 'گرەو', win: 'بردنەوە', promo: 'پرۆمۆ', reward: 'خەڵات',
+      totalAll: 'کۆی گشتی', completed: 'تەواوبوو', refunded: 'گەڕاندنەوە',
+      profTitle: 'پرۆفایل', profEmail: 'ئیمەیڵ', profUsername: 'ناوی بەکارهێنەر', profName: 'ناوی پیشاندان',
+      profSave: 'پاشەکەوتکردن', profSaving: 'پاشەکەوت دەکرێت...', profSaved: 'ناو نوێکرایەوە!', profNameReq: 'ناوێکی دروست بنووسە.',
+      tierTitle: 'ئاستی VIP', tierMax: 'بەرزترین ئاست', tierNext: (t) => `دواتر: ${t}`,
+      tierMilestone: (rem) => `${rem} بۆ خەڵاتی دواتر`,
+      vaultTitle: 'سندوقی نهێنی خەڵات',
+      vaultSub: 'هەر ١٬٠٠٠٬٠٠٠ دینار پارەدانانی پەسەندکراو خەڵاتێکی نهێنی دەکاتەوە.',
+      vaultLockedTitle: 'سندوق داخراوە',
+      vaultLockedDesc: 'بگەرە ئاستی دواتر بۆ کردنەوەی خەڵاتێکی نهێنی.',
+      vaultReadyTitle: (n) => `${n} خەڵاتی نهێنی ئامادەیە!`,
+      vaultReadyDesc: 'کرتە بکە بۆ کردنەوەی خەڵاتەکە و زیادکردنی دەستبەجێ بۆ باڵانسەکەت.',
+      vaultClaimBtn: 'کردنەوە و وەرگرتنی خەڵات',
+      vaultClaiming: 'دەکرێتەوە...',
+      vaultClaimedMsg: (amt) => `پیرۆزە! +${amt} خرایە سەر باڵانسەکەت.`,
+      vaultHistTitle: 'خەڵاتە وەرگیراوەکان',
+      vaultNoneAvail: 'هیچ خەڵاتێکی ئامادە نییە.',
+      vaultMigNote: 'SQL #10 لە سوپابەیس جێبەجێ بکە.'
+    },
+    ar: {
+      all: 'الكل', bet: 'رهانات', win: 'أرباح', promo: 'عروض', reward: 'مكافآت',
+      totalAll: 'الإجمالي', completed: 'مكتملة', refunded: 'مستردة',
+      profTitle: 'الملف الشخصي', profEmail: 'البريد الإلكتروني', profUsername: 'اسم المستخدم', profName: 'الاسم الظاهر',
+      profSave: 'حفظ الاسم', profSaving: 'جاري الحفظ...', profSaved: 'تم تحديث الاسم بنجاح!', profNameReq: 'يرجى إدخال اسم صحيح.',
+      tierTitle: 'تقدم مستوى VIP', tierMax: 'أعلى مستوى', tierNext: (t) => `التالي: ${t}`,
+      tierMilestone: (rem) => `متبقي ${rem} للمفاجأة التالية`,
+      vaultTitle: 'خزنة المفاجآت السرية',
+      vaultSub: 'كل 1,000,000 دينار إيداعات مقبولة تفتح لك مكافأة سرية مختومة داخل خزنتك.',
+      vaultLockedTitle: 'الخزنة مغلقة',
+      vaultLockedDesc: 'أكمل الإيداع التالي لفتح مكافأة سرية.',
+      vaultReadyTitle: (n) => `${n} ${n === 1 ? 'مفاجأة مختومة جاهزة!' : 'مفاجآت مختومة جاهزة!'}`,
+      vaultReadyDesc: 'اضغط لفتح المفاجأة وإضافتها فوراً إلى رصيدك.',
+      vaultClaimBtn: 'اكشف واستلم المفاجأة',
+      vaultClaiming: 'جاري الفتح...',
+      vaultClaimedMsg: (amt) => `مبروك! تمت إضافة +${amt} إلى رصيدك.`,
+      vaultHistTitle: 'المفاجآت المستلمة',
+      vaultNoneAvail: 'لا توجد مفاجآت جاهزة حالياً.',
+      vaultMigNote: 'شغّل SQL #10 في Supabase لتفعيل الاستلام.'
+    }
+  };
+  return map[lang] || map.en;
+}
+
 function renderTxTable() {
   const c = getStage1Copy(currentLang);
+  const tc = getTxTabCopy(currentLang);
   const tr = I18N[currentLang] || I18N.en;
   const tbody = document.getElementById('tx-table-body');
   const emptyEl = document.getElementById('tx-empty-state');
+  const errEl = document.getElementById('tx-error-state');
   const countEl = document.getElementById('tx-records-count');
   const pageInd = document.getElementById('tx-page-indicator');
   const prevBtn = document.getElementById('btn-tx-prev');
   const nextBtn = document.getElementById('btn-tx-next');
 
-  setText('tx-sum-total-lbl', txState.tab === 'WITHDRAW' ? c.txTotalWd : c.txTotalDep);
+  const setText = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+  const lbl = txState.tab === 'WITHDRAW' ? c.txTotalWd : (txState.tab === 'DEPOSIT' ? c.txTotalDep : tc.totalAll);
+  setText('tx-sum-total-lbl', lbl);
   setText('tx-summary-total', formatIqd(txState.summary.totalAmount || 0));
   setText('tx-summary-approved', formatIqd(txState.summary.approvedAmount || 0));
   setText('tx-summary-count', String(txState.summary.count || 0));
@@ -9137,30 +9449,44 @@ function renderTxTable() {
   if (prevBtn) prevBtn.disabled = txState.page <= 1 || txState.loading;
   if (nextBtn) nextBtn.disabled = txState.page >= totalPages || txState.loading;
 
+  if (errEl) {
+    errEl.textContent = txState.error || '';
+    errEl.classList.toggle('hidden', !txState.error || txState.loading);
+  }
+
   if (!tbody) return;
   if (!txState.rows.length) {
     tbody.innerHTML = '';
     if (emptyEl) {
       emptyEl.textContent = c.txEmpty;
-      emptyEl.classList.toggle('hidden', txState.loading);
+      emptyEl.classList.toggle('hidden', txState.loading || Boolean(txState.error));
     }
     return;
   }
   if (emptyEl) emptyEl.classList.add('hidden');
   tbody.innerHTML = txState.rows.map((r) => {
     const stRaw = String(r.status || 'PENDING').toUpperCase();
-    const stClass = stRaw === 'APPROVED' ? 'approved' : (stRaw === 'REJECTED' ? 'rejected' : 'pending');
+    const stClass = stRaw === 'APPROVED' ? 'approved'
+      : (stRaw === 'COMPLETED' ? 'completed'
+        : (stRaw === 'REFUNDED' ? 'refunded'
+          : (stRaw === 'REJECTED' ? 'rejected' : 'pending')));
     const payId = escapeHtml(String(r.requestId || r.id || '').slice(0, 14));
     const methodText = escapeHtml(String(r.method || '—'));
     const timeText = escapeHtml(formatDateTime(r.createdAt) || '—');
-    const amtText = escapeHtml(formatIqd(Number(r.amount || 0)));
-    const stText = escapeHtml(statusLabel(stRaw, tr));
+    const signed = r.signedAmount !== undefined ? Number(r.signedAmount) : Number(r.amount || 0);
+    const absAmt = formatIqd(Math.abs(Number(r.amount ?? signed ?? 0)));
+    const amtPrefix = signed < 0 ? '−' : (signed > 0 && r.category !== 'WITHDRAW' ? '+' : '');
+    const amtClass = signed < 0 ? 'tx-amt-neg' : (signed > 0 ? 'tx-amt-pos' : '');
+    const stText = escapeHtml(
+      stRaw === 'COMPLETED' ? tc.completed
+        : (stRaw === 'REFUNDED' ? tc.refunded : statusLabel(stRaw, tr))
+    );
     return `<tr>
       <td data-label="${escapeHtml(c.txColTime)}" class="mono">${timeText}</td>
       <td data-label="${escapeHtml(c.txColId)}" class="mono" dir="ltr">${payId}</td>
       <td data-label="${escapeHtml(c.txColMethod)}">${methodText}</td>
       <td data-label="${escapeHtml(c.txColStatus)}"><span class="tx-status-pill ${stClass}">${stText}</span></td>
-      <td data-label="${escapeHtml(c.txColAmount)}" class="mono"><strong>${amtText}</strong></td>
+      <td data-label="${escapeHtml(c.txColAmount)}" class="mono"><strong class="${amtClass}">${escapeHtml(amtPrefix + absAmt)}</strong></td>
     </tr>`;
   }).join('');
 }
@@ -9171,10 +9497,12 @@ async function loadTransactionsPageData() {
   const c = getStage1Copy(currentLang);
   const token = ++txState.reqToken;
   txState.loading = true;
+  txState.error = '';
   document.getElementById('tx-loading')?.classList.remove('hidden');
   document.getElementById('tx-empty-state')?.classList.add('hidden');
+  document.getElementById('tx-error-state')?.classList.add('hidden');
   try {
-    const res = await loadUserTransactionsPage({
+    const res = await loadUserUnifiedTransactionsRpc({
       uid: state.user.uid,
       type: txState.tab,
       startIso: toLocalDateStart(txState.startDate).toISOString(),
@@ -9186,13 +9514,13 @@ async function loadTransactionsPageData() {
     if (token !== txState.reqToken) return;
     txState.rows = res.rows || [];
     txState.totalCount = Number(res.totalCount || 0);
-    txState.summary = res.summary || { totalAmount: 0, approvedAmount: 0, pendingAmount: 0, count: 0 };
+    txState.summary = res.summary || { totalAmount: 0, approvedAmount: 0, count: 0 };
   } catch (err) {
     if (token !== txState.reqToken) return;
     txState.rows = [];
     txState.totalCount = 0;
-    txState.summary = { totalAmount: 0, approvedAmount: 0, pendingAmount: 0, count: 0 };
-    setBanner(formatFriendlyError(err, 'action', c.txError));
+    txState.summary = { totalAmount: 0, approvedAmount: 0, count: 0 };
+    txState.error = formatFriendlyError(err, 'action', c.txError);
   } finally {
     if (token === txState.reqToken) {
       txState.loading = false;
@@ -9202,10 +9530,21 @@ async function loadTransactionsPageData() {
   }
 }
 
-function openTransactionsPage(initialTab = 'DEPOSIT') {
+function applyTxExtraTabLabels() {
+  const tc = getTxTabCopy(currentLang);
+  const s = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  s('tx-tab-all', tc.all);
+  s('tx-tab-bet', tc.bet);
+  s('tx-tab-win', tc.win);
+  s('tx-tab-promo', tc.promo);
+  s('tx-tab-reward', tc.reward);
+}
+
+function openTransactionsPage(initialTab = 'ALL') {
   const pg = document.getElementById('transactions-page');
   if (!pg) return;
-  txState.tab = initialTab === 'WITHDRAW' ? 'WITHDRAW' : 'DEPOSIT';
+  const allowed = ['ALL', 'DEPOSIT', 'WITHDRAW', 'BET', 'WIN', 'PROMO', 'REWARD'];
+  txState.tab = allowed.includes(String(initialTab || '').toUpperCase()) ? String(initialTab).toUpperCase() : 'ALL';
   txState.page = 1;
   document.querySelectorAll('.tx-tab').forEach((btn) => {
     const active = btn.dataset.txTab === txState.tab;
@@ -9215,6 +9554,7 @@ function openTransactionsPage(initialTab = 'DEPOSIT') {
   initTxDefaultDates();
   updateTxDateLabels();
   applyStage1Language(currentLang);
+  applyTxExtraTabLabels();
   pg.classList.remove('hidden');
   document.body.classList.add('fs-page-open');
   loadTransactionsPageData();
@@ -9223,7 +9563,10 @@ function openTransactionsPage(initialTab = 'DEPOSIT') {
 function closeTransactionsPage() {
   document.getElementById('transactions-page')?.classList.add('hidden');
   document.getElementById('tx-calendar-modal')?.classList.add('hidden');
-  if (document.getElementById('change-password-page')?.classList.contains('hidden')) {
+  if (
+    document.getElementById('change-password-page')?.classList.contains('hidden') &&
+    document.getElementById('profile-page')?.classList.contains('hidden')
+  ) {
     document.body.classList.remove('fs-page-open');
   }
 }
@@ -9231,7 +9574,9 @@ function closeTransactionsPage() {
 document.getElementById('btn-close-tx-page')?.addEventListener('click', closeTransactionsPage);
 document.querySelectorAll('.tx-tab').forEach((btn) => {
   btn.addEventListener('click', () => {
-    const nextTab = btn.dataset.txTab === 'WITHDRAW' ? 'WITHDRAW' : 'DEPOSIT';
+    const allowed = ['ALL', 'DEPOSIT', 'WITHDRAW', 'BET', 'WIN', 'PROMO', 'REWARD'];
+    const raw = String(btn.dataset.txTab || 'ALL').toUpperCase();
+    const nextTab = allowed.includes(raw) ? raw : 'ALL';
     if (txState.tab === nextTab) return;
     txState.tab = nextTab;
     txState.page = 1;
@@ -9242,6 +9587,185 @@ document.querySelectorAll('.tx-tab').forEach((btn) => {
     });
     loadTransactionsPageData();
   });
+});
+
+// --- FULL-SCREEN PROFILE, VIP TIER & HIDDEN SURPRISE VAULT PAGE ---
+var profileVaultState = { data: null, loading: false, claiming: false };
+
+function renderProfilePage(vaultData = null) {
+  const tc = getTxTabCopy(currentLang);
+  const s = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  s('profile-page-title', tc.profTitle);
+  s('prof-lbl-email', tc.profEmail);
+  s('prof-lbl-username', tc.profUsername);
+  s('prof-lbl-display-name', tc.profName);
+  s('btn-prof-save-name', tc.profSave);
+  s('prof-tier-title', tc.tierTitle);
+  s('prof-vault-title', tc.vaultTitle);
+  s('prof-vault-sub', tc.vaultSub);
+  s('prof-vault-history-title', tc.vaultHistTitle);
+
+  const p = state.profile || {};
+  const displayName = p.displayName || state.user?.displayName || 'Nova Player';
+  const email = p.email || state.user?.email || '—';
+  const username = p.username ? `@${p.username}` : '—';
+  s('prof-header-name', displayName);
+  s('prof-header-email', email);
+  s('prof-val-email', email);
+  s('prof-val-username', username);
+  const nameInput = document.getElementById('prof-input-display-name');
+  if (nameInput && !nameInput.matches(':focus')) nameInput.value = displayName;
+
+  const v = vaultData || profileVaultState?.data || {
+    tier: 'Bronze', next_tier: 'Gold', tier_floor: 0, next_tier_threshold: 1000000,
+    total_approved_deposits: 0, milestone_size: 1000000, total_milestones: 0,
+    claimed_count: 0, claimable_count: 0, has_unrevealed_surprise: false,
+    progress_to_next_milestone: 0, remaining_to_next_milestone: 1000000, claims: []
+  };
+
+  const tierRaw = String(v.tier || 'Bronze');
+  const tierKey = tierRaw.toLowerCase();
+  const badge = document.getElementById('prof-tier-badge');
+  if (badge) {
+    badge.textContent = tierRaw;
+    badge.className = `tier-badge-pill ${['bronze', 'gold', 'platinum', 'diamond', 'ace'].includes(tierKey) ? tierKey : 'bronze'}`;
+  }
+
+  const totalDep = Math.max(0, Number(v.total_approved_deposits || 0));
+  const floor = Math.max(0, Number(v.tier_floor || 0));
+  const nextThresh = v.next_tier_threshold ? Number(v.next_tier_threshold) : null;
+  let pct = 100;
+  if (nextThresh && nextThresh > floor) {
+    pct = Math.max(0, Math.min(100, Math.round(((totalDep - floor) / (nextThresh - floor)) * 100)));
+  }
+  const fill = document.getElementById('prof-tier-progress-fill');
+  if (fill) fill.style.width = `${pct}%`;
+  const bar = document.getElementById('prof-tier-progressbar');
+  if (bar) bar.setAttribute('aria-valuenow', String(pct));
+  s('prof-tier-next-badge', v.next_tier ? tc.tierNext(v.next_tier) : tc.tierMax);
+  s('prof-tier-dep-total', formatIqd(totalDep));
+  s('prof-tier-milestone-text', tc.tierMilestone(formatIqd(Math.max(0, Number(v.remaining_to_next_milestone ?? 1000000)))));
+
+  // Mystery Surprise Vault — exact reward stays hidden until claimed!
+  const claimable = Math.max(0, Number(v.claimable_count || 0));
+  const countPill = document.getElementById('prof-vault-count-pill');
+  if (countPill) {
+    countPill.textContent = String(claimable);
+    countPill.className = `maint-chip ${claimable > 0 ? 'on' : 'off'} mono`;
+  }
+  s('prof-vault-status-title', claimable > 0 ? tc.vaultReadyTitle(claimable) : tc.vaultLockedTitle);
+  s('prof-vault-status-desc', claimable > 0 ? tc.vaultReadyDesc : tc.vaultLockedDesc);
+  const claimBtn = document.getElementById('btn-prof-claim-vault');
+  if (claimBtn) {
+    claimBtn.textContent = profileVaultState?.claiming ? tc.vaultClaiming : tc.vaultClaimBtn;
+    claimBtn.disabled = claimable < 1 || !!profileVaultState?.claiming;
+  }
+
+  const histWrap = document.getElementById('prof-vault-history-wrap');
+  const histList = document.getElementById('prof-vault-history-list');
+  const claims = Array.isArray(v.claims) ? v.claims : [];
+  if (histWrap && histList) {
+    histWrap.classList.toggle('hidden', claims.length === 0);
+    histList.innerHTML = claims.map((cl) => `
+      <div class="vault-claim-row">
+        <span class="mono">#${escapeHtml(String(cl.milestone_index || ''))}</span>
+        <strong class="mono tx-amt-pos">+${escapeHtml(formatIqd(Number(cl.reward_amount || 0)))}</strong>
+      </div>
+    `).join('');
+  }
+}
+
+async function openProfilePage() {
+  const pg = document.getElementById('profile-page');
+  if (!pg) return;
+  const fb = document.getElementById('prof-save-feedback');
+  const vfb = document.getElementById('prof-vault-feedback');
+  if (fb) fb.classList.add('hidden');
+  if (vfb) vfb.classList.add('hidden');
+  renderProfilePage();
+  pg.classList.remove('hidden');
+  document.body.classList.add('fs-page-open');
+
+  if (!state.user?.uid) return;
+  profileVaultState.loading = true;
+  try {
+    const data = await getUserTierVaultRpc(state.user.uid);
+    profileVaultState.data = data;
+    renderProfilePage(data);
+  } catch (_) {
+    // Keep clean default view without throwing
+  } finally {
+    profileVaultState.loading = false;
+  }
+}
+
+function closeProfilePage() {
+  document.getElementById('profile-page')?.classList.add('hidden');
+  if (
+    document.getElementById('change-password-page')?.classList.contains('hidden') &&
+    document.getElementById('transactions-page')?.classList.contains('hidden')
+  ) {
+    document.body.classList.remove('fs-page-open');
+  }
+}
+
+document.getElementById('btn-close-profile-page')?.addEventListener('click', closeProfilePage);
+document.getElementById('btn-prof-save-name')?.addEventListener('click', async () => {
+  const tc = getTxTabCopy(currentLang);
+  const inp = document.getElementById('prof-input-display-name');
+  const btn = document.getElementById('btn-prof-save-name');
+  const fb = document.getElementById('prof-save-feedback');
+  const show = (msg, ok) => {
+    if (!fb) return;
+    fb.textContent = msg;
+    fb.style.color = ok ? '#30d158' : '#ff453a';
+    fb.classList.remove('hidden');
+  };
+  const nextName = String(inp?.value || '').trim().slice(0, 50);
+  if (nextName.length < 2) { show(tc.profNameReq, false); return; }
+  if (!state.user?.uid) return;
+  if (btn) { btn.disabled = true; btn.textContent = tc.profSaving; }
+  try {
+    await updateOwnProfileFields(state.user.uid, { displayName: nextName });
+    if (state.profile) state.profile.displayName = nextName;
+    const dn = document.getElementById('drawer-user-name');
+    if (dn) dn.textContent = nextName;
+    renderProfilePage();
+    renderDashboard();
+    show(tc.profSaved, true);
+  } catch (err) {
+    show(formatFriendlyError(err, 'save'), false);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = tc.profSave; }
+  }
+});
+
+document.getElementById('btn-prof-claim-vault')?.addEventListener('click', async () => {
+  if (profileVaultState.claiming || !state.user?.uid) return;
+  const tc = getTxTabCopy(currentLang);
+  const vfb = document.getElementById('prof-vault-feedback');
+  const show = (msg, ok) => {
+    if (!vfb) return;
+    vfb.textContent = msg;
+    vfb.style.color = ok ? '#30d158' : '#ff453a';
+    vfb.classList.remove('hidden');
+  };
+  profileVaultState.claiming = true;
+  renderProfilePage();
+  try {
+    const res = await claimTierSurpriseRpc();
+    if (res?.vault) profileVaultState.data = res.vault;
+    const wonAmt = Number(res?.reward_amount || 35000);
+    show(tc.vaultClaimedMsg(formatIqd(wonAmt)), true);
+  } catch (err) {
+    const raw = String(err?.message || '');
+    if (raw.includes('NO_SURPRISE_AVAILABLE')) show(tc.vaultNoneAvail, false);
+    else if (raw.includes('claim_tier_surprise') || raw.includes('42883') || raw.includes('PGRST202')) show(tc.vaultMigNote, false);
+    else show(formatFriendlyError(err, 'action'), false);
+  } finally {
+    profileVaultState.claiming = false;
+    renderProfilePage();
+  }
 });
 
 document.querySelectorAll('.tx-range-chip').forEach((btn) => {

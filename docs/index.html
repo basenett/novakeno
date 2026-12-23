@@ -21,7 +21,7 @@
   <link rel="preload" as="image" href="./assets/studio_bg.jpg" />
   <link rel="preload" as="audio" href="./assets/keno_music.mp3?v=5" />
   <link rel="preload" as="audio" href="./assets/keno_voices_en.mp3?v=1" />
-  <link rel="stylesheet" href="./styles.css?v=20" />
+  <link rel="stylesheet" href="./styles.css?v=22" />
 </head>
 <body class="auth-active">
   <div id="app-root">
@@ -1144,6 +1144,7 @@
               <input id="cfg-maint-note" type="text" maxlength="240" class="apple-input" placeholder="e.g. Back in 15 minutes..." />
             </label>
             <button id="btn-admin-save-maint" type="button" class="apple-pill-btn gold" style="width:100%;margin-top:10px;">Apply Maintenance Status</button>
+            <div id="admin-maint-feedback" class="maint-inline-feedback hidden" role="status" aria-live="polite"></div>
           </div>
 
           <div class="glass-card">
@@ -2205,9 +2206,14 @@
 
       <div class="fs-page-body">
         <div class="glass-card fs-card tx-card">
-          <div class="tx-tabs" role="tablist" aria-label="Transaction type">
-            <button id="tx-tab-deposit" class="tx-tab active" type="button" role="tab" aria-selected="true" data-tx-tab="DEPOSIT">Deposit</button>
+          <div class="tx-tabs tx-tabs-scroll" role="tablist" aria-label="Transaction type">
+            <button id="tx-tab-all" class="tx-tab active" type="button" role="tab" aria-selected="true" data-tx-tab="ALL">All</button>
+            <button id="tx-tab-deposit" class="tx-tab" type="button" role="tab" aria-selected="false" data-tx-tab="DEPOSIT">Deposit</button>
             <button id="tx-tab-withdraw" class="tx-tab" type="button" role="tab" aria-selected="false" data-tx-tab="WITHDRAW">Withdrawal</button>
+            <button id="tx-tab-bet" class="tx-tab" type="button" role="tab" aria-selected="false" data-tx-tab="BET">Bets</button>
+            <button id="tx-tab-win" class="tx-tab" type="button" role="tab" aria-selected="false" data-tx-tab="WIN">Wins</button>
+            <button id="tx-tab-promo" class="tx-tab" type="button" role="tab" aria-selected="false" data-tx-tab="PROMO">Promos</button>
+            <button id="tx-tab-reward" class="tx-tab" type="button" role="tab" aria-selected="false" data-tx-tab="REWARD">Rewards</button>
           </div>
 
           <div class="tx-summary-grid">
@@ -2273,6 +2279,7 @@
               <tbody id="tx-table-body"></tbody>
             </table>
             <div id="tx-empty-state" class="tx-empty-state hidden">No matching records</div>
+            <div id="tx-error-state" class="tx-error-state hidden" role="alert">Could not load transactions.</div>
           </div>
 
           <div class="tx-footer-bar">
@@ -2313,8 +2320,97 @@
         </div>
       </div>
     </div>
+    <!-- FULL-SCREEN PROFILE, TIER & HIDDEN SURPRISE VAULT PAGE -->
+    <section id="profile-page" class="fs-page hidden" role="dialog" aria-modal="true" aria-labelledby="profile-page-title">
+      <div class="fs-page-header">
+        <button id="btn-close-profile-page" class="fs-back-btn" type="button" aria-label="Back">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+        </button>
+        <h2 id="profile-page-title" class="fs-page-title">Profile</h2>
+        <span class="fs-header-spacer" aria-hidden="true"></span>
+      </div>
+
+      <div class="fs-page-body">
+        <div class="glass-card fs-card profile-identity-card">
+          <div class="profile-avatar-row">
+            <div id="prof-avatar-circle" class="profile-tier-avatar" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                <circle cx="12" cy="7" r="4"></circle>
+              </svg>
+            </div>
+            <div class="profile-meta-col">
+              <strong id="prof-header-name">Nova Player</strong>
+              <small id="prof-header-email" dir="ltr"></small>
+              <div style="margin-top:4px;">
+                <span id="prof-tier-badge" class="tier-badge-pill bronze">Bronze</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="profile-readonly-grid">
+            <div class="profile-ro-tile">
+              <small id="prof-lbl-email">Email</small>
+              <strong id="prof-val-email" dir="ltr">—</strong>
+            </div>
+            <div class="profile-ro-tile">
+              <small id="prof-lbl-username">Username</small>
+              <strong id="prof-val-username" dir="ltr">—</strong>
+            </div>
+          </div>
+
+          <label class="field-label" style="margin:0;">
+            <span id="prof-lbl-display-name">Display Name</span>
+            <input id="prof-input-display-name" type="text" maxlength="50" class="apple-input" placeholder="Your display name" />
+          </label>
+          <div id="prof-save-feedback" class="promo-feedback hidden" role="status"></div>
+          <button id="btn-prof-save-name" class="apple-pill-btn primary" type="button">Save Name</button>
+        </div>
+
+        <div class="glass-card fs-card" style="margin-top:12px;">
+          <div class="card-header-row" style="margin-bottom:4px;">
+            <h3 id="prof-tier-title" class="section-title" style="margin:0;">VIP Tier Progress</h3>
+            <span id="prof-tier-next-badge" class="muted-small mono">—</span>
+          </div>
+          <p id="prof-tier-sub" class="muted-small" style="margin:0;">Bronze → Gold → Platinum → Diamond → Ace</p>
+          <div class="tier-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="prof-tier-progressbar">
+            <div id="prof-tier-progress-fill" class="tier-progress-fill" style="width:0%;"></div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;gap:8px;flex-wrap:wrap;">
+            <small id="prof-tier-dep-total" class="muted-small mono">0 IQD</small>
+            <small id="prof-tier-milestone-text" class="muted-small mono">—</small>
+          </div>
+        </div>
+
+        <div class="glass-card fs-card surprise-vault-card" style="margin-top:12px;">
+          <div class="card-header-row" style="margin-bottom:4px;">
+            <h3 id="prof-vault-title" class="section-title" style="margin:0;">Mystery Surprise Vault</h3>
+            <span id="prof-vault-count-pill" class="maint-chip off mono">0</span>
+          </div>
+          <p id="prof-vault-sub" class="muted-small" style="margin:0;">Every 1,000,000 IQD in approved deposits unlocks a sealed surprise reward inside your vault.</p>
+
+          <div class="vault-mystery-box">
+            <div class="vault-gift-icon" aria-hidden="true">🎁</div>
+            <div style="min-width:0;flex:1;">
+              <strong id="prof-vault-status-title" style="display:block;font-size:14px;">Locked Vault</strong>
+              <small id="prof-vault-status-desc" class="muted-small">Reach your next deposit milestone to unlock a hidden reward.</small>
+            </div>
+          </div>
+
+          <div id="prof-vault-feedback" class="promo-feedback hidden" role="status"></div>
+          <button id="btn-prof-claim-vault" class="apple-pill-btn gold" type="button" style="width:100%;" disabled>Reveal &amp; Claim Surprise</button>
+
+          <div id="prof-vault-history-wrap" class="hidden" style="margin-top:12px;">
+            <div id="prof-vault-history-title" class="muted-small" style="font-weight:700;margin-bottom:4px;">Claimed Surprises</div>
+            <div id="prof-vault-history-list" class="vault-history-list"></div>
+          </div>
+        </div>
+      </div>
+    </section>
   </div>
 
-  <script type="module" src="./app.js?v=28"></script>
+  <script type="module" src="./app.js?v=30"></script>
 </body>
 </html>
