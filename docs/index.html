@@ -21,7 +21,7 @@
   <link rel="preload" as="image" href="./assets/studio_bg.jpg" />
   <link rel="preload" as="audio" href="./assets/keno_music.mp3?v=5" />
   <link rel="preload" as="audio" href="./assets/keno_voices_en.mp3?v=1" />
-  <link rel="stylesheet" href="./styles.css?v=18" />
+  <link rel="stylesheet" href="./styles.css?v=20" />
 </head>
 <body class="auth-active">
   <div id="app-root">
@@ -207,13 +207,22 @@
           <img src="./assets/app_icon_192.png?v=7" onerror="this.onerror=null;this.src='./assets/app_icon_180.png';" alt="NovaKeno" class="nav-logo-img" />
           <span class="nav-brand-name">NovaKeno</span>
         </div>
-        <button class="nav-bell-btn" id="btn-open-notifications" type="button" aria-label="Notifications">
-          <svg class="nav-svg-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path>
-            <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path>
-          </svg>
-          <span id="nav-notif-badge" class="nav-badge hidden">0</span>
-        </button>
+        <div class="nav-header-actions">
+          <button class="nav-bell-btn" id="btn-open-notifications" type="button" aria-label="Notifications">
+            <svg class="nav-svg-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path>
+              <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path>
+            </svg>
+            <span id="nav-notif-badge" class="nav-badge hidden">0</span>
+          </button>
+          <button class="nav-menu-btn" id="btn-open-side-menu" type="button" aria-label="Menu" aria-controls="side-drawer" aria-expanded="false">
+            <svg class="nav-svg-icon" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="4" y1="7" x2="20" y2="7"></line>
+              <line x1="4" y1="12" x2="20" y2="12"></line>
+              <line x1="4" y1="17" x2="20" y2="17"></line>
+            </svg>
+          </button>
+        </div>
       </header>
 
       <nav class="nav-tabs" id="main-nav-tabs" aria-label="Primary navigation">
@@ -506,55 +515,14 @@
               </div>
               <span id="dash-role-badge" class="role-badge">PRO PLAYER</span>
             </div>
-            <div class="profile-actions">
+            <div class="profile-actions profile-actions-3">
               <button id="btn-open-deposit-page" class="apple-pill-btn emerald small" type="button">+ Deposit</button>
               <button id="btn-open-withdraw-page" class="apple-pill-btn primary small" type="button">Withdraw</button>
-            </div>
-            <div class="profile-actions">
               <button id="btn-dash-promo" class="apple-pill-btn gold small" type="button">Redeem Promo</button>
-              <button id="btn-sign-out" class="apple-pill-btn coral small" type="button">Sign Out</button>
             </div>
           </div>
 
-          <!-- Realistic Customer Support Button Card -->
-          <button id="btn-open-support-chat" class="support-hero-btn" type="button" aria-label="Open Customer Support">
-            <div class="support-hero-left">
-              <div class="support-hero-icon-wrap" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M3 18v-6a9 9 0 0 1 18 0v6"></path>
-                  <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"></path>
-                  <path d="M18 19v1a3 3 0 0 1-3 3h-2"></path>
-                </svg>
-              </div>
-              <div class="support-hero-copy">
-                <strong id="dash-support-title">Customer Support</strong>
-                <small id="dash-support-sub">24/7 Live Admin Support</small>
-              </div>
-            </div>
-            <div class="support-hero-right">
-              <span id="dash-support-unread-badge" class="admin-badge-pill hidden">0</span>
-              <span id="dash-support-cta" class="support-hero-pill">Chat Now</span>
-            </div>
-          </button>
-
-          <!-- Language & Appearance Switcher inside Dashboard -->
-          <div class="glass-card">
-            <div class="card-header-row" style="margin-bottom: 10px;">
-              <h3 id="dash-prefs-title" class="section-title">Language &amp; Theme</h3>
-              <button id="btn-dash-theme-toggle" class="ios-top-pill" type="button">
-                <span id="dash-theme-icon" class="ios-pill-emoji" aria-hidden="true">☀</span>
-                <span id="dash-theme-label">Light</span>
-              </button>
-            </div>
-            <div id="dash-lang-pills" class="dash-lang-grid">
-              <button class="dash-lang-chip" type="button" data-lang="ckb">کوردی (سۆرانی)</button>
-              <button class="dash-lang-chip" type="button" data-lang="kmr">کوردی (بادینی)</button>
-              <button class="dash-lang-chip" type="button" data-lang="ar">العربية</button>
-              <button class="dash-lang-chip" type="button" data-lang="en">English</button>
-            </div>
-          </div>
-
-          <div class="bento-grid">
+          <div class="bento-grid dash-stats-grid">
             <div class="glass-card bento-tile"><span id="dash-lbl-balance" class="tile-k">IQD Balance</span><strong id="dash-balance" class="mono">0 IQD</strong></div>
             <div class="glass-card bento-tile"><span id="dash-lbl-winrate" class="tile-k">Win Rate</span><strong id="dash-winrate" class="mono">0%</strong></div>
             <div class="glass-card bento-tile"><span id="dash-lbl-bestmult" class="tile-k">Best Mult</span><strong id="dash-bestmult" class="mono">0.0x</strong></div>
@@ -563,71 +531,6 @@
               <strong id="dash-net" class="mono">0 IQD</strong>
               <small id="dash-net-sub" class="dash-net-sub mono"></small>
             </div>
-          </div>
-
-          <!-- Change Password Card (for Email / Username + Password accounts) -->
-          <div id="dash-change-password-card" class="glass-card dash-pass-card hidden">
-            <div class="card-header-row" style="margin-bottom:2px;">
-              <h3 id="dash-pw-title" class="section-title" style="margin:0;">Change Password</h3>
-            </div>
-            <p id="dash-pw-sub" class="panel-copy" style="margin:0;">Enter your current password and choose a new password (min 6 characters).</p>
-            <div class="auth-form-stack">
-              <div class="auth-pass-wrap">
-                <input id="dash-pw-current" type="password" autocomplete="current-password" placeholder="Current Password" class="apple-input auth-pass-input" />
-                <button type="button" class="auth-eye-btn" data-toggle-pass="dash-pw-current" aria-label="Toggle password visibility">
-                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-                </button>
-              </div>
-              <div class="auth-pass-wrap">
-                <input id="dash-pw-new" type="password" autocomplete="new-password" placeholder="New Password" class="apple-input auth-pass-input" />
-                <button type="button" class="auth-eye-btn" data-toggle-pass="dash-pw-new" aria-label="Toggle password visibility">
-                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-                </button>
-              </div>
-              <div class="auth-pass-wrap">
-                <input id="dash-pw-confirm" type="password" autocomplete="new-password" placeholder="Confirm New Password" class="apple-input auth-pass-input" />
-                <button type="button" class="auth-eye-btn" data-toggle-pass="dash-pw-confirm" aria-label="Toggle password visibility">
-                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-                </button>
-              </div>
-              <div id="dash-pw-feedback" class="promo-feedback hidden"></div>
-              <button id="btn-change-password-submit" class="apple-pill-btn primary small" type="button">Update Password</button>
-            </div>
-          </div>
-
-          <!-- Modern Quick Navigation Buttons (Set History & Transactions) -->
-          <div class="dash-modern-actions">
-            <button id="btn-open-past-sets" class="dash-modern-btn tone-gold" type="button">
-              <div class="dash-modern-btn-left">
-                <span class="dash-modern-icon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
-                </span>
-                <div class="dash-modern-copy">
-                  <strong id="dash-btn-past-sets-title">View Past Sets</strong>
-                  <small id="dash-btn-past-sets-sub">Wins, losses &amp; ticket details</small>
-                </div>
-              </div>
-              <div class="dash-modern-right">
-                <span id="dash-past-sets-count" class="wallet-history-count-pill">0</span>
-                <span class="dash-modern-arrow" aria-hidden="true">›</span>
-              </div>
-            </button>
-
-            <button id="btn-open-transactions" class="dash-modern-btn tone-emerald" type="button">
-              <div class="dash-modern-btn-left">
-                <span class="dash-modern-icon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20"></path><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg>
-                </span>
-                <div class="dash-modern-copy">
-                  <strong id="dash-btn-transactions-title">Transactions</strong>
-                  <small id="dash-btn-transactions-sub">Deposits, withdraws, bonuses &amp; admin</small>
-                </div>
-              </div>
-              <div class="dash-modern-right">
-                <span id="dash-transactions-count" class="wallet-history-count-pill">0</span>
-                <span class="dash-modern-arrow" aria-hidden="true">›</span>
-              </div>
-            </button>
           </div>
 
           <!-- Official Social Media Links (compact icons at very bottom of Dashboard) -->
@@ -1274,8 +1177,11 @@
                 <label class="field-label"><span>Max Payout / Round (All)</span>
                   <input id="cfg-max-payout-round" type="text" inputmode="numeric" class="apple-input mono" />
                 </label>
-                <label class="field-label"><span>Target RTP (0.00 - 1.00)</span>
-                  <input id="cfg-target-rtp" type="number" step="0.01" min="0" max="1" class="apple-input mono" />
+                <label class="field-label"><span id="cfg-target-rtp-lbl">Target RTP (0% – 100%)</span>
+                  <div class="rtp-pct-input-row" dir="ltr">
+                    <input id="cfg-target-rtp" type="number" step="0.5" min="0" max="100" inputmode="decimal" class="apple-input mono" />
+                    <span class="rtp-pct-suffix mono">%</span>
+                  </div>
                 </label>
                 <label class="field-label"><span>Ball Reveal Seconds</span>
                   <input id="cfg-ball-reveal" type="number" inputmode="numeric" min="1" max="10" class="apple-input mono" />
@@ -1295,10 +1201,19 @@
               </div>
               <div class="rtp-control-card">
                 <div class="rtp-control-metrics mono">
-                  <span id="cfg-player-rtp-readout" class="rtp-metric-player">Players RTP: 92%</span>
-                  <span id="cfg-house-edge-readout" class="rtp-metric-house">House Profit: 8%</span>
+                  <span id="cfg-player-rtp-readout" class="rtp-metric-player">Players RTP: 75%</span>
+                  <span id="cfg-house-edge-readout" class="rtp-metric-house">House Profit: 25%</span>
                 </div>
-                <input id="cfg-rtp-slider" type="range" min="0" max="100" step="1" value="92" />
+                <input id="cfg-rtp-slider" type="range" min="0" max="100" step="0.5" value="75" dir="ltr" aria-label="Target RTP Percentage" />
+                <div class="rtp-scale-ticks mono" dir="ltr">
+                  <span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span>
+                </div>
+                <div id="cfg-rtp-warning" class="rtp-warning-pill hidden" role="alert"></div>
+                <p id="cfg-rtp-next-round-note" class="rtp-meta-note">Takes effect from the next round. Draws stay 100% fair and independent of placed bets.</p>
+                <label class="field-label">
+                  <span id="cfg-rtp-note-lbl">Audit Log Note (optional)</span>
+                  <input id="cfg-rtp-note" type="text" maxlength="240" class="apple-input" placeholder="e.g. Weekend adjustment" />
+                </label>
                 <button id="btn-scale-payout-rtp" type="button" class="apple-pill-btn gold small">Apply RTP % to Payout Table</button>
               </div>
               <label class="field-label"><span>Payout Table JSON (picks 1..10 → hits: multiplier)</span>
@@ -1306,6 +1221,81 @@
               </label>
               <div id="cfg-rtp-preview" class="cfg-rtp-preview mono"></div>
               <button id="btn-admin-save-config" class="apple-pill-btn primary">Save Live Settings</button>
+            </div>
+          </div>
+
+          <div class="glass-card rtp-analytics-card" id="admin-rtp-analytics-card">
+            <div class="rtp-card-head">
+              <div>
+                <h3 id="admin-rtp-analytics-title" class="section-title">RTP Analytics &amp; Profit</h3>
+                <p id="admin-rtp-analytics-sub" class="panel-copy">Live realized RTP vs Target RTP from settled rounds.</p>
+              </div>
+              <div class="rtp-head-actions">
+                <div class="rtp-range-group" role="group" aria-label="Analytics range">
+                  <button type="button" class="rtp-range-btn" data-rtp-days="7">7d</button>
+                  <button type="button" class="rtp-range-btn active" data-rtp-days="30">30d</button>
+                  <button type="button" class="rtp-range-btn" data-rtp-days="90">90d</button>
+                </div>
+                <button id="btn-admin-refresh-rtp" type="button" class="rtp-icon-refresh" aria-label="Refresh RTP analytics">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="rtp-kpi-grid" id="admin-rtp-kpi-grid">
+              <div class="rtp-kpi-tile rtp-kpi-accent">
+                <small id="kpi-lbl-target-rtp">Target RTP</small>
+                <strong id="kpi-val-target-rtp" class="mono" dir="ltr">—</strong>
+              </div>
+              <div class="rtp-kpi-tile">
+                <small id="kpi-lbl-rtp-today">Realized Today</small>
+                <strong id="kpi-val-rtp-today" class="mono" dir="ltr">—</strong>
+              </div>
+              <div class="rtp-kpi-tile">
+                <small id="kpi-lbl-rtp-week">This Week (7d)</small>
+                <strong id="kpi-val-rtp-week" class="mono" dir="ltr">—</strong>
+              </div>
+              <div class="rtp-kpi-tile">
+                <small id="kpi-lbl-rtp-month">This Month (30d)</small>
+                <strong id="kpi-val-rtp-month" class="mono" dir="ltr">—</strong>
+              </div>
+              <div class="rtp-kpi-tile">
+                <small id="kpi-lbl-total-stakes">Total Stakes</small>
+                <strong id="kpi-val-total-stakes" class="mono" dir="ltr">—</strong>
+              </div>
+              <div class="rtp-kpi-tile">
+                <small id="kpi-lbl-total-payouts">Total Payouts</small>
+                <strong id="kpi-val-total-payouts" class="mono" dir="ltr">—</strong>
+              </div>
+              <div class="rtp-kpi-tile rtp-kpi-profit">
+                <small id="kpi-lbl-house-profit">House Profit</small>
+                <strong id="kpi-val-house-profit" class="mono" dir="ltr">—</strong>
+              </div>
+            </div>
+
+            <div class="rtp-chart-card">
+              <div class="rtp-chart-head">
+                <span id="admin-rtp-chart-title" class="rtp-chart-title">RTP Over Time</span>
+                <div class="rtp-chart-legend">
+                  <span class="rtp-legend-item"><i class="rtp-dot realized"></i><em id="rtp-legend-realized">Realized</em></span>
+                  <span class="rtp-legend-item"><i class="rtp-dot target"></i><em id="rtp-legend-target">Target</em></span>
+                </div>
+              </div>
+              <div id="admin-rtp-chart-wrap" class="rtp-chart-wrap" dir="ltr">
+                <div class="rtp-empty-msg">Loading RTP analytics…</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="glass-card rtp-audit-card" id="admin-rtp-audit-card">
+            <div class="rtp-card-head">
+              <div>
+                <h3 id="admin-rtp-audit-title" class="section-title">RTP Change Audit Log</h3>
+                <p id="admin-rtp-audit-sub" class="panel-copy">Every Target RTP change is recorded server-side (Pro Admin only).</p>
+              </div>
+            </div>
+            <div id="admin-rtp-audit-list" class="rtp-audit-list">
+              <div class="rtp-empty-msg">No RTP changes recorded yet.</div>
             </div>
           </div>
         </section>
@@ -1993,8 +1983,338 @@
         </div>
       </div>
     </div>
+    <!-- FULL-HEIGHT SLIDE-IN SIDE DRAWER -->
+    <div id="side-drawer-backdrop" class="side-drawer-backdrop hidden" aria-hidden="true"></div>
+    <aside id="side-drawer" class="side-drawer hidden" role="dialog" aria-modal="true" aria-label="Menu" tabindex="-1">
+      <div class="side-drawer-top">
+        <div class="side-drawer-brand">
+          <img src="./assets/app_icon_192.png?v=7" onerror="this.onerror=null;this.src='./assets/app_icon_180.png';" alt="NovaKeno" class="nav-logo-img" />
+          <span class="nav-brand-name">NovaKeno</span>
+        </div>
+        <button id="btn-close-side-menu" class="side-drawer-close" type="button" aria-label="Close menu">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div class="side-drawer-user">
+        <div id="drawer-user-avatar" class="side-drawer-avatar" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+            <circle cx="12" cy="7" r="4"></circle>
+          </svg>
+        </div>
+        <div class="side-drawer-user-meta">
+          <strong id="drawer-user-name">Nova Player</strong>
+          <small id="drawer-user-email" dir="ltr"></small>
+          <span id="drawer-user-balance" class="side-drawer-balance mono">0 IQD</span>
+        </div>
+      </div>
+
+      <div class="side-drawer-scroll">
+        <button id="drawer-item-profile" class="drawer-item" type="button">
+          <span class="drawer-item-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+          </span>
+          <span id="drawer-lbl-profile" class="drawer-item-label">Profile</span>
+          <span class="drawer-item-chevron" aria-hidden="true">›</span>
+        </button>
+
+        <button id="drawer-item-change-pw" class="drawer-item hidden" type="button">
+          <span class="drawer-item-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+          </span>
+          <span id="drawer-lbl-change-pw" class="drawer-item-label">Change Password</span>
+          <span class="drawer-item-chevron" aria-hidden="true">›</span>
+        </button>
+
+        <button id="drawer-item-transactions" class="drawer-item" type="button">
+          <span class="drawer-item-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg>
+          </span>
+          <span id="drawer-lbl-transactions" class="drawer-item-label">Transactions</span>
+          <span class="drawer-item-chevron" aria-hidden="true">›</span>
+        </button>
+
+        <button id="drawer-item-past-sets" class="drawer-item" type="button">
+          <span class="drawer-item-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+          </span>
+          <span id="drawer-lbl-past-sets" class="drawer-item-label">View Past Sets</span>
+          <span id="drawer-past-sets-count" class="wallet-history-count-pill drawer-count-pill">0</span>
+          <span class="drawer-item-chevron" aria-hidden="true">›</span>
+        </button>
+
+        <button id="drawer-item-support" class="drawer-item" type="button">
+          <span class="drawer-item-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"></path><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"></path></svg>
+          </span>
+          <span id="drawer-lbl-support" class="drawer-item-label">Customer Support</span>
+          <span id="drawer-support-unread-badge" class="admin-badge-pill hidden">0</span>
+          <span class="drawer-item-chevron" aria-hidden="true">›</span>
+        </button>
+
+        <div class="drawer-section-block">
+          <div class="drawer-section-head">
+            <span class="drawer-item-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
+            </span>
+            <span id="drawer-lbl-language" class="drawer-item-label">Language</span>
+          </div>
+          <div id="drawer-lang-pills" class="drawer-lang-grid" role="group" aria-label="Language switcher">
+            <button class="drawer-lang-chip" type="button" data-lang="kmr">بادینی</button>
+            <button class="drawer-lang-chip" type="button" data-lang="ckb">سۆرانی</button>
+            <button class="drawer-lang-chip" type="button" data-lang="en">English</button>
+            <button class="drawer-lang-chip" type="button" data-lang="ar">العربية</button>
+          </div>
+        </div>
+
+        <button id="drawer-item-theme" class="drawer-item" type="button">
+          <span class="drawer-item-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+          </span>
+          <span id="drawer-lbl-theme" class="drawer-item-label">Appearance</span>
+          <span id="drawer-theme-pill" class="drawer-theme-pill">
+            <span id="drawer-theme-icon" aria-hidden="true">☀</span>
+            <span id="drawer-theme-label">Light</span>
+          </span>
+        </button>
+
+        <a id="drawer-item-terms" class="drawer-item" href="./terms.html" target="_blank" rel="noopener">
+          <span class="drawer-item-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
+          </span>
+          <span id="drawer-lbl-terms" class="drawer-item-label">Terms of Use</span>
+          <span class="drawer-item-chevron" aria-hidden="true">›</span>
+        </a>
+
+        <a id="drawer-item-privacy" class="drawer-item" href="./privacy.html" target="_blank" rel="noopener">
+          <span class="drawer-item-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
+          </span>
+          <span id="drawer-lbl-privacy" class="drawer-item-label">Privacy Policy</span>
+          <span class="drawer-item-chevron" aria-hidden="true">›</span>
+        </a>
+      </div>
+
+      <div class="side-drawer-footer">
+        <button id="drawer-item-logout" class="drawer-logout-btn" type="button">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+            <polyline points="16 17 21 12 16 7"></polyline>
+            <line x1="21" y1="12" x2="9" y2="12"></line>
+          </svg>
+          <span id="drawer-lbl-logout">Logout</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- LOGOUT CONFIRM DIALOG -->
+    <div id="logout-confirm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="logout-confirm-title">
+      <div class="ios-sheet-dialog">
+        <div class="slip-header">
+          <h3 id="logout-confirm-title" style="margin:0;">Logout</h3>
+          <button id="btn-close-logout-confirm" class="close-btn" type="button" aria-label="Close">✕</button>
+        </div>
+        <p id="logout-confirm-copy" class="ios-dialog-copy">Are you sure you want to log out of your account?</p>
+        <div class="dialog-actions">
+          <button id="btn-cancel-logout" class="apple-pill-btn secondary small" type="button">Cancel</button>
+          <button id="btn-confirm-logout" class="apple-pill-btn coral small" type="button">Logout</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- FULL-SCREEN CHANGE PASSWORD PAGE -->
+    <section id="change-password-page" class="fs-page hidden" role="dialog" aria-modal="true" aria-labelledby="cp-page-title">
+      <div class="fs-page-header">
+        <button id="btn-close-cp-page" class="fs-back-btn" type="button" aria-label="Back">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+        </button>
+        <h2 id="cp-page-title" class="fs-page-title">Change Password</h2>
+        <span class="fs-header-spacer" aria-hidden="true"></span>
+      </div>
+
+      <div class="fs-page-body">
+        <div class="glass-card fs-card">
+          <p id="cp-page-sub" class="panel-copy" style="margin:0 0 14px;">Enter your current password and choose a new password (min 6 characters).</p>
+
+          <div class="fs-form-stack">
+            <label class="field-label">
+              <span id="cp-lbl-current">Current Password</span>
+              <div class="auth-pass-wrap">
+                <input id="cp-input-current" type="password" autocomplete="current-password" placeholder="Current Password" class="apple-input auth-pass-input" />
+                <button type="button" class="auth-eye-btn" data-toggle-pass="cp-input-current" aria-label="Toggle password visibility">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                </button>
+              </div>
+            </label>
+
+            <label class="field-label">
+              <span id="cp-lbl-new">New Password</span>
+              <div class="auth-pass-wrap">
+                <input id="cp-input-new" type="password" autocomplete="new-password" placeholder="New Password" class="apple-input auth-pass-input" />
+                <button type="button" class="auth-eye-btn" data-toggle-pass="cp-input-new" aria-label="Toggle password visibility">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                </button>
+              </div>
+            </label>
+
+            <div id="cp-strength-wrap" class="pw-strength-wrap">
+              <div class="pw-strength-bars" aria-hidden="true">
+                <span class="pw-strength-seg"></span>
+                <span class="pw-strength-seg"></span>
+                <span class="pw-strength-seg"></span>
+                <span class="pw-strength-seg"></span>
+              </div>
+              <span id="cp-strength-label" class="pw-strength-label"></span>
+            </div>
+
+            <label class="field-label">
+              <span id="cp-lbl-confirm">Confirm New Password</span>
+              <div class="auth-pass-wrap">
+                <input id="cp-input-confirm" type="password" autocomplete="new-password" placeholder="Confirm New Password" class="apple-input auth-pass-input" />
+                <button type="button" class="auth-eye-btn" data-toggle-pass="cp-input-confirm" aria-label="Toggle password visibility">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                </button>
+              </div>
+            </label>
+
+            <div id="cp-feedback" class="promo-feedback hidden" role="status"></div>
+
+            <button id="btn-cp-submit" class="apple-pill-btn primary" type="button">Update Password</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FULL-SCREEN TRANSACTIONS PAGE -->
+    <section id="transactions-page" class="fs-page hidden" role="dialog" aria-modal="true" aria-labelledby="tx-page-title">
+      <div class="fs-page-header">
+        <button id="btn-close-tx-page" class="fs-back-btn" type="button" aria-label="Back">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+        </button>
+        <h2 id="tx-page-title" class="fs-page-title">Transactions</h2>
+        <span class="fs-header-spacer" aria-hidden="true"></span>
+      </div>
+
+      <div class="fs-page-body">
+        <div class="glass-card fs-card tx-card">
+          <div class="tx-tabs" role="tablist" aria-label="Transaction type">
+            <button id="tx-tab-deposit" class="tx-tab active" type="button" role="tab" aria-selected="true" data-tx-tab="DEPOSIT">Deposit</button>
+            <button id="tx-tab-withdraw" class="tx-tab" type="button" role="tab" aria-selected="false" data-tx-tab="WITHDRAW">Withdrawal</button>
+          </div>
+
+          <div class="tx-summary-grid">
+            <div class="tx-summary-tile">
+              <span id="tx-sum-total-lbl" class="tile-k">Total Deposited</span>
+              <strong id="tx-summary-total" class="mono">0 IQD</strong>
+            </div>
+            <div class="tx-summary-tile">
+              <span id="tx-sum-approved-lbl" class="tile-k">Approved</span>
+              <strong id="tx-summary-approved" class="mono">0 IQD</strong>
+            </div>
+            <div class="tx-summary-tile">
+              <span id="tx-sum-count-lbl" class="tile-k">Transactions</span>
+              <strong id="tx-summary-count" class="mono">0</strong>
+            </div>
+          </div>
+
+          <div class="tx-quick-ranges" role="group" aria-label="Quick date range">
+            <button type="button" class="tx-range-chip active" data-tx-range="today" id="tx-chip-today">Today</button>
+            <button type="button" class="tx-range-chip" data-tx-range="week" id="tx-chip-week">This week</button>
+            <button type="button" class="tx-range-chip" data-tx-range="month" id="tx-chip-month">This month</button>
+            <button type="button" class="tx-range-chip" data-tx-range="custom" id="tx-chip-custom">Custom</button>
+          </div>
+
+          <div class="tx-date-grid">
+            <div class="tx-date-field">
+              <span id="tx-lbl-start" class="tx-field-label">Start Date</span>
+              <button id="btn-tx-start-date" type="button" class="tx-date-btn">
+                <span id="tx-start-date-text" class="mono">—</span>
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+              </button>
+            </div>
+            <div class="tx-date-field">
+              <span id="tx-lbl-end" class="tx-field-label">End Date</span>
+              <button id="btn-tx-end-date" type="button" class="tx-date-btn">
+                <span id="tx-end-date-text" class="mono">—</span>
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="tx-filter-row">
+            <label class="tx-field-label" for="tx-search-input" id="tx-lbl-filter">Filter Results</label>
+            <div class="tx-search-bar">
+              <input id="tx-search-input" type="search" maxlength="60" placeholder="Search query" class="apple-input tx-search-input" />
+              <button id="btn-tx-clear" type="button" class="tx-clear-btn">Clear</button>
+            </div>
+          </div>
+
+          <div id="tx-loading" class="tx-loading hidden">Loading...</div>
+
+          <div class="tx-table-wrap">
+            <table class="tx-table" aria-label="Transactions list">
+              <thead>
+                <tr>
+                  <th id="tx-col-time">Time</th>
+                  <th id="tx-col-id">Payment ID</th>
+                  <th id="tx-col-method">Method</th>
+                  <th id="tx-col-status">Status</th>
+                  <th id="tx-col-amount">Amount</th>
+                </tr>
+              </thead>
+              <tbody id="tx-table-body"></tbody>
+            </table>
+            <div id="tx-empty-state" class="tx-empty-state hidden">No matching records</div>
+          </div>
+
+          <div class="tx-footer-bar">
+            <span id="tx-records-count" class="tx-records-count mono">0 records</span>
+            <div class="tx-pagination">
+              <button id="btn-tx-prev" type="button" class="tx-page-btn" disabled>‹</button>
+              <span id="tx-page-indicator" class="tx-page-indicator mono">1 / 1</span>
+              <button id="btn-tx-next" type="button" class="tx-page-btn" disabled>›</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- GLASS CALENDAR POPUP FOR TRANSACTIONS DATE PICKER -->
+    <div id="tx-calendar-modal" class="modal-backdrop tx-cal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="tx-cal-month-label">
+      <div class="tx-cal-dialog">
+        <div class="tx-cal-header">
+          <div class="tx-cal-title-wrap">
+            <span id="tx-cal-month-label" class="tx-cal-month-label">December 2026</span>
+          </div>
+          <div class="tx-cal-nav">
+            <button id="btn-tx-cal-prev" type="button" class="tx-cal-nav-btn" aria-label="Previous month">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+            </button>
+            <button id="btn-tx-cal-next" type="button" class="tx-cal-nav-btn" aria-label="Next month">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+            </button>
+          </div>
+        </div>
+        <div id="tx-cal-weekdays" class="tx-cal-weekdays"></div>
+        <div id="tx-cal-days" class="tx-cal-days"></div>
+        <div class="tx-cal-footer">
+          <button id="btn-tx-cal-reset" type="button" class="tx-cal-reset-btn">Reset</button>
+          <button id="btn-tx-cal-confirm" type="button" class="tx-cal-confirm-btn" aria-label="Confirm date">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 
-  <script type="module" src="./app.js?v=24"></script>
+  <script type="module" src="./app.js?v=26"></script>
 </body>
 </html>

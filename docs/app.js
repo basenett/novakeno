@@ -23,6 +23,7 @@ import {
   subscribeUserNotifications,
   loadPaymentMethods,
   loadUserDashboardData,
+  loadUserTransactionsPage,
   fetchOrSyncRound,
   placeBetsBatchedRpc,
   cancelBetRpc,
@@ -55,10 +56,13 @@ import {
   adminRemoveRoleRow,
   adminDeleteUserRpc,
   adminCreateUserAccount,
+  adminSetTargetRtpRpc,
+  loadAdminRtpAnalytics,
+  loadAdminRtpAuditLogs,
   sendNotificationRow,
   deleteNotificationRow,
   toCompatTimestamp
-} from './supabase-data.js?v=4';
+} from './supabase-data.js?v=6';
 import { KenoStudioRenderer } from './keno-studio.js?v=13';
 import { KenoAudioEngine } from './audio.js?v=7';
 import { AUTH_I18N } from './auth-i18n.js?v=2';
@@ -1906,6 +1910,11 @@ function applyTheme(theme) {
   const dLabel = document.getElementById('dash-theme-label');
   if (dIcon) dIcon.textContent = iconChar;
   if (dLabel) dLabel.textContent = targetLabel;
+
+  const drIcon = document.getElementById('drawer-theme-icon');
+  const drLabel = document.getElementById('drawer-theme-label');
+  if (drIcon) drIcon.textContent = iconChar;
+  if (drLabel) drLabel.textContent = targetLabel;
 }
 
 function betTypeLabel(type, t) {
@@ -2513,10 +2522,12 @@ function applyLanguage(lang) {
     tabClosed.innerHTML = `${escapeHtml(t.supportTabClosedLabel || 'Closed Chats')} (<span id="count-support-closed">${cClosed}</span>)`;
   }
 
-  document.querySelectorAll('.ios-lang-option, .dash-lang-chip').forEach((opt) => {
+  document.querySelectorAll('.ios-lang-option, .dash-lang-chip, .drawer-lang-chip').forEach((opt) => {
     opt.classList.toggle('active', opt.dataset.lang === currentLang);
   });
 
+  if (typeof applyStage1Language === 'function') applyStage1Language(currentLang);
+  if (typeof applyStage2Language === 'function') applyStage2Language(currentLang);
   applyTheme(currentTheme);
   updateAudioToggleUi();
 
@@ -3918,6 +3929,11 @@ async function refreshAdminPageData(page = 'hub') {
         state.paymentMethods = await loadPaymentMethods(true);
         renderPaymentMethodSelectors();
         renderAdminPaymentMethods();
+      }
+      if (page === 'game') {
+        if (typeof refreshAdminRtpSection === 'function') {
+          await refreshAdminRtpSection();
+        }
       }
     }
     renderAdminHubBadges();
@@ -5690,14 +5706,30 @@ function renderDashboard() {
     netSubEl.textContent = `${formatNumConfig(realWagered)} / +${formatNumConfig(realWon)} IQD`;
   }
 
-  // Show Change Password card for email / username+password users (hide for Google-only users)
-  const pwCard = document.getElementById('dash-change-password-card');
-  if (pwCard) {
-    const providerIds = Array.isArray(state.user?.providerData) ? state.user.providerData.map((d) => d.providerId) : [];
-    const appProvider = String(state.user?.rawUser?.app_metadata?.provider || '').toLowerCase();
-    const isPasswordAccount = providerIds.includes('password') || appProvider === 'email' || (!providerIds.includes('google.com') && Boolean(state.user?.email));
-    pwCard.classList.toggle('hidden', !isPasswordAccount);
+  // Sync Side Drawer user block & Change Password visibility (hide strictly for Google-only sign-in)
+  const isPwAccount = isCurrentUserPasswordAccount();
+  document.getElementById('drawer-item-change-pw')?.classList.toggle('hidden', !isPwAccount);
+  const drName = document.getElementById('drawer-user-name');
+  if (drName) drName.textContent = p.displayName || 'Nova Player';
+  const drEmail = document.getElementById('drawer-user-email');
+  if (drEmail) drEmail.textContent = p.email || state.user?.email || '';
+  const drBal = document.getElementById('drawer-user-balance');
+  if (drBal && !state.balAnimRaf) drBal.textContent = formatIqd(liveBal);
+  const drAvatar = document.getElementById('drawer-user-avatar');
+  if (drAvatar) {
+    const photo = p.avatarUrl || state.user?.photoURL || '';
+    if (photo) {
+      drAvatar.innerHTML = `<img src="${escapeHtml(photo)}" alt="Profile" referrerpolicy="no-referrer" />`;
+    } else {
+      drAvatar.innerHTML = `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>`;
+    }
   }
+  const drSetsCount = document.getElementById('drawer-past-sets-count');
+  if (drSetsCount) drSetsCount.textContent = String((state.tickets || []).length);
+
+  // Legacy inline card guard (if present)
+  const pwCard = document.getElementById('dash-change-password-card');
+  if (pwCard) pwCard.classList.toggle('hidden', !isPwAccount);
 
   const bindThumbs = (container) => {
     container?.querySelectorAll('[data-lightbox-src]').forEach((img) => {
@@ -5864,12 +5896,9 @@ function switchAdminPage(page = 'hub') {
   document.getElementById('admin-page-support')?.classList.toggle('hidden', !isSupportPage);
 
   if (state.adminPage === 'game') {
-    const durInp = document.getElementById('admin-duration-range');
-    const durVal = document.getElementById('admin-dur-val');
-    const boostSel = document.getElementById('admin-boost-select');
-    if (durInp) durInp.value = String(state.config.roundDurationSeconds || 180);
-    if (durVal) durVal.textContent = `${state.config.roundDurationSeconds || 180}s`;
-    if (boostSel) boostSel.value = String(state.config.happyHourMultiplier || 1);
+    populateAdminConfigInputs();
+    if (typeof renderAdminRtpAnalytics === 'function') renderAdminRtpAnalytics();
+    if (typeof renderAdminRtpAuditLogs === 'function') renderAdminRtpAuditLogs();
   } else if (state.adminPage === 'telegram') {
     renderAdminTelegramForm();
   } else if (state.adminPage === 'balance') {
@@ -7034,6 +7063,11 @@ function renderUserSupportUi() {
     dashBadge.textContent = unread > 99 ? '99+' : String(unread);
     dashBadge.classList.toggle('hidden', unread === 0);
   }
+  const drBadge = document.getElementById('drawer-support-unread-badge');
+  if (drBadge) {
+    drBadge.textContent = unread > 99 ? '99+' : String(unread);
+    drBadge.classList.toggle('hidden', unread === 0);
+  }
 
   const modePill = document.getElementById('support-mode-pill');
   const statusPill = document.getElementById('support-status-pill');
@@ -7730,7 +7764,7 @@ document.getElementById('btn-toggle-withdraw-history')?.addEventListener('click'
   btnEl?.setAttribute('aria-expanded', state.withdrawHistoryExpanded ? 'true' : 'false');
 });
 
-document.getElementById('btn-open-support-chat')?.addEventListener('click', () => {
+function openSupportChatModal() {
   setSupportError('');
   if (state.user) {
     loadUserSupportChat(state.user.uid).then(({ chat, messages }) => {
@@ -7762,7 +7796,8 @@ document.getElementById('btn-open-support-chat')?.addEventListener('click', () =
   document.getElementById('support-chat-modal')?.classList.remove('hidden');
   syncSupportFullscreenBodyLock();
   markSupportReadForUser();
-});
+}
+document.getElementById('btn-open-support-chat')?.addEventListener('click', openSupportChatModal);
 document.getElementById('btn-close-support-chat')?.addEventListener('click', () => {
   document.getElementById('support-chat-modal')?.classList.add('hidden');
   if (typeof state.userSupportUnsub === 'function') {
@@ -8144,15 +8179,34 @@ function renderAdminRtpPreview(table) {
 }
 
 function updateRtpReadoutUi(rawRtp) {
-  const clamped = Math.max(0, Math.min(1, Number.isFinite(Number(rawRtp)) ? Number(rawRtp) : 0.92));
-  const pct = Math.round(clamped * 100);
-  const housePct = Math.max(0, 100 - pct);
+  const tr2 = typeof getStage2Copy === 'function' ? getStage2Copy(currentLang) : null;
+  const num = Number(rawRtp);
+  const clamped = Number.isFinite(num) ? Math.max(0, Math.min(1, num)) : 0.75;
+  const pct = Math.round(clamped * 200) / 2; // exact 0.5% steps
+  const housePct = Math.round((100 - pct) * 10) / 10;
+  const fmtPct = (v) => `${Number(v.toFixed(1))}%`;
   const pEl = document.getElementById('cfg-player-rtp-readout');
   const hEl = document.getElementById('cfg-house-edge-readout');
   const sEl = document.getElementById('cfg-rtp-slider');
-  if (pEl) pEl.textContent = `Players RTP: ${pct}%`;
-  if (hEl) hEl.textContent = `House Profit: ${housePct}%`;
+  const warnEl = document.getElementById('cfg-rtp-warning');
+  if (pEl) pEl.textContent = tr2 ? tr2.playersRtp(fmtPct(pct)) : `Players RTP: ${fmtPct(pct)}`;
+  if (hEl) hEl.textContent = tr2 ? tr2.houseProfitPct(fmtPct(housePct)) : `House Profit: ${fmtPct(housePct)}`;
   if (sEl && document.activeElement !== sEl) sEl.value = String(pct);
+  if (warnEl) {
+    const outOfRange = !Number.isFinite(num) || num < 0 || num > 1;
+    const isLow = Number.isFinite(num) && num >= 0 && num < 0.5;
+    if (outOfRange) {
+      warnEl.textContent = tr2 ? tr2.warnRange : 'Target RTP must be between 0% and 100%.';
+      warnEl.classList.remove('hidden');
+      warnEl.classList.add('danger');
+    } else if (isLow) {
+      warnEl.textContent = tr2 ? tr2.warnLow : 'Warning: Target RTP below 50% lowers player payouts sharply.';
+      warnEl.classList.remove('hidden', 'danger');
+    } else {
+      warnEl.classList.add('hidden');
+      warnEl.classList.remove('danger');
+    }
+  }
 }
 
 function populateAdminConfigInputs() {
@@ -8168,14 +8222,16 @@ function populateAdminConfigInputs() {
   setVal('cfg-max-stake-round', formatNumConfig(c.maxStakePerUserPerRound));
   setVal('cfg-max-payout-user', formatNumConfig(c.maxPayoutPerUserPerRound));
   setVal('cfg-max-payout-round', formatNumConfig(c.maxPayoutPerRound));
-  setVal('cfg-target-rtp', String(c.targetRtp));
-  updateRtpReadoutUi(c.targetRtp);
+  const pct = Math.round(Math.max(0, Math.min(1, Number(c.targetRtp ?? 0.75))) * 200) / 2;
+  setVal('cfg-target-rtp', String(pct));
+  updateRtpReadoutUi(pct / 100);
   setVal('cfg-ball-reveal', String(c.ballRevealSeconds));
   setVal('cfg-min-deposit', formatNumConfig(c.minDepositIqd));
   setVal('cfg-min-withdraw', formatNumConfig(c.minWithdrawIqd));
   setVal('cfg-max-wallet', formatNumConfig(c.maxWalletIqd));
   setVal('cfg-contact-email', String(c.contactEmail));
   setVal('cfg-payout-json', JSON.stringify(c.payoutTable, null, 2));
+  if (typeof rtpJsonManuallyEdited !== 'undefined') rtpJsonManuallyEdited = false;
   const setChk = (id, v) => { const el = document.getElementById(id); if (el) el.checked = Boolean(v); };
   setChk('cfg-maint-full', c.maintenanceMode);
   setChk('cfg-maint-deposit', c.depositMaintenance);
@@ -8220,6 +8276,7 @@ document.getElementById('btn-admin-save-maint')?.addEventListener('click', () =>
 const durRange = document.getElementById('admin-duration-range');
 durRange?.addEventListener('input', () => { document.getElementById('admin-dur-val').textContent = `${durRange.value}s`; });
 document.getElementById('cfg-payout-json')?.addEventListener('input', (e) => {
+  rtpJsonManuallyEdited = true;
   try {
     renderAdminRtpPreview(JSON.parse(e.target.value));
   } catch (_) {
@@ -8228,34 +8285,83 @@ document.getElementById('cfg-payout-json')?.addEventListener('input', (e) => {
   }
 });
 document.getElementById('cfg-rtp-slider')?.addEventListener('input', (e) => {
-  const pct = Math.max(0, Math.min(100, Number(e.target.value) || 0));
-  const rtp = Number((pct / 100).toFixed(2));
+  const rawPct = Number(e.target.value);
+  const pct = Number.isFinite(rawPct) ? Math.max(0, Math.min(100, Math.round(rawPct * 2) / 2)) : 75;
   const inp = document.getElementById('cfg-target-rtp');
-  if (inp) inp.value = String(rtp);
-  updateRtpReadoutUi(rtp);
+  if (inp) inp.value = String(pct);
+  updateRtpReadoutUi(pct / 100);
 });
 document.getElementById('cfg-target-rtp')?.addEventListener('input', (e) => {
-  const rtp = Math.max(0, Math.min(1, Number(e.target.value)));
-  if (Number.isFinite(rtp)) updateRtpReadoutUi(rtp);
+  const rawStr = String(e.target.value || '').trim();
+  if (!rawStr) {
+    updateRtpReadoutUi(NaN);
+    return;
+  }
+  const pct = Number(rawStr);
+  if (!Number.isFinite(pct) || pct < 0 || pct > 100) {
+    updateRtpReadoutUi(pct / 100);
+    return;
+  }
+  const snapped = Math.round(pct * 2) / 2;
+  const slider = document.getElementById('cfg-rtp-slider');
+  if (slider) slider.value = String(snapped);
+  updateRtpReadoutUi(pct / 100);
 });
 document.getElementById('btn-scale-payout-rtp')?.addEventListener('click', () => {
-  const rtp = Math.max(0, Math.min(1, Number(document.getElementById('cfg-target-rtp')?.value ?? 0.92)));
+  const rawPct = Number(document.getElementById('cfg-target-rtp')?.value);
+  if (!Number.isFinite(rawPct) || rawPct < 0 || rawPct > 100) {
+    setBanner(getStage2Copy(currentLang).warnRange);
+    return;
+  }
+  const pct = Math.round(rawPct * 2) / 2;
+  const rtp = Number((pct / 100).toFixed(3));
   const scaled = scalePayoutTableToRtp(rtp, DEFAULT_GAME_CONFIG.payoutTable);
   const jsonEl = document.getElementById('cfg-payout-json');
   if (jsonEl) jsonEl.value = JSON.stringify(scaled, null, 2);
+  rtpJsonManuallyEdited = false;
   renderAdminRtpPreview(scaled);
   updateRtpReadoutUi(rtp);
-  setBanner(`Payout table scaled to ${Math.round(rtp * 100)}% RTP (${100 - Math.round(rtp * 100)}% House Profit). Tap Save Live Settings to apply.`);
+  const housePct = Math.round((100 - pct) * 10) / 10;
+  setBanner(getStage2Copy(currentLang).scaledBanner(`${pct}%`, `${housePct}%`));
 });
 
 document.getElementById('btn-admin-save-config')?.addEventListener('click', async () => {
   const tr = I18N[currentLang] || I18N.en;
+  const tr2 = getStage2Copy(currentLang);
   try {
+    const rawPct = Number(document.getElementById('cfg-target-rtp')?.value);
+    if (!Number.isFinite(rawPct) || rawPct < 0 || rawPct > 100) {
+      setBanner(tr2.warnRange);
+      return;
+    }
+    const nextPct = Math.round(rawPct * 2) / 2;
+    const nextRtp = Number((nextPct / 100).toFixed(3));
+    const prevRtp = Number(getCfg().targetRtp ?? 0.75);
+    const rtpChanged = Math.abs(nextRtp - prevRtp) > 0.0004;
+
     let parsedTable = getCfg().payoutTable;
     const jsonEl = document.getElementById('cfg-payout-json');
     if (jsonEl && jsonEl.value.trim()) {
       parsedTable = JSON.parse(jsonEl.value);
     }
+    // Keep payout table synchronized with Target RTP when Admin changes Target RTP without hand-editing JSON
+    if (rtpChanged && !rtpJsonManuallyEdited) {
+      parsedTable = scalePayoutTableToRtp(nextRtp, DEFAULT_GAME_CONFIG.payoutTable);
+      if (jsonEl) jsonEl.value = JSON.stringify(parsedTable, null, 2);
+    }
+
+    const rtpNote = String(document.getElementById('cfg-rtp-note')?.value || '').trim().slice(0, 240);
+    if (rtpChanged && state.isProAdmin) {
+      try {
+        await adminSetTargetRtpRpc(nextRtp, rtpNote);
+      } catch (rpcErr) {
+        const msg = String(rpcErr?.message || '');
+        if (/FORBIDDEN/i.test(msg)) throw rpcErr;
+        // Fallback smoothly if SQL #9 hasn't been run yet; saveGameConfigRow will still save target_rtp.
+        console.warn('admin_set_target_rtp RPC fallback:', msg);
+      }
+    }
+
     const nextCfg = normalizeGameConfig({
       ...getCfg(),
       roundDurationSeconds: Number(durRange?.value || 180),
@@ -8271,7 +8377,7 @@ document.getElementById('btn-admin-save-config')?.addEventListener('click', asyn
       maxStakePerUserPerRound: parseIqdInput(document.getElementById('cfg-max-stake-round')?.value),
       maxPayoutPerUserPerRound: parseIqdInput(document.getElementById('cfg-max-payout-user')?.value),
       maxPayoutPerRound: parseIqdInput(document.getElementById('cfg-max-payout-round')?.value),
-      targetRtp: Number(document.getElementById('cfg-target-rtp')?.value),
+      targetRtp: nextRtp,
       ballRevealSeconds: Number(document.getElementById('cfg-ball-reveal')?.value),
       minDepositIqd: parseIqdInput(document.getElementById('cfg-min-deposit')?.value),
       minWithdrawIqd: parseIqdInput(document.getElementById('cfg-min-withdraw')?.value),
@@ -8285,9 +8391,15 @@ document.getElementById('btn-admin-save-config')?.addEventListener('click', asyn
       termsUpdatedDate: new Date().toISOString().slice(0, 10)
     }, state.user.uid);
     state.config = nextCfg;
+    rtpJsonManuallyEdited = false;
+    const noteEl = document.getElementById('cfg-rtp-note');
+    if (noteEl && rtpChanged) noteEl.value = '';
     populateAdminConfigInputs();
     renderAll();
-    setBanner(tr.msgAdminSaved);
+    setBanner(rtpChanged ? tr2.savedNextRound(`${nextPct}%`) : tr.msgAdminSaved);
+    if (typeof refreshAdminRtpSection === 'function') {
+      await refreshAdminRtpSection();
+    }
   } catch (err) {
     setBanner(formatFriendlyError(err, 'save'));
   }
@@ -8404,4 +8516,1258 @@ document.getElementById('install-app-modal')?.addEventListener('click', (e) => {
 
 // Show 5s install prompt once on initial website open
 showInstallAdBanner();
+
+// ============================================================================
+// STAGE 1: Side Drawer Menu, Full-Screen Change Password Page,
+//          Full-Screen Transactions Page + Glass Calendar Popup (4 Languages)
+// ============================================================================
+
+function getStage1Copy(lang) {
+  const dict = {
+    en: {
+      menuLabel: 'Menu',
+      closeMenu: 'Close menu',
+      profile: 'Profile',
+      changePw: 'Change Password',
+      transactions: 'Transactions',
+      pastSets: 'View Past Sets',
+      support: 'Customer Support',
+      language: 'Language',
+      appearance: 'Appearance',
+      terms: 'Terms of Use',
+      privacy: 'Privacy Policy',
+      logout: 'Logout',
+      logoutTitle: 'Logout',
+      logoutCopy: 'Are you sure you want to log out of your account?',
+      cancel: 'Cancel',
+      back: 'Back',
+      cpSub: 'Enter your current password and choose a new password (min 6 characters).',
+      cpCurrent: 'Current Password',
+      cpNew: 'New Password',
+      cpConfirm: 'Confirm New Password',
+      cpBtn: 'Update Password',
+      cpCurReq: 'Please enter your current password.',
+      cpShort: 'New password must be at least 6 characters.',
+      cpMismatch: 'New passwords do not match.',
+      cpWrongCurrent: 'Current password is incorrect.',
+      cpOk: 'Password updated successfully!',
+      cpFail: 'Could not update password. Please try again.',
+      cpGoogleBlocked: 'Password change is only available for email/password accounts.',
+      strWeak: 'Weak',
+      strFair: 'Fair',
+      strGood: 'Good',
+      strStrong: 'Strong',
+      txTitle: 'Transactions',
+      txDeposit: 'Deposit',
+      txWithdraw: 'Withdrawal',
+      txTotalDep: 'Total Deposited',
+      txTotalWd: 'Total Withdrawn',
+      txApproved: 'Approved',
+      txCountLbl: 'Transactions',
+      txToday: 'Today',
+      txWeek: 'This week',
+      txMonth: 'This month',
+      txCustom: 'Custom',
+      txStartDate: 'Start Date',
+      txEndDate: 'End Date',
+      txFilter: 'Filter Results',
+      txSearchPh: 'Search query',
+      txClear: 'Clear',
+      txColTime: 'Time',
+      txColId: 'Payment ID',
+      txColMethod: 'Method',
+      txColStatus: 'Status',
+      txColAmount: 'Amount',
+      txEmpty: 'No matching records',
+      txLoading: 'Loading...',
+      txError: 'Could not load transactions.',
+      txRecords: (n) => `${n} ${n === 1 ? 'record' : 'records'}`,
+      calReset: 'Reset',
+      months: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+      weekdays: ['SAT', 'SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI']
+    },
+    kmr: {
+      menuLabel: 'مێنیو',
+      closeMenu: 'گرتنا مێنیوێ',
+      profile: 'پرۆفایل',
+      changePw: 'گوهۆڕینا پاسوردێ',
+      transactions: 'مامەلە و هەژمار',
+      pastSets: 'سێتێن بەرێ ببینە',
+      support: 'پشتگیری و سەپۆرت',
+      language: 'زمان',
+      appearance: 'ڕۆناهی / تاری',
+      terms: 'مەرجێن بکارئینانێ',
+      privacy: 'سیاسەتا نهێنیپارێزیێ',
+      logout: 'دەرکەتن',
+      logoutTitle: 'دەرکەتن',
+      logoutCopy: 'تۆ پشتڕاستی کو تە دڤێت ژ ئەکاونتێ خو دەرکەڤی؟',
+      cancel: 'هەلوەشاندن',
+      back: 'زڤڕین',
+      cpSub: 'پاسوردێ کەڤن و دوو جار پاسوردێ نوی بنڤیسە (کێمتر ژ ٦ پیتان نەبیت).',
+      cpCurrent: 'پاسوردێ کەڤن',
+      cpNew: 'پاسوردێ نوی',
+      cpConfirm: 'دوپاتکرنا پاسوردێ نوی',
+      cpBtn: 'گوهۆڕینا پاسوردێ',
+      cpCurReq: 'هیڤیدارین پاسوردێ کەڤن بنڤیسە.',
+      cpShort: 'پاسوردێ نوی دڤێت کێمتر ژ ٦ پیتان نەبیت.',
+      cpMismatch: 'هەردوو پاسوردێن نوی وەک ئێک نینن.',
+      cpWrongCurrent: 'پاسوردێ کەڤن خەلەتە.',
+      cpOk: 'پاسورد ب سەرکەفتی هاتە گوهۆڕین!',
+      cpFail: 'گوهۆڕینا پاسوردێ سەرنەکەفت. دوبارە هەوڵ بدە.',
+      cpGoogleBlocked: 'گوهۆڕینا پاسوردێ بتنێ بۆ ئەکاونتێن ئیمێل و پاسوردە.',
+      strWeak: 'لاواز',
+      strFair: 'ناڤنجی',
+      strGood: 'باش',
+      strStrong: 'بهێز',
+      txTitle: 'مامەلە و هەژمار',
+      txDeposit: 'پارەدانان',
+      txWithdraw: 'ڕاکێشان',
+      txTotalDep: 'کۆمێ پارەدانانێ',
+      txTotalWd: 'کۆمێ ڕاکێشانێ',
+      txApproved: 'پەسەندکری',
+      txCountLbl: 'ژمارا مامەلان',
+      txToday: 'ئەڤرۆ',
+      txWeek: 'ئەڤ حەفتیە',
+      txMonth: 'ئەڤ هەیڤە',
+      txCustom: 'دیارکری',
+      txStartDate: 'ژ بەرواری',
+      txEndDate: 'هەتا بەرواری',
+      txFilter: 'گەڕیان و فلتەر',
+      txSearchPh: 'لێگەڕیان...',
+      txClear: 'پاقژکرن',
+      txColTime: 'دەم',
+      txColId: 'ناسناما پارەدانێ',
+      txColMethod: 'شێواز',
+      txColStatus: 'بارودۆخ',
+      txColAmount: 'بڕ',
+      txEmpty: 'هیچ تۆمارەک نینە',
+      txLoading: 'دهێتە بارکرن...',
+      txError: 'نەهاتنە بارکرن. دوبارە هەوڵ بدە.',
+      txRecords: (n) => `${n} تۆمار`,
+      calReset: 'ژ نویڤە',
+      months: ['کانوونا دووێ', 'شوبات', 'ئادار', 'نیسان', 'گولان', 'حوزەیران', 'تیرمەه', 'تەباخ', 'ئەیلول', 'چریا ئێکێ', 'چریا دووێ', 'کانوونا ئێکێ'],
+      weekdays: ['ش', 'ئ', 'د', 'س', 'چ', 'پ', 'ه']
+    },
+    ckb: {
+      menuLabel: 'مێنۆ',
+      closeMenu: 'داخستنی مێنۆ',
+      profile: 'پرۆفایل',
+      changePw: 'گۆڕینی وشەی نهێنی',
+      transactions: 'مامەڵەکان',
+      pastSets: 'سێتەکانی پێشوو',
+      support: 'پشتگیری بەشداربووان',
+      language: 'زمان',
+      appearance: 'ڕووناکی / تاریک',
+      terms: 'مەرجەکانی بەکارهێنان',
+      privacy: 'سیاسەتی پاراستنی نهێنی',
+      logout: 'چوونەدەرەوە',
+      logoutTitle: 'چوونەدەرەوە',
+      logoutCopy: 'دڵنیایت دەتەوێت لە هەژمارەکەت بچیتە دەرەوە؟',
+      cancel: 'پاشگەزبوونەوە',
+      back: 'گەڕانەوە',
+      cpSub: 'وشەی نهێنی کۆن و دوو جار وشەی نهێنی نوێ بنووسە (لانیکەم ٦ پیت).',
+      cpCurrent: 'وشەی نهێنی کۆن',
+      cpNew: 'وشەی نهێنی نوێ',
+      cpConfirm: 'دووبارەکردنەوەی وشەی نهێنی نوێ',
+      cpBtn: 'نوێکردنەوەی وشەی نهێنی',
+      cpCurReq: 'تکایە وشەی نهێنی کۆن بنووسە.',
+      cpShort: 'وشەی نهێنی نوێ دەبێت لانیکەم ٦ پیت بێت.',
+      cpMismatch: 'وشە نهێنییە نوێیەکان وەک یەک نین.',
+      cpWrongCurrent: 'وشەی نهێنی کۆن هەڵەیە.',
+      cpOk: 'وشەی نهێنی بە سەرکەوتوویی گۆڕدرا!',
+      cpFail: 'نەتوانرا وشەی نهێنی بگۆڕدرێت. دووبارە هەوڵبدەرەوە.',
+      cpGoogleBlocked: 'گۆڕینی وشەی نهێنی تەنها بۆ هەژمارەکانی ئیمەیڵ و وشەی نهێنی بەردەستە.',
+      strWeak: 'لاواز',
+      strFair: 'مامناوەند',
+      strGood: 'باش',
+      strStrong: 'بەهێز',
+      txTitle: 'مامەڵەکان',
+      txDeposit: 'پارەدانان',
+      txWithdraw: 'ڕاکێشان',
+      txTotalDep: 'کۆی پارەدانان',
+      txTotalWd: 'کۆی ڕاکێشان',
+      txApproved: 'پەسەندکراو',
+      txCountLbl: 'ژمارەی مامەڵەکان',
+      txToday: 'ئەمڕۆ',
+      txWeek: 'ئەم هەفتەیە',
+      txMonth: 'ئەم مانگە',
+      txCustom: 'دیاریکراو',
+      txStartDate: 'بەرواری دەستپێک',
+      txEndDate: 'بەرواری کۆتایی',
+      txFilter: 'گەڕان و پاڵاوتن',
+      txSearchPh: 'گەڕان...',
+      txClear: 'پاککردنەوە',
+      txColTime: 'کات',
+      txColId: 'ناسنامەی پارەدان',
+      txColMethod: 'شێواز',
+      txColStatus: 'دۆخ',
+      txColAmount: 'بڕ',
+      txEmpty: 'هیچ تۆمارێک نییە',
+      txLoading: 'چاوەڕوانبە...',
+      txError: 'نەتوانرا مامەڵەکان بار بکرێن.',
+      txRecords: (n) => `${n} تۆمار`,
+      calReset: 'سەرەتا',
+      months: ['کانوونی دووەم', 'شوبات', 'ئازار', 'نیسان', 'ئایار', 'حوزەیران', 'تەمموز', 'ئاب', 'ئەیلوول', 'تشرینی یەکەم', 'تشرینی دووەم', 'کانوونی یەکەم'],
+      weekdays: ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ه']
+    },
+    ar: {
+      menuLabel: 'القائمة',
+      closeMenu: 'إغلاق القائمة',
+      profile: 'الملف الشخصي',
+      changePw: 'تغيير كلمة المرور',
+      transactions: 'المعاملات',
+      pastSets: 'المجموعات السابقة',
+      support: 'دعم العملاء',
+      language: 'اللغة',
+      appearance: 'المظهر',
+      terms: 'شروط الاستخدام',
+      privacy: 'سياسة الخصوصية',
+      logout: 'تسجيل الخروج',
+      logoutTitle: 'تسجيل الخروج',
+      logoutCopy: 'هل أنت متأكد من أنك تريد تسجيل الخروج من حسابك؟',
+      cancel: 'إلغاء',
+      back: 'رجوع',
+      cpSub: 'أدخل كلمة المرور الحالية ثم كلمة المرور الجديدة مرتين (6 أحرف على الأقل).',
+      cpCurrent: 'كلمة المرور الحالية',
+      cpNew: 'كلمة المرور الجديدة',
+      cpConfirm: 'تأكيد كلمة المرور الجديدة',
+      cpBtn: 'تحديث كلمة المرور',
+      cpCurReq: 'يرجى إدخال كلمة المرور الحالية.',
+      cpShort: 'يجب أن تكون كلمة المرور الجديدة 6 أحرف على الأقل.',
+      cpMismatch: 'كلمتا المرور الجديدتان غير متطابقتين.',
+      cpWrongCurrent: 'كلمة المرور الحالية غير صحيحة.',
+      cpOk: 'تم تحديث كلمة المرور بنجاح!',
+      cpFail: 'تعذر تحديث كلمة المرور. يرجى المحاولة مرة أخرى.',
+      cpGoogleBlocked: 'تغيير كلمة المرور متاح فقط لحسابات البريد وكلمة المرور.',
+      strWeak: 'ضعيفة',
+      strFair: 'متوسطة',
+      strGood: 'جيدة',
+      strStrong: 'قوية',
+      txTitle: 'المعاملات',
+      txDeposit: 'الإيداع',
+      txWithdraw: 'السحب',
+      txTotalDep: 'إجمالي الإيداعات',
+      txTotalWd: 'إجمالي السحوبات',
+      txApproved: 'مقبولة',
+      txCountLbl: 'المعاملات',
+      txToday: 'اليوم',
+      txWeek: 'هذا الأسبوع',
+      txMonth: 'هذا الشهر',
+      txCustom: 'مخصص',
+      txStartDate: 'تاريخ البدء',
+      txEndDate: 'تاريخ الانتهاء',
+      txFilter: 'تصفية النتائج',
+      txSearchPh: 'بحث...',
+      txClear: 'مسح',
+      txColTime: 'الوقت',
+      txColId: 'رقم العملية',
+      txColMethod: 'الطريقة',
+      txColStatus: 'الحالة',
+      txColAmount: 'المبلغ',
+      txEmpty: 'لا توجد سجلات مطابقة',
+      txLoading: 'جاري التحميل...',
+      txError: 'تعذر تحميل المعاملات.',
+      txRecords: (n) => `${n} ${n === 1 ? 'سجل' : 'سجلات'}`,
+      calReset: 'إعادة ضبط',
+      months: ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'],
+      weekdays: ['سبت', 'أحد', 'اثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة']
+    }
+  };
+  return dict[lang] || dict.en;
+}
+
+function isCurrentUserPasswordAccount() {
+  if (!state.user) return false;
+  if (typeof state.user.hasPasswordProvider === 'boolean') return state.user.hasPasswordProvider;
+  const prov = String(state.user.provider || '').toLowerCase();
+  if (prov === 'google') return false;
+  return prov === 'email';
+}
+
+var txState = {
+  tab: 'DEPOSIT',
+  range: 'today',
+  startDate: null,
+  endDate: null,
+  search: '',
+  page: 1,
+  pageSize: 20,
+  totalCount: 0,
+  loading: false,
+  reqToken: 0,
+  rows: [],
+  summary: { totalAmount: 0, approvedAmount: 0, pendingAmount: 0, count: 0 },
+  calTarget: 'start',
+  calYear: 2026,
+  calMonth: 11,
+  calSelected: null
+};
+
+function toLocalDateStart(d) {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0);
+}
+function toLocalDateEnd(d) {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999);
+}
+function formatShortDate(d) {
+  if (!d) return '—';
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}`;
+}
+function initTxDefaultDates() {
+  const now = new Date();
+  if (!txState.startDate) txState.startDate = toLocalDateStart(now);
+  if (!txState.endDate) txState.endDate = toLocalDateEnd(now);
+}
+initTxDefaultDates();
+
+function applyStage1Language(lang) {
+  const c = getStage1Copy(lang);
+  const curTab = (typeof txState !== 'undefined' && txState?.tab) ? txState.tab : 'DEPOSIT';
+  document.getElementById('btn-open-side-menu')?.setAttribute('aria-label', c.menuLabel);
+  document.getElementById('btn-close-side-menu')?.setAttribute('aria-label', c.closeMenu);
+  setText('drawer-lbl-profile', c.profile);
+  setText('drawer-lbl-change-pw', c.changePw);
+  setText('drawer-lbl-transactions', c.transactions);
+  setText('drawer-lbl-past-sets', c.pastSets);
+  setText('drawer-lbl-support', c.support);
+  setText('drawer-lbl-language', c.language);
+  setText('drawer-lbl-theme', c.appearance);
+  setText('drawer-lbl-terms', c.terms);
+  setText('drawer-lbl-privacy', c.privacy);
+  setText('drawer-lbl-logout', c.logout);
+
+  setText('logout-confirm-title', c.logoutTitle);
+  setText('logout-confirm-copy', c.logoutCopy);
+  setText('btn-cancel-logout', c.cancel);
+  setText('btn-confirm-logout', c.logout);
+
+  document.getElementById('btn-close-cp-page')?.setAttribute('aria-label', c.back);
+  setText('cp-page-title', c.changePw);
+  setText('cp-page-sub', c.cpSub);
+  setText('cp-lbl-current', c.cpCurrent);
+  setText('cp-lbl-new', c.cpNew);
+  setText('cp-lbl-confirm', c.cpConfirm);
+  setText('btn-cp-submit', c.cpBtn);
+  const cpCur = document.getElementById('cp-input-current');
+  const cpNew = document.getElementById('cp-input-new');
+  const cpCf = document.getElementById('cp-input-confirm');
+  if (cpCur) cpCur.placeholder = c.cpCurrent;
+  if (cpNew) cpNew.placeholder = c.cpNew;
+  if (cpCf) cpCf.placeholder = c.cpConfirm;
+  if (typeof updateCpStrengthMeter === 'function') updateCpStrengthMeter();
+
+  document.getElementById('btn-close-tx-page')?.setAttribute('aria-label', c.back);
+  setText('tx-page-title', c.txTitle);
+  setText('tx-tab-deposit', c.txDeposit);
+  setText('tx-tab-withdraw', c.txWithdraw);
+  setText('tx-sum-total-lbl', curTab === 'WITHDRAW' ? c.txTotalWd : c.txTotalDep);
+  setText('tx-sum-approved-lbl', c.txApproved);
+  setText('tx-sum-count-lbl', c.txCountLbl);
+  setText('tx-chip-today', c.txToday);
+  setText('tx-chip-week', c.txWeek);
+  setText('tx-chip-month', c.txMonth);
+  setText('tx-chip-custom', c.txCustom);
+  setText('tx-lbl-start', c.txStartDate);
+  setText('tx-lbl-end', c.txEndDate);
+  setText('tx-lbl-filter', c.txFilter);
+  const txSearch = document.getElementById('tx-search-input');
+  if (txSearch) txSearch.placeholder = c.txSearchPh;
+  setText('btn-tx-clear', c.txClear);
+  setText('tx-col-time', c.txColTime);
+  setText('tx-col-id', c.txColId);
+  setText('tx-col-method', c.txColMethod);
+  setText('tx-col-status', c.txColStatus);
+  setText('tx-col-amount', c.txColAmount);
+  setText('tx-empty-state', c.txEmpty);
+  setText('tx-loading', c.txLoading);
+  setText('btn-tx-cal-reset', c.calReset);
+
+  if (typeof renderTxTable === 'function' && !document.getElementById('transactions-page')?.classList.contains('hidden')) {
+    renderTxTable();
+  }
+  if (typeof renderTxCalendar === 'function' && !document.getElementById('tx-calendar-modal')?.classList.contains('hidden')) {
+    renderTxCalendar();
+  }
+}
+
+// --- SIDE DRAWER CONTROLLER ---
+const sideDrawerEl = document.getElementById('side-drawer');
+const sideDrawerBackdropEl = document.getElementById('side-drawer-backdrop');
+const sideDrawerToggleBtn = document.getElementById('btn-open-side-menu');
+let drawerCloseTimer = null;
+
+function openSideDrawer() {
+  if (!sideDrawerEl || !sideDrawerBackdropEl) return;
+  if (drawerCloseTimer) { clearTimeout(drawerCloseTimer); drawerCloseTimer = null; }
+  document.getElementById('drawer-item-change-pw')?.classList.toggle('hidden', !isCurrentUserPasswordAccount());
+  sideDrawerBackdropEl.classList.remove('hidden');
+  sideDrawerEl.classList.remove('hidden');
+  document.body.classList.add('drawer-open');
+  sideDrawerToggleBtn?.setAttribute('aria-expanded', 'true');
+  requestAnimationFrame(() => {
+    sideDrawerBackdropEl.classList.add('open');
+    sideDrawerEl.classList.add('open');
+  });
+}
+
+function closeSideDrawer() {
+  if (!sideDrawerEl || !sideDrawerBackdropEl) return;
+  sideDrawerBackdropEl.classList.remove('open');
+  sideDrawerEl.classList.remove('open');
+  sideDrawerToggleBtn?.setAttribute('aria-expanded', 'false');
+  document.body.classList.remove('drawer-open');
+  if (drawerCloseTimer) clearTimeout(drawerCloseTimer);
+  drawerCloseTimer = setTimeout(() => {
+    sideDrawerBackdropEl.classList.add('hidden');
+    sideDrawerEl.classList.add('hidden');
+    drawerCloseTimer = null;
+  }, 260);
+}
+
+sideDrawerToggleBtn?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (sideDrawerEl?.classList.contains('open')) closeSideDrawer();
+  else openSideDrawer();
+});
+document.getElementById('btn-close-side-menu')?.addEventListener('click', closeSideDrawer);
+sideDrawerBackdropEl?.addEventListener('click', closeSideDrawer);
+
+// Swipe-to-close on drawer (respects RTL/LTR edge direction)
+let drawerTouchStartX = null;
+sideDrawerEl?.addEventListener('touchstart', (e) => {
+  if (e.touches.length === 1) drawerTouchStartX = e.touches[0].clientX;
+}, { passive: true });
+sideDrawerEl?.addEventListener('touchend', (e) => {
+  if (drawerTouchStartX === null || !e.changedTouches.length) return;
+  const dx = e.changedTouches[0].clientX - drawerTouchStartX;
+  drawerTouchStartX = null;
+  const isRtl = document.documentElement.dir === 'rtl';
+  if ((!isRtl && dx > 56) || (isRtl && dx < -56)) closeSideDrawer();
+}, { passive: true });
+
+// Drawer menu item actions
+document.getElementById('drawer-item-profile')?.addEventListener('click', () => {
+  closeSideDrawer();
+  document.querySelector('[data-nav="dashboard"]')?.click();
+  switchDashboardPage('overview');
+});
+document.getElementById('drawer-item-change-pw')?.addEventListener('click', () => {
+  closeSideDrawer();
+  if (!isCurrentUserPasswordAccount()) return;
+  openChangePasswordPage();
+});
+document.getElementById('drawer-item-transactions')?.addEventListener('click', () => {
+  closeSideDrawer();
+  openTransactionsPage();
+});
+document.getElementById('drawer-item-past-sets')?.addEventListener('click', () => {
+  closeSideDrawer();
+  renderPastSetsModal();
+  document.getElementById('past-sets-modal')?.classList.remove('hidden');
+});
+document.getElementById('drawer-item-support')?.addEventListener('click', () => {
+  closeSideDrawer();
+  openSupportChatModal();
+});
+document.querySelectorAll('#drawer-lang-pills .drawer-lang-chip').forEach((btn) => {
+  btn.addEventListener('click', () => applyLanguage(btn.dataset.lang));
+});
+document.getElementById('drawer-item-theme')?.addEventListener('click', () => {
+  applyTheme(currentTheme === 'dark' ? 'light' : 'dark');
+});
+document.getElementById('drawer-item-terms')?.addEventListener('click', closeSideDrawer);
+document.getElementById('drawer-item-privacy')?.addEventListener('click', closeSideDrawer);
+
+// Logout with confirm dialog
+document.getElementById('drawer-item-logout')?.addEventListener('click', () => {
+  closeSideDrawer();
+  document.getElementById('logout-confirm-modal')?.classList.remove('hidden');
+});
+const closeLogoutModal = () => document.getElementById('logout-confirm-modal')?.classList.add('hidden');
+document.getElementById('btn-close-logout-confirm')?.addEventListener('click', closeLogoutModal);
+document.getElementById('btn-cancel-logout')?.addEventListener('click', closeLogoutModal);
+document.getElementById('logout-confirm-modal')?.addEventListener('click', (e) => {
+  if (e.target.id === 'logout-confirm-modal') closeLogoutModal();
+});
+document.getElementById('btn-confirm-logout')?.addEventListener('click', () => {
+  closeLogoutModal();
+  signOutSession();
+});
+
+// --- FULL-SCREEN CHANGE PASSWORD PAGE ---
+function scorePasswordStrength(pw) {
+  if (!pw) return 0;
+  let score = 0;
+  if (pw.length >= 6) score += 1;
+  if (pw.length >= 10) score += 1;
+  if (/[a-z]/.test(pw) && /[A-Z]/.test(pw)) score += 1;
+  if (/\d/.test(pw) && /[^A-Za-z0-9]/.test(pw)) score += 1;
+  return Math.max(1, Math.min(4, score));
+}
+
+function updateCpStrengthMeter() {
+  const wrap = document.getElementById('cp-strength-wrap');
+  const lbl = document.getElementById('cp-strength-label');
+  const val = String(document.getElementById('cp-input-new')?.value || '');
+  const score = scorePasswordStrength(val);
+  const c = getStage1Copy(currentLang);
+  if (wrap) wrap.dataset.score = String(score);
+  if (lbl) lbl.textContent = score === 0 ? '' : ['', c.strWeak, c.strFair, c.strGood, c.strStrong][score];
+}
+
+function openChangePasswordPage() {
+  const pg = document.getElementById('change-password-page');
+  if (!pg) return;
+  const fb = document.getElementById('cp-feedback');
+  if (fb) fb.classList.add('hidden');
+  ['cp-input-current', 'cp-input-new', 'cp-input-confirm'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) { el.value = ''; el.type = 'password'; }
+  });
+  updateCpStrengthMeter();
+  applyStage1Language(currentLang);
+  pg.classList.remove('hidden');
+  document.body.classList.add('fs-page-open');
+}
+
+function closeChangePasswordPage() {
+  document.getElementById('change-password-page')?.classList.add('hidden');
+  if (document.getElementById('transactions-page')?.classList.contains('hidden')) {
+    document.body.classList.remove('fs-page-open');
+  }
+}
+
+document.getElementById('btn-close-cp-page')?.addEventListener('click', closeChangePasswordPage);
+document.getElementById('cp-input-new')?.addEventListener('input', updateCpStrengthMeter);
+document.getElementById('btn-cp-submit')?.addEventListener('click', async () => {
+  const c = getStage1Copy(currentLang);
+  const fb = document.getElementById('cp-feedback');
+  const btn = document.getElementById('btn-cp-submit');
+  const curEl = document.getElementById('cp-input-current');
+  const newEl = document.getElementById('cp-input-new');
+  const cfEl = document.getElementById('cp-input-confirm');
+  const showFb = (msg, ok) => {
+    if (!fb) return;
+    fb.textContent = msg;
+    fb.style.color = ok ? '#30d158' : '#ff453a';
+    fb.classList.remove('hidden');
+  };
+  if (!isCurrentUserPasswordAccount()) {
+    showFb(c.cpGoogleBlocked, false);
+    return;
+  }
+  const currentPassword = String(curEl?.value || '');
+  const newPassword = String(newEl?.value || '');
+  const confirmPassword = String(cfEl?.value || '');
+  if (!currentPassword) { showFb(c.cpCurReq, false); return; }
+  if (newPassword.length < 6) { showFb(c.cpShort, false); return; }
+  if (newPassword !== confirmPassword) { showFb(c.cpMismatch, false); return; }
+  if (btn) btn.disabled = true;
+  try {
+    await changeOwnPassword({ currentPassword, newPassword });
+    if (curEl) curEl.value = '';
+    if (newEl) newEl.value = '';
+    if (cfEl) cfEl.value = '';
+    updateCpStrengthMeter();
+    showFb(c.cpOk, true);
+  } catch (err) {
+    const msg = String(err?.message || '');
+    if (msg.includes('INVALID_CURRENT_PASSWORD')) showFb(c.cpWrongCurrent, false);
+    else showFb(formatFriendlyError(err, 'action', c.cpFail), false);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
+
+// --- FULL-SCREEN TRANSACTIONS PAGE & GLASS CALENDAR POPUP ---
+function updateTxDateLabels() {
+  initTxDefaultDates();
+  setText('tx-start-date-text', formatShortDate(txState.startDate));
+  setText('tx-end-date-text', formatShortDate(txState.endDate));
+}
+
+function applyTxQuickRange(rangeKey, triggerLoad = true) {
+  txState.range = rangeKey;
+  document.querySelectorAll('.tx-range-chip').forEach((ch) => {
+    ch.classList.toggle('active', ch.dataset.txRange === rangeKey);
+  });
+  const now = new Date();
+  if (rangeKey === 'today') {
+    txState.startDate = toLocalDateStart(now);
+    txState.endDate = toLocalDateEnd(now);
+  } else if (rangeKey === 'week') {
+    const start = new Date(now);
+    const day = start.getDay();
+    const diffToSat = (day + 1) % 7;
+    start.setDate(start.getDate() - diffToSat);
+    txState.startDate = toLocalDateStart(start);
+    txState.endDate = toLocalDateEnd(now);
+  } else if (rangeKey === 'month') {
+    const start = new Date(now.getFullYear(), now.getMonth(), 1);
+    txState.startDate = toLocalDateStart(start);
+    txState.endDate = toLocalDateEnd(now);
+  }
+  updateTxDateLabels();
+  txState.page = 1;
+  if (triggerLoad) loadTransactionsPageData();
+}
+
+function renderTxTable() {
+  const c = getStage1Copy(currentLang);
+  const tr = I18N[currentLang] || I18N.en;
+  const tbody = document.getElementById('tx-table-body');
+  const emptyEl = document.getElementById('tx-empty-state');
+  const countEl = document.getElementById('tx-records-count');
+  const pageInd = document.getElementById('tx-page-indicator');
+  const prevBtn = document.getElementById('btn-tx-prev');
+  const nextBtn = document.getElementById('btn-tx-next');
+
+  setText('tx-sum-total-lbl', txState.tab === 'WITHDRAW' ? c.txTotalWd : c.txTotalDep);
+  setText('tx-summary-total', formatIqd(txState.summary.totalAmount || 0));
+  setText('tx-summary-approved', formatIqd(txState.summary.approvedAmount || 0));
+  setText('tx-summary-count', String(txState.summary.count || 0));
+
+  if (countEl) countEl.textContent = c.txRecords(txState.totalCount);
+  const totalPages = Math.max(1, Math.ceil((txState.totalCount || 0) / txState.pageSize));
+  if (pageInd) pageInd.textContent = `${txState.page} / ${totalPages}`;
+  if (prevBtn) prevBtn.disabled = txState.page <= 1 || txState.loading;
+  if (nextBtn) nextBtn.disabled = txState.page >= totalPages || txState.loading;
+
+  if (!tbody) return;
+  if (!txState.rows.length) {
+    tbody.innerHTML = '';
+    if (emptyEl) {
+      emptyEl.textContent = c.txEmpty;
+      emptyEl.classList.toggle('hidden', txState.loading);
+    }
+    return;
+  }
+  if (emptyEl) emptyEl.classList.add('hidden');
+  tbody.innerHTML = txState.rows.map((r) => {
+    const stRaw = String(r.status || 'PENDING').toUpperCase();
+    const stClass = stRaw === 'APPROVED' ? 'approved' : (stRaw === 'REJECTED' ? 'rejected' : 'pending');
+    const payId = escapeHtml(String(r.requestId || r.id || '').slice(0, 14));
+    const methodText = escapeHtml(String(r.method || '—'));
+    const timeText = escapeHtml(formatDateTime(r.createdAt) || '—');
+    const amtText = escapeHtml(formatIqd(Number(r.amount || 0)));
+    const stText = escapeHtml(statusLabel(stRaw, tr));
+    return `<tr>
+      <td data-label="${escapeHtml(c.txColTime)}" class="mono">${timeText}</td>
+      <td data-label="${escapeHtml(c.txColId)}" class="mono" dir="ltr">${payId}</td>
+      <td data-label="${escapeHtml(c.txColMethod)}">${methodText}</td>
+      <td data-label="${escapeHtml(c.txColStatus)}"><span class="tx-status-pill ${stClass}">${stText}</span></td>
+      <td data-label="${escapeHtml(c.txColAmount)}" class="mono"><strong>${amtText}</strong></td>
+    </tr>`;
+  }).join('');
+}
+
+async function loadTransactionsPageData() {
+  if (!state.user?.uid) return;
+  initTxDefaultDates();
+  const c = getStage1Copy(currentLang);
+  const token = ++txState.reqToken;
+  txState.loading = true;
+  document.getElementById('tx-loading')?.classList.remove('hidden');
+  document.getElementById('tx-empty-state')?.classList.add('hidden');
+  try {
+    const res = await loadUserTransactionsPage({
+      uid: state.user.uid,
+      type: txState.tab,
+      startIso: toLocalDateStart(txState.startDate).toISOString(),
+      endIso: toLocalDateEnd(txState.endDate).toISOString(),
+      search: txState.search,
+      offset: (txState.page - 1) * txState.pageSize,
+      limitCount: txState.pageSize
+    });
+    if (token !== txState.reqToken) return;
+    txState.rows = res.rows || [];
+    txState.totalCount = Number(res.totalCount || 0);
+    txState.summary = res.summary || { totalAmount: 0, approvedAmount: 0, pendingAmount: 0, count: 0 };
+  } catch (err) {
+    if (token !== txState.reqToken) return;
+    txState.rows = [];
+    txState.totalCount = 0;
+    txState.summary = { totalAmount: 0, approvedAmount: 0, pendingAmount: 0, count: 0 };
+    setBanner(formatFriendlyError(err, 'action', c.txError));
+  } finally {
+    if (token === txState.reqToken) {
+      txState.loading = false;
+      document.getElementById('tx-loading')?.classList.add('hidden');
+      renderTxTable();
+    }
+  }
+}
+
+function openTransactionsPage(initialTab = 'DEPOSIT') {
+  const pg = document.getElementById('transactions-page');
+  if (!pg) return;
+  txState.tab = initialTab === 'WITHDRAW' ? 'WITHDRAW' : 'DEPOSIT';
+  txState.page = 1;
+  document.querySelectorAll('.tx-tab').forEach((btn) => {
+    const active = btn.dataset.txTab === txState.tab;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+  initTxDefaultDates();
+  updateTxDateLabels();
+  applyStage1Language(currentLang);
+  pg.classList.remove('hidden');
+  document.body.classList.add('fs-page-open');
+  loadTransactionsPageData();
+}
+
+function closeTransactionsPage() {
+  document.getElementById('transactions-page')?.classList.add('hidden');
+  document.getElementById('tx-calendar-modal')?.classList.add('hidden');
+  if (document.getElementById('change-password-page')?.classList.contains('hidden')) {
+    document.body.classList.remove('fs-page-open');
+  }
+}
+
+document.getElementById('btn-close-tx-page')?.addEventListener('click', closeTransactionsPage);
+document.querySelectorAll('.tx-tab').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const nextTab = btn.dataset.txTab === 'WITHDRAW' ? 'WITHDRAW' : 'DEPOSIT';
+    if (txState.tab === nextTab) return;
+    txState.tab = nextTab;
+    txState.page = 1;
+    document.querySelectorAll('.tx-tab').forEach((b) => {
+      const active = b.dataset.txTab === nextTab;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    loadTransactionsPageData();
+  });
+});
+
+document.querySelectorAll('.tx-range-chip').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const key = btn.dataset.txRange || 'today';
+    if (key === 'custom') {
+      txState.range = 'custom';
+      document.querySelectorAll('.tx-range-chip').forEach((ch) => ch.classList.toggle('active', ch === btn));
+      openTxCalendar('start');
+      return;
+    }
+    applyTxQuickRange(key, true);
+  });
+});
+
+let txSearchTimer = null;
+document.getElementById('tx-search-input')?.addEventListener('input', (e) => {
+  txState.search = String(e.target.value || '');
+  txState.page = 1;
+  if (txSearchTimer) clearTimeout(txSearchTimer);
+  txSearchTimer = setTimeout(loadTransactionsPageData, 320);
+});
+document.getElementById('btn-tx-clear')?.addEventListener('click', () => {
+  txState.search = '';
+  txState.page = 1;
+  const inp = document.getElementById('tx-search-input');
+  if (inp) inp.value = '';
+  loadTransactionsPageData();
+});
+document.getElementById('btn-tx-prev')?.addEventListener('click', () => {
+  if (txState.page <= 1) return;
+  txState.page -= 1;
+  loadTransactionsPageData();
+});
+document.getElementById('btn-tx-next')?.addEventListener('click', () => {
+  const totalPages = Math.max(1, Math.ceil((txState.totalCount || 0) / txState.pageSize));
+  if (txState.page >= totalPages) return;
+  txState.page += 1;
+  loadTransactionsPageData();
+});
+
+// Glass Calendar Popup (SAT..FRI grid, Reset + Check confirm)
+function openTxCalendar(target) {
+  initTxDefaultDates();
+  txState.calTarget = target === 'end' ? 'end' : 'start';
+  const base = txState.calTarget === 'end' ? txState.endDate : txState.startDate;
+  txState.calYear = base.getFullYear();
+  txState.calMonth = base.getMonth();
+  txState.calSelected = new Date(base.getFullYear(), base.getMonth(), base.getDate());
+  renderTxCalendar();
+  document.getElementById('tx-calendar-modal')?.classList.remove('hidden');
+}
+
+function renderTxCalendar() {
+  const c = getStage1Copy(currentLang);
+  const titleEl = document.getElementById('tx-cal-month-label');
+  const wkEl = document.getElementById('tx-cal-weekdays');
+  const daysEl = document.getElementById('tx-cal-days');
+  if (titleEl) titleEl.textContent = `${c.months[txState.calMonth]} ${txState.calYear}`;
+  if (wkEl) wkEl.innerHTML = c.weekdays.map((d) => `<span>${escapeHtml(d)}</span>`).join('');
+  if (!daysEl) return;
+
+  const first = new Date(txState.calYear, txState.calMonth, 1);
+  // Saturday-first offset (matches IMG_0544)
+  const startOffset = (first.getDay() + 1) % 7;
+  const daysInMonth = new Date(txState.calYear, txState.calMonth + 1, 0).getDate();
+  const today = new Date();
+  const cells = [];
+  for (let i = 0; i < startOffset; i += 1) {
+    cells.push('<span class="tx-cal-day empty" aria-hidden="true"></span>');
+  }
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    const isToday = day === today.getDate() && txState.calMonth === today.getMonth() && txState.calYear === today.getFullYear();
+    const isSelected = txState.calSelected
+      && day === txState.calSelected.getDate()
+      && txState.calMonth === txState.calSelected.getMonth()
+      && txState.calYear === txState.calSelected.getFullYear();
+    cells.push(`<button type="button" class="tx-cal-day${isToday ? ' today' : ''}${isSelected ? ' selected' : ''}" data-cal-day="${day}">${day}</button>`);
+  }
+  daysEl.innerHTML = cells.join('');
+  daysEl.querySelectorAll('[data-cal-day]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const day = Number(btn.dataset.calDay);
+      txState.calSelected = new Date(txState.calYear, txState.calMonth, day);
+      renderTxCalendar();
+    });
+  });
+}
+
+document.getElementById('btn-tx-start-date')?.addEventListener('click', () => openTxCalendar('start'));
+document.getElementById('btn-tx-end-date')?.addEventListener('click', () => openTxCalendar('end'));
+document.getElementById('btn-tx-cal-prev')?.addEventListener('click', () => {
+  txState.calMonth -= 1;
+  if (txState.calMonth < 0) { txState.calMonth = 11; txState.calYear -= 1; }
+  renderTxCalendar();
+});
+document.getElementById('btn-tx-cal-next')?.addEventListener('click', () => {
+  txState.calMonth += 1;
+  if (txState.calMonth > 11) { txState.calMonth = 0; txState.calYear += 1; }
+  renderTxCalendar();
+});
+document.getElementById('btn-tx-cal-reset')?.addEventListener('click', () => {
+  const now = new Date();
+  txState.calYear = now.getFullYear();
+  txState.calMonth = now.getMonth();
+  txState.calSelected = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  renderTxCalendar();
+});
+document.getElementById('btn-tx-cal-confirm')?.addEventListener('click', () => {
+  if (txState.calSelected) {
+    if (txState.calTarget === 'end') {
+      txState.endDate = toLocalDateEnd(txState.calSelected);
+      if (txState.startDate > txState.endDate) txState.startDate = toLocalDateStart(txState.calSelected);
+    } else {
+      txState.startDate = toLocalDateStart(txState.calSelected);
+      if (txState.endDate < txState.startDate) txState.endDate = toLocalDateEnd(txState.calSelected);
+    }
+    txState.range = 'custom';
+    document.querySelectorAll('.tx-range-chip').forEach((ch) => {
+      ch.classList.toggle('active', ch.dataset.txRange === 'custom');
+    });
+    updateTxDateLabels();
+    txState.page = 1;
+    loadTransactionsPageData();
+  }
+  document.getElementById('tx-calendar-modal')?.classList.add('hidden');
+});
+document.getElementById('tx-calendar-modal')?.addEventListener('click', (e) => {
+  if (e.target.id === 'tx-calendar-modal') e.target.classList.add('hidden');
+});
+
+// Escape key closes top-most Stage 1 overlay cleanly
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (!document.getElementById('tx-calendar-modal')?.classList.contains('hidden')) {
+    document.getElementById('tx-calendar-modal')?.classList.add('hidden');
+  } else if (!document.getElementById('logout-confirm-modal')?.classList.contains('hidden')) {
+    closeLogoutModal();
+  } else if (!document.getElementById('transactions-page')?.classList.contains('hidden')) {
+    closeTransactionsPage();
+  } else if (!document.getElementById('change-password-page')?.classList.contains('hidden')) {
+    closeChangePasswordPage();
+  } else if (sideDrawerEl?.classList.contains('open')) {
+    closeSideDrawer();
+  }
+});
+
+// Ensure Stage 1 labels match initial language immediately
+applyStage1Language(currentLang);
+
+/* ============================================================================
+   STAGE 2: Admin Pro Target RTP (0-100%, step 0.5), Analytics KPIs,
+            Pure-SVG RTP Over Time Chart & Immutable Audit Log
+   ============================================================================ */
+
+var rtpJsonManuallyEdited = false;
+var rtpAnalyticsState = {
+  days: 30,
+  loading: false,
+  data: null,
+  auditLogs: [],
+  error: ''
+};
+
+function getStage2Copy(lang) {
+  const dict = {
+    en: {
+      lblTargetRtp: 'Target RTP (0% – 100%)',
+      playersRtp: (p) => `Players RTP: ${p}`,
+      houseProfitPct: (p) => `House Profit: ${p}`,
+      warnLow: 'Warning: Target RTP below 50% reduces player payouts sharply.',
+      warnRange: 'Target RTP must be between 0% and 100%.',
+      nextRoundNote: 'Takes effect from the next round. Payout multipliers scale mathematically; draws stay 100% fair and independent of placed bets.',
+      noteLbl: 'Audit Log Note (optional)',
+      notePh: 'e.g. Weekend adjustment',
+      scaleBtn: 'Apply RTP % to Payout Table',
+      scaledBanner: (p, h) => `Payout table scaled to ${p} RTP (${h} House Profit). Tap Save Live Settings to apply.`,
+      savedNextRound: (p) => `Target RTP saved (${p}). Takes effect from the next round.`,
+      analyticsTitle: 'RTP Analytics & Profit',
+      analyticsSub: 'Live realized RTP vs Target RTP from settled rounds.',
+      kpiTarget: 'Target RTP',
+      kpiToday: 'Realized Today',
+      kpiWeek: 'This Week (7d)',
+      kpiMonth: 'This Month (30d)',
+      kpiStakes: 'Total Stakes',
+      kpiPayouts: 'Total Payouts',
+      kpiProfit: 'House Profit',
+      chartTitle: 'RTP Over Time',
+      legendRealized: 'Realized',
+      legendTarget: 'Target',
+      chartLoading: 'Loading RTP analytics…',
+      chartEmpty: 'No settled rounds in this period yet.',
+      chartSqlHint: 'Run SQL Migration #9 in Supabase SQL Editor to enable RTP analytics.',
+      auditTitle: 'RTP Change Audit Log',
+      auditSub: 'Every Target RTP change is recorded server-side (Pro Admin only).',
+      auditEmpty: 'No RTP changes recorded yet.',
+      auditProOnly: 'Audit log is visible to Pro Admins only.',
+      auditSqlHint: 'Run SQL Migration #9 to activate the RTP audit log.',
+      roundsLbl: (n) => `${n} rounds`
+    },
+    kmr: {
+      lblTargetRtp: 'RTP یا ئارمانج (0% – 100%)',
+      playersRtp: (p) => `RTP یا یاریزانان: ${p}`,
+      houseProfitPct: (p) => `قازانجێ مالێ: ${p}`,
+      warnLow: 'ئاگەهداری: RTP ژ 50% کێمتر خەلاتێن یاریزانان گەلەک کێم دکەت.',
+      warnRange: 'دڤێت Target RTP د ناڤبەرا 0% و 100% دا بیت.',
+      nextRoundNote: 'ژ گەڕا داهاتی کارتێکرنێ دکەت. خشتێ خەلاتان ب شێوێ ماتماتیکی دهێتە گوهۆرین و دەرئێخستنا ٢٠ تەپکان ١٠٠٪ دادپەروەر و سەربەخۆ دمینیت.',
+      noteLbl: 'تێبینیا تۆمارێ (بژاردەیی)',
+      notePh: 'نموونە: گوهۆرینا دوماهی هەفتێ',
+      scaleBtn: 'RTP % لسەر خشتێ خەلاتان جێبەجێ بکە',
+      scaledBanner: (p, h) => `خشتێ خەلاتان بۆ ${p} RTP (${h} قازانج) هاتە گونجاندن. Save Live Settings دابگرە.`,
+      savedNextRound: (p) => `Target RTP هاتە تۆمارکرن (${p}). ژ گەڕا داهاتی دێ کار کەت.`,
+      analyticsTitle: 'شیکاریا RTP و قازانجی',
+      analyticsSub: 'بەراوردکرنا RTP یا واقعی دگەل RTP یا ئارمانج ژ گەڕێن تەمامبوویی.',
+      kpiTarget: 'RTP یا ئارمانج',
+      kpiToday: 'یا واقعی ئەڤرۆ',
+      kpiWeek: 'ئەڤ هەفتییە (7ر)',
+      kpiMonth: 'ئەڤ هەیڤە (30ر)',
+      kpiStakes: 'کۆمێ گرەوان',
+      kpiPayouts: 'کۆمێ خەلاتان',
+      kpiProfit: 'قازانجێ مالێ',
+      chartTitle: 'RTP ل گۆر دەمێ',
+      legendRealized: 'یا واقعی',
+      legendTarget: 'یا ئارمانج',
+      chartLoading: 'بارکرنا شیکاریا RTP…',
+      chartEmpty: 'هێشتا هیچ گەڕەک د ڤی ماوەییدا نەهاتییە تەمامکرن.',
+      chartSqlHint: 'بۆ چالاککرنا شیکاریا RTP، SQL Migration #9 د Supabase دا جێبەجێ بکە.',
+      auditTitle: 'تۆمارا گوهۆرینا RTP',
+      auditSub: 'هەر گوهۆرینەکا Target RTP ل سێرڤەری دهێتە تۆمارکرن (تنێ ئەدمین پرو).',
+      auditEmpty: 'هێشتا هیچ گوهۆرینەکا RTP نەهاتییە تۆمارکرن.',
+      auditProOnly: 'تۆمارا گوهۆرینێ تنێ بۆ ئەدمین پرو دیارە.',
+      auditSqlHint: 'SQL Migration #9 جێبەجێ بکە دا تۆمارا RTP کار بکەت.',
+      roundsLbl: (n) => `${n} گەڕ`
+    },
+    ckb: {
+      lblTargetRtp: 'RTP ی ئامانج (0% – 100%)',
+      playersRtp: (p) => `RTP ی یاریزانان: ${p}`,
+      houseProfitPct: (p) => `قازانجی ماڵ: ${p}`,
+      warnLow: 'ئاگاداری: RTP لە خوار 50% خەڵاتی یاریزانان بە شێوەیەکی بەرچاو کەم دەکاتەوە.',
+      warnRange: 'دەبێت Target RTP لە نێوان 0% و 100% بێت.',
+      nextRoundNote: 'لە گەڕی داهاتووەوە کار دەکات. خشتەی خەڵاتەکان بە بیرکاری دەگۆڕێت و کێشانی ٢٠ تۆپ ١٠٠٪ دادپەروەر و سەربەخۆ دەمێنێتەوە.',
+      noteLbl: 'تێبینیی تۆمار (ئارەزوومەندانە)',
+      notePh: 'نموونە: گۆڕینی کۆتایی هەفتە',
+      scaleBtn: 'RTP % بەسەر خشتەی خەڵاتەکاندا جێبەجێ بکە',
+      scaledBanner: (p, h) => `خشتەی خەڵاتەکان گونجێنرا بۆ ${p} RTP (${h} قازانج). Save Live Settings دابگرە.`,
+      savedNextRound: (p) => `Target RTP پاشەکەوت کرا (${p}). لە گەڕی داهاتووەوە کار دەکات.`,
+      analyticsTitle: 'شیکاریی RTP و قازانج',
+      analyticsSub: 'بەراوردی RTP ی ڕاستەقینە بەرامبەر RTP ی ئامانج لە گەڕە تەواوبووەکان.',
+      kpiTarget: 'RTP ی ئامانج',
+      kpiToday: 'ڕاستەقینەی ئەمڕۆ',
+      kpiWeek: 'ئەم هەفتەیە (7ڕ)',
+      kpiMonth: 'ئەم مانگە (30ڕ)',
+      kpiStakes: 'کۆی گرەوەکان',
+      kpiPayouts: 'کۆی خەڵاتەکان',
+      kpiProfit: 'قازانجی ماڵ',
+      chartTitle: 'RTP بەپێی کات',
+      legendRealized: 'ڕاستەقینە',
+      legendTarget: 'ئامانج',
+      chartLoading: 'بارکردنی شیکاریی RTP…',
+      chartEmpty: 'هێشتا هیچ گەڕێک لەم ماوەیەدا تەواو نەبووە.',
+      chartSqlHint: 'بۆ چالاککردنی شیکاریی RTP، SQL Migration #9 لە Supabase کارپێبکە.',
+      auditTitle: 'تۆماری گۆڕانکاریی RTP',
+      auditSub: 'هەموو گۆڕینێکی Target RTP لە سێرڤەر تۆمار دەکرێت (تەنها ئەدمین پڕۆ).',
+      auditEmpty: 'هێشتا هیچ گۆڕانکارییەکی RTP تۆمار نەکراوە.',
+      auditProOnly: 'تۆماری گۆڕانکاری تەنها بۆ ئەدمین پڕۆ دیارە.',
+      auditSqlHint: 'SQL Migration #9 کارپێبکە بۆ چالاککردنی تۆماری RTP.',
+      roundsLbl: (n) => `${n} گەڕ`
+    },
+    ar: {
+      lblTargetRtp: 'نسبة RTP المستهدفة (0% – 100%)',
+      playersRtp: (p) => `RTP للاعبين: ${p}`,
+      houseProfitPct: (p) => `ربح المنصة: ${p}`,
+      warnLow: 'تحذير: نسبة RTP أقل من 50% تقلل أرباح اللاعبين بشكل حاد.',
+      warnRange: 'يجب أن تكون نسبة Target RTP بين 0% و 100%.',
+      nextRoundNote: 'يُطبق بدءاً من الجولة القادمة. يتم تعديل جدول المضاعفات رياضياً وتبقى السحوبات عادلة 100% ومستقلة عن الرهانات.',
+      noteLbl: 'ملاحظة سجل التدقيق (اختياري)',
+      notePh: 'مثال: تعديل عطلة نهاية الأسبوع',
+      scaleBtn: 'تطبيق نسبة RTP على جدول الأرباح',
+      scaledBanner: (p, h) => `تم ضبط جدول الأرباح على ${p} RTP (${h} ربح المنصة). اضغط حفظ الإعدادات لتطبيقه.`,
+      savedNextRound: (p) => `تم حفظ Target RTP (${p}). سيُطبق من الجولة القادمة.`,
+      analyticsTitle: 'تحليلات RTP والأرباح',
+      analyticsSub: 'مقارنة RTP الفعلي مع المستهدف من الجولات المكتملة.',
+      kpiTarget: 'RTP المستهدف',
+      kpiToday: 'الفعلي اليوم',
+      kpiWeek: 'هذا الأسبوع (7أ)',
+      kpiMonth: 'هذا الشهر (30ي)',
+      kpiStakes: 'إجمالي الرهانات',
+      kpiPayouts: 'إجمالي المدفوعات',
+      kpiProfit: 'ربح المنصة',
+      chartTitle: 'RTP عبر الزمن',
+      legendRealized: 'الفعلي',
+      legendTarget: 'المستهدف',
+      chartLoading: 'جارٍ تحميل تحليلات RTP…',
+      chartEmpty: 'لا توجد جولات مكتملة في هذه الفترة بعد.',
+      chartSqlHint: 'نفّذ SQL Migration #9 في Supabase لتفعيل تحليلات RTP.',
+      auditTitle: 'سجل تغييرات RTP',
+      auditSub: 'يتم تسجيل كل تغيير في Target RTP على الخادم (أدمن برو فقط).',
+      auditEmpty: 'لا توجد تغييرات مسجلة بعد.',
+      auditProOnly: 'سجل التغييرات متاح لأدمن برو فقط.',
+      auditSqlHint: 'نفّذ SQL Migration #9 لتفعيل سجل RTP.',
+      roundsLbl: (n) => `${n} جولة`
+    }
+  };
+  return dict[lang] || dict.en;
+}
+
+function applyStage2Language(lang) {
+  const c = getStage2Copy(lang);
+  const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  setTxt('cfg-target-rtp-lbl', c.lblTargetRtp);
+  setTxt('cfg-rtp-next-round-note', c.nextRoundNote);
+  setTxt('cfg-rtp-note-lbl', c.noteLbl);
+  const noteEl = document.getElementById('cfg-rtp-note');
+  if (noteEl) noteEl.placeholder = c.notePh;
+  setTxt('btn-scale-payout-rtp', c.scaleBtn);
+  setTxt('admin-rtp-analytics-title', c.analyticsTitle);
+  setTxt('admin-rtp-analytics-sub', c.analyticsSub);
+  setTxt('kpi-lbl-target-rtp', c.kpiTarget);
+  setTxt('kpi-lbl-rtp-today', c.kpiToday);
+  setTxt('kpi-lbl-rtp-week', c.kpiWeek);
+  setTxt('kpi-lbl-rtp-month', c.kpiMonth);
+  setTxt('kpi-lbl-total-stakes', c.kpiStakes);
+  setTxt('kpi-lbl-total-payouts', c.kpiPayouts);
+  setTxt('kpi-lbl-house-profit', c.kpiProfit);
+  setTxt('admin-rtp-chart-title', c.chartTitle);
+  setTxt('rtp-legend-realized', c.legendRealized);
+  setTxt('rtp-legend-target', c.legendTarget);
+  setTxt('admin-rtp-audit-title', c.auditTitle);
+  setTxt('admin-rtp-audit-sub', c.auditSub);
+  const rtpInp = document.getElementById('cfg-target-rtp');
+  if (rtpInp && rtpInp.value !== '') {
+    updateRtpReadoutUi(Number(rtpInp.value) / 100);
+  }
+  renderAdminRtpAnalytics();
+  renderAdminRtpAuditLogs();
+}
+
+function fmtRtpRatioPct(v) {
+  if (v === null || v === undefined || v === '') return '—';
+  const n = Number(v);
+  if (!Number.isFinite(n)) return '—';
+  return `${(n * 100).toFixed(1).replace(/\.0$/, '')}%`;
+}
+
+function renderAdminRtpChartSvg(series, targetRtp) {
+  const wrap = document.getElementById('admin-rtp-chart-wrap');
+  if (!wrap) return;
+  const c = getStage2Copy(currentLang);
+  const rows = Array.isArray(series) ? series : [];
+  const validPts = rows.filter((d) => d && d.rtp !== null && d.rtp !== undefined && Number.isFinite(Number(d.rtp)));
+  if (!validPts.length) {
+    wrap.innerHTML = `<div class="rtp-empty-msg">${escapeHtml(c.chartEmpty)}</div>`;
+    return;
+  }
+  const W = 520;
+  const H = 190;
+  const padL = 42;
+  const padR = 14;
+  const padT = 16;
+  const padB = 28;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  const targetPct = Math.max(0, Math.min(100, Number(targetRtp ?? 0.75) * 100));
+  let maxPct = Math.max(100, targetPct + 5);
+  validPts.forEach((d) => {
+    const p = Number(d.rtp) * 100;
+    if (p > maxPct) maxPct = Math.ceil(p / 20) * 20;
+  });
+  const yAt = (pct) => padT + plotH - (Math.max(0, Math.min(maxPct, pct)) / maxPct) * plotH;
+  const xAt = (idx) => rows.length <= 1 ? padL + plotW / 2 : padL + (idx / (rows.length - 1)) * plotW;
+
+  const gridTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(maxPct * f));
+  const gridSvg = gridTicks.map((val) => {
+    const y = yAt(val).toFixed(1);
+    return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" class="rtp-chart-grid-line" />`
+      + `<text x="${padL - 6}" y="${Number(y) + 3}" text-anchor="end" class="rtp-chart-axis-text">${val}%</text>`;
+  }).join('');
+
+  const targetY = yAt(targetPct).toFixed(1);
+  const targetLine = `<line x1="${padL}" y1="${targetY}" x2="${W - padR}" y2="${targetY}" class="rtp-chart-target-line" />`;
+
+  const pts = [];
+  rows.forEach((d, idx) => {
+    if (d && d.rtp !== null && d.rtp !== undefined && Number.isFinite(Number(d.rtp))) {
+      pts.push({ x: xAt(idx), y: yAt(Number(d.rtp) * 100), day: String(d.day || ''), pct: Number(d.rtp) * 100 });
+    }
+  });
+  const polyPoints = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+  const baseLineY = yAt(0).toFixed(1);
+  const areaPath = pts.length >= 2
+    ? `M ${pts[0].x.toFixed(1)},${baseLineY} L ${pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' L ')} L ${pts[pts.length - 1].x.toFixed(1)},${baseLineY} Z`
+    : '';
+  const dotsSvg = pts.map((p) =>
+    `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.2" class="rtp-chart-dot"><title>${escapeHtml(p.day)}: ${p.pct.toFixed(1)}%</title></circle>`
+  ).join('');
+
+  const firstDay = String(rows[0]?.day || '').slice(5);
+  const midDay = String(rows[Math.floor(rows.length / 2)]?.day || '').slice(5);
+  const lastDay = String(rows[rows.length - 1]?.day || '').slice(5);
+  const xLabels = `<text x="${padL}" y="${H - 8}" text-anchor="start" class="rtp-chart-axis-text">${escapeHtml(firstDay)}</text>`
+    + (rows.length > 2 ? `<text x="${(padL + plotW / 2).toFixed(1)}" y="${H - 8}" text-anchor="middle" class="rtp-chart-axis-text">${escapeHtml(midDay)}</text>` : '')
+    + (rows.length > 1 ? `<text x="${W - padR}" y="${H - 8}" text-anchor="end" class="rtp-chart-axis-text">${escapeHtml(lastDay)}</text>` : '');
+
+  wrap.innerHTML = `<svg class="rtp-chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="RTP Over Time">
+    ${gridSvg}
+    ${areaPath ? `<path d="${areaPath}" class="rtp-chart-area" />` : ''}
+    ${targetLine}
+    ${pts.length >= 2 ? `<polyline points="${polyPoints}" class="rtp-chart-line" />` : ''}
+    ${dotsSvg}
+    ${xLabels}
+  </svg>`;
+}
+
+function renderAdminRtpAnalytics() {
+  const c = getStage2Copy(currentLang);
+  const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  const data = rtpAnalyticsState.data;
+  const wrap = document.getElementById('admin-rtp-chart-wrap');
+  const fallbackTarget = Number(getCfg().targetRtp ?? 0.75);
+
+  if (rtpAnalyticsState.loading && !data) {
+    setVal('kpi-val-target-rtp', fmtRtpRatioPct(fallbackTarget));
+    if (wrap) wrap.innerHTML = `<div class="rtp-empty-msg">${escapeHtml(c.chartLoading)}</div>`;
+    return;
+  }
+  if (!data) {
+    setVal('kpi-val-target-rtp', fmtRtpRatioPct(fallbackTarget));
+    setVal('kpi-val-rtp-today', '—');
+    setVal('kpi-val-rtp-week', '—');
+    setVal('kpi-val-rtp-month', '—');
+    setVal('kpi-val-total-stakes', '—');
+    setVal('kpi-val-total-payouts', '—');
+    setVal('kpi-val-house-profit', '—');
+    if (wrap) {
+      wrap.innerHTML = `<div class="rtp-empty-msg">${escapeHtml(rtpAnalyticsState.error ? c.chartSqlHint : c.chartEmpty)}</div>`;
+    }
+    return;
+  }
+  const targetRtp = Number(data.target_rtp ?? fallbackTarget);
+  setVal('kpi-val-target-rtp', fmtRtpRatioPct(targetRtp));
+  setVal('kpi-val-rtp-today', fmtRtpRatioPct(data.today?.rtp));
+  setVal('kpi-val-rtp-week', fmtRtpRatioPct(data.week?.rtp));
+  setVal('kpi-val-rtp-month', fmtRtpRatioPct(data.month?.rtp));
+  setVal('kpi-val-total-stakes', formatIqd(Number(data.total_stakes || 0)));
+  setVal('kpi-val-total-payouts', formatIqd(Number(data.total_payouts || 0)));
+  const profit = Number(data.house_profit || 0);
+  const profitEl = document.getElementById('kpi-val-house-profit');
+  if (profitEl) {
+    profitEl.textContent = `${profit > 0 ? '+' : ''}${formatIqd(profit)}`;
+    profitEl.classList.toggle('pos', profit >= 0);
+    profitEl.classList.toggle('neg', profit < 0);
+  }
+  renderAdminRtpChartSvg(data.daily_series, targetRtp);
+}
+
+function renderAdminRtpAuditLogs() {
+  const card = document.getElementById('admin-rtp-audit-card');
+  const list = document.getElementById('admin-rtp-audit-list');
+  const c = getStage2Copy(currentLang);
+  if (!list) return;
+  if (card) card.classList.toggle('hidden', !state.isProAdmin);
+  if (!state.isProAdmin) {
+    list.innerHTML = `<div class="rtp-empty-msg">${escapeHtml(c.auditProOnly)}</div>`;
+    return;
+  }
+  if (rtpAnalyticsState.error) {
+    list.innerHTML = `<div class="rtp-empty-msg">${escapeHtml(c.auditSqlHint)}</div>`;
+    return;
+  }
+  const rows = Array.isArray(rtpAnalyticsState.auditLogs) ? rtpAnalyticsState.auditLogs : [];
+  if (!rows.length) {
+    list.innerHTML = `<div class="rtp-empty-msg">${escapeHtml(c.auditEmpty)}</div>`;
+    return;
+  }
+  list.innerHTML = rows.map((row) => {
+    const oldPct = row.old_rtp === null || row.old_rtp === undefined ? '—' : fmtRtpRatioPct(row.old_rtp);
+    const newPct = fmtRtpRatioPct(row.new_rtp);
+    const actor = escapeHtml(String(row.actor_email || 'admin'));
+    const note = row.note ? `<div class="rtp-audit-note">${escapeHtml(String(row.note))}</div>` : '';
+    const timeStr = row.created_at ? new Date(row.created_at).toLocaleString([], { year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+    return `<div class="rtp-audit-row">
+      <div class="rtp-audit-main">
+        <div class="rtp-audit-change mono" dir="ltr">${escapeHtml(oldPct)} → ${escapeHtml(newPct)}</div>
+        <div class="rtp-audit-actor" dir="ltr">${actor}</div>
+        ${note}
+      </div>
+      <div class="rtp-audit-time mono" dir="ltr">${escapeHtml(timeStr)}</div>
+    </div>`;
+  }).join('');
+}
+
+async function refreshAdminRtpSection() {
+  if (!state.isAdmin || !state.user) return;
+  rtpAnalyticsState.loading = true;
+  rtpAnalyticsState.error = '';
+  renderAdminRtpAnalytics();
+  try {
+    const [analytics, auditLogs] = await Promise.all([
+      loadAdminRtpAnalytics(rtpAnalyticsState.days),
+      state.isProAdmin ? loadAdminRtpAuditLogs(30).catch(() => []) : Promise.resolve([])
+    ]);
+    rtpAnalyticsState.data = analytics || null;
+    rtpAnalyticsState.auditLogs = Array.isArray(auditLogs) ? auditLogs : [];
+  } catch (err) {
+    rtpAnalyticsState.error = String(err?.message || err || 'failed');
+  } finally {
+    rtpAnalyticsState.loading = false;
+    renderAdminRtpAnalytics();
+    renderAdminRtpAuditLogs();
+  }
+}
+
+document.querySelectorAll('.rtp-range-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const days = Number(btn.dataset.rtpDays || 30);
+    rtpAnalyticsState.days = days;
+    document.querySelectorAll('.rtp-range-btn').forEach((b) => {
+      b.classList.toggle('active', Number(b.dataset.rtpDays) === days);
+    });
+    refreshAdminRtpSection();
+  });
+});
+
+document.getElementById('btn-admin-refresh-rtp')?.addEventListener('click', () => {
+  refreshAdminRtpSection();
+});
+
+// Ensure Stage 2 labels match initial language immediately
+applyStage2Language(currentLang);
+
+
 

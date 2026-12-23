@@ -31,6 +31,13 @@
     th, td { padding:8px 10px; border-bottom:1px solid rgba(255,255,255,0.07); text-align:start; }
     th { background:rgba(255,255,255,0.05); color:var(--gold); }
     .callout { padding:12px 14px; border-radius:12px; background:rgba(244,196,78,0.1); border:1px solid rgba(244,196,78,0.3); color:#f8df94; font-size:13px; }
+    .live-rtp-box { margin-top:16px; background:rgba(19,23,34,0.92); border:1px solid var(--border); border-radius:18px; padding:18px 20px; }
+    .live-rtp-box h3 { margin:0 0 4px; font-size:15px; color:var(--gold); }
+    .live-rtp-box p { margin:0 0 12px; font-size:12.5px; color:var(--muted); }
+    .live-rtp-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:10px; }
+    .live-rtp-tile { background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.09); border-radius:12px; padding:11px 12px; }
+    .live-rtp-tile small { display:block; font-size:11px; color:var(--muted); margin-bottom:2px; }
+    .live-rtp-tile strong { font-size:15px; color:#7dd3fc; font-family:'JetBrains Mono',monospace; }
     .nav-footer { margin-top:24px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; font-size:13px; }
     a { color:var(--accent); text-decoration:none; }
     a:hover { text-decoration:underline; }
@@ -48,6 +55,7 @@
       </div>
     </header>
     <main class="card" id="legal-content"></main>
+    <section class="live-rtp-box" id="live-rtp-stats-box" aria-live="polite"></section>
     <footer class="nav-footer">
       <a href="./index.html" id="back-link">← Back to NovaKeno</a>
       <div><a href="./privacy.html" id="other-link">Privacy Policy</a></div>
@@ -205,6 +213,60 @@
       if (snap.exists()) {
         cfg = normalizeGameConfig({ ...DEFAULT_GAME_CONFIG, ...snap.data() });
         render();
+      }
+    } catch (_) {}
+
+    // Live public non-sensitive aggregate RTP stats from Supabase
+    try {
+      const { SUPABASE_URL, SUPABASE_ANON_KEY, isSupabaseConfigured } = await import('./supabase-config.js');
+      const liveCopy = {
+        en: { h: 'Live RTP Statistics (30-Day Aggregate)', s: 'Non-personal aggregate figures calculated directly from settled rounds on our server.', k1: 'Target RTP', k2: 'Realized RTP (30d)', k3: 'Settled Rounds (30d)', offline: 'Live stats unavailable right now.' },
+        ckb: { h: 'ئاماری زیندووی RTP (کۆی ٣٠ ڕۆژ)', s: 'ئاماری گشتی بێ زانیاری کەسی کە ڕاستەوخۆ لە گەڕە تەواوبووەکانی سێرڤەرەوە دەژمێردرێت.', k1: 'RTP ی ئامانج', k2: 'RTP ی ڕاستەقینە (٣٠ ڕۆژ)', k3: 'گەڕە تەواوبووەکان (٣٠ ڕۆژ)', offline: 'ئاماری زیندوو ئێستا بەردەست نییە.' },
+        kmr: { h: 'ئامارێن زیندی یێن RTP (٣٠ رۆژ)', s: 'ئامارێن گشتی بێ زانیاریێن کەسی ژ گەڕێن تەمامبوویی لسەر سێرڤەری.', k1: 'RTP یا ئارمانج', k2: 'RTP یا واقعی (٣٠ رۆژ)', k3: 'گەڕێن تەمامبوویی (٣٠ رۆژ)', offline: 'ئامارێن زیندی نوکە د بەردەست نینن.' },
+        ar: { h: 'إحصاءات RTP المباشرة (آخر 30 يوماً)', s: 'أرقام إجمالية غير شخصية تُحسب مباشرة من الجولات المكتملة على الخادم.', k1: 'RTP المستهدف', k2: 'RTP الفعلي (30 يوماً)', k3: 'الجولات المكتملة (30 يوماً)', offline: 'الإحصاءات المباشرة غير متاحة حالياً.' }
+      };
+      let publicStats = null;
+      const box = document.getElementById('live-rtp-stats-box');
+      const renderLiveStats = () => {
+        if (!box) return;
+        const t = liveCopy[lang] || liveCopy.en;
+        const fmtPct = (v) => {
+          const n = Number(v);
+          return Number.isFinite(n) ? `${(n * 100).toFixed(2).replace(/\.00$/, '').replace(/(\.\d)0$/, '$1')}%` : '—';
+        };
+        if (!publicStats) {
+          box.innerHTML = `<h3>${t.h}</h3><p>${t.offline}</p>`;
+          return;
+        }
+        box.innerHTML = `
+          <h3>${t.h}</h3>
+          <p>${t.s}</p>
+          <div class="live-rtp-grid">
+            <div class="live-rtp-tile"><small>${t.k1}</small><strong dir="ltr">${fmtPct(publicStats.target_rtp)}</strong></div>
+            <div class="live-rtp-tile"><small>${t.k2}</small><strong dir="ltr">${publicStats.realized_rtp_30d === null || publicStats.realized_rtp_30d === undefined ? '—' : fmtPct(publicStats.realized_rtp_30d)}</strong></div>
+            <div class="live-rtp-tile"><small>${t.k3}</small><strong dir="ltr">${Number(publicStats.rounds_30d || 0).toLocaleString()}</strong></div>
+          </div>
+        `;
+      };
+      renderLiveStats();
+      document.querySelectorAll('.lang-btn').forEach((b) => b.addEventListener('click', () => setTimeout(renderLiveStats, 0)));
+      if (isSupabaseConfigured()) {
+        const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/get_public_rtp_stats`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            apikey: SUPABASE_ANON_KEY,
+            Authorization: `Bearer ${SUPABASE_ANON_KEY}`
+          },
+          body: '{}'
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data && typeof data === 'object') {
+            publicStats = data;
+            renderLiveStats();
+          }
+        }
       }
     } catch (_) {}
   </script>

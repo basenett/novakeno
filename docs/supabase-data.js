@@ -231,13 +231,27 @@ export const balanceStore = new BalanceStore();
 export function mapAuthUser(sbUser) {
   if (!sbUser) return null;
   const meta = sbUser.user_metadata || {};
+  const appMeta = sbUser.app_metadata || {};
+  const primaryProvider = String(appMeta.provider || '').toLowerCase();
+  const providerList = Array.isArray(appMeta.providers)
+    ? appMeta.providers.map((p) => String(p || '').toLowerCase()).filter(Boolean)
+    : (Array.isArray(sbUser.identities)
+        ? sbUser.identities.map((i) => String(i?.provider || '').toLowerCase()).filter(Boolean)
+        : []);
+  const hasEmailIdentity = primaryProvider === 'email'
+    || providerList.includes('email')
+    || (Array.isArray(sbUser.identities) && sbUser.identities.some((i) => String(i?.provider || '').toLowerCase() === 'email'));
+  const isGoogleOnly = (primaryProvider === 'google' || providerList.includes('google')) && !hasEmailIdentity;
   return {
     uid: sbUser.id,
     id: sbUser.id,
     email: sbUser.email || '',
     displayName: meta.full_name || meta.name || meta.display_name || (sbUser.email || '').split('@')[0] || 'Nova Player',
     photoURL: meta.avatar_url || meta.picture || null,
-    emailVerified: Boolean(sbUser.email_confirmed_at || sbUser.confirmed_at)
+    emailVerified: Boolean(sbUser.email_confirmed_at || sbUser.confirmed_at),
+    provider: primaryProvider,
+    providers: providerList,
+    hasPasswordProvider: Boolean(hasEmailIdentity && !isGoogleOnly)
   };
 }
 
@@ -395,6 +409,7 @@ export function mapDepositRow(row) {
   if (!row) return null;
   return {
     id: row.id,
+    requestId: row.request_id || row.legacy_request_id || String(row.id || '').slice(0, 8),
     userId: row.user_id,
     userName: row.user_name || 'Nova Player',
     userEmail: row.user_email || '',
@@ -419,6 +434,7 @@ export function mapWithdrawalRow(row) {
   if (!row) return null;
   return {
     id: row.id,
+    requestId: row.request_id || row.legacy_request_id || String(row.id || '').slice(0, 8),
     userId: row.user_id,
     userName: row.user_name || 'Nova Player',
     userEmail: row.user_email || '',
@@ -919,6 +935,87 @@ export async function loadUserBetsPage(uid, offset = 0, limitCount = 20) {
     .order('created_at', { ascending: false })
     .range(offset, offset + limitCount - 1);
   return (data || []).map(mapBetRow);
+}
+
+export async function loadUserTransactionsPage({
+  uid,
+  type = 'DEPOSIT',
+  startIso = '',
+  endIso = '',
+  search = '',
+  offset = 0,
+  limitCount = 20
+} = {}) {
+  const empty = {
+    rows: [],
+    totalCount: 0,
+    summary: { totalAmount: 0, approvedAmount: 0, pendingAmount: 0, count: 0 }
+  };
+  if (!supabase || !uid) return empty;
+  const isWithdraw = String(type || '').toUpperCase() === 'WITHDRAW';
+  const table = isWithdraw ? 'withdrawals' : 'deposits';
+  const mapper = isWithdraw ? mapWithdrawalRow : mapDepositRow;
+
+  const cleanSearch = String(search || '')
+    .replace(/[,()%*\\]/g, ' ')
+    .trim()
+    .slice(0, 60);
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cleanSearch);
+
+  const applyFilters = (q) => {
+    let query = q.eq('user_id', uid);
+    if (startIso) query = query.gte('created_at', startIso);
+    if (endIso) query = query.lte('created_at', endIso);
+    if (cleanSearch) {
+      const ors = [
+        `method_name.ilike.%${cleanSearch}%`,
+        `status.ilike.%${cleanSearch}%`,
+        `request_id.ilike.%${cleanSearch}%`,
+        `account_number.ilike.%${cleanSearch}%`
+      ];
+      if (isUuid) ors.push(`id.eq.${cleanSearch}`);
+      query = query.or(ors.join(','));
+    }
+    return query;
+  };
+
+  const pageQuery = applyFilters(
+    supabase.from(table).select('*', { count: 'exact' })
+  )
+    .order('created_at', { ascending: false })
+    .range(offset, offset + Math.max(1, limitCount) - 1);
+
+  const summaryQuery = applyFilters(
+    supabase.from(table).select('amount, status')
+  ).limit(2000);
+
+  const [pageRes, sumRes] = await Promise.all([pageQuery, summaryQuery]);
+  if (pageRes.error) throw pageRes.error;
+  if (sumRes.error) throw sumRes.error;
+
+  const rows = (pageRes.data || []).map(mapper).filter(Boolean);
+  const totalCount = Number(pageRes.count || 0);
+  let totalAmount = 0;
+  let approvedAmount = 0;
+  let pendingAmount = 0;
+  for (const r of sumRes.data || []) {
+    const amt = Math.max(0, Number(r.amount || 0));
+    const st = String(r.status || '').toUpperCase();
+    totalAmount += amt;
+    if (st === 'APPROVED') approvedAmount += amt;
+    else if (st === 'PENDING') pendingAmount += amt;
+  }
+
+  return {
+    rows,
+    totalCount,
+    summary: {
+      totalAmount,
+      approvedAmount,
+      pendingAmount,
+      count: totalCount
+    }
+  };
 }
 
 // --- ROUNDS & MONEY RPCs (100% SERVER-AUTHORITATIVE) ---
@@ -1569,6 +1666,45 @@ export async function checkAllWalletMismatchesRpc() {
   const { data, error } = await supabase.rpc('check_all_wallet_mismatches');
   if (error) throw error;
   return data;
+}
+
+// --- STAGE 2: ADMIN PRO TARGET RTP RPC, ANALYTICS & AUDIT LOGS ---
+export async function adminSetTargetRtpRpc(targetRtp, note = '') {
+  if (!supabase) throw new Error('Supabase client is not configured yet.');
+  const num = Number(targetRtp);
+  if (!Number.isFinite(num) || num < 0 || num > 1) {
+    throw new Error('Target RTP must be between 0% and 100%.');
+  }
+  const rounded = Math.round(num * 1000) / 1000;
+  const { data, error } = await supabase.rpc('admin_set_target_rtp', {
+    p_target_rtp: rounded,
+    p_note: String(note || '').trim().slice(0, 240)
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function loadAdminRtpAnalytics(days = 30) {
+  if (!supabase) throw new Error('Supabase client is not configured yet.');
+  const safeDays = Math.max(1, Math.min(90, Math.round(Number(days) || 30)));
+  const { data, error } = await supabase.rpc('admin_get_rtp_analytics', {
+    p_days: safeDays
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function loadAdminRtpAuditLogs(limitCount = 30) {
+  if (!supabase) throw new Error('Supabase client is not configured yet.');
+  const safeLimit = Math.max(1, Math.min(100, Math.round(Number(limitCount) || 30)));
+  const { data, error } = await supabase
+    .from('rtp_audit_logs')
+    .select('id, actor_uid, actor_email, old_rtp, new_rtp, note, created_at')
+    .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(safeLimit);
+  if (error) throw error;
+  return Array.isArray(data) ? data : [];
 }
 
 // Expose data-only reconciliation tools on window for admin diagnostics without altering UI markup
