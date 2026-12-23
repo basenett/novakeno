@@ -58,7 +58,7 @@ import {
   sendNotificationRow,
   deleteNotificationRow,
   toCompatTimestamp
-} from './supabase-data.js?v=3';
+} from './supabase-data.js?v=4';
 import { KenoStudioRenderer } from './keno-studio.js?v=13';
 import { KenoAudioEngine } from './audio.js?v=7';
 import { AUTH_I18N } from './auth-i18n.js?v=2';
@@ -74,7 +74,7 @@ import {
   calcCappedMaxWin,
   validateBetPlacement,
   settleRoundPayouts
-} from './keno-config.js?v=17';
+} from './keno-config.js?v=18';
 
 // iOS Safari double-tap zoom guard (never blocks inputs or scrollable containers)
 (function installDoubleTapGuard() {
@@ -1933,6 +1933,8 @@ const MAINT_COPY = {
     depositMessage: 'The deposit service is temporarily under maintenance. Please wait and try again shortly.',
     withdrawTitle: 'Withdrawals Under Maintenance',
     withdrawMessage: 'The withdrawal service is temporarily under maintenance. Please wait and try again shortly.',
+    kenoTitle: 'Live Keno Under Maintenance',
+    kenoMessage: 'Live Keno is temporarily under maintenance. Please wait — rounds will resume shortly.',
     waitLabel: 'Please wait...',
     adminAccessBtn: 'Pro Admin Access',
     signOutBtn: 'Sign Out',
@@ -1951,6 +1953,8 @@ const MAINT_COPY = {
     depSub: 'Locks deposit screen & submissions',
     wdLabel: 'Withdraw Maintenance',
     wdSub: 'Locks withdrawal screen & submissions',
+    kenoLabel: 'Live Keno Maintenance',
+    kenoSub: 'Locks Live Keno arena & betting',
     noteLabel: 'Optional Custom Message',
     notePlaceholder: 'e.g. Updating servers, back in 15 minutes...',
     applyBtn: 'Apply Maintenance Status',
@@ -1965,6 +1969,8 @@ const MAINT_COPY = {
     depositMessage: 'بەشێ پارە دانانێ نوکە د دۆخێ چاککرنێدایە. هیڤیە چاڤەرێ بە و پاشی دوبارە هەول بدە.',
     withdrawTitle: 'پارە راکێشان کار لسەر دهێتە کرن',
     withdrawMessage: 'بەشێ پارە راکێشانێ نوکە د دۆخێ چاککرنێدایە. هیڤیە چاڤەرێ بە و پاشی دوبارە هەول بدە.',
+    kenoTitle: 'یاریا لایف کینو د دۆخێ چاککرنێدایە',
+    kenoMessage: 'یاریا لایف کینو نوکە د دۆخێ چاککرنێدایە. هیڤیە چاڤەرێ بە — دێ ب زوترین دەم ڤەبیت.',
     waitLabel: 'هیڤیە چاڤەرێ بە...',
     adminAccessBtn: 'چوونە ژوور یا ئەدمین پرو',
     signOutBtn: 'دەرکەفتن',
@@ -1983,6 +1989,8 @@ const MAINT_COPY = {
     depSub: 'سکرینا پارە دانانێ و ناردنێ دگریت',
     wdLabel: 'چاککرنا پارە راکێشانێ',
     wdSub: 'سکرینا راکێشانێ و ناردنێ دگریت',
+    kenoLabel: 'چاککرنا یاریا لایف کینو',
+    kenoSub: 'یاریا لایف کینو و کرینا سێتان دگریت',
     noteLabel: 'نامەیا تایبەت (ئارەزومەندانە)',
     notePlaceholder: 'نموونە: دێ پشتی ١٥ دەقان ڤەگەڕین...',
     applyBtn: 'جێبەجێکرنا دۆخێ چاککرنێ',
@@ -1997,6 +2005,8 @@ const MAINT_COPY = {
     depositMessage: 'بەشی دانانی پارە لە ئێستادا لەژێر چاککردنەوەدایە. تکایە چاوەڕێ بە و دواتر دووبارە هەوڵبدەرەوە.',
     withdrawTitle: 'ڕاکێشانی پارە کار لەسەر دەکرێت',
     withdrawMessage: 'بەشی ڕاکێشانی پارە لە ئێستادا لەژێر چاککردنەوەدایە. تکایە چاوەڕێ بە و دواتر دووبارە هەوڵبدەرەوە.',
+    kenoTitle: 'یاری لایڤ کینۆ لەژێر چاککردنەوەدایە',
+    kenoMessage: 'یاری لایڤ کینۆ لە ئێستادا لەژێر چاککردنەوەدایە. تکایە چاوەڕێ بە — بە زووترین کات دەکرێتەوە.',
     waitLabel: 'تکایە چاوەڕێ بە...',
     adminAccessBtn: 'چوونەژوورەوەی ئەدمین پرۆ',
     signOutBtn: 'چوونەدەرەوە',
@@ -2015,6 +2025,8 @@ const MAINT_COPY = {
     depSub: 'شاشەی دانانی پارە دادەخات',
     wdLabel: 'چاککردنەوەی ڕاکێشانی پارە',
     wdSub: 'شاشەی ڕاکێشانی پارە دادەخات',
+    kenoLabel: 'چاککردنەوەی لایڤ کینۆ',
+    kenoSub: 'شاشەی یاری لایڤ کینۆ و گرەوکردن دادەخات',
     noteLabel: 'پەیامی تایبەت (ئارەزوومەندانە)',
     notePlaceholder: 'نموونە: دوای ١٥ خولەکی تر دەگەڕێینەوە...',
     applyBtn: 'جێبەجێکردنی دۆخی چاککردنەوە',
@@ -2029,6 +2041,8 @@ const MAINT_COPY = {
     depositMessage: 'خدمة الإيداع متوقفة مؤقتاً للصيانة. يرجى الانتظار والمحاولة لاحقاً.',
     withdrawTitle: 'السحب قيد الصيانة',
     withdrawMessage: 'خدمة السحب متوقفة مؤقتاً للصيانة. يرجى الانتظار والمحاولة لاحقاً.',
+    kenoTitle: 'كينو المباشر قيد الصيانة',
+    kenoMessage: 'لعبة كينو المباشر متوقفة مؤقتاً للصيانة. يرجى الانتظار — سنعود قريباً.',
     waitLabel: 'يرجى الانتظار...',
     adminAccessBtn: 'دخول الأدمن برو',
     signOutBtn: 'تسجيل الخروج',
@@ -2047,6 +2061,8 @@ const MAINT_COPY = {
     depSub: 'يغلق صفحة الإيداع وإرسال الطلبات',
     wdLabel: 'صيانة السحب',
     wdSub: 'يغلق صفحة السحب وإرسال الطلبات',
+    kenoLabel: 'صيانة كينو المباشر',
+    kenoSub: 'يغلق شاشة لعبة كينو المباشر والمراهنة',
     noteLabel: 'رسالة مخصصة (اختياري)',
     notePlaceholder: 'مثال: نعود خلال 15 دقيقة...',
     applyBtn: 'تطبيق حالة الصيانة',
@@ -2066,6 +2082,7 @@ function renderMaintenanceUi() {
   const fullOn = Boolean(c.maintenanceMode);
   const depOn = Boolean(c.depositMaintenance);
   const wdOn = Boolean(c.withdrawMaintenance);
+  const kenoOn = Boolean(c.kenoMaintenance);
   const note = String(c.maintenanceNote || '').trim();
   const setText = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
 
@@ -2120,11 +2137,26 @@ function renderMaintenanceUi() {
 
   // Pro Admin thin amber reminder banner
   const proBanner = document.getElementById('pro-admin-maint-banner');
-  const anyMaint = fullOn || depOn || wdOn;
+  const anyMaint = fullOn || depOn || wdOn || kenoOn;
   if (proBanner) {
     proBanner.classList.toggle('hidden', !(isPro && anyMaint));
     setText('pro-maint-banner-text', fullOn ? mc.proBannerFull : mc.proBannerPartial);
     setText('btn-pro-maint-turn-off', mc.turnOffBtn);
+  }
+
+  // Inline Live Keno Maintenance card
+  const kenoLock = kenoOn && !isPro;
+  document.getElementById('keno-maint-card')?.classList.toggle('hidden', !kenoLock);
+  document.getElementById('keno-arena-content')?.classList.toggle('hidden', kenoLock);
+  document.getElementById('keno-admin-maint-pill')?.classList.toggle('hidden', !(kenoOn && isPro));
+  setText('keno-admin-maint-pill', mc.adminOverridePill);
+  setText('keno-maint-badge', mc.badge);
+  setText('keno-maint-title', mc.kenoTitle);
+  setText('keno-maint-message', mc.kenoMessage);
+  const kenoNote = document.getElementById('keno-maint-note');
+  if (kenoNote) { kenoNote.textContent = note; kenoNote.classList.toggle('hidden', !note); }
+  if (kenoLock) {
+    try { kenoAudio.setArenaActive(false); } catch (_) {}
   }
 
   // Inline Deposit Maintenance card
@@ -2160,6 +2192,8 @@ function renderMaintenanceUi() {
   setText('admin-sub-maint-deposit', mc.depSub);
   setText('admin-lbl-maint-withdraw', mc.wdLabel);
   setText('admin-sub-maint-withdraw', mc.wdSub);
+  setText('admin-lbl-maint-keno', mc.kenoLabel);
+  setText('admin-sub-maint-keno', mc.kenoSub);
   setText('admin-lbl-maint-note', mc.noteLabel);
   const noteInput = document.getElementById('cfg-maint-note');
   if (noteInput) noteInput.placeholder = mc.notePlaceholder;
@@ -2171,7 +2205,7 @@ function renderMaintenanceUi() {
   }
 }
 
-async function saveMaintenanceSettings({ maintenanceMode, depositMaintenance, withdrawMaintenance, maintenanceNote }) {
+async function saveMaintenanceSettings({ maintenanceMode, depositMaintenance, withdrawMaintenance, kenoMaintenance, maintenanceNote }) {
   if (!state.isProAdmin || !state.user) return;
   const mc = getMaintCopy();
   const cur = getCfg();
@@ -2180,6 +2214,7 @@ async function saveMaintenanceSettings({ maintenanceMode, depositMaintenance, wi
     maintenanceMode: Boolean(maintenanceMode),
     depositMaintenance: Boolean(depositMaintenance),
     withdrawMaintenance: Boolean(withdrawMaintenance),
+    kenoMaintenance: Boolean(kenoMaintenance),
     maintenanceNote: String(maintenanceNote ?? cur.maintenanceNote ?? '').trim().slice(0, 240)
   });
   try {
@@ -2187,7 +2222,7 @@ async function saveMaintenanceSettings({ maintenanceMode, depositMaintenance, wi
     state.config = nextCfg;
     populateAdminConfigInputs();
     renderMaintenanceUi();
-    setBanner(nextCfg.maintenanceMode || nextCfg.depositMaintenance || nextCfg.withdrawMaintenance ? mc.savedOn : mc.savedOff);
+    setBanner(nextCfg.maintenanceMode || nextCfg.depositMaintenance || nextCfg.withdrawMaintenance || nextCfg.kenoMaintenance ? mc.savedOn : mc.savedOff);
   } catch (err) {
     setBanner(formatFriendlyError(err, 'save'));
   }
@@ -4196,7 +4231,7 @@ async function placeDrafts(drafts) {
     setSlipError('Account is currently suspended.');
     return;
   }
-  if (cfg.maintenanceMode) {
+  if ((cfg.maintenanceMode || cfg.kenoMaintenance) && !state.isProAdmin) {
     setSlipError(tr.errMaintenance);
     return;
   }
@@ -4921,7 +4956,7 @@ async function createAdminUserDirectly() {
 
   if (btn) btn.disabled = true;
   try {
-    await adminCreateUserAccount({
+    const createRes = await adminCreateUserAccount({
       email: email.slice(0, 120),
       password,
       displayName,
@@ -4931,10 +4966,15 @@ async function createAdminUserDirectly() {
       startBalance: startBal,
       callerUid: state.user.uid
     });
+    if (!createRes?.ok) {
+      throw new Error('Could not confirm user creation. Please try again.');
+    }
     document.getElementById('admin-cu-username').value = '';
     document.getElementById('admin-cu-password').value = '';
+    const balEl = document.getElementById('admin-cu-balance');
+    if (balEl) balEl.value = '0';
     showFb(`User "${displayName}" created & active! Login ID: ${rawUser.includes('@') ? email : username}`, true);
-    refreshAdminPageData('users');
+    await refreshAdminPageData('users');
   } catch (err) {
     showFb(formatFriendlyError(err, 'action'), false);
   } finally {
@@ -8140,6 +8180,7 @@ function populateAdminConfigInputs() {
   setChk('cfg-maint-full', c.maintenanceMode);
   setChk('cfg-maint-deposit', c.depositMaintenance);
   setChk('cfg-maint-withdraw', c.withdrawMaintenance);
+  setChk('cfg-maint-keno', c.kenoMaintenance);
   setVal('cfg-maint-note', String(c.maintenanceNote || ''));
   renderAdminRtpPreview(c.payoutTable);
 }
@@ -8161,6 +8202,7 @@ document.getElementById('btn-pro-maint-turn-off')?.addEventListener('click', () 
     maintenanceMode: false,
     depositMaintenance: false,
     withdrawMaintenance: false,
+    kenoMaintenance: false,
     maintenanceNote: getCfg().maintenanceNote || ''
   });
 });
@@ -8169,6 +8211,7 @@ document.getElementById('btn-admin-save-maint')?.addEventListener('click', () =>
     maintenanceMode: Boolean(document.getElementById('cfg-maint-full')?.checked),
     depositMaintenance: Boolean(document.getElementById('cfg-maint-deposit')?.checked),
     withdrawMaintenance: Boolean(document.getElementById('cfg-maint-withdraw')?.checked),
+    kenoMaintenance: Boolean(document.getElementById('cfg-maint-keno')?.checked),
     maintenanceNote: document.getElementById('cfg-maint-note')?.value || ''
   });
 });
@@ -8220,6 +8263,7 @@ document.getElementById('btn-admin-save-config')?.addEventListener('click', asyn
       maintenanceMode: Boolean(document.getElementById('cfg-maint-full')?.checked ?? getCfg().maintenanceMode),
       depositMaintenance: Boolean(document.getElementById('cfg-maint-deposit')?.checked ?? getCfg().depositMaintenance),
       withdrawMaintenance: Boolean(document.getElementById('cfg-maint-withdraw')?.checked ?? getCfg().withdrawMaintenance),
+      kenoMaintenance: Boolean(document.getElementById('cfg-maint-keno')?.checked ?? getCfg().kenoMaintenance),
       maintenanceNote: String(document.getElementById('cfg-maint-note')?.value ?? getCfg().maintenanceNote ?? '').trim(),
       minStake: parseIqdInput(document.getElementById('cfg-min-stake')?.value),
       maxStake: parseIqdInput(document.getElementById('cfg-max-stake')?.value),

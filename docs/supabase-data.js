@@ -14,7 +14,7 @@ import {
   USERNAME_SYNTHETIC_DOMAIN,
   isSupabaseConfigured
 } from './supabase-config.js?v=2';
-import { DEFAULT_GAME_CONFIG, normalizeGameConfig } from './keno-config.js?v=17';
+import { DEFAULT_GAME_CONFIG, normalizeGameConfig } from './keno-config.js?v=18';
 
 export { SUPABASE_URL, BOOTSTRAP_ADMIN_EMAIL, USERNAME_SYNTHETIC_DOMAIN, isSupabaseConfigured };
 
@@ -304,6 +304,7 @@ export function mapConfigRow(row) {
     maintenanceMode: row.maintenance_mode,
     depositMaintenance: row.deposit_maintenance,
     withdrawMaintenance: row.withdraw_maintenance,
+    kenoMaintenance: Boolean(row.keno_maintenance),
     maintenanceNote: row.maintenance_note,
     minStake: Number(row.min_stake),
     maxStake: Number(row.max_stake),
@@ -1233,7 +1234,11 @@ export async function loadAdminUsersPage({ isPro, adminUid, limitCount = 50, off
   if (!isPro && adminUid) {
     q = q.eq('created_by_uid', adminUid);
   }
-  const { data: profiles } = await q;
+  const { data: profiles, error: profErr } = await q;
+  if (profErr) {
+    console.error('loadAdminUsersPage error:', profErr);
+    throw profErr;
+  }
   if (!Array.isArray(profiles) || !profiles.length) return [];
 
   const ids = profiles.map((p) => p.id);
@@ -1316,7 +1321,7 @@ export async function saveTelegramSettings({ enabled, botToken, chatId, notifyDe
 
 export async function saveGameConfigRow(cfg, updatedByUid) {
   if (!supabase) throw new Error('Supabase client is not configured yet.');
-  const { error } = await supabase.from('config').upsert({
+  const payload = {
     id: 'live_settings',
     round_duration_seconds: cfg.roundDurationSeconds,
     happy_hour_multiplier: cfg.happyHourMultiplier,
@@ -1325,6 +1330,7 @@ export async function saveGameConfigRow(cfg, updatedByUid) {
     maintenance_mode: Boolean(cfg.maintenanceMode),
     deposit_maintenance: Boolean(cfg.depositMaintenance),
     withdraw_maintenance: Boolean(cfg.withdrawMaintenance),
+    keno_maintenance: Boolean(cfg.kenoMaintenance),
     maintenance_note: String(cfg.maintenanceNote || '').slice(0, 240),
     min_stake: cfg.minStake,
     max_stake: cfg.maxStake,
@@ -1344,7 +1350,12 @@ export async function saveGameConfigRow(cfg, updatedByUid) {
     none_in_odds: cfg.noneInOdds,
     updated_by: updatedByUid || null,
     updated_at: new Date().toISOString()
-  }, { onConflict: 'id' });
+  };
+  let { error } = await supabase.from('config').upsert(payload, { onConflict: 'id' });
+  if (error && /keno_maintenance/i.test(String(error.message || ''))) {
+    const { keno_maintenance: _skip, ...legacyPayload } = payload;
+    ({ error } = await supabase.from('config').upsert(legacyPayload, { onConflict: 'id' }));
+  }
   if (error) throw error;
   cachedConfig = normalizeGameConfig(cfg);
 }
@@ -1457,49 +1468,64 @@ export async function adminDeleteUserRpc(targetUid, reason = 'Deleted by admin')
   return data;
 }
 
-export async function adminCreateUserAccount({ email, password, displayName, username, role = 'player', adminTier = null, startBalance = 0, callerUid }) {
+export async function adminCreateUserAccount({ email, password, displayName, username, role = 'player', adminTier = null, startBalance = 0 }) {
   if (!supabase) throw new Error('Supabase client is not configured yet.');
   const requestId = newRequestId('create_user');
-  // Prefer Edge Function (auto-confirms email cleanly with service_role)
-  try {
-    const { data, error } = await supabase.functions.invoke('admin-create-user', {
-      body: { email, password, displayName, username, role, adminTier, startBalance, requestId }
-    });
-    if (!error && data?.ok) return data;
-    if (data?.error) throw new Error(data.error);
-  } catch (edgeErr) {
-    // Fallback to ephemeral non-persisted worker client signUp if Edge Function is not deployed
-    if (!workerClient) throw edgeErr;
-    const { data: suData, error: suErr } = await workerClient.auth.signUp({
-      email,
-      password,
-      options: { data: { full_name: displayName, display_name: displayName, username } }
-    });
-    if (suErr || !suData?.user) throw suErr || edgeErr;
-    const newUid = suData.user.id;
-    await supabase.from('profiles').update({
-      display_name: displayName,
-      username,
-      role: role === 'admin' ? 'admin' : 'player',
-      created_by_admin: true,
-      created_by_uid: callerUid
-    }).eq('id', newUid);
-    if (role === 'admin') {
-      await adminUpsertRoleRpc({
-        targetUid: newUid,
-        email,
-        displayName,
-        username,
-        tier: adminTier || 'pro',
-        adminBalance: adminTier === 'normal' ? startBalance : 0,
-        disabled: false
-      });
-    }
-    if (startBalance > 0 && adminTier !== 'normal') {
-      await adminAdjustBalanceRpc({ targetUid: newUid, delta: startBalance, note: 'Starting balance' });
-    }
-    return { ok: true, userId: newUid, email, displayName, username };
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanDisplay = String(displayName || username || cleanEmail.split('@')[0] || 'Nova Player').trim().slice(0, 50);
+  const cleanUser = String(username || '').trim().toLowerCase().slice(0, 40) || null;
+  const cleanRole = role === 'admin' ? 'admin' : 'player';
+  const cleanTier = cleanRole === 'admin' ? (adminTier === 'normal' ? 'normal' : 'pro') : null;
+  const cleanBal = Math.max(0, Math.round(Number(startBalance || 0)));
+
+  // 1) Primary path: Direct SECURITY DEFINER Postgres RPC (instant email_confirm, zero Edge Function needed)
+  const { data: rpcData, error: rpcErr } = await supabase.rpc('admin_create_user_direct', {
+    p_email: cleanEmail,
+    p_password: String(password || ''),
+    p_display_name: cleanDisplay,
+    p_username: cleanUser,
+    p_role: cleanRole,
+    p_admin_tier: cleanTier,
+    p_start_balance: cleanBal,
+    p_request_id: requestId
+  });
+  if (!rpcErr && rpcData?.ok) {
+    return rpcData;
   }
+
+  // If the RPC EXISTS and returned a real domain error (duplicate email/username, forbidden, etc.), surface it immediately!
+  const rpcMsg = String(rpcErr?.message || '');
+  const rpcMissing = rpcErr?.code === 'PGRST202' || /admin_create_user_direct.*does not exist|could not find the function/i.test(rpcMsg);
+  if (rpcErr && !rpcMissing) {
+    if (/EMAIL_ALREADY_EXISTS/i.test(rpcMsg)) throw new Error('This email/username is already registered.');
+    if (/USERNAME_ALREADY_EXISTS/i.test(rpcMsg)) throw new Error('This username is already taken.');
+    if (/INSUFFICIENT_ADMIN_BALANCE/i.test(rpcMsg)) throw new Error('Insufficient admin balance limit.');
+    if (/PASSWORD_TOO_SHORT/i.test(rpcMsg)) throw new Error('Password must be at least 6 characters.');
+    if (/FORBIDDEN/i.test(rpcMsg)) throw new Error('Admin privileges required.');
+    throw rpcErr;
+  }
+
+  // 2) Secondary path: Edge Function (only if Migration #8 RPC isn't installed yet)
+  const { data: edgeData, error: edgeErr } = await supabase.functions.invoke('admin-create-user', {
+    body: {
+      email: cleanEmail,
+      password: String(password || ''),
+      displayName: cleanDisplay,
+      username: cleanUser,
+      role: cleanRole,
+      adminTier: cleanTier,
+      startBalance: cleanBal,
+      requestId
+    }
+  });
+  if (!edgeErr && edgeData?.ok) {
+    return edgeData;
+  }
+  if (edgeData?.error) {
+    throw new Error(String(edgeData.error));
+  }
+  // Never silently return undefined and fake success!
+  throw new Error('Please run SQL Migration #8 in Supabase SQL Editor to enable instant user creation.');
 }
 
 export async function sendNotificationRow(payload) {
