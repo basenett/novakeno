@@ -8428,7 +8428,9 @@ let installAdTimerId = null;
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {});
+    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+      .then((reg) => reg?.update?.().catch(() => {}))
+      .catch(() => {});
   });
 }
 
@@ -8823,6 +8825,7 @@ initTxDefaultDates();
 
 function applyStage1Language(lang) {
   const c = getStage1Copy(lang);
+  const setText = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
   const curTab = (typeof txState !== 'undefined' && txState?.tab) ? txState.tab : 'DEPOSIT';
   document.getElementById('btn-open-side-menu')?.setAttribute('aria-label', c.menuLabel);
   document.getElementById('btn-close-side-menu')?.setAttribute('aria-label', c.closeMenu);

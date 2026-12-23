@@ -1,14 +1,14 @@
-const CACHE_NAME = 'novakeno-pwa-v27';
+const CACHE_NAME = 'novakeno-pwa-v28';
 
 self.addEventListener('install', () => {
-  // Never force mid-game skipWaiting takeover while an active game tab is open.
+  self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-    )
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
   );
 });
 
@@ -23,7 +23,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   if (url.origin !== self.location.origin) return;
+  const isFreshAsset =
+    req.mode === 'navigate' ||
+    /\.(?:html|js|mjs|css)$/i.test(url.pathname) ||
+    url.pathname === '/';
+  const netReq = isFreshAsset ? new Request(req, { cache: 'no-store' }) : req;
   event.respondWith(
-    fetch(req).catch(() => caches.match(req).then((r) => r || Response.error()))
+    fetch(netReq).catch(() => caches.match(req).then((r) => r || Response.error()))
   );
 });
