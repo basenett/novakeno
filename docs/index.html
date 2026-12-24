@@ -21,7 +21,7 @@
   <link rel="preload" as="image" href="./assets/studio_bg.jpg" />
   <link rel="preload" as="audio" href="./assets/keno_music.mp3?v=5" />
   <link rel="preload" as="audio" href="./assets/keno_voices_en.mp3?v=1" />
-  <link rel="stylesheet" href="./styles.css?v=22" />
+  <link rel="stylesheet" href="./styles.css?v=23" />
 </head>
 <body class="auth-active">
   <div id="app-root">
@@ -767,6 +767,44 @@
           <p id="normal-admin-limit-hint" class="panel-copy" style="margin:6px 0 0;font-size:12px;">You can only add funds to players you created up to your remaining admin balance.</p>
         </div>
 
+        <!-- Pro Admin 2-Box Balance Summary (Pro Admin Only: Normal Admins vs Direct Site Players) -->
+        <section id="pro-finance-boxes" class="pro-finance-grid hidden" data-pro-only="true" aria-label="Platform balances overview">
+          <div id="pro-box-normal-admins" class="glass-card pro-finance-box tone-gold" role="button" tabindex="0">
+            <div class="pro-finance-box-head">
+              <span id="pro-fin-na-title" class="pro-finance-label">Normal Admins Money</span>
+              <span id="pro-fin-na-pill" class="pro-finance-pill gold mono">0 admins</span>
+            </div>
+            <strong id="pro-fin-na-total" class="pro-finance-amount mono gold-label">0 IQD</strong>
+            <div class="pro-finance-breakdown">
+              <div class="pro-finance-line">
+                <span id="pro-fin-na-limits-lbl">Admin Limits</span>
+                <strong id="pro-fin-na-limits-val" class="mono">0 IQD</strong>
+              </div>
+              <div class="pro-finance-line">
+                <span id="pro-fin-na-users-lbl">Their Users (0)</span>
+                <strong id="pro-fin-na-users-val" class="mono">0 IQD</strong>
+              </div>
+            </div>
+          </div>
+
+          <div id="pro-box-direct-players" class="glass-card pro-finance-box tone-emerald" role="button" tabindex="0">
+            <div class="pro-finance-box-head">
+              <span id="pro-fin-players-title" class="pro-finance-label">Site Players Balance</span>
+              <span id="pro-fin-players-pill" class="pro-finance-pill emerald mono">0 players</span>
+            </div>
+            <strong id="pro-fin-players-total" class="pro-finance-amount mono emerald-text">0 IQD</strong>
+            <div class="pro-finance-breakdown">
+              <div class="pro-finance-line">
+                <span id="pro-fin-players-note">Direct site players only (excl. Normal Admins &amp; their users)</span>
+              </div>
+              <div class="pro-finance-line">
+                <span id="pro-fin-grand-lbl">Grand Total (All)</span>
+                <strong id="pro-fin-grand-val" class="mono">0 IQD</strong>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <!-- 2-COLUMN APPLE BENTO HUB -->
         <section id="admin-hub-grid" class="admin-bento-hub" aria-label="Admin sections">
           <!-- Row 1: Deposit | Withdraw -->
@@ -927,8 +965,8 @@
             </div>
           </button>
 
-          <!-- Row 7: Normal Admins Manager (Pro Admin Only) -->
-          <button type="button" class="admin-bento-card tone-gold admin-bento-wide" data-admin-page="normal-admins" data-pro-only="true">
+          <!-- Row 7: Normal Admins Manager | Profit & Revenue Analytics (Pro Admin Only) -->
+          <button type="button" class="admin-bento-card tone-gold" data-admin-page="normal-admins" data-pro-only="true">
             <div class="admin-bento-top">
               <span class="admin-bento-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><path d="M9 12l2 2 4-4"></path></svg>
@@ -938,6 +976,19 @@
             <div class="admin-bento-text">
               <strong id="tile-title-normal-admins">Normal Admins</strong>
               <small id="sub-admin-normal-admins">0 limited admins</small>
+            </div>
+          </button>
+
+          <button type="button" class="admin-bento-card tone-emerald" data-admin-page="profit" data-pro-only="true">
+            <div class="admin-bento-top">
+              <span class="admin-bento-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"></path><path d="m19 9-5 5-4-4-3 3"></path></svg>
+              </span>
+              <span id="badge-admin-profit-rate" class="admin-badge-pill subtle hidden">0%</span>
+            </div>
+            <div class="admin-bento-text">
+              <strong id="tile-title-profit">Profit &amp; Revenue</strong>
+              <small id="sub-admin-profit">Day • Week • Month</small>
             </div>
           </button>
         </section>
@@ -1444,10 +1495,55 @@
               <button id="btn-admin-create-na" class="apple-pill-btn gold small" type="button">Create Normal Admin</button>
             </div>
 
+            <div id="admin-na-summary-strip" class="pro-na-summary-strip"></div>
+
             <div class="card-header-row" style="margin:12px 0 10px;gap:8px;">
               <input id="admin-na-search" type="search" placeholder="Search normal admins by name or email..." class="apple-input" style="flex:1;" />
             </div>
             <div id="admin-na-list" class="ledger-list"></div>
+          </div>
+        </section>
+
+        <!-- SUBPAGE: SITE & NORMAL ADMIN PROFIT ANALYTICS (PRO ADMIN ONLY) -->
+        <section id="admin-page-profit" class="admin-subpage hidden">
+          <div class="glass-card">
+            <div class="rtp-card-head" style="margin-bottom:12px;">
+              <div>
+                <h3 id="admin-profit-page-title" class="section-title" style="margin:0;">Site &amp; Normal Admin Profit</h3>
+                <p id="admin-profit-page-sub" class="panel-copy" style="margin:3px 0 0;">Live profit &amp; margin % by Day, Week, and Month across the site and every Normal Admin.</p>
+              </div>
+              <button id="btn-admin-refresh-profit" type="button" class="rtp-icon-refresh" aria-label="Refresh profit analytics">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"></path><path d="M21 3v6h-6"></path></svg>
+              </button>
+            </div>
+
+            <div id="admin-profit-migration-banner" class="promo-feedback hidden" style="margin-bottom:10px;"></div>
+
+            <!-- Site-Wide Profit Cards: Day / Week / Month / All-Time -->
+            <div id="admin-profit-site-grid" class="pro-profit-period-grid"></div>
+
+            <!-- Period Selector for Direct vs Normal Admins Breakdown -->
+            <div class="pro-profit-section-head">
+              <h4 id="admin-profit-breakdown-title" class="section-subtitle" style="margin:0;">Profit Breakdown by Period</h4>
+              <div class="filter-group" id="admin-profit-period-tabs">
+                <button type="button" class="filter-pill" data-profit-period="day" id="btn-profit-period-day">Today</button>
+                <button type="button" class="filter-pill" data-profit-period="week" id="btn-profit-period-week">7 Days</button>
+                <button type="button" class="filter-pill active" data-profit-period="month" id="btn-profit-period-month">30 Days</button>
+                <button type="button" class="filter-pill" data-profit-period="all" id="btn-profit-period-all">All Time</button>
+              </div>
+            </div>
+
+            <!-- Split: Direct Site Players vs Normal Admins Total -->
+            <div id="admin-profit-split-grid" class="pro-profit-split-grid"></div>
+
+            <!-- Per Normal Admin Profit List -->
+            <div class="pro-profit-section-head" style="margin-top:14px;">
+              <h4 id="admin-profit-na-heading" class="section-subtitle" style="margin:0;">Normal Admins Profit &amp; Margin %</h4>
+            </div>
+            <div class="card-header-row" style="margin:8px 0 10px;gap:8px;">
+              <input id="admin-profit-na-search" type="search" placeholder="Search normal admins..." class="apple-input" style="flex:1;" />
+            </div>
+            <div id="admin-profit-na-list" class="ledger-list"></div>
           </div>
         </section>
       </main>
@@ -2411,6 +2507,6 @@
     </section>
   </div>
 
-  <script type="module" src="./app.js?v=34"></script>
+  <script type="module" src="./app.js?v=35"></script>
 </body>
 </html>

@@ -2060,6 +2060,185 @@ export async function loadUserUnifiedTransactionsRpc({
   };
 }
 
+// --- MIGRATION #12: ADMIN PRO FINANCE OVERVIEW (2 BALANCE BOXES + NORMAL ADMIN USERS) & PROFIT ANALYTICS ---
+export async function loadAdminFinanceOverview() {
+  if (!supabase) return null;
+  const { data, error } = await supabase.rpc('admin_get_finance_overview');
+  if (!error && data && typeof data === 'object') {
+    return data;
+  }
+
+  // Graceful fallback if Migration #12 SQL hasn't been applied yet (aggregates directly via RLS-authorized Pro Admin queries)
+  const msg = String(error?.message || '');
+  const isMissingRpc = error?.code === 'PGRST202' || /admin_get_finance_overview|could not find the function/i.test(msg);
+  if (error && !isMissingRpc) throw error;
+
+  const [rolesRes, profilesRes, walletsRes] = await Promise.all([
+    supabase.from('user_roles').select('*').order('created_at', { ascending: false }).limit(500),
+    supabase.from('profiles').select('id, display_name, username, email, role, status, created_by_uid, games_played, total_wagered, total_won, created_at').limit(2000),
+    supabase.from('wallets').select('user_id, balance').limit(2000)
+  ]);
+
+  const roles = Array.isArray(rolesRes.data) ? rolesRes.data : [];
+  const profiles = Array.isArray(profilesRes.data) ? profilesRes.data : [];
+  const walletMap = new Map((walletsRes.data || []).map((w) => [w.user_id, Number(w.balance || 0)]));
+  const profileMap = new Map(profiles.map((p) => [p.id, p]));
+  const allAdminIds = new Set(roles.map((r) => r.user_id));
+  const normalRoles = roles.filter((r) => String(r.admin_tier || '').toLowerCase() === 'normal');
+  const normalAdminIds = new Set(normalRoles.map((r) => r.user_id));
+
+  let normalLimitTotal = 0;
+  let normalWalletTotal = 0;
+  let normalActiveCount = 0;
+  let normalUsersCount = 0;
+  let normalUsersBalTotal = 0;
+  let directPlayersCount = 0;
+  let directPlayersBalTotal = 0;
+
+  const usersByNormalAdmin = new Map();
+  for (const p of profiles) {
+    if (p.role !== 'player') continue;
+    const bal = Math.max(0, Number(walletMap.get(p.id) || 0));
+    if (p.created_by_uid && normalAdminIds.has(p.created_by_uid) && p.id !== p.created_by_uid) {
+      normalUsersCount += 1;
+      normalUsersBalTotal += bal;
+      const arr = usersByNormalAdmin.get(p.created_by_uid) || [];
+      arr.push({
+        user_id: p.id,
+        display_name: p.display_name || 'Player',
+        username: p.username || null,
+        email: p.email || '',
+        status: p.status || 'active',
+        balance: bal,
+        games_played: Number(p.games_played || 0),
+        total_wagered: Number(p.total_wagered || 0),
+        total_won: Number(p.total_won || 0),
+        created_at: p.created_at
+      });
+      usersByNormalAdmin.set(p.created_by_uid, arr);
+    } else if (!allAdminIds.has(p.id)) {
+      directPlayersCount += 1;
+      directPlayersBalTotal += bal;
+    }
+  }
+
+  const normalAdmins = normalRoles.map((r) => {
+    const pAdmin = profileMap.get(r.user_id);
+    const lim = Math.max(0, Number(r.admin_balance || 0));
+    const ownW = Math.max(0, Number(walletMap.get(r.user_id) || 0));
+    normalLimitTotal += lim;
+    normalWalletTotal += ownW;
+    if (!r.disabled) normalActiveCount += 1;
+    const uList = (usersByNormalAdmin.get(r.user_id) || []).sort((a, b) => (b.balance - a.balance));
+    const uBal = uList.reduce((s, u) => s + Number(u.balance || 0), 0);
+    return {
+      uid: r.user_id,
+      email: r.email || pAdmin?.email || '',
+      display_name: r.display_name || pAdmin?.display_name || r.username || r.email || 'Normal Admin',
+      username: r.username || pAdmin?.username || null,
+      admin_balance: lim,
+      own_wallet_balance: ownW,
+      disabled: Boolean(r.disabled),
+      created_at: r.created_at,
+      users_count: uList.length,
+      users_balance_total: uBal,
+      total_pool_iqd: lim + uBal,
+      users: uList
+    };
+  });
+
+  return {
+    normal_admins_count: normalRoles.length,
+    normal_admins_active_count: normalActiveCount,
+    normal_admins_limit_total: normalLimitTotal,
+    normal_admins_wallet_total: normalWalletTotal,
+    normal_admins_users_count: normalUsersCount,
+    normal_admins_users_balance_total: normalUsersBalTotal,
+    normal_admins_combined_total: normalLimitTotal + normalUsersBalTotal,
+    direct_players_count: directPlayersCount,
+    direct_players_balance_total: directPlayersBalTotal,
+    all_players_balance_total: directPlayersBalTotal + normalUsersBalTotal,
+    grand_total_iqd: normalLimitTotal + directPlayersBalTotal + normalUsersBalTotal,
+    normal_admins: normalAdmins,
+    fallbackMode: true,
+    generated_at: new Date().toISOString()
+  };
+}
+
+export async function loadAdminProfitAnalytics() {
+  if (!supabase) return null;
+  const { data, error } = await supabase.rpc('admin_get_profit_analytics');
+  if (!error && data && typeof data === 'object') {
+    return data;
+  }
+
+  const msg = String(error?.message || '');
+  const isMissingRpc = error?.code === 'PGRST202' || /admin_get_profit_analytics|could not find the function/i.test(msg);
+  if (error && !isMissingRpc) throw error;
+
+  // Fallback: pull site-wide day/week/month from admin_get_rtp_analytics if available, and compute lifetime per-normal-admin from profiles
+  const [rtpRes, finRes] = await Promise.all([
+    supabase.rpc('admin_get_rtp_analytics', { p_days: 30 }).then((r) => (r.error ? null : r.data)).catch(() => null),
+    loadAdminFinanceOverview().catch(() => null)
+  ]);
+
+  const toBucket = (src) => {
+    const stakes = Number(src?.stakes || 0);
+    const payouts = Number(src?.payouts || 0);
+    const profit = stakes - payouts;
+    return {
+      stakes,
+      payouts,
+      profit,
+      profit_rate: stakes > 0 ? Math.round((profit * 10000) / stakes) / 100 : null,
+      bets_count: Number(src?.bets_count || 0),
+      rounds_count: Number(src?.rounds_count || 0)
+    };
+  };
+  const emptyBucket = () => ({ stakes: 0, payouts: 0, profit: 0, profit_rate: null, bets_count: 0, rounds_count: 0 });
+
+  const normalAdmins = (finRes?.normal_admins || []).map((na) => {
+    const allStakes = (na.users || []).reduce((s, u) => s + Number(u.total_wagered || 0), 0);
+    const allPayouts = (na.users || []).reduce((s, u) => s + Number(u.total_won || 0), 0);
+    const allProfit = allStakes - allPayouts;
+    const allB = {
+      stakes: allStakes,
+      payouts: allPayouts,
+      profit: allProfit,
+      profit_rate: allStakes > 0 ? Math.round((allProfit * 10000) / allStakes) / 100 : null,
+      bets_count: (na.users || []).reduce((s, u) => s + Number(u.games_played || 0), 0)
+    };
+    return {
+      uid: na.uid,
+      email: na.email,
+      display_name: na.display_name,
+      username: na.username,
+      admin_balance: na.admin_balance,
+      disabled: na.disabled,
+      users_count: na.users_count,
+      users_balance_total: na.users_balance_total,
+      day: emptyBucket(),
+      week: emptyBucket(),
+      month: emptyBucket(),
+      all: allB
+    };
+  });
+
+  return {
+    site: {
+      day: toBucket(rtpRes?.today),
+      week: toBucket(rtpRes?.week),
+      month: toBucket(rtpRes?.month),
+      all: toBucket(rtpRes?.month)
+    },
+    direct_players: { day: emptyBucket(), week: emptyBucket(), month: emptyBucket(), all: emptyBucket() },
+    normal_admins_total: { day: emptyBucket(), week: emptyBucket(), month: emptyBucket(), all: emptyBucket() },
+    normal_admins: normalAdmins,
+    migrationNeeded: true,
+    generated_at: new Date().toISOString()
+  };
+}
+
 // Expose data-only reconciliation tools on window for admin diagnostics without altering UI markup
 if (typeof window !== 'undefined') {
   window.NovaKenoAdmin = {

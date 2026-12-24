@@ -64,10 +64,12 @@ import {
   loadUserUnifiedTransactionsRpc,
   loadAdminRtpAnalytics,
   loadAdminRtpAuditLogs,
+  loadAdminFinanceOverview,
+  loadAdminProfitAnalytics,
   sendNotificationRow,
   deleteNotificationRow,
   toCompatTimestamp
-} from './supabase-data.js?v=8';
+} from './supabase-data.js?v=9';
 import { KenoStudioRenderer } from './keno-studio.js?v=13';
 import { KenoAudioEngine } from './audio.js?v=7';
 import { AUTH_I18N } from './auth-i18n.js?v=2';
@@ -138,6 +140,11 @@ const state = {
   adminBalance: 0,
   adminDoc: null,
   adminMembers: [],
+  adminFinanceOverview: null,
+  adminProfitAnalytics: null,
+  adminProfitPeriod: 'month',
+  adminProfitSearch: '',
+  expandedNormalAdminUids: new Set(),
   adminNormalSearch: '',
   naBalModalTargetUid: null,
   adminListenersAttached: false,
@@ -2452,6 +2459,7 @@ function applyLanguage(lang) {
   setText('normal-admin-bal-label', t.normalAdminBalLabel || 'MY ADMIN BALANCE (LIMIT)');
   setText('normal-admin-users-label', t.normalAdminUsersLabel || 'MY CREATED USERS');
   setText('normal-admin-limit-hint', t.normalAdminLimitHint || '');
+  if (typeof applyProFinanceLanguage === 'function') applyProFinanceLanguage(currentLang);
 
   setText('install-ad-title', t.installAdTitle || 'Add NovaKeno to Home Screen');
   setText('install-ad-sub', t.installAdSub || 'Fast shortcut for iPhone & Android');
@@ -4113,6 +4121,11 @@ function resetAdminSessionStateAndDom() {
   state.adminBalance = 0;
   state.adminUsers = [];
   state.adminMembers = [];
+  state.adminFinanceOverview = null;
+  state.adminProfitAnalytics = null;
+  state.adminProfitPeriod = 'month';
+  state.adminProfitSearch = '';
+  if (state.expandedNormalAdminUids?.clear) state.expandedNormalAdminUids.clear();
   state.adminWalletRequests = [];
   state.balanceLogs = [];
   state.adminNotifications = [];
@@ -4124,9 +4137,10 @@ function resetAdminSessionStateAndDom() {
 
   // Hide Admin tab and collapse all admin subpages back to hub
   document.getElementById('nav-tab-admin')?.classList.add('hidden');
+  document.getElementById('pro-finance-boxes')?.classList.add('hidden');
   document.getElementById('admin-hub-grid')?.classList.remove('hidden');
   document.getElementById('btn-admin-back-hub')?.classList.add('hidden');
-  ['deposit', 'withdraw', 'payments', 'users', 'balance', 'game', 'promos', 'telegram', 'notify', 'notif-logs', 'support', 'normal-admins'].forEach((p) => {
+  ['deposit', 'withdraw', 'payments', 'users', 'balance', 'game', 'promos', 'telegram', 'notify', 'notif-logs', 'support', 'normal-admins', 'profit'].forEach((p) => {
     document.getElementById(`admin-page-${p}`)?.classList.add('hidden');
   });
 
@@ -4141,7 +4155,11 @@ function resetAdminSessionStateAndDom() {
     'admin-rtp-audit-list',
     'admin-notif-logs-list',
     'admin-support-user-list',
-    'admin-na-list'
+    'admin-na-list',
+    'admin-na-summary-strip',
+    'admin-profit-site-grid',
+    'admin-profit-split-grid',
+    'admin-profit-na-list'
   ].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.innerHTML = '';
@@ -4161,7 +4179,8 @@ function resetAdminSessionStateAndDom() {
     'badge-admin-notif-logs',
     'badge-admin-support-open',
     'badge-admin-support-closed',
-    'badge-admin-normal-admins'
+    'badge-admin-normal-admins',
+    'badge-admin-profit-rate'
   ].forEach((id) => {
     const el = document.getElementById(id);
     if (el) {
@@ -4211,7 +4230,11 @@ function applyAdminRoleUi() {
     }
   }
   document.querySelectorAll('[data-pro-only="true"]').forEach((el) => {
-    el.classList.toggle('hidden', !isPro);
+    if (el.id === 'pro-finance-boxes') {
+      el.classList.toggle('hidden', !(isPro && state.adminPage === 'hub'));
+    } else {
+      el.classList.toggle('hidden', !isPro);
+    }
   });
   const roleWrap = document.getElementById('admin-cu-role-wrap');
   if (roleWrap) roleWrap.classList.toggle('hidden', !isPro);
@@ -4282,9 +4305,20 @@ async function refreshAdminPageData(page = 'hub') {
       renderAdminBalanceLogs();
     }
     if (isPro) {
-      if (page === 'hub' || page === 'normal-admins') {
-        state.adminMembers = await loadAdminMembers(50);
+      if (page === 'hub' || page === 'normal-admins' || page === 'users' || page === 'balance') {
+        const [members, finance] = await Promise.all([
+          loadAdminMembers(100),
+          loadAdminFinanceOverview().catch(() => null)
+        ]);
+        state.adminMembers = members;
+        if (finance) state.adminFinanceOverview = finance;
+        if (typeof renderProFinanceBoxes === 'function') renderProFinanceBoxes();
         renderAdminNormalAdmins();
+      }
+      if (page === 'hub' || page === 'profit') {
+        const profitData = await loadAdminProfitAnalytics().catch(() => null);
+        if (profitData) state.adminProfitAnalytics = profitData;
+        if (typeof renderAdminProfitPage === 'function') renderAdminProfitPage();
       }
       if (page === 'hub' || page === 'deposit' || page === 'withdraw') {
         state.adminWalletRequests = await loadAdminWalletRequests(40);
@@ -6281,7 +6315,7 @@ function renderTransactionsModal() {
 }
 
 function switchAdminPage(page = 'hub') {
-  const proValid = ['hub', 'deposit', 'withdraw', 'payments', 'users', 'balance', 'game', 'promos', 'telegram', 'notify', 'notif-logs', 'support-open', 'support-closed', 'normal-admins'];
+  const proValid = ['hub', 'deposit', 'withdraw', 'payments', 'users', 'balance', 'game', 'promos', 'telegram', 'notify', 'notif-logs', 'support-open', 'support-closed', 'normal-admins', 'profit'];
   const normalValid = ['hub', 'users', 'balance'];
   const allowed = state.isProAdmin ? proValid : normalValid;
   state.adminPage = allowed.includes(page) ? page : 'hub';
@@ -6292,11 +6326,13 @@ function switchAdminPage(page = 'hub') {
   }
 
   const hubEl = document.getElementById('admin-hub-grid');
+  const finBoxesEl = document.getElementById('pro-finance-boxes');
   const backBtn = document.getElementById('btn-admin-back-hub');
   if (hubEl) hubEl.classList.toggle('hidden', state.adminPage !== 'hub');
+  if (finBoxesEl) finBoxesEl.classList.toggle('hidden', !(state.isProAdmin && state.adminPage === 'hub'));
   if (backBtn) backBtn.classList.toggle('hidden', state.adminPage === 'hub');
   const isSupportPage = state.adminPage === 'support-open' || state.adminPage === 'support-closed';
-  ['deposit', 'withdraw', 'payments', 'users', 'balance', 'game', 'promos', 'telegram', 'notify', 'notif-logs', 'normal-admins'].forEach((p) => {
+  ['deposit', 'withdraw', 'payments', 'users', 'balance', 'game', 'promos', 'telegram', 'notify', 'notif-logs', 'normal-admins', 'profit'].forEach((p) => {
     document.getElementById(`admin-page-${p}`)?.classList.toggle('hidden', p !== state.adminPage);
   });
   document.getElementById('admin-page-support')?.classList.toggle('hidden', !isSupportPage);
@@ -6315,6 +6351,8 @@ function switchAdminPage(page = 'hub') {
     renderAdminNotificationsList();
   } else if (state.adminPage === 'normal-admins') {
     renderAdminNormalAdmins();
+  } else if (state.adminPage === 'profit') {
+    if (typeof renderAdminProfitPage === 'function') renderAdminProfitPage();
   } else if (isSupportPage) {
     state.adminSupportTab = state.adminPage === 'support-closed' ? 'CLOSED' : 'OPEN';
     renderAdminSupportInbox();
@@ -6626,46 +6664,178 @@ function renderAdminUsers() {
 function renderAdminNormalAdmins() {
   const listEl = document.getElementById('admin-na-list');
   if (!listEl || !state.isProAdmin) return;
+  const pc = getProFinCopy();
+  const fin = state.adminFinanceOverview;
+  const finByUid = new Map((fin?.normal_admins || []).map((row) => [row.uid, row]));
+
+  const summaryEl = document.getElementById('admin-na-summary-strip');
+  if (summaryEl) {
+    const naCount = fin ? Number(fin.normal_admins_count || 0) : (state.adminMembers || []).filter((m) => m.adminTier === 'normal').length;
+    const limTotal = fin ? Number(fin.normal_admins_limit_total || 0) : (state.adminMembers || []).filter((m) => m.adminTier === 'normal').reduce((s, m) => s + Number(m.adminBalance || 0), 0);
+    const uCount = fin ? Number(fin.normal_admins_users_count || 0) : 0;
+    const uBalTotal = fin ? Number(fin.normal_admins_users_balance_total || 0) : 0;
+    summaryEl.innerHTML = `
+      <div class="pro-na-stat-chip"><small>${escapeHtml(pc.naStatAdmins)}</small><strong class="mono">${naCount}</strong></div>
+      <div class="pro-na-stat-chip"><small>${escapeHtml(pc.naStatLimits)}</small><strong class="mono gold-label">${formatIqd(limTotal)}</strong></div>
+      <div class="pro-na-stat-chip"><small>${escapeHtml(pc.naStatUsers)}</small><strong class="mono">${uCount}</strong></div>
+      <div class="pro-na-stat-chip"><small>${escapeHtml(pc.naStatUsersBal)}</small><strong class="mono emerald-text">${formatIqd(uBalTotal)}</strong></div>
+    `;
+  }
+
   const q = (state.adminNormalSearch || '').trim().toLowerCase();
-  const list = (state.adminMembers || [])
-    .filter((m) => m.adminTier === 'normal')
-    .filter((m) => {
-      if (!q) return true;
-      return (
-        String(m.displayName || '').toLowerCase().includes(q) ||
-        String(m.username || '').toLowerCase().includes(q) ||
-        String(m.email || '').toLowerCase().includes(q)
-      );
-    });
+  const memberSource = (fin?.normal_admins?.length)
+    ? fin.normal_admins.map((row) => ({
+        uid: row.uid,
+        email: row.email || '',
+        displayName: row.display_name || row.username || 'Normal Admin',
+        username: row.username || null,
+        adminTier: 'normal',
+        adminBalance: Number(row.admin_balance || 0),
+        disabled: Boolean(row.disabled),
+        usersCount: Number(row.users_count || 0),
+        usersBalanceTotal: Number(row.users_balance_total || 0),
+        users: Array.isArray(row.users) ? row.users : []
+      }))
+    : (state.adminMembers || [])
+        .filter((m) => m.adminTier === 'normal')
+        .map((m) => {
+          const finRow = finByUid.get(m.uid);
+          const fallbackUsers = (state.adminUsers || []).filter((u) => u.createdByUid === m.uid && u.role !== 'admin');
+          const users = finRow?.users || fallbackUsers.map((u) => ({
+            user_id: u.userId,
+            display_name: u.displayName || 'Player',
+            username: u.username || null,
+            email: u.email || '',
+            status: u.status || 'active',
+            balance: Number(u.balance || 0),
+            games_played: Number(u.gamesPlayed || 0)
+          }));
+          return {
+            ...m,
+            usersCount: finRow ? Number(finRow.users_count || 0) : users.length,
+            usersBalanceTotal: finRow ? Number(finRow.users_balance_total || 0) : users.reduce((s, u) => s + Number(u.balance || 0), 0),
+            users
+          };
+        });
+
+  const list = memberSource.filter((m) => {
+    if (!q) return true;
+    const matchAdmin = (
+      String(m.displayName || '').toLowerCase().includes(q) ||
+      String(m.username || '').toLowerCase().includes(q) ||
+      String(m.email || '').toLowerCase().includes(q)
+    );
+    const matchChild = (m.users || []).some((u) =>
+      String(u.display_name || '').toLowerCase().includes(q) ||
+      String(u.username || '').toLowerCase().includes(q) ||
+      String(u.email || '').toLowerCase().includes(q)
+    );
+    return matchAdmin || matchChild;
+  });
 
   if (!list.length) {
-    listEl.innerHTML = '<p class="panel-copy" style="margin:0;">No normal admins yet. Create one above.</p>';
+    listEl.innerHTML = `<p class="panel-copy" style="margin:0;">${escapeHtml(pc.noNormalAdmins)}</p>`;
     return;
   }
 
+  const expandedSet = state.expandedNormalAdminUids || new Set();
+  const childUserMap = new Map();
+
   listEl.innerHTML = list.map((m) => {
-    const createdCount = (state.adminUsers || []).filter((u) => u.createdByUid === m.uid).length;
     const isOff = Boolean(m.disabled);
+    const isExpanded = expandedSet.has(m.uid);
+    const childUsers = Array.isArray(m.users) ? m.users : [];
+    childUsers.forEach((u) => {
+      childUserMap.set(u.user_id, {
+        userId: u.user_id,
+        displayName: u.display_name || 'Player',
+        username: u.username || null,
+        email: u.email || '',
+        balance: Number(u.balance || 0),
+        status: u.status || 'active',
+        role: 'player'
+      });
+    });
+
+    const usersDrawerHtml = isExpanded
+      ? `
+        <div class="na-users-drawer">
+          ${childUsers.length
+            ? childUsers.map((u) => {
+                const uBanned = u.status === 'banned' || u.status === 'suspended';
+                return `
+                  <div class="na-user-row">
+                    <div class="na-user-row-info">
+                      <div class="na-user-row-name">
+                        <span>${escapeHtml(u.display_name || 'Player')}</span>
+                        ${u.username ? `<span class="muted-small">(@${escapeHtml(u.username)})</span>` : ''}
+                        <span class="status-pill ${uBanned ? 'banned' : 'active'}">${uBanned ? 'BANNED' : 'ACTIVE'}</span>
+                      </div>
+                      <div class="na-user-row-sub">${escapeHtml(u.email || '')} • ${escapeHtml(pc.gamesLabel)}: ${Number(u.games_played || 0)}</div>
+                    </div>
+                    <div class="na-user-row-right">
+                      <strong class="gold-label mono" style="font-size:12.5px;">${formatIqd(u.balance || 0)}</strong>
+                      <button type="button" class="mini-action-btn emerald" data-na-child-bal="${escapeHtml(u.user_id)}">+ / −</button>
+                    </div>
+                  </div>
+                `;
+              }).join('')
+            : `<p class="panel-copy" style="margin:0;font-size:12px;">${escapeHtml(pc.noUsersForAdmin)}</p>`
+          }
+        </div>
+      `
+      : '';
+
     return `
       <div class="ledger-card">
         <div class="card-header-row">
-          <strong>${escapeHtml(m.displayName || m.username || 'Normal Admin')}</strong>
-          <strong class="gold-label mono">${formatIqd(m.adminBalance || 0)}</strong>
-        </div>
-        <div class="card-header-row" style="margin-top:4px;">
-          <span class="muted-small">${escapeHtml(m.email || '')} • ${createdCount} users created</span>
+          <strong>${escapeHtml(m.displayName || m.username || 'Normal Admin')} ${m.username ? `<span class="muted-small">(@${escapeHtml(m.username)})</span>` : ''}</strong>
           <span class="status-pill ${isOff ? 'banned' : 'active'}">${isOff ? 'DISABLED' : 'ACTIVE'}</span>
         </div>
+        <div class="muted-small" style="margin-top:3px;">${escapeHtml(m.email || '')}</div>
+        <div class="na-metrics-row">
+          <div class="na-metric-box">
+            <small>${escapeHtml(pc.limitLbl)}</small>
+            <strong class="mono gold-label">${formatIqd(m.adminBalance || 0)}</strong>
+          </div>
+          <div class="na-metric-box">
+            <small>${escapeHtml(pc.createdUsersLbl)}</small>
+            <strong class="mono">${Number(m.usersCount || 0)}</strong>
+          </div>
+          <div class="na-metric-box">
+            <small>${escapeHtml(pc.usersBalLbl)}</small>
+            <strong class="mono emerald-text">${formatIqd(m.usersBalanceTotal || 0)}</strong>
+          </div>
+        </div>
         <div class="admin-user-actions">
+          <button type="button" class="mini-action-btn blue" data-na-expand="${escapeHtml(m.uid)}">
+            ${escapeHtml(isExpanded ? pc.hideUsersBtn(m.usersCount || 0) : pc.viewUsersBtn(m.usersCount || 0))}
+          </button>
           <button type="button" class="mini-action-btn emerald" data-na-bal="${escapeHtml(m.uid)}">+ / − Limit</button>
           <button type="button" class="mini-action-btn ${isOff ? 'emerald' : 'gold'}" data-na-toggle="${escapeHtml(m.uid)}">${isOff ? 'Enable' : 'Disable'}</button>
           <button type="button" class="mini-action-btn coral" data-na-del="${escapeHtml(m.uid)}">Remove</button>
         </div>
+        ${usersDrawerHtml}
       </div>
     `;
   }).join('');
 
   const byUid = new Map(list.map((m) => [m.uid, m]));
+  listEl.querySelectorAll('[data-na-expand]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const uid = b.dataset.naExpand;
+      if (!state.expandedNormalAdminUids) state.expandedNormalAdminUids = new Set();
+      if (state.expandedNormalAdminUids.has(uid)) state.expandedNormalAdminUids.delete(uid);
+      else state.expandedNormalAdminUids.add(uid);
+      renderAdminNormalAdmins();
+    });
+  });
+  listEl.querySelectorAll('[data-na-child-bal]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const u = childUserMap.get(b.dataset.naChildBal);
+      if (u) openBalanceModal(u);
+    });
+  });
   listEl.querySelectorAll('[data-na-bal]').forEach((b) => b.addEventListener('click', () => openNormalAdminBalanceModal(byUid.get(b.dataset.naBal))));
   listEl.querySelectorAll('[data-na-toggle]').forEach((b) => b.addEventListener('click', () => toggleNormalAdminDisabled(byUid.get(b.dataset.naToggle))));
   listEl.querySelectorAll('[data-na-del]').forEach((b) => b.addEventListener('click', () => deleteNormalAdminDoc(byUid.get(b.dataset.naDel))));
@@ -10520,6 +10690,476 @@ document.getElementById('btn-admin-refresh-rtp')?.addEventListener('click', () =
 
 // Ensure Stage 2 labels match initial language immediately
 applyStage2Language(currentLang);
+
+// ============================================================================
+// ADMIN PRO: 2-BOX BALANCE OVERVIEW & SITE / NORMAL ADMIN PROFIT ANALYTICS
+// ============================================================================
+function getProFinCopy(lang = currentLang) {
+  const dict = {
+    en: {
+      boxNaTitle: 'Normal Admins Money',
+      boxNaPill: (n) => `${n} admins`,
+      boxNaLimits: 'Admin Limits',
+      boxNaUsers: (n) => `Their Users (${n})`,
+      boxPlayersTitle: 'Site Players Balance',
+      boxPlayersPill: (n) => `${n} players`,
+      boxPlayersNote: 'Direct site players only (excl. Normal Admins & their users)',
+      boxGrandLbl: 'Grand Total (All)',
+      tileProfitTitle: 'Profit & Revenue',
+      tileProfitSub: 'Day • Week • Month',
+      profitPageTitle: 'Site & Normal Admin Profit',
+      profitPageSub: 'Live profit & profit rate % by Day, Week, and Month for the entire site and each Normal Admin.',
+      profitBreakdownTitle: 'Profit Breakdown by Period',
+      profitNaHeading: 'Normal Admins Profit & Rate %',
+      profitSearchPh: 'Search normal admins by name or email...',
+      periodDay: 'Today',
+      periodWeek: '7 Days',
+      periodMonth: '30 Days',
+      periodAll: 'All Time',
+      wageredLbl: 'Wagered',
+      payoutsLbl: 'Paid Out',
+      betsLbl: 'Bets',
+      profitRateLbl: 'Margin',
+      directPlayersProfit: 'Direct Site Players',
+      directPlayersSub: 'Players not under any Normal Admin',
+      normalAdminsProfit: 'All Normal Admins Total',
+      normalAdminsSub: 'Combined profit from all Normal Admin players',
+      naStatAdmins: 'Normal Admins',
+      naStatLimits: 'Total Limits',
+      naStatUsers: 'Created Users',
+      naStatUsersBal: 'Users Balance',
+      limitLbl: 'Remaining Limit',
+      createdUsersLbl: 'Users Created',
+      usersBalLbl: 'Users Balance',
+      viewUsersBtn: (n) => `View Users (${n}) ▾`,
+      hideUsersBtn: (n) => `Hide Users (${n}) ▴`,
+      noNormalAdmins: 'No normal admins yet. Create one above.',
+      noUsersForAdmin: 'This Normal Admin has not created any users yet.',
+      noProfitNormalAdmins: 'No normal admins found.',
+      gamesLabel: 'Games',
+      migrationBanner: 'Run SQL Migration #12 in Supabase SQL Editor to enable full Day / 7d / 30d per-Normal-Admin profit breakdown.'
+    },
+    ckb: {
+      boxNaTitle: 'پارەی ئەدمینە ئاساییەکان',
+      boxNaPill: (n) => `${n} ئەدمین`,
+      boxNaLimits: 'لیمیتی ئەدمینەکان',
+      boxNaUsers: (n) => `بەکارهێنەرەکانیان (${n})`,
+      boxPlayersTitle: 'پارەی یاریزانانی سایت',
+      boxPlayersPill: (n) => `${n} یاریزان`,
+      boxPlayersNote: 'تەنها یاریزانانی سایت (بەبێ ئەدمینە ئاساییەکان و یوسەرەکانیان)',
+      boxGrandLbl: 'کۆی گشتی هەموو پارەکان',
+      tileProfitTitle: 'قازانج و داهات',
+      tileProfitSub: 'ڕۆژ • هەفتە • مانگ',
+      profitPageTitle: 'قازانجی سایت و ئەدمینە ئاساییەکان',
+      profitPageSub: 'قازانجی ڕاستەوخۆ و ڕێژەی قازانج بە ڕۆژ و هەفتە و مانگ بۆ هەموو سایت و هەر ئەدمینێکی ئاسایی.',
+      profitBreakdownTitle: 'دابەشکردنی قازانج بەپێی ماوە',
+      profitNaHeading: 'قازانج و ڕێژەی قازانجی هەر ئەدمینێکی ئاسایی',
+      profitSearchPh: 'گەڕان بۆ ئەدمینی ئاسایی بە ناو یان ئیمەیڵ...',
+      periodDay: 'ئەمڕۆ',
+      periodWeek: '٧ ڕۆژ',
+      periodMonth: '٣٠ ڕۆژ',
+      periodAll: 'هەموو کات',
+      wageredLbl: 'گرەو',
+      payoutsLbl: 'دراوە',
+      betsLbl: 'سێت',
+      profitRateLbl: 'ڕێژەی قازانج',
+      directPlayersProfit: 'یاریزانانی سەربەخۆی سایت',
+      directPlayersSub: 'یاریزانەکان بەبێ یوسەرەکانی ئەدمینە ئاساییەکان',
+      normalAdminsProfit: 'کۆی گشتی ئەدمینە ئاساییەکان',
+      normalAdminsSub: 'کۆی قازانجی هەموو یوسەرەکانی ئەدمینە ئاساییەکان',
+      naStatAdmins: 'ئەدمینە ئاساییەکان',
+      naStatLimits: 'کۆی لیمیت',
+      naStatUsers: 'یوسەری دروستکراو',
+      naStatUsersBal: 'باڵانسی یوسەرەکان',
+      limitLbl: 'لیمیتی ماوە',
+      createdUsersLbl: 'یوسەرەکان',
+      usersBalLbl: 'باڵانسی یوسەرەکان',
+      viewUsersBtn: (n) => `بینینی یوسەرەکان (${n}) ▾`,
+      hideUsersBtn: (n) => `شاردنەوەی یوسەرەکان (${n}) ▴`,
+      noNormalAdmins: 'هێشتا هیچ ئەدمینێکی ئاسایی نییە.',
+      noUsersForAdmin: 'ئەم ئەدمینە ئاساییە هێشتا هیچ یوسەرێکی دروست نەکردووە.',
+      noProfitNormalAdmins: 'هیچ ئەدمینێکی ئاسایی نەدۆزرایەوە.',
+      gamesLabel: 'یاری',
+      migrationBanner: 'تکایە SQL Migration #12 لە Supabase SQL Editor جێبەجێ بکە بۆ دەرکەوتنی تەواوی قازانجی ڕۆژ و هەفتە و مانگ بۆ هەر ئەدمینێکی ئاسایی.'
+    },
+    kmr: {
+      boxNaTitle: 'پارێ ئەدمینێن نورمال',
+      boxNaPill: (n) => `${n} ئەدمین`,
+      boxNaLimits: 'لیمیتێ ئەدمینان',
+      boxNaUsers: (n) => `یوسەرێن وان (${n})`,
+      boxPlayersTitle: 'پارێ یاریزانێن سایتی',
+      boxPlayersPill: (n) => `${n} یاریزان`,
+      boxPlayersNote: 'بتنێ یاریزانێن سایتی (نە یێن ئەدمینێن نورمال و یوسەرێن وان)',
+      boxGrandLbl: 'کۆمێ گشتی یێ هەمی پاران',
+      tileProfitTitle: 'قازانج و داهات',
+      tileProfitSub: 'ڕۆژ • حەفتی • مەهـ',
+      profitPageTitle: 'قازانجێ سایتی و ئەدمینێن نورمال',
+      profitPageSub: 'قازانج و ڕێژا قازانجی ب ڕۆژ و حەفتی و مەهـ بۆ هەمی سایتی و هەر ئەدمینەکێ نورمال.',
+      profitBreakdownTitle: 'دابەشکرنا قازانجی ل گۆر ماوەی',
+      profitNaHeading: 'قازانج و ڕێژا قازانجێ هەر ئەدمینەکێ نورمال',
+      profitSearchPh: 'گەڕیان ل ئەدمینێ نورمال ب ناڤ یان ئیمەیل...',
+      periodDay: 'ئەڤڕۆ',
+      periodWeek: '٧ ڕۆژ',
+      periodMonth: '٣٠ ڕۆژ',
+      periodAll: 'هەمی دەم',
+      wageredLbl: 'گرەو',
+      payoutsLbl: 'هاتیە دان',
+      betsLbl: 'سێت',
+      profitRateLbl: 'ڕێژا قازانجی',
+      directPlayersProfit: 'یاریزانێن ڕاستەوخۆ یێن سایتی',
+      directPlayersSub: 'یاریزان بێی یوسەرێن ئەدمینێن نورمال',
+      normalAdminsProfit: 'کۆمێ ئەدمینێن نورمال',
+      normalAdminsSub: 'کۆمێ قازانجێ هەمی یوسەرێن ئەدمینێن نورمال',
+      naStatAdmins: 'ئەدمینێن نورمال',
+      naStatLimits: 'کۆمێ لیمیتی',
+      naStatUsers: 'یوسەرێن دروستکری',
+      naStatUsersBal: 'باڵانسێ یوسەران',
+      limitLbl: 'لیمیتێ مای',
+      createdUsersLbl: 'یوسەر',
+      usersBalLbl: 'باڵانسێ یوسەران',
+      viewUsersBtn: (n) => `نیشاندانا یوسەران (${n}) ▾`,
+      hideUsersBtn: (n) => `ڤەشارتنا یوسەران (${n}) ▴`,
+      noNormalAdmins: 'هێشتا چ ئەدمینێن نورمال نینن.',
+      noUsersForAdmin: 'ئەڤ ئەدمینێ نورمال هێشتا چ یوسەر دروست نەکرینە.',
+      noProfitNormalAdmins: 'چ ئەدمینێن نورمال نەهاتنە دیتن.',
+      gamesLabel: 'یاری',
+      migrationBanner: 'هیڤیە SQL Migration #12 د Supabase SQL Editor دا جێبەجێ بکە دا قازانجێ ڕۆژ و حەفتی و مەهـ بۆ هەر ئەدمینەکێ نورمال ب تەمامی دیار ببیت.'
+    },
+    ar: {
+      boxNaTitle: 'أرصدة المدراء العاديين',
+      boxNaPill: (n) => `${n} مدير`,
+      boxNaLimits: 'حدود المدراء',
+      boxNaUsers: (n) => `مستخدموهم (${n})`,
+      boxPlayersTitle: 'أرصدة لاعبي الموقع',
+      boxPlayersPill: (n) => `${n} لاعب`,
+      boxPlayersNote: 'لاعبو الموقع المباشرون فقط (باستثناء المدراء العاديين ومستخدميهم)',
+      boxGrandLbl: 'الإجمالي الكلي للجميع',
+      tileProfitTitle: 'الأرباح والإيرادات',
+      tileProfitSub: 'يوم • أسبوع • شهر',
+      profitPageTitle: 'أرباح الموقع والمدراء العاديين',
+      profitPageSub: 'الأرباح المباشرة ونسبة الربح حسب اليوم والأسبوع والشهر للموقع ولكل مدير عادي.',
+      profitBreakdownTitle: 'تفصيل الأرباح حسب الفترة',
+      profitNaHeading: 'أرباح ونسبة ربح المدراء العاديين',
+      profitSearchPh: 'ابحث عن مدير عادي بالاسم أو البريد...',
+      periodDay: 'اليوم',
+      periodWeek: '٧ أيام',
+      periodMonth: '٣٠ يوماً',
+      periodAll: 'كل الوقت',
+      wageredLbl: 'الرهانات',
+      payoutsLbl: 'المدفوعات',
+      betsLbl: 'تذاكر',
+      profitRateLbl: 'نسبة الربح',
+      directPlayersProfit: 'لاعبو الموقع المباشرون',
+      directPlayersSub: 'اللاعبون غير التابعين لأي مدير عادي',
+      normalAdminsProfit: 'إجمالي المدراء العاديين',
+      normalAdminsSub: 'مجموع أرباح جميع مستخدمي المدراء العاديين',
+      naStatAdmins: 'المدراء العاديون',
+      naStatLimits: 'مجموع الحدود',
+      naStatUsers: 'المستخدمون المنشؤون',
+      naStatUsersBal: 'رصيد المستخدمين',
+      limitLbl: 'الحد المتبقي',
+      createdUsersLbl: 'المستخدمون',
+      usersBalLbl: 'رصيد المستخدمين',
+      viewUsersBtn: (n) => `عرض المستخدمين (${n}) ▾`,
+      hideUsersBtn: (n) => `إخفاء المستخدمين (${n}) ▴`,
+      noNormalAdmins: 'لا يوجد مدراء عاديون بعد.',
+      noUsersForAdmin: 'لم ينشئ هذا المدير العادي أي مستخدمين بعد.',
+      noProfitNormalAdmins: 'لم يتم العثور على مدراء عاديين.',
+      gamesLabel: 'الألعاب',
+      migrationBanner: 'يرجى تشغيل SQL Migration #12 في Supabase SQL Editor لتفعيل تفصيل أرباح اليوم والأسبوع والشهر لكل مدير عادي.'
+    }
+  };
+  return dict[lang] || dict.en;
+}
+
+function fmtSignedIqd(val) {
+  const n = Math.round(Number(val || 0));
+  if (n > 0) return `+${formatIqd(n)}`;
+  if (n < 0) return `−${formatIqd(Math.abs(n))}`;
+  return formatIqd(0);
+}
+
+function fmtProfitRate(rate) {
+  if (rate === null || rate === undefined || Number.isNaN(Number(rate))) return '—';
+  const num = Number(rate);
+  return `${num >= 0 ? '' : '−'}${Math.abs(num).toFixed(1)}%`;
+}
+
+function profitToneClass(val) {
+  const n = Number(val || 0);
+  if (n > 0) return 'pos';
+  if (n < 0) return 'neg';
+  return 'flat';
+}
+
+function applyProFinanceLanguage(lang = currentLang) {
+  const pc = getProFinCopy(lang);
+  const setTxt = (id, v) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = v;
+  };
+  setTxt('pro-fin-na-title', pc.boxNaTitle);
+  setTxt('pro-fin-na-limits-lbl', pc.boxNaLimits);
+  setTxt('pro-fin-players-title', pc.boxPlayersTitle);
+  setTxt('pro-fin-players-note', pc.boxPlayersNote);
+  setTxt('pro-fin-grand-lbl', pc.boxGrandLbl);
+  setTxt('tile-title-profit', pc.tileProfitTitle);
+  setTxt('sub-admin-profit', pc.tileProfitSub);
+  setTxt('admin-profit-page-title', pc.profitPageTitle);
+  setTxt('admin-profit-page-sub', pc.profitPageSub);
+  setTxt('admin-profit-breakdown-title', pc.profitBreakdownTitle);
+  setTxt('admin-profit-na-heading', pc.profitNaHeading);
+  setTxt('btn-profit-period-day', pc.periodDay);
+  setTxt('btn-profit-period-week', pc.periodWeek);
+  setTxt('btn-profit-period-month', pc.periodMonth);
+  setTxt('btn-profit-period-all', pc.periodAll);
+  const searchEl = document.getElementById('admin-profit-na-search');
+  if (searchEl) searchEl.placeholder = pc.profitSearchPh;
+  if (state.isProAdmin) {
+    renderProFinanceBoxes();
+    if (state.adminPage === 'normal-admins') renderAdminNormalAdmins();
+    if (state.adminPage === 'profit') renderAdminProfitPage();
+  }
+}
+
+function renderProFinanceBoxes() {
+  const wrap = document.getElementById('pro-finance-boxes');
+  if (!wrap) return;
+  const visible = Boolean(state.isProAdmin && state.adminPage === 'hub');
+  wrap.classList.toggle('hidden', !visible);
+  if (!state.isProAdmin) return;
+
+  const pc = getProFinCopy();
+  const fin = state.adminFinanceOverview || {};
+  const naCount = Number(fin.normal_admins_count || 0);
+  const naLimitTotal = Number(fin.normal_admins_limit_total || 0);
+  const naUsersCount = Number(fin.normal_admins_users_count || 0);
+  const naUsersBalTotal = Number(fin.normal_admins_users_balance_total || 0);
+  const naCombinedTotal = Number(fin.normal_admins_combined_total ?? (naLimitTotal + naUsersBalTotal));
+  const directPlayersCount = Number(fin.direct_players_count || 0);
+  const directPlayersBalTotal = Number(fin.direct_players_balance_total || 0);
+  const grandTotal = Number(fin.grand_total_iqd ?? (naCombinedTotal + directPlayersBalTotal));
+
+  const setTxt = (id, v) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = v;
+  };
+  setTxt('pro-fin-na-title', pc.boxNaTitle);
+  setTxt('pro-fin-na-pill', pc.boxNaPill(naCount));
+  setTxt('pro-fin-na-total', formatIqd(naCombinedTotal));
+  setTxt('pro-fin-na-limits-lbl', pc.boxNaLimits);
+  setTxt('pro-fin-na-limits-val', formatIqd(naLimitTotal));
+  setTxt('pro-fin-na-users-lbl', pc.boxNaUsers(naUsersCount));
+  setTxt('pro-fin-na-users-val', formatIqd(naUsersBalTotal));
+
+  setTxt('pro-fin-players-title', pc.boxPlayersTitle);
+  setTxt('pro-fin-players-pill', pc.boxPlayersPill(directPlayersCount));
+  setTxt('pro-fin-players-total', formatIqd(directPlayersBalTotal));
+  setTxt('pro-fin-players-note', pc.boxPlayersNote);
+  setTxt('pro-fin-grand-lbl', pc.boxGrandLbl);
+  setTxt('pro-fin-grand-val', formatIqd(grandTotal));
+}
+
+function renderAdminProfitPage() {
+  if (!state.isProAdmin) return;
+  const pc = getProFinCopy();
+  const data = state.adminProfitAnalytics;
+  const period = ['day', 'week', 'month', 'all'].includes(state.adminProfitPeriod) ? state.adminProfitPeriod : 'month';
+
+  // Update hub tile badge & sub with live 30d profit rate
+  const hubBadge = document.getElementById('badge-admin-profit-rate');
+  const hubSub = document.getElementById('sub-admin-profit');
+  if (data?.site?.month) {
+    const mRate = data.site.month.profit_rate;
+    if (hubBadge) {
+      if (mRate !== null && mRate !== undefined) {
+        hubBadge.textContent = fmtProfitRate(mRate);
+        hubBadge.classList.remove('hidden');
+      } else {
+        hubBadge.classList.add('hidden');
+      }
+    }
+    if (hubSub) {
+      hubSub.textContent = `${pc.periodMonth}: ${fmtSignedIqd(data.site.month.profit || 0)}`;
+    }
+  }
+
+  const migBanner = document.getElementById('admin-profit-migration-banner');
+  if (migBanner) {
+    if (data?.migrationNeeded) {
+      migBanner.textContent = pc.migrationBanner;
+      migBanner.style.color = '#f4c44e';
+      migBanner.classList.remove('hidden');
+    } else {
+      migBanner.classList.add('hidden');
+    }
+  }
+
+  const siteGrid = document.getElementById('admin-profit-site-grid');
+  if (siteGrid) {
+    const periods = [
+      { key: 'day', label: pc.periodDay },
+      { key: 'week', label: pc.periodWeek },
+      { key: 'month', label: pc.periodMonth },
+      { key: 'all', label: pc.periodAll }
+    ];
+    siteGrid.innerHTML = periods.map(({ key, label }) => {
+      const b = data?.site?.[key] || { stakes: 0, payouts: 0, profit: 0, profit_rate: null, bets_count: 0 };
+      const tone = profitToneClass(b.profit);
+      const rateTone = b.profit_rate == null ? 'flat' : profitToneClass(b.profit_rate);
+      return `
+        <div class="pro-profit-card ${period === key ? 'active-period' : ''}" data-profit-card-period="${key}" style="cursor:pointer;">
+          <div class="pro-profit-card-top">
+            <small>${escapeHtml(label)}</small>
+            <span class="profit-rate-badge mono ${rateTone}" dir="ltr">${escapeHtml(fmtProfitRate(b.profit_rate))}</span>
+          </div>
+          <strong class="pro-profit-val mono ${tone}" dir="ltr">${escapeHtml(fmtSignedIqd(b.profit))}</strong>
+          <div class="pro-profit-meta">
+            <div>${escapeHtml(pc.wageredLbl)}: <span class="mono" dir="ltr">${formatIqd(b.stakes || 0)}</span></div>
+            <div>${escapeHtml(pc.payoutsLbl)}: <span class="mono" dir="ltr">${formatIqd(b.payouts || 0)}</span></div>
+            <div>${escapeHtml(pc.betsLbl)}: <span class="mono">${Number(b.bets_count || 0).toLocaleString()}</span></div>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    siteGrid.querySelectorAll('[data-profit-card-period]').forEach((card) => {
+      card.addEventListener('click', () => {
+        state.adminProfitPeriod = card.dataset.profitCardPeriod;
+        document.querySelectorAll('[data-profit-period]').forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.profitPeriod === state.adminProfitPeriod);
+        });
+        renderAdminProfitPage();
+      });
+    });
+  }
+
+  const splitGrid = document.getElementById('admin-profit-split-grid');
+  if (splitGrid) {
+    const dBucket = data?.direct_players?.[period] || { stakes: 0, payouts: 0, profit: 0, profit_rate: null, bets_count: 0 };
+    const naBucket = data?.normal_admins_total?.[period] || { stakes: 0, payouts: 0, profit: 0, profit_rate: null, bets_count: 0 };
+    const buildSplitCard = (title, sub, b) => {
+      const tone = profitToneClass(b.profit);
+      const rTone = b.profit_rate == null ? 'flat' : profitToneClass(b.profit_rate);
+      return `
+        <div class="pro-profit-card">
+          <div class="pro-profit-card-top">
+            <small>${escapeHtml(title)}</small>
+            <span class="profit-rate-badge mono ${rTone}" dir="ltr">${escapeHtml(pc.profitRateLbl)}: ${escapeHtml(fmtProfitRate(b.profit_rate))}</span>
+          </div>
+          <strong class="pro-profit-val mono ${tone}" dir="ltr">${escapeHtml(fmtSignedIqd(b.profit))}</strong>
+          <div class="pro-profit-meta">${escapeHtml(sub)}</div>
+          <div class="pro-profit-meta">
+            ${escapeHtml(pc.wageredLbl)}: <span class="mono" dir="ltr">${formatIqd(b.stakes || 0)}</span> •
+            ${escapeHtml(pc.payoutsLbl)}: <span class="mono" dir="ltr">${formatIqd(b.payouts || 0)}</span> •
+            ${escapeHtml(pc.betsLbl)}: <span class="mono">${Number(b.bets_count || 0).toLocaleString()}</span>
+          </div>
+        </div>
+      `;
+    };
+    splitGrid.innerHTML =
+      buildSplitCard(pc.directPlayersProfit, pc.directPlayersSub, dBucket) +
+      buildSplitCard(pc.normalAdminsProfit, pc.normalAdminsSub, naBucket);
+  }
+
+  const naListEl = document.getElementById('admin-profit-na-list');
+  if (naListEl) {
+    const q = (state.adminProfitSearch || '').trim().toLowerCase();
+    const rows = (data?.normal_admins || []).filter((na) => {
+      if (!q) return true;
+      return (
+        String(na.display_name || '').toLowerCase().includes(q) ||
+        String(na.username || '').toLowerCase().includes(q) ||
+        String(na.email || '').toLowerCase().includes(q)
+      );
+    });
+
+    if (!rows.length) {
+      naListEl.innerHTML = `<p class="panel-copy" style="margin:0;">${escapeHtml(pc.noProfitNormalAdmins)}</p>`;
+      return;
+    }
+
+    rows.sort((a, b) => Number(b?.[period]?.profit || 0) - Number(a?.[period]?.profit || 0));
+
+    naListEl.innerHTML = rows.map((na) => {
+      const cur = na?.[period] || { stakes: 0, payouts: 0, profit: 0, profit_rate: null, bets_count: 0 };
+      const dayB = na?.day || { profit: 0, profit_rate: null };
+      const weekB = na?.week || { profit: 0, profit_rate: null };
+      const monthB = na?.month || { profit: 0, profit_rate: null };
+      const tone = profitToneClass(cur.profit);
+      const rTone = cur.profit_rate == null ? 'flat' : profitToneClass(cur.profit_rate);
+      return `
+        <div class="ledger-card">
+          <div class="card-header-row">
+            <div>
+              <strong>${escapeHtml(na.display_name || na.username || 'Normal Admin')}</strong>
+              ${na.username ? `<span class="muted-small">(@${escapeHtml(na.username)})</span>` : ''}
+            </div>
+            <span class="profit-rate-badge mono ${rTone}" dir="ltr">${escapeHtml(pc.profitRateLbl)}: ${escapeHtml(fmtProfitRate(cur.profit_rate))}</span>
+          </div>
+          <div class="card-header-row" style="margin-top:5px;">
+            <span class="muted-small">${escapeHtml(na.email || '')} • ${Number(na.users_count || 0)} ${escapeHtml(pc.createdUsersLbl)} • ${escapeHtml(pc.usersBalLbl)}: <strong class="mono">${formatIqd(na.users_balance_total || 0)}</strong></span>
+            <strong class="pro-profit-val mono ${tone}" style="font-size:15px;" dir="ltr">${escapeHtml(fmtSignedIqd(cur.profit))}</strong>
+          </div>
+          <div class="pro-profit-meta" style="margin-top:4px;">
+            ${escapeHtml(pc.wageredLbl)}: <span class="mono" dir="ltr">${formatIqd(cur.stakes || 0)}</span> •
+            ${escapeHtml(pc.payoutsLbl)}: <span class="mono" dir="ltr">${formatIqd(cur.payouts || 0)}</span> •
+            ${escapeHtml(pc.betsLbl)}: <span class="mono">${Number(cur.bets_count || 0).toLocaleString()}</span> •
+            ${escapeHtml(pc.limitLbl)}: <span class="mono gold-label" dir="ltr">${formatIqd(na.admin_balance || 0)}</span>
+          </div>
+          <div class="pro-profit-na-mini-row">
+            <div class="pro-profit-mini-chip">
+              <small>${escapeHtml(pc.periodDay)} (${escapeHtml(fmtProfitRate(dayB.profit_rate))})</small>
+              <strong class="mono ${profitToneClass(dayB.profit) === 'pos' ? 'emerald-text' : (profitToneClass(dayB.profit) === 'neg' ? 'coral-text' : '')}" dir="ltr">${escapeHtml(fmtSignedIqd(dayB.profit))}</strong>
+            </div>
+            <div class="pro-profit-mini-chip">
+              <small>${escapeHtml(pc.periodWeek)} (${escapeHtml(fmtProfitRate(weekB.profit_rate))})</small>
+              <strong class="mono ${profitToneClass(weekB.profit) === 'pos' ? 'emerald-text' : (profitToneClass(weekB.profit) === 'neg' ? 'coral-text' : '')}" dir="ltr">${escapeHtml(fmtSignedIqd(weekB.profit))}</strong>
+            </div>
+            <div class="pro-profit-mini-chip">
+              <small>${escapeHtml(pc.periodMonth)} (${escapeHtml(fmtProfitRate(monthB.profit_rate))})</small>
+              <strong class="mono ${profitToneClass(monthB.profit) === 'pos' ? 'emerald-text' : (profitToneClass(monthB.profit) === 'neg' ? 'coral-text' : '')}" dir="ltr">${escapeHtml(fmtSignedIqd(monthB.profit))}</strong>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+}
+
+// Event bindings for 2 finance boxes & profit analytics page
+document.getElementById('pro-box-normal-admins')?.addEventListener('click', () => {
+  if (state.isProAdmin) switchAdminPage('normal-admins');
+});
+document.getElementById('pro-box-direct-players')?.addEventListener('click', () => {
+  if (state.isProAdmin) switchAdminPage('users');
+});
+document.querySelectorAll('[data-profit-period]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    state.adminProfitPeriod = btn.dataset.profitPeriod || 'month';
+    document.querySelectorAll('[data-profit-period]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.profitPeriod === state.adminProfitPeriod);
+    });
+    renderAdminProfitPage();
+  });
+});
+document.getElementById('admin-profit-na-search')?.addEventListener('input', (e) => {
+  state.adminProfitSearch = e.target.value || '';
+  renderAdminProfitPage();
+});
+document.getElementById('btn-admin-refresh-profit')?.addEventListener('click', async () => {
+  if (!state.isProAdmin) return;
+  const [profitData, finance] = await Promise.all([
+    loadAdminProfitAnalytics().catch(() => null),
+    loadAdminFinanceOverview().catch(() => null)
+  ]);
+  if (profitData) state.adminProfitAnalytics = profitData;
+  if (finance) state.adminFinanceOverview = finance;
+  renderProFinanceBoxes();
+  renderAdminProfitPage();
+});
+
+applyProFinanceLanguage(currentLang);
 
 
 

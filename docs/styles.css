@@ -7910,6 +7910,428 @@ body.light-mode .is-hydrating-text {
   }
 }
 
+/* ==========================================================================
+   ADMIN PRO: 2-BOX BALANCE OVERVIEW, NORMAL ADMIN USERS & PROFIT ANALYTICS
+   ========================================================================== */
+.pro-finance-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+@media (max-width: 620px) {
+  .pro-finance-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.pro-finance-box {
+  padding: 14px 15px;
+  border-radius: 18px;
+  cursor: pointer;
+  transition: transform 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.pro-finance-box:active {
+  transform: scale(0.985);
+}
+.pro-finance-box.tone-gold {
+  border: 1px solid rgba(244, 196, 78, 0.36);
+  background: linear-gradient(145deg, rgba(44, 34, 16, 0.84), rgba(14, 18, 28, 0.94));
+}
+.pro-finance-box.tone-emerald {
+  border: 1px solid rgba(48, 209, 88, 0.34);
+  background: linear-gradient(145deg, rgba(16, 42, 28, 0.82), rgba(14, 18, 28, 0.94));
+}
+body.light-mode .pro-finance-box.tone-gold {
+  background: linear-gradient(145deg, #fffaf0, #fef3c7);
+  border-color: rgba(217, 119, 6, 0.28);
+  box-shadow: 0 6px 18px rgba(180, 83, 9, 0.08);
+}
+body.light-mode .pro-finance-box.tone-emerald {
+  background: linear-gradient(145deg, #f0fdf4, #dcfce7);
+  border-color: rgba(21, 128, 61, 0.26);
+  box-shadow: 0 6px 18px rgba(21, 128, 61, 0.08);
+}
+.pro-finance-box-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pro-finance-label {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: rgba(241, 245, 249, 0.92);
+}
+body.light-mode .pro-finance-label {
+  color: #0f172a;
+}
+.pro-finance-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.pro-finance-pill.gold {
+  background: rgba(244, 196, 78, 0.18);
+  color: #f4c44e;
+  border: 1px solid rgba(244, 196, 78, 0.34);
+}
+.pro-finance-pill.emerald {
+  background: rgba(48, 209, 88, 0.16);
+  color: #30d158;
+  border: 1px solid rgba(48, 209, 88, 0.34);
+}
+body.light-mode .pro-finance-pill.gold {
+  background: rgba(217, 119, 6, 0.12);
+  color: #b45309;
+  border-color: rgba(217, 119, 6, 0.26);
+}
+body.light-mode .pro-finance-pill.emerald {
+  background: rgba(21, 128, 61, 0.12);
+  color: #15803d;
+  border-color: rgba(21, 128, 61, 0.26);
+}
+.pro-finance-amount {
+  font-size: 21px;
+  font-weight: 900;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+body.light-mode .pro-finance-box.tone-gold .pro-finance-amount {
+  color: #92400e;
+}
+body.light-mode .pro-finance-box.tone-emerald .pro-finance-amount {
+  color: #166534;
+}
+.pro-finance-breakdown {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
+}
+body.light-mode .pro-finance-breakdown {
+  border-top-color: rgba(15, 23, 42, 0.09);
+}
+.pro-finance-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: rgba(226, 232, 240, 0.72);
+}
+.pro-finance-line strong {
+  color: #f8fafc;
+  font-weight: 700;
+}
+body.light-mode .pro-finance-line {
+  color: rgba(15, 23, 42, 0.68);
+}
+body.light-mode .pro-finance-line strong {
+  color: #0f172a;
+}
+
+/* Normal Admin Summary Strip & Expandable Users Drawer */
+.pro-na-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+.pro-na-stat-chip {
+  padding: 10px 11px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.pro-na-stat-chip small {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: rgba(226, 232, 240, 0.65);
+}
+.pro-na-stat-chip strong {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+body.light-mode .pro-na-stat-chip {
+  background: rgba(15, 23, 42, 0.04);
+  border-color: rgba(15, 23, 42, 0.09);
+}
+body.light-mode .pro-na-stat-chip small {
+  color: rgba(15, 23, 42, 0.6);
+}
+body.light-mode .pro-na-stat-chip strong {
+  color: #0f172a;
+}
+
+.na-metrics-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 8px;
+}
+.na-metric-box {
+  padding: 7px 9px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.na-metric-box small {
+  font-size: 10px;
+  color: rgba(226, 232, 240, 0.62);
+}
+.na-metric-box strong {
+  font-size: 12px;
+  font-weight: 800;
+  color: #f8fafc;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body.light-mode .na-metric-box {
+  background: rgba(15, 23, 42, 0.035);
+  border-color: rgba(15, 23, 42, 0.08);
+}
+body.light-mode .na-metric-box small {
+  color: rgba(15, 23, 42, 0.58);
+}
+body.light-mode .na-metric-box strong {
+  color: #0f172a;
+}
+
+.na-users-drawer {
+  margin-top: 10px;
+  padding: 10px;
+  border-radius: 12px;
+  background: rgba(8, 12, 20, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+body.light-mode .na-users-drawer {
+  background: rgba(15, 23, 42, 0.03);
+  border-color: rgba(15, 23, 42, 0.09);
+}
+.na-user-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+body.light-mode .na-user-row {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.08);
+}
+.na-user-row-info {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.na-user-row-name {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #f8fafc;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+body.light-mode .na-user-row-name {
+  color: #0f172a;
+}
+.na-user-row-sub {
+  font-size: 11px;
+  color: rgba(226, 232, 240, 0.62);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body.light-mode .na-user-row-sub {
+  color: rgba(15, 23, 42, 0.56);
+}
+.na-user-row-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* Profit & Revenue Analytics Subpage */
+.pro-profit-period-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+  margin-bottom: 14px;
+}
+@media (min-width: 720px) {
+  .pro-profit-period-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.pro-profit-card {
+  padding: 12px 13px;
+  border-radius: 15px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.pro-profit-card.active-period {
+  border-color: rgba(48, 209, 88, 0.48);
+  background: linear-gradient(145deg, rgba(16, 46, 30, 0.52), rgba(16, 21, 32, 0.85));
+}
+body.light-mode .pro-profit-card {
+  background: #f8fafc;
+  border-color: rgba(15, 23, 42, 0.09);
+}
+body.light-mode .pro-profit-card.active-period {
+  background: linear-gradient(145deg, #f0fdf4, #dcfce7);
+  border-color: rgba(21, 128, 61, 0.36);
+}
+.pro-profit-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.pro-profit-card-top small {
+  font-size: 11px;
+  font-weight: 700;
+  color: rgba(226, 232, 240, 0.72);
+}
+body.light-mode .pro-profit-card-top small {
+  color: rgba(15, 23, 42, 0.65);
+}
+.profit-rate-badge {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.profit-rate-badge.pos {
+  background: rgba(48, 209, 88, 0.16);
+  color: #30d158;
+  border: 1px solid rgba(48, 209, 88, 0.32);
+}
+.profit-rate-badge.neg {
+  background: rgba(255, 69, 58, 0.16);
+  color: #ff6961;
+  border: 1px solid rgba(255, 69, 58, 0.32);
+}
+.profit-rate-badge.flat {
+  background: rgba(148, 163, 184, 0.16);
+  color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+body.light-mode .profit-rate-badge.pos {
+  background: rgba(21, 128, 61, 0.12);
+  color: #15803d;
+}
+body.light-mode .profit-rate-badge.neg {
+  background: rgba(220, 38, 38, 0.12);
+  color: #dc2626;
+}
+body.light-mode .profit-rate-badge.flat {
+  background: rgba(15, 23, 42, 0.07);
+  color: #475569;
+}
+.pro-profit-val {
+  font-size: 16.5px;
+  font-weight: 900;
+  line-height: 1.2;
+}
+.pro-profit-val.pos {
+  color: #30d158;
+}
+.pro-profit-val.neg {
+  color: #ff6961;
+}
+body.light-mode .pro-profit-val.pos {
+  color: #15803d;
+}
+body.light-mode .pro-profit-val.neg {
+  color: #dc2626;
+}
+.pro-profit-meta {
+  font-size: 10.5px;
+  color: rgba(226, 232, 240, 0.62);
+  line-height: 1.45;
+}
+body.light-mode .pro-profit-meta {
+  color: rgba(15, 23, 42, 0.58);
+}
+
+.pro-profit-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.pro-profit-split-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+@media (max-width: 580px) {
+  .pro-profit-split-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.pro-profit-na-mini-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 8px;
+}
+.pro-profit-mini-chip {
+  padding: 6px 8px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pro-profit-mini-chip small {
+  font-size: 10px;
+  color: rgba(226, 232, 240, 0.6);
+}
+.pro-profit-mini-chip strong {
+  font-size: 11.5px;
+  font-weight: 800;
+}
+body.light-mode .pro-profit-mini-chip {
+  background: rgba(15, 23, 42, 0.035);
+  border-color: rgba(15, 23, 42, 0.08);
+}
+body.light-mode .pro-profit-mini-chip small {
+  color: rgba(15, 23, 42, 0.56);
+}
+
 
 
 
