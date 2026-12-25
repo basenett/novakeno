@@ -117,7 +117,7 @@ import {
   resetFootballSimBalance,
   evaluateSimulatedBet,
   createVirtualBetId
-} from './football-data.js?v=3';
+} from './football-data.js?v=4';
 import {
   getDemoAdapterMatches,
   evaluateSystemBets,
@@ -13196,13 +13196,27 @@ async function loadProviderKeyStatus() {
     if (su && res.sports_base_url) su.value = res.sports_base_url;
     const lu = document.getElementById('fb-cfg-live-url');
     if (lu && res.live_base_url) lu.value = res.live_base_url;
+    const sportsSet = Boolean(res.sports_key_configured ?? res.sports_key_set);
+    const liveSet = Boolean(res.live_key_configured ?? res.live_key_set);
     if (sHint) {
-      sHint.textContent = res.sports_key_set ? `Configured (${res.sports_key_hint || '••••'})` : 'Not set';
-      sHint.classList.toggle('unset', !res.sports_key_set);
+      sHint.textContent = sportsSet ? `Configured (${res.sports_key_hint || '••••'})` : 'Not set';
+      sHint.classList.toggle('unset', !sportsSet);
     }
     if (lHint) {
-      lHint.textContent = res.live_key_set ? `Configured (${res.live_key_hint || '••••'})` : 'Not set';
-      lHint.classList.toggle('unset', !res.live_key_set);
+      lHint.textContent = liveSet ? `Configured (${res.live_key_hint || '••••'})` : 'Not set';
+      lHint.classList.toggle('unset', !liveSet);
+    }
+    if (res.provider_type === 'api_football' && (res.api_football_ready || sportsSet || liveSet)) {
+      try {
+        const st = await invokeSportsbookProxy({ action: 'test_api_football' });
+        const plan = st?.subscription?.plan || 'Unknown';
+        const used = Number(st?.requests?.current ?? 0);
+        const limit = Number(st?.requests?.limit_day ?? 0);
+        const active = st?.subscription?.active ? 'Active' : 'Inactive';
+        showProviderFeedback(`API-Football ${active} • Plan: ${plan} • Quota today: ${used}/${limit} • ${st.latency_ms || 0}ms`, true);
+      } catch (testErr) {
+        showProviderFeedback(`API-Football key check error: ${testErr?.message || testErr}`, false);
+      }
     }
   } catch (err) {
     if (sHint) { sHint.textContent = 'Server check unavailable'; sHint.classList.add('unset'); }
@@ -13333,8 +13347,9 @@ async function checkSportsbookProxyHealth() {
   try {
     const h = await invokeSportsbookProxy({ action: 'health' });
     const k = h?.optional_keys_configured || {};
+    const afBase = h?.api_football_base ? ` • ${escapeHtml(h.api_football_base)}` : '';
     box.innerHTML = `
-      <div class="fb-matrix-row"><span><strong>Proxy Status:</strong> Online • ${h.allowed_leagues_count} allowed leagues • Cache entries: ${h.cache_entries}</span><span class="fb-status-chip live">OK</span></div>
+      <div class="fb-matrix-row"><span><strong>Proxy Status:</strong> Online • ${h.allowed_leagues_count} allowed leagues • Cache entries: ${h.cache_entries}${afBase}</span><span class="fb-status-chip live">OK</span></div>
       <div class="fb-matrix-row"><span>Optional keys configured (booleans only): API-Football=${k.api_football ? 'Yes' : 'No'}, The Odds API=${k.the_odds_api ? 'Yes' : 'No'}</span><span class="fb-status-chip ${k.api_football || k.the_odds_api ? 'live' : 'model'}">${escapeHtml(h.provider_primary || 'espn_public')}</span></div>
     `;
   } catch (err) {

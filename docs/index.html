@@ -718,13 +718,13 @@
                     <input id="fb-cfg-sports-key" type="password" autocomplete="new-password" class="apple-input mono" placeholder="Paste key (stored server-side only)" />
                   </label>
                   <label class="fb-num-field"><span>Live Matches API Key <small id="sb-key-live-status" class="sb-key-hint">Not set</small></span>
-                    <input id="fb-cfg-live-key" type="password" autocomplete="new-password" class="apple-input mono" placeholder="Paste key (stored server-side only)" />
+                    <input id="fb-cfg-live-key" type="password" autocomplete="new-password" class="apple-input mono" placeholder="Optional for API-Football (same key)" />
                   </label>
                   <label class="fb-num-field"><span>Sports Base URL (HTTPS)</span>
-                    <input id="fb-cfg-sports-url" type="url" class="apple-input mono" placeholder="https://api.the-odds-api.com" />
+                    <input id="fb-cfg-sports-url" type="text" autocomplete="off" class="apple-input mono" placeholder="https://v3.football.api-sports.io" />
                   </label>
                   <label class="fb-num-field"><span>Live Base URL (HTTPS)</span>
-                    <input id="fb-cfg-live-url" type="url" class="apple-input mono" placeholder="https://v3.football.api-sports.io" />
+                    <input id="fb-cfg-live-url" type="text" autocomplete="off" class="apple-input mono" placeholder="https://v3.football.api-sports.io" />
                   </label>
                 </div>
                 <div id="sb-provider-feedback" class="promo-feedback hidden" style="margin-top:8px;"></div>
@@ -2985,6 +2985,6 @@
     </section>
   </div>
 
-  <script type="module" src="./app.js?v=42"></script>
+  <script type="module" src="./app.js?v=43"></script>
 </body>
 </html>

@@ -304,17 +304,25 @@ function normalizeMatch(ev, leagueSlug) {
   const state = stType.state || 'pre'; // 'pre' | 'in' | 'post'
   const clock = comp.status?.displayClock || ev.status?.displayClock || '';
   const statusDetail = stType.shortDetail || stType.detail || stType.description || '';
-  const leagueMeta = LEAGUE_BY_SLUG.get(leagueSlug) || { slug: leagueSlug, name: leagueSlug, flag: '⚽', country: '' };
+  const effectiveSlug = ev._leagueSlug || leagueSlug;
+  const leagueMeta = LEAGUE_BY_SLUG.get(effectiveSlug) || {
+    slug: effectiveSlug,
+    name: ev._leagueName || effectiveSlug,
+    flag: ev._leagueFlag || '⚽',
+    country: ev._leagueCountry || ''
+  };
 
   const homeScore = home.score !== undefined && home.score !== '' ? Number(home.score) : null;
   const awayScore = away.score !== undefined && away.score !== '' ? Number(away.score) : null;
 
   return {
     id: String(ev.id),
-    leagueSlug,
-    leagueName: leagueMeta.name,
-    leagueFlag: leagueMeta.flag,
-    leagueCountry: leagueMeta.country,
+    leagueSlug: effectiveSlug,
+    leagueName: ev._leagueName || leagueMeta.name,
+    leagueFlag: ev._leagueFlag || leagueMeta.flag || '⚽',
+    leagueLogo: ev._leagueLogo || '',
+    leagueCountry: ev._leagueCountry || leagueMeta.country,
+    provider: ev._provider || 'espn_public',
     date: ev.date || comp.date || '',
     state,
     clock,
@@ -354,14 +362,16 @@ async function fetchEspnPayload({ action, leagueSlug, dateParam = '', eventId = 
       }
       return proxyRes;
     } catch (err) {
-      // NEVER fall back if the backend explicitly rejected authorization (401/403)!
+      // NEVER fall back if the backend explicitly rejected authorization (401/403)
+      // or returned an explicit API-Football configuration/upstream error!
       const errCode = String(err?.code || '');
+      const errMsg = String(err?.message || '');
       if (
         errCode.startsWith('FORBIDDEN') ||
         errCode === 'UNAUTHORIZED' ||
         err?.status === 401 ||
         err?.status === 403 ||
-        /FORBIDDEN|UNAUTHORIZED/i.test(String(err?.message || ''))
+        /FORBIDDEN|UNAUTHORIZED|API_FOOTBALL/i.test(errMsg)
       ) {
         throw err;
       }
@@ -393,6 +403,68 @@ export async function fetchLeagueMatches(leagueSlug, isoDate = '', forceFresh = 
 }
 
 export async function fetchFootballScoreboard({ league = 'all_top', country = '', isoDate = '', forceFresh = false } = {}) {
+  const sortMatches = (list) => {
+    const order = { in: 0, pre: 1, post: 2 };
+    list.sort((a, b) => {
+      const oa = order[a.state] ?? 1;
+      const ob = order[b.state] ?? 1;
+      if (oa !== ob) return oa - ob;
+      return String(a.date).localeCompare(String(b.date));
+    });
+    return list;
+  };
+
+  // Quota-safe single bulk call when Edge Function uses API-Football
+  if (league === 'all_top' && !country && _sportsbookProxyFn && !_proxyDisabledAfterMissing) {
+    const hasExplicitDate = Boolean(String(isoDate || '').trim());
+    const dateParam = hasExplicitDate ? formatEspnDateParam(isoDate) : '';
+    const bulkCacheKey = `sb:bulk:${dateParam || 'active'}`;
+    if (!forceFresh) {
+      const cachedBulk = getCached(bulkCacheKey);
+      if (cachedBulk) return cachedBulk;
+    }
+    try {
+      const proxyRes = await _sportsbookProxyFn({
+        action: 'scoreboard',
+        league: 'all_top',
+        date: dateParam,
+        forceFresh
+      });
+      if (proxyRes && proxyRes.ok !== false && proxyRes.bulk && Array.isArray(proxyRes.data?.events)) {
+        const bulkMatches = sortMatches(
+          proxyRes.data.events.map((ev) => normalizeMatch(ev, ev._leagueSlug || 'eng.1')).filter(Boolean)
+        );
+        const out = {
+          matches: bulkMatches,
+          failedLeagues: [],
+          viaBackendProxy: true,
+          provider: proxyRes.provider || 'api_football',
+          warnings: Array.isArray(proxyRes.warnings) ? proxyRes.warnings : [],
+          fetchedAt: proxyRes.fetched_at || new Date().toISOString(),
+          source: 'API-Football v3'
+        };
+        setCached(bulkCacheKey, out, SCOREBOARD_CACHE_TTL_MS);
+        return out;
+      }
+    } catch (err) {
+      const errCode = String(err?.code || '');
+      const errMsg = String(err?.message || '');
+      if (
+        errCode.startsWith('FORBIDDEN') ||
+        errCode === 'UNAUTHORIZED' ||
+        err?.status === 401 ||
+        err?.status === 403 ||
+        /FORBIDDEN|UNAUTHORIZED|API_FOOTBALL/i.test(errMsg)
+      ) {
+        throw err;
+      }
+      if (errCode === 'PROXY_UNAVAILABLE') {
+        _proxyDisabledAfterMissing = true;
+      }
+      // Otherwise (e.g. espn_public returning INVALID_LEAGUE for all_top), fall through to per-league loop
+    }
+  }
+
   let slugs;
   if (league && league !== 'all_top') {
     slugs = [league];
@@ -407,34 +479,27 @@ export async function fetchFootballScoreboard({ league = 'all_top', country = ''
   );
   const matches = [];
   const failedLeagues = [];
-  let forbiddenErr = null;
+  let fatalErr = null;
   results.forEach((r, idx) => {
     if (r.status === 'fulfilled') {
       matches.push(...r.value);
     } else {
       const err = r.reason;
-      if (err?.code === 'FORBIDDEN' || /FORBIDDEN|UNAUTHORIZED/i.test(String(err?.message || ''))) {
-        forbiddenErr = err;
+      if (err?.code === 'FORBIDDEN' || /FORBIDDEN|UNAUTHORIZED|API_FOOTBALL/i.test(String(err?.message || ''))) {
+        fatalErr = err;
       } else {
         failedLeagues.push(slugs[idx]);
       }
     }
   });
-  if (forbiddenErr && !matches.length) throw forbiddenErr;
-  // Sort: live first, then prematch chronologically, then finished newest first
-  const order = { in: 0, pre: 1, post: 2 };
-  matches.sort((a, b) => {
-    const oa = order[a.state] ?? 1;
-    const ob = order[b.state] ?? 1;
-    if (oa !== ob) return oa - ob;
-    return String(a.date).localeCompare(String(b.date));
-  });
+  if (fatalErr && !matches.length) throw fatalErr;
+  sortMatches(matches);
   return {
     matches,
     failedLeagues,
     viaBackendProxy: Boolean(_sportsbookProxyFn && !_proxyDisabledAfterMissing),
     fetchedAt: new Date().toISOString(),
-    source: ESPN_SOCCER_BASE
+    source: matches[0]?.provider === 'api_football' ? 'API-Football v3' : ESPN_SOCCER_BASE
   };
 }
 
