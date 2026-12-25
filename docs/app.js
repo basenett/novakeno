@@ -11601,7 +11601,7 @@ function getFbCopy(lang = currentLang) {
 }
 
 function isRealMoneyMode() {
-  return Boolean(fbState.settings?.real_money_enabled);
+  return Boolean(typeof fbState !== 'undefined' && fbState?.settings?.real_money_enabled);
 }
 
 function activeCurrency() {
@@ -11620,12 +11620,12 @@ function activeSportsbookBalance() {
   if (isRealMoneyMode() && typeof balanceStore !== 'undefined') {
     return Math.max(0, Math.round(Number(balanceStore.balance || 0)));
   }
-  return Math.max(0, Math.round(Number(fbState.sim?.balance || 0)));
+  return Math.max(0, Math.round(Number((typeof fbState !== 'undefined' && fbState?.sim?.balance) || 0)));
 }
 
 function recordOddsMovement(key, val) {
   const n = Number(val);
-  if (!Number.isFinite(n) || n <= 1) return '';
+  if (!Number.isFinite(n) || n <= 1 || typeof fbState === 'undefined' || !fbState?.oddsHistory) return '';
   const prev = fbState.oddsHistory.get(key);
   fbState.oddsHistory.set(key, n);
   if (prev === undefined || Math.abs(n - prev) < 0.01) return '';
