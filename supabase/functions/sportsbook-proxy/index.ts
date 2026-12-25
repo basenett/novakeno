@@ -24,17 +24,39 @@ const DEFAULT_AF_BASE = 'https://v3.football.api-sports.io';
 
 const AF_LEAGUE_IDS: Record<string, number> = {
   'eng.1': 39, 'esp.1': 140, 'ita.1': 135, 'ger.1': 78, 'fra.1': 61,
-  'eng.2': 40, 'esp.2': 141, 'ger.2': 79, 'ita.2': 136, 'fra.2': 62,
+  'eng.2': 40, 'eng.3': 41, 'eng.4': 42, 'esp.2': 141, 'ger.2': 79, 'ita.2': 136, 'fra.2': 62,
   'uefa.champions': 2, 'uefa.europa': 3, 'uefa.europa.conf': 848, 'uefa.nations': 5,
   'eng.fa': 45, 'eng.league_cup': 48, 'esp.copa_del_rey': 143, 'ger.dfb_pokal': 81,
   'ita.coppa_italia': 137, 'fra.coupe_de_france': 66,
-  'ksa.1': 307, 'afc.champions': 17, 'jpn.1': 98, 'chn.1': 169,
-  'tur.1': 203, 'ned.1': 88, 'por.1': 94, 'sco.1': 179, 'bel.1': 144, 'gre.1': 197,
+  'irq.1': 542, 'ksa.1': 307, 'ksa.2': 308, 'qat.1': 305, 'uae.1': 301,
+  'jor.1': 387, 'omn.1': 406, 'bhr.1': 417, 'egy.1': 233, 'mar.1': 200,
+  'alg.1': 186, 'tun.1': 202, 'afc.champions': 17, 'jpn.1': 98, 'chn.1': 169,
+  'aus.1': 188, 'ind.1': 323, 'idn.1': 274, 'tha.1': 296, 'vie.1': 340,
+  'tur.1': 203, 'ned.1': 88, 'por.1': 94, 'sco.1': 179, 'sco.2': 180, 'sco.3': 183, 'sco.4': 184,
+  'wal.1': 110, 'nir.1': 408, 'bel.1': 144, 'gre.1': 197,
   'sui.1': 207, 'aut.1': 218, 'den.1': 119, 'swe.1': 113, 'nor.1': 103, 'rus.1': 235,
   'usa.1': 253, 'mex.1': 262, 'bra.1': 71, 'arg.1': 128,
   'conmebol.libertadores': 13, 'concacaf.champions': 16
 };
 const AF_ID_TO_SLUG = new Map<number, string>(Object.entries(AF_LEAGUE_IDS).map(([s, id]) => [id, s]));
+const TOP_PRIORITY_SLUGS = new Set([
+  'eng.1', 'esp.1', 'ita.1', 'ger.1', 'fra.1', 'uefa.champions', 'uefa.europa', 'uefa.europa.conf',
+  'irq.1', 'ksa.1', 'eng.2', 'bel.1', 'sco.1', 'tur.1', 'ned.1', 'por.1', 'ita.2'
+]);
+const COUNTRY_FLAGS: Record<string, string> = {
+  england: '🏴󠁧󠁢󠁥󠁮󠁧󠁿', scotland: '🏴󠁧󠁢󠁳󠁣󠁴󠁿', wales: '🏴󠁧󠁢󠁷󠁬󠁳󠁿', 'northern-ireland': '🇬🇧', 'northern ireland': '🇬🇧',
+  iraq: '🇮🇶', 'saudi-arabia': '🇸🇦', 'saudi arabia': '🇸🇦', qatar: '🇶🇦', 'united-arab-emirates': '🇦🇪', 'united arab emirates': '🇦🇪', uae: '🇦🇪',
+  jordan: '🇯🇴', oman: '🇴🇲', bahrain: '🇧🇭', kuwait: '🇰🇼', syria: '🇸🇾', lebanon: '🇱🇧', palestine: '🇵🇸', yemen: '🇾🇪', iran: '🇮🇷',
+  egypt: '🇪🇬', morocco: '🇲🇦', algeria: '🇩🇿', tunisia: '🇹🇳', libya: '🇱🇾', sudan: '🇸🇩', mauritania: '🇲🇷',
+  spain: '🇪🇸', italy: '🇮🇹', germany: '🇩🇪', france: '🇫🇷', belgium: '🇧🇪', netherlands: '🇳🇱', portugal: '🇵🇹', turkey: '🇹🇷', turkiye: '🇹🇷',
+  greece: '🇬🇷', switzerland: '🇨🇭', austria: '🇦🇹', denmark: '🇩🇰', sweden: '🇸🇪', norway: '🇳🇴', russia: '🇷🇺', albania: '🇦🇱',
+  australia: '🇦🇺', azerbaijan: '🇦🇿', bangladesh: '🇧🇩', cambodia: '🇰🇭', 'chinese-taipei': '🇹🇼', 'chinese taipei': '🇹🇼',
+  ethiopia: '🇪🇹', ghana: '🇬🇭', 'hong-kong': '🇭🇰', 'hong kong': '🇭🇰', india: '🇮🇳', indonesia: '🇮🇩', israel: '🇮🇱',
+  'ivory-coast': '🇨🇮', 'ivory coast': '🇨🇮', japan: '🇯🇵', china: '🇨🇳', mali: '🇲🇱', rwanda: '🇷🇼', senegal: '🇸🇳',
+  thailand: '🇹🇭', vietnam: '🇻🇳', zambia: '🇿🇲', congo: '🇨🇬', 'sierra-leone': '🇸🇱', 'sierra leone': '🇸🇱',
+  usa: '🇺🇸', mexico: '🇲🇽', brazil: '🇧🇷', argentina: '🇦🇷', europe: '🇪🇺', world: '🌍', 'south-america': '🌎', 'north-america': '🌎'
+};
+const flagForCountry = (c: unknown): string => COUNTRY_FLAGS[String(c || '').trim().toLowerCase()] || '⚽';
 const CALENDAR_LEAGUES = new Set(['usa.1', 'bra.1', 'arg.1', 'jpn.1', 'chn.1', 'swe.1', 'nor.1', 'conmebol.libertadores']);
 const ALLOWED_LEAGUES = new Set(Object.keys(AF_LEAGUE_IDS));
 const memCache = new Map<string, { data: unknown; exp: number; ts: number }>();
@@ -250,10 +272,11 @@ function mapAfEvent(fx: any, odd: OddsEntry | null) {
   const id = String(fx?.fixture?.id || ''), d = String(fx?.fixture?.date || '');
   const lid = Number(fx?.league?.id || 0), slug = AF_ID_TO_SLUG.get(lid) || `af.${lid || 'other'}`;
   const status = afStatus(fx?.fixture?.status, d);
+  const country = String(fx?.league?.country || '');
   const h = fx?.teams?.home || {}, a = fx?.teams?.away || {};
   return {
     id, date: d, _leagueSlug: slug, _leagueName: String(fx?.league?.name || slug),
-    _leagueCountry: String(fx?.league?.country || ''), _leagueLogo: String(fx?.league?.logo || ''), _provider: 'api_football', status,
+    _leagueCountry: country, _leagueFlag: flagForCountry(country), _leagueLogo: String(fx?.league?.logo || ''), _provider: 'api_football', status,
     competitions: [{
       id, date: d, status, venue: { fullName: String(fx?.fixture?.venue?.name || '') },
       competitors: [
@@ -626,22 +649,53 @@ Deno.serve(async (req) => {
         const ph = getCache(`af:odds_day:${iso}`);
         if (ph) pOdds = mapPrematchOdds((ph as Record<string, unknown>)?.response);
         else {
-          const pr = await fetchAf(afBase, `/odds?date=${iso}&page=1`, afKey, 9000);
-          if (pr.ok && Array.isArray(pr.json?.response)) { setCache(`af:odds_day:${iso}`, pr.json, 15 * 60000); pOdds = mapPrematchOdds(pr.json.response); }
-          else { setCache(`af:odds_day:${iso}`, { response: [] }, 300000); warnings.push(`odds: ${pr.error}`); }
-          log('api_football', 'odds_day', 'all_top', pr.status, pr.latencyMs, false, pOdds.size, pr.error || null);
+          // Fetch up to 3 pages (cached 15m) so more worldwide leagues receive real bookmaker odds
+          const mergedOdds: unknown[] = [];
+          const maxPages = 3;
+          for (let pg = 1; pg <= maxPages; pg++) {
+            const pr = await fetchAf(afBase, `/odds?date=${iso}&page=${pg}`, afKey, 9000);
+            if (!pr.ok || !Array.isArray(pr.json?.response)) {
+              if (pg === 1) warnings.push(`odds: ${pr.error}`);
+              log('api_football', 'odds_day', `p${pg}`, pr.status, pr.latencyMs, false, 0, pr.error || null);
+              break;
+            }
+            mergedOdds.push(...pr.json.response);
+            const totPages = Number((pr.json?.paging as { total?: number })?.total || 1);
+            if (pg >= totPages) break;
+          }
+          const combinedOdds = { response: mergedOdds };
+          setCache(`af:odds_day:${iso}`, combinedOdds, mergedOdds.length ? 15 * 60000 : 300000);
+          pOdds = mapPrematchOdds(mergedOdds);
+          log('api_football', 'odds_day', 'all_top', 200, 1, false, pOdds.size, null);
         }
       }
 
       const targetId = !isBulk ? AF_LEAGUE_IDS[league] : null;
       const all = [...byId.values()];
-      let list = targetId ? all.filter((f) => Number(f?.league?.id || 0) === targetId) : all.filter((f) => AF_ID_TO_SLUG.has(Number(f?.league?.id || 0)));
-      if (isBulk && list.length < 6) {
-        const extra = all.filter((f) => !AF_ID_TO_SLUG.has(Number(f?.league?.id || 0)));
-        list = [...list, ...extra.slice(0, 40 - list.length)];
+      let list = targetId ? all.filter((f) => Number(f?.league?.id || 0) === targetId) : all;
+      // Sort worldwide matches: LIVE first -> Top Europe & Iraq/Arab -> alphabetical country & league
+      if (isBulk) {
+        const rankOf = (f: { fixture?: { status?: { short?: string } }; league?: { id?: number } }) => {
+          const sh = String(f?.fixture?.status?.short || '').toUpperCase();
+          const isLv = ['1H', 'HT', '2H', 'ET', 'BT', 'P', 'LIVE'].includes(sh);
+          const slug = AF_ID_TO_SLUG.get(Number(f?.league?.id || 0)) || '';
+          if (isLv) return 0;
+          if (slug === 'irq.1') return 1;
+          if (TOP_PRIORITY_SLUGS.has(slug)) return 2;
+          if (slug) return 3;
+          return 4;
+        };
+        list = [...list].sort((a, b) => {
+          const ra = rankOf(a), rb = rankOf(b);
+          if (ra !== rb) return ra - rb;
+          const ca = String(a?.league?.country || '');
+          const cb = String(b?.league?.country || '');
+          if (ca !== cb) return ca.localeCompare(cb);
+          return String(a?.league?.name || '').localeCompare(String(b?.league?.name || ''));
+        });
       }
-      const events = list.slice(0, 120).map((f) => mapAfEvent(f, lOdds.get(String(f?.fixture?.id || '')) || pOdds.get(String(f?.fixture?.id || '')) || null));
-      const data = { events, _provider: 'api_football', _warnings: warnings };
+      const events = list.slice(0, 500).map((f) => mapAfEvent(f, lOdds.get(String(f?.fixture?.id || '')) || pOdds.get(String(f?.fixture?.id || '')) || null));
+      const data = { events, _provider: 'api_football', _warnings: warnings, _total_available: all.length };
       log('api_football', action, isBulk ? 'all_top' : league, 200, Math.max(dayRes.latencyMs, liveRes.latencyMs), dayRes.cached && liveRes.cached, countLive(data), warnings.join('; ') || null);
       return json(req, { ok: true, provider: 'api_football', bulk: isBulk, cached: dayRes.cached && liveRes.cached, warnings, fetched_at: new Date().toISOString(), data }, 200, 10);
     }

@@ -11317,3 +11317,1029 @@ html[dir="rtl"] .sb-code-val-row strong {
   .sb-sport-circle { width: 44px; height: 44px; }
   .sb-sport-item { min-width: 52px; }
 }
+
+/* ============================================================================
+   SPORTSBOOK V5 — CRISP BRIGHT/LIGHT THEME & BETSLIP (STRICTLY SCOPED)
+   Palette: NovaKeno Emerald (#127c3a) • Deep Navy (#0b3563) • Light Mist (#eef2f4)
+   Does NOT touch Keno game, Dashboard, or Admin Pro dark glass theme.
+   ============================================================================ */
+#tab-sportsbook .sb-shell-v4 {
+  --sb-emerald: #127c3a;
+  --sb-emerald-dark: #0e632e;
+  --sb-emerald-soft: #e6f4ea;
+  --sb-navy: #0b3563;
+  --sb-navy-dark: #08294d;
+  --sb-light-bg: #eef2f4;
+  --sb-light-card: #ffffff;
+  --sb-light-line: #d7e0e5;
+  --sb-light-ink: #112233;
+  --sb-light-muted: #5a6b7c;
+  --sb-teal: #127c3a;
+  --sb-teal-deep: #0e632e;
+  --sb-slate: #eef2f4;
+  --sb-slate-card: #ffffff;
+  --sb-slate-row: #f7fafb;
+  --sb-border: #d7e0e5;
+  --sb-text: #112233;
+  --sb-muted: #5a6b7c;
+  --sb-odd-bg: #ffffff;
+  --sb-odd-border: #cbd5df;
+  background: var(--sb-light-bg);
+  color: var(--sb-light-ink);
+  min-height: 100vh;
+}
+#tab-sportsbook .sb-fullscreen-frame {
+  background: var(--sb-light-bg);
+  color: var(--sb-light-ink);
+}
+#tab-sportsbook .sb-v4-topbar {
+  background: linear-gradient(180deg, #14853f 0%, #0f6b32 100%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 2px 10px rgba(14, 99, 46, 0.18);
+}
+#tab-sportsbook .sb-v4-topbar .sb-top-btn {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+}
+#tab-sportsbook .sb-v4-topbar .sb-top-btn.active {
+  background: #ffffff;
+  border-color: #ffffff;
+  color: #0e632e;
+}
+#tab-sportsbook .sb-v4-topbar .sb-top-btn.active .sb-live-cnt {
+  color: #0e632e;
+}
+#tab-sportsbook .sb-refresh-btn {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.28);
+  color: #ffffff;
+}
+#tab-sportsbook .sb-wallet-bar {
+  background: #ffffff;
+  border-bottom: 1px solid #d7e0e5;
+}
+#tab-sportsbook .sb-wallet-amt-line small { color: #5a6b7c; }
+#tab-sportsbook .sb-wallet-amt-line strong { color: #0e632e; }
+#tab-sportsbook .sb-matches-view {
+  background: #eef2f4;
+  padding: 10px 10px 24px;
+  gap: 9px;
+}
+#tab-sportsbook .sb-fav-strip-btn,
+#tab-sportsbook .sb-booking-bar,
+#tab-sportsbook .sb-search-bar-wrap {
+  background: #ffffff;
+  border: 1px solid #d7e0e5;
+  color: #112233;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+#tab-sportsbook .sb-fav-strip-btn.active {
+  background: #fffbeb;
+  border-color: #f59e0b;
+  color: #92400e;
+}
+#tab-sportsbook .sb-fav-cnt {
+  background: #e6f4ea;
+  color: #0e632e;
+}
+#tab-sportsbook .sb-sport-item { color: #475569; }
+#tab-sportsbook .sb-sport-circle {
+  background: #ffffff;
+  border: 1px solid #d7e0e5;
+  color: #0b3563;
+  box-shadow: 0 2px 5px rgba(15, 23, 42, 0.05);
+}
+#tab-sportsbook .sb-sport-item.active .sb-sport-circle {
+  background: linear-gradient(135deg, #127c3a 0%, #0b3563 100%);
+  border-color: #127c3a;
+  color: #ffffff;
+}
+#tab-sportsbook .sb-sport-item.active small { color: #0e632e; }
+#tab-sportsbook .sb-booking-input {
+  background: #f8fafc;
+  border-color: #cbd5df;
+  color: #112233;
+}
+#tab-sportsbook .sb-booking-btn {
+  background: #0b3563;
+  color: #ffffff;
+}
+#tab-sportsbook .sb-search-input { color: #112233; }
+#tab-sportsbook .sb-search-input::placeholder { color: #64748b; }
+#tab-sportsbook .sb-section-title { color: #112233; }
+#tab-sportsbook .sb-mkt-select {
+  background: #ffffff;
+  border: 1px solid #cbd5df;
+  color: #0b3563;
+}
+#tab-sportsbook .sb-date-chip {
+  background: #ffffff;
+  border: 1px solid #d7e0e5;
+  color: #334155;
+}
+#tab-sportsbook .sb-date-chip.active {
+  background: #127c3a;
+  border-color: #127c3a;
+  color: #ffffff;
+}
+#tab-sportsbook .sb-group-toggle button,
+#tab-sportsbook .sb-status-pills button,
+#tab-sportsbook .fb-filter-chip {
+  background: #ffffff;
+  border-color: #d7e0e5;
+  color: #334155;
+}
+#tab-sportsbook .sb-group-toggle button.active,
+#tab-sportsbook .sb-status-pills button.active,
+#tab-sportsbook .fb-filter-chip.active {
+  background: #0b3563;
+  border-color: #0b3563;
+  color: #ffffff;
+}
+#tab-sportsbook .sb-inline-toast {
+  background: #e6f4ea;
+  border-color: #86efac;
+  color: #0e632e;
+}
+#tab-sportsbook .sb-inline-toast.err {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  color: #b91c1c;
+}
+#tab-sportsbook .panel-copy,
+#tab-sportsbook .muted-small { color: #5a6b7c; }
+#tab-sportsbook .fb-unavail-box {
+  background: #fff1f2;
+  border-color: #fecdd3;
+  color: #be123c;
+}
+
+/* Featured Carousel — bright crisp emerald/white cards */
+#tab-sportsbook .sb-feat-card {
+  background: linear-gradient(160deg, #127c3a 0%, #0d622e 100%);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(18, 124, 58, 0.18);
+}
+#tab-sportsbook .sb-feat-lg { color: rgba(255, 255, 255, 0.92); }
+#tab-sportsbook .sb-feat-team-name { color: #ffffff; }
+#tab-sportsbook .sb-feat-team-row > strong { color: #fef08a; }
+#tab-sportsbook .sb-feat-badge.pre {
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+}
+#tab-sportsbook .sb-feat-odd {
+  background: #f5f7f8;
+  border: 1px solid #d5dfe5;
+  color: #0b3563;
+}
+#tab-sportsbook .sb-feat-odd small { color: #5a6b7c; }
+#tab-sportsbook .sb-feat-odd strong { color: #0b3563; }
+#tab-sportsbook .sb-feat-odd.selected {
+  background: #0b3563;
+  border-color: #0b3563;
+  color: #ffffff;
+}
+#tab-sportsbook .sb-feat-odd.selected small,
+#tab-sportsbook .sb-feat-odd.selected strong { color: #ffffff; }
+
+/* Team Logos & Monogram Shield Fallback */
+.sb-team-logo {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+  flex: 0 0 auto;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.9);
+  padding: 1px;
+}
+.sb-team-monogram {
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: #ffffff;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: -0.2px;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+}
+
+/* League Accordion (matches IMG_0644 - IMG_0649) */
+#tab-sportsbook .sb-league-acc {
+  background: #ffffff;
+  border: 1px solid #d7e0e5;
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.05);
+}
+#tab-sportsbook .sb-lg-acc-head-wrap {
+  display: flex;
+  align-items: stretch;
+  background: #ffffff;
+  border-bottom: 1px solid #e5ecf0;
+  min-height: 46px;
+}
+#tab-sportsbook .sb-league-acc.collapsed .sb-lg-acc-head-wrap {
+  border-bottom: none;
+}
+#tab-sportsbook .sb-lg-star-btn {
+  flex: 0 0 42px;
+  min-width: 42px;
+  min-height: 46px;
+  border: none;
+  border-inline-end: 1px solid #eef2f5;
+  background: transparent;
+  color: #d97706;
+  font-size: 16px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+#tab-sportsbook .sb-lg-star-btn.active { color: #f59e0b; }
+#tab-sportsbook .sb-lg-acc-head {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: #112233;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  min-height: 46px;
+}
+#tab-sportsbook .sb-lg-acc-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+#tab-sportsbook .sb-lg-flag {
+  font-size: 17px;
+  line-height: 1;
+  flex: 0 0 auto;
+}
+#tab-sportsbook .sb-lg-acc-title {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #112233;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: start;
+}
+#tab-sportsbook .sb-lg-country {
+  font-weight: 600;
+  color: #64748b;
+  font-size: 12px;
+}
+#tab-sportsbook .sb-lg-acc-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+#tab-sportsbook .sb-lg-live-pill {
+  background: #e11d48;
+  color: #ffffff;
+  font-size: 9.5px;
+  font-weight: 900;
+  padding: 2px 6px;
+  border-radius: 999px;
+}
+#tab-sportsbook .sb-lg-cnt {
+  min-width: 24px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #eef2f4;
+  color: #334155;
+  font-size: 11px;
+  font-weight: 800;
+  text-align: center;
+}
+#tab-sportsbook .sb-lg-chev {
+  color: #64748b;
+  font-size: 13px;
+}
+#tab-sportsbook .sb-league-acc.collapsed .sb-lg-acc-body {
+  display: none;
+}
+
+/* Match Rows (crisp emerald-tinted expanded card like IMG_0649, ZERO clipping!) */
+#tab-sportsbook .sb-match-row {
+  background: #127c3a;
+  color: #ffffff;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  padding: 10px 11px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  overflow: hidden;
+}
+#tab-sportsbook .sb-match-row.is-post {
+  background: #f8fafc;
+  color: #1e293b;
+  border-top: 1px solid #e2e8f0;
+}
+#tab-sportsbook .sb-match-row.is-live {
+  background: linear-gradient(135deg, #127c3a 0%, #0d622e 100%);
+}
+#tab-sportsbook .sb-mrow-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#tab-sportsbook .sb-mrow-meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+#tab-sportsbook .sb-time-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 800;
+  color: rgba(255, 255, 255, 0.92);
+  background: rgba(0, 0, 0, 0.18);
+  padding: 2px 7px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+#tab-sportsbook .sb-time-pill.live {
+  background: #e11d48;
+  color: #ffffff;
+}
+#tab-sportsbook .sb-time-pill.post {
+  background: #e2e8f0;
+  color: #475569;
+}
+.sb-live-dot-sm {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ffffff;
+  display: inline-block;
+  animation: sbLivePulse 1.4s infinite;
+}
+@keyframes sbLivePulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+#tab-sportsbook .sb-mrow-lgchip {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.88);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#tab-sportsbook .sb-match-row.is-post .sb-mrow-lgchip { color: #475569; }
+#tab-sportsbook .sb-mrow-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+.sb-est-tag {
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.4px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.18);
+  color: rgba(255, 255, 255, 0.92);
+}
+#tab-sportsbook .sb-fav-ico {
+  min-width: 34px;
+  min-height: 34px;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 16px;
+  cursor: pointer;
+}
+#tab-sportsbook .sb-fav-ico.active { color: #fde047; }
+#tab-sportsbook .sb-match-row.is-post .sb-fav-ico { color: #94a3b8; }
+#tab-sportsbook .sb-mrow-body {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  min-width: 0;
+}
+#tab-sportsbook .sb-mrow-teams {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+#tab-sportsbook .sb-mrow-team {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+#tab-sportsbook .sb-mrow-team-l {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+#tab-sportsbook .sb-mrow-tname {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #ffffff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#tab-sportsbook .sb-match-row.is-post .sb-mrow-tname { color: #0f172a; }
+#tab-sportsbook .sb-mrow-score {
+  font-size: 14px;
+  font-weight: 900;
+  color: #fef08a;
+  min-width: 18px;
+  text-align: center;
+}
+#tab-sportsbook .sb-match-row.is-post .sb-mrow-score { color: #0b3563; }
+.sb-mrow-btns {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+}
+#tab-sportsbook .sb-mrow-expand-btn,
+#tab-sportsbook .sb-more-mkt-btn {
+  min-width: 34px;
+  min-height: 36px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+#tab-sportsbook .sb-match-row.is-post .sb-more-mkt-btn {
+  background: #e2e8f0;
+  border-color: #cbd5e1;
+  color: #0b3563;
+}
+#tab-sportsbook .sb-mrow-expand-btn.open {
+  background: #0b3563;
+  border-color: #0b3563;
+  color: #ffffff;
+}
+
+/* Crisp White Odds Boxes -> Deep Navy when selected (matches IMG_0649 & IMG_0641) */
+#tab-sportsbook .sb-odds-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+}
+#tab-sportsbook .sb-odds-row.cols-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#tab-sportsbook .sb-odd-pill {
+  min-height: 44px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid #d5dfe5;
+  background: #f5f7f8;
+  color: #112233;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  cursor: pointer;
+  min-width: 0;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+#tab-sportsbook .sb-odd-pill small {
+  font-size: 11px;
+  font-weight: 700;
+  color: #475569;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#tab-sportsbook .sb-odd-pill strong {
+  font-size: 13px;
+  font-weight: 900;
+  color: #0b3563;
+  white-space: nowrap;
+}
+#tab-sportsbook .sb-odd-pill.selected {
+  background: #0b3563;
+  border-color: #0b3563;
+  color: #ffffff;
+}
+#tab-sportsbook .sb-odd-pill.selected small,
+#tab-sportsbook .sb-odd-pill.selected strong {
+  color: #ffffff;
+}
+#tab-sportsbook .sb-odd-pill:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+#tab-sportsbook .sb-inline-mkts {
+  background: rgba(8, 41, 22, 0.32);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+  padding: 9px;
+}
+#tab-sportsbook .sb-imkt-title {
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 10.5px;
+}
+#tab-sportsbook .sb-inline-more-btn {
+  align-self: flex-end;
+  color: #fef08a;
+  font-weight: 800;
+  background: transparent;
+  border: none;
+  padding: 4px 2px;
+  cursor: pointer;
+}
+#tab-sportsbook .sb-no-odds-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 12px;
+}
+#tab-sportsbook .sb-open-link {
+  color: #fef08a;
+  background: transparent;
+  border: none;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+#tab-sportsbook .sb-fab-slip.sb-fab-center {
+  background: linear-gradient(135deg, #127c3a 0%, #0b3563 100%);
+  border: 2px solid #ffffff;
+  box-shadow: 0 8px 24px rgba(11, 53, 99, 0.35);
+}
+
+/* ============================================================================
+   BETSLIP V5 — NETWINBET-STYLE CLEAN LIGHT DRAWER + GREEN VERTICAL TIMELINE
+   Matches IMG_0641 layout using NovaKeno Emerald (#127c3a) + Navy (#0b3563)
+   ============================================================================ */
+#fb-betslip-modal .sb-slip-drawer {
+  background: #f2f5f7;
+  color: #112233;
+  border-top-left-radius: 16px;
+  border-top-right-radius: 16px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #cfd8df;
+  box-shadow: 0 -10px 34px rgba(15, 23, 42, 0.32);
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+}
+#fb-betslip-modal .sb-slip-grab {
+  display: none;
+}
+#fb-betslip-modal .sb-slip-head {
+  background: #127c3a;
+  color: #ffffff;
+  padding: 13px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: none;
+  margin: 0;
+}
+#fb-betslip-modal .sb-slip-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+#fb-betslip-modal #sb-bs-title {
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.4px;
+}
+#fb-betslip-modal .sb-slip-count-pill {
+  background: #ffffff;
+  color: #0e632e;
+  font-size: 12px;
+  font-weight: 900;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+#fb-betslip-modal .sb-slip-close {
+  background: transparent;
+  border: none;
+  color: #ffffff;
+  font-size: 22px;
+  font-weight: 700;
+  min-width: 44px;
+  min-height: 36px;
+  cursor: pointer;
+}
+#fb-betslip-modal .sb-slip-mode-tabs.sb-mode-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0;
+  background: #ffffff;
+  border-bottom: 1px solid #d5dfe5;
+  padding: 0;
+  margin: 0;
+  border-radius: 0;
+}
+#fb-betslip-modal .sb-smode-btn {
+  background: #ffffff;
+  color: #64748b;
+  border: none;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  min-height: 44px;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: none;
+}
+#fb-betslip-modal .sb-smode-btn.active {
+  color: #0b3563;
+  font-weight: 900;
+  background: #ffffff;
+  border-bottom-color: #0b3563;
+}
+#fb-betslip-modal .sb-slip-banner {
+  margin: 8px 12px 0;
+  background: #e6f4ea;
+  border: 1px solid #86efac;
+  color: #0e632e;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 8px;
+  padding: 7px 10px;
+}
+#fb-betslip-modal .sb-slip-banner.is-err {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  color: #b91c1c;
+}
+#fb-betslip-modal .sb-slip-items {
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  flex: 1 1 auto;
+}
+.sb-empty-slip {
+  text-align: center;
+  color: #64748b;
+  font-size: 13.5px;
+  font-weight: 600;
+  padding: 28px 12px;
+}
+
+/* Grouped Bet Builder Card + Vertical Green Connected Timeline */
+.sb-bb-card {
+  background: #ffffff;
+  border: 1px solid #dce3e8;
+  border-radius: 10px;
+  padding: 11px 12px;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+}
+.sb-bb-card.conflict {
+  border-color: #f87171;
+  background: #fffafa;
+}
+.sb-bb-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.sb-bb-head-l {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.sb-bb-icon {
+  color: #112233;
+  display: inline-flex;
+  align-items: center;
+}
+.sb-bb-label {
+  font-size: 13px;
+  font-weight: 800;
+  color: #112233;
+}
+.sb-bb-count-pill {
+  background: #e6f4ea;
+  color: #127c3a;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 5px;
+}
+.sb-bb-dedup-pill {
+  background: #e0f2fe;
+  color: #0369a1;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 5px;
+}
+.sb-bb-x,
+.sb-bb-leg-x {
+  background: transparent;
+  border: none;
+  color: #64748b;
+  font-size: 18px;
+  line-height: 1;
+  min-width: 30px;
+  min-height: 30px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+}
+.sb-bb-x:hover,
+.sb-bb-leg-x:hover { background: #f1f5f9; color: #b91c1c; }
+.sb-bb-match-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.sb-bb-match-title {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #0f172a;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sb-bb-odds {
+  font-size: 14px;
+  font-weight: 900;
+  color: #0f172a;
+  white-space: nowrap;
+}
+.sb-bb-odds.err { color: #b91c1c; font-size: 11.5px; }
+.sb-bb-single-pick {
+  font-size: 13px;
+  font-weight: 700;
+  color: #0b3563;
+  margin-bottom: 4px;
+}
+.sb-bb-timeline {
+  display: flex;
+  flex-direction: column;
+  padding-inline-start: 4px;
+}
+.sb-bb-leg {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding-inline-start: 18px;
+  padding-bottom: 11px;
+}
+.sb-bb-leg.last { padding-bottom: 2px; }
+.sb-bb-leg:not(.last)::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: 4px;
+  top: 12px;
+  bottom: 0;
+  width: 2px;
+  background: #48bb78;
+}
+.sb-bb-dot {
+  position: absolute;
+  inset-inline-start: 0;
+  top: 5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #127c3a;
+  box-shadow: 0 0 0 2px #ffffff;
+}
+.sb-bb-leg-info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+.sb-bb-mkt {
+  font-size: 12px;
+  color: #475569;
+  font-weight: 600;
+}
+.sb-bb-pick {
+  font-size: 13px;
+  font-weight: 800;
+  color: #0f172a;
+}
+.sb-bb-conflict-msg {
+  margin-top: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #fee2e2;
+  color: #991b1b;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.sb-bb-stake-bar {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid #eef2f5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.sb-bb-stake-box {
+  min-width: 86px;
+  padding: 6px 10px;
+  border: 1px solid #cbd5df;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 700;
+}
+.sb-bb-win-lbl {
+  font-size: 12.5px;
+  color: #334155;
+}
+.sb-bb-win-lbl strong {
+  color: #0f172a;
+  font-weight: 900;
+}
+
+/* Betslip Footer: Clear all, Summary, Bookmark & Navy Place Bet */
+#fb-betslip-modal .sb-slip-footer {
+  background: #ffffff;
+  border-top: 1px solid #dce3e8;
+  padding: 10px 12px calc(14px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#fb-betslip-modal .sb-quick-stakes {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 5px;
+}
+#fb-betslip-modal .sb-qs-chip {
+  background: #f1f5f9;
+  border: 1px solid #cbd5df;
+  color: #0b3563;
+  font-size: 11px;
+  font-weight: 800;
+  border-radius: 7px;
+  min-height: 32px;
+  cursor: pointer;
+}
+#fb-betslip-modal .fb-stake-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+#fb-betslip-modal .fb-stake-row label {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #334155;
+}
+#fb-betslip-modal .sb-bs-input {
+  background: #f8fafc !important;
+  border: 1px solid #cbd5df !important;
+  color: #0f172a !important;
+  border-radius: 8px;
+  min-height: 38px;
+  max-width: 155px;
+}
+#fb-betslip-modal .sb-bs-summary {
+  background: #eef2f5;
+  border: 1px solid #d7e0e5;
+  border-radius: 9px;
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+#fb-betslip-modal .fb-sum-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  color: #475569;
+}
+#fb-betslip-modal .fb-sum-line strong {
+  color: #0f172a;
+  font-weight: 900;
+}
+#fb-betslip-modal .sb-bs-ret-line {
+  padding-top: 5px;
+  border-top: 1px solid #d7e0e5;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #0f172a;
+}
+#fb-betslip-modal .sb-bs-ret-line strong {
+  color: #0e632e;
+  font-size: 15px;
+}
+#fb-betslip-modal .sb-bs-actions {
+  display: grid;
+  grid-template-columns: auto 46px 1fr;
+  gap: 8px;
+  align-items: stretch;
+}
+#fb-betslip-modal .sb-bs-clear-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 46px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid #0b3563;
+  background: #ffffff;
+  color: #0b3563;
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+#fb-betslip-modal .sb-bs-code-btn {
+  min-width: 46px;
+  min-height: 46px;
+  border-radius: 8px;
+  border: 1px solid #0b3563;
+  background: #ffffff;
+  color: #0b3563;
+  cursor: pointer;
+}
+#fb-betslip-modal .sb-bs-place-btn {
+  min-height: 46px;
+  border-radius: 8px;
+  border: none;
+  background: #0b3563;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 900;
+  cursor: pointer;
+}
+#fb-betslip-modal .sb-bs-place-btn:disabled {
+  background: #94a3b8;
+  cursor: not-allowed;
+}
+#fb-betslip-modal .sb-code-box {
+  margin: 0 12px 6px;
+  background: #e6f4ea;
+  border: 1px dashed #127c3a;
+  color: #0e632e;
+}
+#fb-betslip-modal .sb-code-val-row strong { color: #0e632e; }
+#fb-betslip-modal #sb-bs-feedback {
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.35;
+}
