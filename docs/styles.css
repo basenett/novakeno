@@ -11273,6 +11273,32 @@ body.light-mode .sb-key-hint {
 .sb-key-hint.unset {
   color: var(--sb-muted);
 }
+.sb-key-input-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+.sb-key-input-row .apple-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.sb-paste-btn {
+  flex: 0 0 auto;
+  min-height: 44px;
+  min-width: 58px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(45, 212, 191, 0.42);
+  background: rgba(13, 98, 107, 0.25);
+  color: #e6fffb;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+body.light-mode .sb-paste-btn {
+  background: rgba(13, 98, 107, 0.10);
+  color: #0d626b;
+}
 /* RTL & narrow phone safety */
 html[dir="rtl"] .sb-booking-input,
 html[dir="rtl"] .sb-code-val-row strong {

@@ -81,8 +81,9 @@ import {
   toggleSportsbookFavoriteRpc,
   saveSportsbookBookingCodeRpc,
   loadSportsbookBookingCodeRpc,
+  normalizeHttpsBaseUrl,
   newRequestId
-} from './supabase-data.js?v=12';
+} from './supabase-data.js?v=13';
 import { KenoStudioRenderer } from './keno-studio.js?v=13';
 import { KenoAudioEngine } from './audio.js?v=7';
 import { AUTH_I18N } from './auth-i18n.js?v=2';
@@ -13167,18 +13168,102 @@ function fillControlPanelFromSettings() {
   updateAdminModeBadge();
 }
 
-function showProviderFeedback(msg, ok) {
+function showProviderFeedback(msg, tone = 'ok') {
   const el = document.getElementById('sb-provider-feedback');
   if (!el) return;
   el.textContent = msg;
-  el.style.color = ok ? '#2dd4bf' : '#fb7185';
+  const ok = tone === true || tone === 'ok';
+  const warn = tone === 'warn';
+  el.style.color = ok ? '#2dd4bf' : (warn ? '#fbbf24' : '#fb7185');
   el.classList.remove('hidden');
 }
 
-async function loadProviderKeyStatus() {
-  if (!state.isProAdmin) return;
+function setProviderStatusBadge(label, tone = 'live') {
+  const badge = document.getElementById('sb-provider-status-badge');
+  if (!badge) return;
+  badge.textContent = label;
+  badge.className = `fb-status-chip ${tone === 'ok' ? 'live' : (tone === 'warn' ? 'model' : 'unavail')}`;
+}
+
+function normalizeUrlInputEl(inputEl) {
+  if (!inputEl) return '';
+  const norm = normalizeHttpsBaseUrl(inputEl.value);
+  if (norm && inputEl.value.trim() !== norm) inputEl.value = norm;
+  return norm;
+}
+
+async function privatePasteIntoMaskedInput(inputId, label) {
+  const input = document.getElementById(inputId);
+  if (!input) return;
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
+      const txt = String(await navigator.clipboard.readText() || '').trim();
+      if (!txt) {
+        showProviderFeedback('Clipboard is empty. Copy your key first, then tap Paste.', 'warn');
+        return;
+      }
+      input.type = 'password';
+      input.value = txt;
+      showProviderFeedback(`${label} staged privately (${txt.length} chars, hidden). Tap "Save Keys Server-Side" — it clears right after sending.`, 'ok');
+      setProviderStatusBadge('STAGED', 'warn');
+      return;
+    }
+  } catch (_) {}
+  input.type = 'password';
+  input.focus();
+  showProviderFeedback(`Long-press the masked field to paste ${label}. It will clear immediately after saving.`, 'warn');
+}
+
+function updateMaskedKeyHints(res) {
   const sHint = document.getElementById('sb-key-sports-status');
   const lHint = document.getElementById('sb-key-live-status');
+  const sportsSet = Boolean(res?.sports_key_configured ?? res?.sports_key_set);
+  const liveSet = Boolean(res?.live_key_configured ?? res?.live_key_set);
+  if (sHint) {
+    sHint.textContent = sportsSet ? `Configured (${res?.sports_key_hint || '••••'})` : 'Not set';
+    sHint.classList.toggle('unset', !sportsSet);
+  }
+  if (lHint) {
+    lHint.textContent = liveSet ? `Configured (${res?.live_key_hint || '••••'})` : 'Not set';
+    lHint.classList.toggle('unset', !liveSet);
+  }
+  return { sportsSet, liveSet };
+}
+
+async function checkApiFootballKeyNonBlocking(baseUrl = '') {
+  try {
+    const payload = { action: 'check_key' };
+    const normBase = normalizeHttpsBaseUrl(baseUrl);
+    if (normBase) payload.base_url = normBase;
+    const st = await invokeSportsbookProxy(payload);
+    const plan = st?.subscription?.plan || 'Unknown';
+    const used = Number(st?.requests?.current ?? 0);
+    const limit = Number(st?.requests?.limit_day ?? 0);
+    const active = st?.subscription?.active ? 'Active' : 'Inactive';
+    const warns = Array.isArray(st?.warnings) ? st.warnings.filter(Boolean) : [];
+    if (warns.length) {
+      setProviderStatusBadge('WARNING', 'warn');
+      showProviderFeedback(`API-Football ${active} • Plan: ${plan} • Quota: ${used}/${limit} • Warning: ${warns.join(' | ')}`, 'warn');
+    } else {
+      setProviderStatusBadge(active === 'Active' ? 'READY' : 'WARNING', active === 'Active' ? 'ok' : 'warn');
+      showProviderFeedback(`API-Football ${active} • Plan: ${plan} • Quota today: ${used}/${limit} • ${st.latency_ms || 0}ms`, active === 'Active' ? 'ok' : 'warn');
+    }
+    return { ok: true, warnings: warns };
+  } catch (err) {
+    const msg = String(err?.message || err);
+    if (/INVALID_LEAGUE/i.test(msg)) {
+      setProviderStatusBadge('REDEPLOY PROXY', 'warn');
+      showProviderFeedback('Your saved key is still stored safely. Redeploy the updated supabase/functions/sportsbook-proxy/index.ts to enable /status check (old proxy returned INVALID_LEAGUE).', 'warn');
+    } else {
+      setProviderStatusBadge('WARNING', 'warn');
+      showProviderFeedback(`Key check warning (saved settings untouched): ${msg}`, 'warn');
+    }
+    return { ok: false, error: msg };
+  }
+}
+
+async function loadProviderKeyStatus(runKeyProbe = true) {
+  if (!state.isProAdmin) return;
   try {
     const res = await invokeSportsbookProxy({ action: 'get_provider_status' });
     fbState.providerStatus = res;
@@ -13193,35 +13278,29 @@ async function loadProviderKeyStatus() {
       updateAdminModeBadge();
     }
     const su = document.getElementById('fb-cfg-sports-url');
-    if (su && res.sports_base_url) su.value = res.sports_base_url;
+    if (su && res.sports_base_url) su.value = normalizeHttpsBaseUrl(res.sports_base_url) || res.sports_base_url;
     const lu = document.getElementById('fb-cfg-live-url');
-    if (lu && res.live_base_url) lu.value = res.live_base_url;
-    const sportsSet = Boolean(res.sports_key_configured ?? res.sports_key_set);
-    const liveSet = Boolean(res.live_key_configured ?? res.live_key_set);
-    if (sHint) {
-      sHint.textContent = sportsSet ? `Configured (${res.sports_key_hint || '••••'})` : 'Not set';
-      sHint.classList.toggle('unset', !sportsSet);
-    }
-    if (lHint) {
-      lHint.textContent = liveSet ? `Configured (${res.live_key_hint || '••••'})` : 'Not set';
-      lHint.classList.toggle('unset', !liveSet);
-    }
+    if (lu && res.live_base_url) lu.value = normalizeHttpsBaseUrl(res.live_base_url) || res.live_base_url;
+    const { sportsSet, liveSet } = updateMaskedKeyHints(res);
     if (res.provider_type === 'api_football' && (res.api_football_ready || sportsSet || liveSet)) {
-      try {
-        const st = await invokeSportsbookProxy({ action: 'test_api_football' });
-        const plan = st?.subscription?.plan || 'Unknown';
-        const used = Number(st?.requests?.current ?? 0);
-        const limit = Number(st?.requests?.limit_day ?? 0);
-        const active = st?.subscription?.active ? 'Active' : 'Inactive';
-        showProviderFeedback(`API-Football ${active} • Plan: ${plan} • Quota today: ${used}/${limit} • ${st.latency_ms || 0}ms`, true);
-      } catch (testErr) {
-        showProviderFeedback(`API-Football key check error: ${testErr?.message || testErr}`, false);
+      if (runKeyProbe) {
+        await checkApiFootballKeyNonBlocking(su?.value || lu?.value || '');
+      } else {
+        setProviderStatusBadge('SAVED', 'ok');
       }
+    } else if (res.provider_type === 'espn_public') {
+      setProviderStatusBadge('ESPN READY', 'ok');
+      if (runKeyProbe) showProviderFeedback('Using zero-key ESPN Public feed. Switch provider above anytime.', 'ok');
+    } else {
+      setProviderStatusBadge(sportsSet || liveSet ? 'CONFIGURED' : 'NOT SET', sportsSet || liveSet ? 'ok' : 'warn');
     }
   } catch (err) {
+    const sHint = document.getElementById('sb-key-sports-status');
+    const lHint = document.getElementById('sb-key-live-status');
     if (sHint) { sHint.textContent = 'Server check unavailable'; sHint.classList.add('unset'); }
     if (lHint) { lHint.textContent = 'Server check unavailable'; lHint.classList.add('unset'); }
-    showProviderFeedback(`Deploy sportsbook-proxy & run migration 14 to manage server keys (${err?.message || err}).`, false);
+    setProviderStatusBadge('OFFLINE', 'err');
+    showProviderFeedback(`Deploy sportsbook-proxy & run migration 14 to manage server keys (${err?.message || err}).`, 'err');
   }
 }
 
@@ -13229,28 +13308,54 @@ async function saveProviderKeys() {
   if (!state.isProAdmin) return;
   const sportsKeyInput = document.getElementById('fb-cfg-sports-key');
   const liveKeyInput = document.getElementById('fb-cfg-live-key');
+  const sportsUrlInput = document.getElementById('fb-cfg-sports-url');
+  const liveUrlInput = document.getElementById('fb-cfg-live-url');
   const providerType = String(document.getElementById('fb-cfg-provider-type')?.value || 'espn_public');
   const providerMode = String(document.getElementById('fb-cfg-provider-mode')?.value || 'live');
+  const normSportsUrl = normalizeUrlInputEl(sportsUrlInput);
+  const normLiveUrl = normalizeUrlInputEl(liveUrlInput);
   const payload = {
-    action: 'save_provider_config',
+    action: 'save_keys',
     provider_type: providerType,
     provider_mode: providerMode,
-    sports_base_url: String(document.getElementById('fb-cfg-sports-url')?.value || '').trim(),
-    live_base_url: String(document.getElementById('fb-cfg-live-url')?.value || '').trim()
+    sports_base_url: normSportsUrl,
+    live_base_url: normLiveUrl
   };
   if (sportsKeyInput?.value?.trim()) payload.sports_api_key = sportsKeyInput.value.trim();
   if (liveKeyInput?.value?.trim()) payload.live_api_key = liveKeyInput.value.trim();
+  // Always clear masked key fields right after staging payload in memory so keys never stay in DOM
+  if (sportsKeyInput) sportsKeyInput.value = '';
+  if (liveKeyInput) liveKeyInput.value = '';
+
+  const saveBtn = document.getElementById('btn-sb-save-keys');
+  if (saveBtn) saveBtn.disabled = true;
   try {
-    const res = await invokeSportsbookProxy(payload);
-    if (sportsKeyInput) sportsKeyInput.value = '';
-    if (liveKeyInput) liveKeyInput.value = '';
+    let res;
+    try {
+      res = await invokeSportsbookProxy(payload);
+    } catch (firstErr) {
+      // Back-compat with older deployed Edge Function that only knows 'save_provider_config'
+      if (/INVALID_ACTION|INVALID_LEAGUE/i.test(String(firstErr?.message || ''))) {
+        res = await invokeSportsbookProxy({ ...payload, action: 'save_provider_config' });
+      } else {
+        throw firstErr;
+      }
+    }
+    if (res.sports_base_url && sportsUrlInput) sportsUrlInput.value = res.sports_base_url;
+    if (res.live_base_url && liveUrlInput) liveUrlInput.value = res.live_base_url;
     fbState.settings.provider_mode = providerMode;
     updateAdminModeBadge();
-    showProviderFeedback(`Saved server-side (${res.provider_type}). Sports key: ${res.sports_key_set ? 'SET' : 'not set'}, Live key: ${res.live_key_set ? 'SET' : 'not set'}.`, true);
-    loadProviderKeyStatus();
-    loadFootballBoard(true);
+    const { sportsSet, liveSet } = updateMaskedKeyHints(res);
+    setProviderStatusBadge('SAVED', 'ok');
+    const warnSuffix = Array.isArray(res?.warnings) && res.warnings.length ? ` • Note: ${res.warnings.join('; ')}` : '';
+    showProviderFeedback(`Saved server-side (${res.provider_type}). Sports key: ${sportsSet ? 'SET' : 'not set'}, Live key: ${liveSet ? 'SET' : 'not set'}. Tap "Check Key Status" to verify /status.${warnSuffix}`, 'ok');
+    // Decoupled: never fail save because of a live league probe; refresh board in background without blocking!
+    loadFootballBoard(true).catch(() => {});
   } catch (err) {
-    showProviderFeedback(`Could not save keys server-side: ${err?.message || err}`, false);
+    setProviderStatusBadge('SAVE ERROR', 'err');
+    showProviderFeedback(`Could not save keys server-side: ${err?.message || err}`, 'err');
+  } finally {
+    if (saveBtn) saveBtn.disabled = false;
   }
 }
 
@@ -13644,7 +13749,16 @@ document.getElementById('btn-sb-bs-clear')?.addEventListener('click', () => {
   renderSbBetslipModal();
 });
 document.getElementById('btn-sb-save-keys')?.addEventListener('click', () => saveProviderKeys());
-document.getElementById('btn-sb-check-keys')?.addEventListener('click', () => loadProviderKeyStatus());
+document.getElementById('btn-sb-check-keys')?.addEventListener('click', () => loadProviderKeyStatus(true));
+document.getElementById('btn-sb-paste-sports-key')?.addEventListener('click', () => privatePasteIntoMaskedInput('fb-cfg-sports-key', 'Sports / Odds API Key'));
+document.getElementById('btn-sb-paste-live-key')?.addEventListener('click', () => privatePasteIntoMaskedInput('fb-cfg-live-key', 'Live Matches API Key'));
+document.getElementById('btn-sb-fallback-espn')?.addEventListener('click', async () => {
+  const sel = document.getElementById('fb-cfg-provider-type');
+  if (sel) sel.value = 'espn_public';
+  await saveProviderKeys();
+});
+document.getElementById('fb-cfg-sports-url')?.addEventListener('blur', (e) => normalizeUrlInputEl(e.target));
+document.getElementById('fb-cfg-live-url')?.addEventListener('blur', (e) => normalizeUrlInputEl(e.target));
 document.getElementById('fb-cfg-provider-mode')?.addEventListener('change', (e) => {
   if (!state.isProAdmin) return;
   fbState.settings.provider_mode = e.target.value === 'demo' ? 'demo' : 'live';

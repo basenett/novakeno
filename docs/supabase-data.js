@@ -2239,6 +2239,24 @@ export async function loadAdminProfitAnalytics() {
   };
 }
 
+export function normalizeHttpsBaseUrl(raw) {
+  let s = String(raw ?? '').trim().replace(/\s+/g, '');
+  if (!s) return '';
+  if (/^http:\/\//i.test(s)) {
+    s = `https://${s.slice(7)}`;
+  } else if (!/^https:\/\//i.test(s)) {
+    if (!/^[a-z0-9.-]+\.[a-z]{2,}(\/[^\s]*)?$/i.test(s)) return '';
+    s = `https://${s}`;
+  }
+  try {
+    const u = new URL(s);
+    if (u.protocol !== 'https:') return '';
+    return u.toString().replace(/\/+$/, '');
+  } catch (_) {
+    return '';
+  }
+}
+
 export async function invokeSportsbookProxy(payload = {}) {
   if (!supabase) {
     const err = new Error('Supabase client is not configured.');
@@ -2253,32 +2271,46 @@ export async function invokeSportsbookProxy(payload = {}) {
     err.code = 'UNAUTHORIZED';
     throw err;
   }
+  // Never mutate caller object or log keys; normalize base URLs cleanly before sending.
+  const body = { ...(payload || {}) };
+  const act = String(body.action || '').toLowerCase();
+  if (act === 'save_provider_config' || act === 'save_keys') {
+    if (body.sports_base_url !== undefined) body.sports_base_url = normalizeHttpsBaseUrl(body.sports_base_url);
+    if (body.live_base_url !== undefined) body.live_base_url = normalizeHttpsBaseUrl(body.live_base_url);
+  } else if (body.base_url !== undefined) {
+    body.base_url = normalizeHttpsBaseUrl(body.base_url);
+  }
   const { data, error } = await supabase.functions.invoke('sportsbook-proxy', {
-    body: payload,
+    body,
     headers: { Authorization: `Bearer ${accessToken}` }
   });
   if (error) {
     const status = Number(error?.context?.status || error?.status || 0);
     let bodyErr = '';
+    let bodyJson = null;
     try {
       if (error?.context && typeof error.context.json === 'function') {
-        const j = await error.context.json();
-        bodyErr = String(j?.error || j?.message || '');
+        bodyJson = await error.context.json();
+        bodyErr = String(bodyJson?.error || bodyJson?.message || '');
       }
     } catch (_) {}
     const outErr = new Error(bodyErr || error.message || 'Sportsbook proxy error');
     if (status) outErr.status = status;
+    if (bodyJson && typeof bodyJson === 'object') outErr.details = bodyJson;
     if (status === 401 || status === 403 || /FORBIDDEN/i.test(bodyErr)) {
       outErr.code = 'FORBIDDEN_PRO_ADMIN_ONLY';
     } else if (status === 404 || /Failed to send a request|FunctionsFetchError|not found/i.test(String(error.message || ''))) {
       outErr.code = 'PROXY_UNAVAILABLE';
+    } else if (bodyErr) {
+      outErr.code = bodyErr.slice(0, 64);
     }
     throw outErr;
   }
   if (data && data.ok === false) {
     const outErr = new Error(String(data.error || 'Sportsbook proxy denied'));
-    outErr.code = /FORBIDDEN/i.test(String(data.error || '')) ? 'FORBIDDEN_PRO_ADMIN_ONLY' : 'PROXY_ERROR';
+    outErr.code = /FORBIDDEN/i.test(String(data.error || '')) ? 'FORBIDDEN_PRO_ADMIN_ONLY' : String(data.error || 'PROXY_ERROR').slice(0, 64);
     outErr.status = outErr.code === 'FORBIDDEN_PRO_ADMIN_ONLY' ? 403 : 400;
+    outErr.details = data;
     throw outErr;
   }
   return data;
