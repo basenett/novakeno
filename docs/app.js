@@ -4255,32 +4255,76 @@ function resetAdminSessionStateAndDom() {
     'rules-modal',
     'terms-accept-modal',
     'support-chat-modal',
-    'fb-match-detail-modal'
+    'fb-match-detail-modal',
+    'fb-betslip-modal'
   ].forEach((id) => document.getElementById(id)?.classList.add('hidden'));
+}
+
+const HIDE_SB_NAV_KEY = 'novakeno_hide_sportsbook_nav_v1';
+function isSportsbookNavHidden() {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(HIDE_SB_NAV_KEY) === '1';
+  } catch (_) {
+    return false;
+  }
+}
+
+function syncSportsbookNavToggleUi() {
+  const hidden = isSportsbookNavHidden();
+  const btn = document.getElementById('btn-pro-toggle-sportsbook-nav');
+  const statusEl = document.getElementById('pro-sb-nav-status');
+  const cfgChk = document.getElementById('fb-cfg-hide-nav');
+  if (btn) {
+    btn.classList.toggle('is-hidden', hidden);
+    btn.setAttribute('aria-pressed', hidden ? 'true' : 'false');
+  }
+  if (statusEl) {
+    statusEl.textContent = hidden ? 'Hidden' : 'Visible';
+  }
+  if (cfgChk) cfgChk.checked = hidden;
+}
+
+function setSportsbookNavHidden(hide) {
+  const next = Boolean(hide);
+  try {
+    if (typeof localStorage !== 'undefined') {
+      if (next) localStorage.setItem(HIDE_SB_NAV_KEY, '1');
+      else localStorage.removeItem(HIDE_SB_NAV_KEY);
+    }
+  } catch (_) {}
+  syncSportsbookNavToggleUi();
+  applyAdminRoleUi();
 }
 
 function applyAdminRoleUi() {
   const isAdmin = Boolean(state.isAdmin);
   const isPro = Boolean(isAdmin && state.isProAdmin);
   const isNormal = Boolean(isAdmin && state.isNormalAdmin && !isPro);
+  const sbHidden = isSportsbookNavHidden();
+  const canShowSb = isPro && !sbHidden;
   document.getElementById('nav-tab-admin')?.classList.toggle('hidden', !isAdmin);
-  document.getElementById('nav-tab-sportsbook')?.classList.toggle('hidden', !isPro);
+  document.getElementById('nav-tab-sportsbook')?.classList.toggle('hidden', !canShowSb);
+  syncSportsbookNavToggleUi();
   if (!isAdmin) {
     document.getElementById('tab-admin')?.classList.add('hidden');
     if (state.activeNavTab === 'admin') {
       switchNavTab('arena');
     }
   }
-  if (!isPro && state.activeNavTab === 'sportsbook') {
+  if (!canShowSb && state.activeNavTab === 'sportsbook') {
     document.getElementById('tab-sportsbook')?.classList.add('hidden');
+    document.getElementById('btn-sb-fab-slip')?.classList.add('hidden');
+    document.getElementById('fb-betslip-modal')?.classList.add('hidden');
     if (typeof stopFootballAutoRefresh === 'function') stopFootballAutoRefresh();
     switchNavTab('arena');
   }
   document.querySelectorAll('[data-pro-only="true"]').forEach((el) => {
     if (el.id === 'pro-finance-boxes') {
       el.classList.toggle('hidden', !(isPro && state.adminPage === 'hub'));
+    } else if (el.id === 'nav-tab-sportsbook') {
+      el.classList.toggle('hidden', !canShowSb);
     } else if (el.id === 'tab-sportsbook') {
-      el.classList.toggle('hidden', !(isPro && state.activeNavTab === 'sportsbook'));
+      el.classList.toggle('hidden', !(canShowSb && state.activeNavTab === 'sportsbook'));
     } else if (el.id === 'fb-view-control') {
       const curTab = typeof fbState !== 'undefined' ? fbState.tab : 'matches';
       el.classList.toggle('hidden', !(isPro && curTab === 'control'));
@@ -4294,8 +4338,9 @@ function applyAdminRoleUi() {
       el.classList.toggle('hidden', !isPro);
     }
   });
+  document.getElementById('btn-sb-fab-slip')?.classList.toggle('hidden', !(canShowSb && state.activeNavTab === 'sportsbook'));
   // Enforce strict direct URL guard for #sportsbook / ?tab=sportsbook
-  if (typeof enforceSportsbookUrlGuard === 'function') enforceSportsbookUrlGuard(isPro);
+  if (typeof enforceSportsbookUrlGuard === 'function') enforceSportsbookUrlGuard(canShowSb);
   const roleWrap = document.getElementById('admin-cu-role-wrap');
   if (roleWrap) roleWrap.classList.toggle('hidden', !isPro);
   const naCard = document.getElementById('normal-admin-wallet-card');
@@ -8134,7 +8179,8 @@ function switchNavTab(requestedTab = 'arena') {
   const validTabs = ['arena', 'sportsbook', 'dashboard', 'admin'];
   let tab = validTabs.includes(requestedTab) ? requestedTab : 'arena';
   const isPro = Boolean(state.isAdmin && state.isProAdmin);
-  if (tab === 'sportsbook' && !isPro) {
+  const canShowSb = isPro && (typeof isSportsbookNavHidden !== 'function' || !isSportsbookNavHidden());
+  if (tab === 'sportsbook' && !canShowSb) {
     tab = 'arena';
   }
   if (tab === 'admin' && !state.isAdmin) {
@@ -8147,6 +8193,10 @@ function switchNavTab(requestedTab = 'arena') {
   ['arena', 'sportsbook', 'dashboard', 'admin'].forEach((t) => {
     document.getElementById(`tab-${t}`)?.classList.toggle('hidden', t !== tab);
   });
+  document.getElementById('btn-sb-fab-slip')?.classList.toggle('hidden', !(canShowSb && tab === 'sportsbook'));
+  if (tab !== 'sportsbook') {
+    document.getElementById('fb-betslip-modal')?.classList.add('hidden');
+  }
   try {
     studioRenderer?.setActive?.(Boolean(state.user) && tab === 'arena');
   } catch (_) {}
@@ -8155,7 +8205,7 @@ function switchNavTab(requestedTab = 'arena') {
     stopFootballAutoRefresh();
   }
   if (!state.user) return;
-  if (tab === 'sportsbook' && isPro) {
+  if (tab === 'sportsbook' && canShowSb) {
     if (typeof openFootballHub === 'function') openFootballHub();
     if (typeof startFootballAutoRefresh === 'function') startFootballAutoRefresh();
   } else if (tab === 'dashboard' && typeof refreshDashboardData === 'function') {
@@ -11271,7 +11321,14 @@ var fbState = {
   liveTab: 'markets', // 'pitch' | 'stats' | 'events' | 'lineups' | 'table' | 'markets'
   marketCat: 'all',   // 'all' | 'main' | 'builder' | 'goals' | 'corners' | 'props' | 'half'
   manualLockedMatches: new Set(),
-  loadedUid: ''
+  loadedUid: '',
+  groupBy: 'league',
+  lgTab: 'top',
+  lgCollapsed: false,
+  sport: 'football',
+  myLeagues: new Set(),
+  collapsedLeagues: new Set(),
+  slipMode: 'multiple'
 };
 
 try {
@@ -11775,6 +11832,10 @@ function favLocalKey() {
   return `novakeno_sb_favs_${String(state.user?.uid || 'anon').slice(0, 48)}`;
 }
 
+function myLeaguesLocalKey() {
+  return `novakeno_sb_myleagues_${String(state.user?.uid || 'anon').slice(0, 48)}`;
+}
+
 function ensureFootballSimLoaded() {
   if (!state.isProAdmin || !state.user?.uid) return;
   if (fbState.loadedUid !== state.user.uid) {
@@ -11785,6 +11846,12 @@ function ensureFootballSimLoaded() {
       fbState.favorites = new Set(Array.isArray(localFavs) ? localFavs : []);
     } catch (_) {
       fbState.favorites = new Set();
+    }
+    try {
+      const savedLgs = JSON.parse(localStorage.getItem(myLeaguesLocalKey()) || '[]');
+      fbState.myLeagues = new Set(Array.isArray(savedLgs) ? savedLgs : []);
+    } catch (_) {
+      fbState.myLeagues = new Set();
     }
   }
 }
@@ -11892,7 +11959,9 @@ function applyFootballLanguage(lang = currentLang) {
   setTxt('btn-fb-settle', fc.settleBtn);
   setTxt('btn-fb-reset-wallet', fc.resetBtn);
   setTxt('fb-api-matrix-summary', fc.matrixSummary);
-  setTxt('fb-tab-btn-matches', fc.tabMatches);
+  const homeBtn = document.getElementById('fb-tab-btn-matches');
+  const homeLbl = homeBtn?.querySelector('span');
+  if (homeLbl) homeLbl.textContent = fc.tabMatches === 'Matches' ? 'Home' : fc.tabMatches;
   setTxt('fb-tab-btn-control', fc.tabControl);
   setTxt('fb-tab-btn-monitor', fc.tabMonitor);
   setTxt('fb-flt-all', fc.fltAll);
@@ -11902,26 +11971,35 @@ function applyFootballLanguage(lang = currentLang) {
   setTxt('fb-flt-post', fc.fltPost);
   setTxt('fb-flt-fav', fc.fltFav);
   setTxt('fb-slip-stake-lbl', `${fc.stakeLbl} (${activeCurrency()})`);
+  setTxt('sb-bs-stake-lbl', `${fc.stakeLbl} (${activeCurrency()})`);
   setTxt('fb-slip-odds-lbl', fc.oddsLbl);
+  setTxt('sb-bs-odds-lbl', fc.oddsLbl);
   setTxt('fb-slip-ret-lbl', fc.retLbl);
+  setTxt('sb-bs-ret-lbl', fc.retLbl);
   setTxt('btn-fb-clear-slip', fc.clearBtn);
+  setTxt('btn-sb-bs-clear', fc.clearBtn);
   setTxt('btn-fb-place-sim', isRealMoneyMode() ? fc.placeRealBtn : fc.placeBtn);
+  setTxt('btn-sb-bs-place', isRealMoneyMode() ? fc.placeRealBtn : fc.placeBtn);
   setTxt('fb-offline-text', fc.offlineMsg);
   const searchEl = document.getElementById('fb-team-search');
   if (searchEl) searchEl.placeholder = fc.searchPh;
   const slipCount = (typeof fbState !== 'undefined' && Array.isArray(fbState?.slip)) ? fbState.slip.length : 0;
   const betsCount = getCombinedBetsList().length;
-  setTxt('fb-tab-btn-slip', fc.tabSlip(slipCount));
-  setTxt('fb-tab-btn-bets', fc.tabBets(betsCount));
+  setTxt('fb-slip-count', String(slipCount));
+  setTxt('fb-bets-count', String(betsCount));
+  setTxt('sb-bs-count-pill', String(slipCount));
   if (typeof fbState !== 'undefined' && fbState) {
     updateFootballProxyBadge();
     if (state.isProAdmin && state.activeNavTab === 'sportsbook') {
       populateFootballCountrySelect();
       populateFootballLeagueSelect(true);
       renderFootballApiMatrix();
+      renderSbDateStrip();
+      renderSbTopLeaguesPanel();
       renderFootballWallet();
       renderFootballMatches();
       renderFootballSlip();
+      renderSbBetslipModal();
       renderFootballBetsHistory();
     }
   }
@@ -11931,6 +12009,26 @@ function getCombinedBetsList() {
   if (typeof fbState === 'undefined' || !fbState) return [];
   if (fbState.serverBetsAvailable) return fbState.serverBets;
   return Array.isArray(fbState.sim?.bets) ? fbState.sim.bets : [];
+}
+
+function updateSbFabBadge() {
+  const slipCount = (typeof fbState !== 'undefined' && Array.isArray(fbState?.slip)) ? fbState.slip.length : 0;
+  const liveCount = (typeof fbState !== 'undefined' && Array.isArray(fbState?.matches))
+    ? fbState.matches.filter((m) => m.state === 'in').length
+    : 0;
+  const badge = document.getElementById('sb-fab-badge');
+  if (badge) {
+    badge.textContent = String(slipCount);
+    badge.classList.toggle('hidden', slipCount <= 0);
+  }
+  const livePill = document.getElementById('sb-live-count-pill');
+  if (livePill) livePill.textContent = String(liveCount);
+  const bsCount = document.getElementById('sb-bs-count-pill');
+  if (bsCount) bsCount.textContent = String(slipCount);
+  const slipCntSpan = document.getElementById('fb-slip-count');
+  if (slipCntSpan) slipCntSpan.textContent = String(slipCount);
+  const betsCntSpan = document.getElementById('fb-bets-count');
+  if (betsCntSpan) betsCntSpan.textContent = String(getCombinedBetsList().length);
 }
 
 function renderFootballWallet() {
@@ -11946,12 +12044,13 @@ function renderFootballWallet() {
   if (resetBtn) resetBtn.classList.toggle('hidden', isRealMoneyMode());
   const placeBtn = document.getElementById('btn-fb-place-sim');
   if (placeBtn) placeBtn.textContent = isRealMoneyMode() ? fc.placeRealBtn : fc.placeBtn;
+  const bsPlaceBtn = document.getElementById('btn-sb-bs-place');
+  if (bsPlaceBtn) bsPlaceBtn.textContent = isRealMoneyMode() ? fc.placeRealBtn : fc.placeBtn;
   const slipLbl = document.getElementById('fb-slip-stake-lbl');
   if (slipLbl) slipLbl.textContent = `${fc.stakeLbl} (${activeCurrency()})`;
-  const slipBtn = document.getElementById('fb-tab-btn-slip');
-  if (slipBtn) slipBtn.textContent = fc.tabSlip(fbState.slip.length);
-  const betsBtn = document.getElementById('fb-tab-btn-bets');
-  if (betsBtn) betsBtn.textContent = fc.tabBets(getCombinedBetsList().length);
+  const bsSlipLbl = document.getElementById('sb-bs-stake-lbl');
+  if (bsSlipLbl) bsSlipLbl.textContent = `${fc.stakeLbl} (${activeCurrency()})`;
+  updateSbFabBadge();
 }
 
 function switchFootballTab(tab) {
@@ -11988,6 +12087,7 @@ function toggleFootballSlipPick(item) {
   renderFootballWallet();
   renderFootballMatches();
   renderFootballSlip();
+  renderSbBetslipModal();
   if (fbState.activeMatch && !document.getElementById('fb-match-detail-modal')?.classList.contains('hidden')) {
     renderFootballLiveModal();
   }
@@ -12004,6 +12104,245 @@ async function toggleMatchFavorite(match) {
   toggleSportsbookFavoriteRpc({ favType: 'MATCH', refId: id, label: `${match.home.shortName} vs ${match.away.shortName}`, add }).catch(() => {});
 }
 
+function toggleMyLeagueSlug(slug) {
+  if (!slug) return;
+  if (fbState.myLeagues.has(slug)) fbState.myLeagues.delete(slug);
+  else fbState.myLeagues.add(slug);
+  try { localStorage.setItem(myLeaguesLocalKey(), JSON.stringify([...fbState.myLeagues])); } catch (_) {}
+  renderSbTopLeaguesPanel();
+}
+
+function renderSbDateStrip() {
+  const el = document.getElementById('sb-date-strip');
+  if (!el) return;
+  const base = new Date();
+  const chips = [{ iso: '', top: 'All', bot: 'Live' }];
+  for (let i = 0; i < 6; i++) {
+    const d = new Date(base.getTime() + i * 86400000);
+    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const top = i === 0 ? 'Today' : d.toLocaleDateString([], { weekday: 'short' });
+    const bot = String(d.getDate());
+    chips.push({ iso, top, bot });
+  }
+  el.innerHTML = chips.map((c) => `
+    <button type="button" class="sb-date-chip ${(fbState.date || '') === c.iso ? 'active' : ''}" data-sb-date="${escapeHtml(c.iso)}">
+      <span>${escapeHtml(c.top)}</span>
+      <strong>${escapeHtml(c.bot)}</strong>
+    </button>
+  `).join('');
+  el.querySelectorAll('[data-sb-date]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      fbState.date = btn.dataset.sbDate || '';
+      const inp = document.getElementById('fb-date-input');
+      if (inp) inp.value = fbState.date;
+      renderSbDateStrip();
+      loadFootballBoard(false);
+    });
+  });
+}
+
+function renderSbTopLeaguesPanel() {
+  const listEl = document.getElementById('sb-top-leagues-list');
+  const cntEl = document.getElementById('sb-my-lg-count');
+  const collapseBtn = document.getElementById('btn-sb-tl-collapse');
+  if (!listEl) return;
+  if (cntEl) cntEl.textContent = String(fbState.myLeagues.size);
+  if (collapseBtn) collapseBtn.textContent = fbState.lgCollapsed ? '+' : '−';
+  listEl.classList.toggle('collapsed', Boolean(fbState.lgCollapsed));
+  document.getElementById('sb-lgtab-top')?.classList.toggle('active', fbState.lgTab === 'top');
+  document.getElementById('sb-lgtab-my')?.classList.toggle('active', fbState.lgTab === 'my');
+
+  const topItems = FOOTBALL_LEAGUES.filter((l) => l.flagship).slice(0, 10);
+  const myItems = FOOTBALL_LEAGUES.filter((l) => fbState.myLeagues.has(l.slug));
+  const items = fbState.lgTab === 'my' ? myItems : topItems;
+
+  if (!items.length) {
+    listEl.innerHTML = `<div class="sb-tl-empty">Tap ★ next to any league to pin it here.</div>`;
+    return;
+  }
+  const allBtn = fbState.lgTab === 'top'
+    ? `<div class="sb-tl-row ${fbState.league === 'all_top' ? 'active' : ''}">
+        <button type="button" class="sb-tl-row-main" data-sb-pick-lg="all_top">
+          <span>🌐</span><span>All Top Leagues</span>
+        </button>
+      </div>`
+    : '';
+  listEl.innerHTML = allBtn + items.map((l) => {
+    const pinned = fbState.myLeagues.has(l.slug);
+    return `<div class="sb-tl-row ${fbState.league === l.slug ? 'active' : ''}">
+      <button type="button" class="sb-tl-row-main" data-sb-pick-lg="${escapeHtml(l.slug)}">
+        <span>${escapeHtml(l.flag)}</span><span>${escapeHtml(l.name)} <small style="opacity:0.65;">(${escapeHtml(l.country)})</small></span>
+      </button>
+      <button type="button" class="sb-tl-star ${pinned ? 'active' : ''}" data-sb-pin-lg="${escapeHtml(l.slug)}" aria-label="Pin league">${pinned ? '★' : '☆'}</button>
+    </div>`;
+  }).join('');
+
+  listEl.querySelectorAll('[data-sb-pick-lg]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      fbState.league = btn.dataset.sbPickLg || 'all_top';
+      const sel = document.getElementById('fb-league-select');
+      if (sel) sel.value = fbState.league;
+      renderSbTopLeaguesPanel();
+      loadFootballBoard(false);
+    });
+  });
+  listEl.querySelectorAll('[data-sb-pin-lg]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleMyLeagueSlug(btn.dataset.sbPinLg);
+    });
+  });
+}
+
+function renderSbFeaturedCarousel(matchById) {
+  const wrap = document.getElementById('sb-featured-wrap');
+  const car = document.getElementById('sb-featured-carousel');
+  if (!wrap || !car) return;
+  const oddsFmt = fbState.settings?.odds_format || 'decimal';
+  const liveFirst = [
+    ...fbState.matches.filter((m) => m.state === 'in' && m.odds?.moneyline),
+    ...fbState.matches.filter((m) => m.state === 'in' && !m.odds?.moneyline),
+    ...fbState.matches.filter((m) => m.state === 'pre' && m.odds?.moneyline)
+  ].slice(0, 6);
+  if (!liveFirst.length || (fbState.sport !== 'football' && fbState.sport !== 'live')) {
+    wrap.classList.add('hidden');
+    return;
+  }
+  wrap.classList.remove('hidden');
+  car.innerHTML = liveFirst.map((m) => {
+    matchById.set(m.id, m);
+    const isLive = m.state === 'in';
+    const isLocked = fbState.manualLockedMatches.has(String(m.id));
+    const ml = m.odds?.moneyline;
+    const canBet = !isLocked && m.state !== 'post' && Boolean(ml);
+    const badge = isLive ? (m.clock || 'LIVE') : (m.date ? new Date(m.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'PRE');
+    const pill = (pick, label, oddsVal) => {
+      if (!canBet || !oddsVal) return `<button type="button" class="sb-feat-odd" disabled><small>${label}</small><strong>—</strong></button>`;
+      const sel = isSlipSelected(m.id, '1X2', pick);
+      return `<button type="button" class="sb-feat-odd ${sel ? 'selected' : ''}" data-fb-pick="${escapeHtml(m.id)}|1X2|${pick}|${oddsVal}||PROVIDER_ODDS"><small>${label}</small><strong class="mono">${escapeHtml(formatOdds(oddsVal, oddsFmt))}</strong></button>`;
+    };
+    return `<div class="sb-feat-card">
+      <div class="sb-feat-head">
+        <span class="sb-feat-lg">${escapeHtml(m.leagueFlag)} ${escapeHtml(m.leagueName)}</span>
+        <span class="sb-feat-badge mono ${isLive ? '' : 'pre'}">${escapeHtml(badge)}</span>
+      </div>
+      <div class="sb-feat-teams" data-fb-detail="${escapeHtml(m.id)}">
+        <div class="sb-feat-team-row">
+          <div class="sb-feat-team-name">${m.home.logo ? `<img class="sb-team-logo" src="${escapeHtml(m.home.logo)}" alt="" loading="lazy" />` : ''}<span>${escapeHtml(m.home.shortName || m.home.name)}</span></div>
+          <strong class="mono">${m.home.score !== null ? m.home.score : '—'}</strong>
+        </div>
+        <div class="sb-feat-team-row">
+          <div class="sb-feat-team-name">${m.away.logo ? `<img class="sb-team-logo" src="${escapeHtml(m.away.logo)}" alt="" loading="lazy" />` : ''}<span>${escapeHtml(m.away.shortName || m.away.name)}</span></div>
+          <strong class="mono">${m.away.score !== null ? m.away.score : '—'}</strong>
+        </div>
+      </div>
+      <div class="sb-feat-odds">
+        ${pill('HOME', '1', ml?.home)}
+        ${pill('DRAW', 'X', ml?.draw)}
+        ${pill('AWAY', '2', ml?.away)}
+      </div>
+    </div>`;
+  }).join('');
+
+  car.querySelectorAll('[data-fb-pick]').forEach((btn) => {
+    btn.addEventListener('click', () => handleSbPickClick(btn.dataset.fbPick, matchById));
+  });
+  car.querySelectorAll('[data-fb-detail]').forEach((el) => {
+    el.addEventListener('click', () => {
+      const m = matchById.get(el.dataset.fbDetail);
+      if (m) openFootballMatchDetail(m);
+    });
+  });
+}
+
+function handleSbPickClick(pickToken, matchById) {
+  const [matchId, market, pick, oddsStr, lineStr, source] = String(pickToken || '').split('|');
+  const m = matchById.get(matchId);
+  const odds = Number(oddsStr);
+  if (!m || !Number.isFinite(odds) || odds <= 1) return;
+  toggleFootballSlipPick({
+    matchId: m.id,
+    leagueSlug: m.leagueSlug,
+    country: m.leagueCountry || '',
+    matchDate: (m.date || '').slice(0, 10) || fbState.date,
+    homeName: m.home.name,
+    awayName: m.away.name,
+    matchClock: m.clock || '',
+    homeScore: m.home.score,
+    awayScore: m.away.score,
+    market,
+    pick,
+    line: lineStr !== '' ? Number(lineStr) : null,
+    odds,
+    source: source || 'PROVIDER_ODDS'
+  });
+}
+
+function buildSbMatchRowHtml(m, matchById, fc, oddsFmt, showLeagueChip = false) {
+  matchById.set(m.id, m);
+  const isLive = m.state === 'in';
+  const isPost = m.state === 'post';
+  const isFav = fbState.favorites.has(String(m.id));
+  const isLocked = fbState.manualLockedMatches.has(String(m.id));
+  const timeBadge = isLive
+    ? `● ${m.clock || 'LIVE'}`
+    : (isPost
+        ? (m.statusDetail || 'FT')
+        : (m.date ? new Date(m.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : (m.statusDetail || 'PRE')));
+  const ml = m.odds?.moneyline;
+  const canBet = !isPost && !isLocked && Boolean(ml);
+  const oddPill = (pick, lbl, oddsVal) => {
+    if (!oddsVal || !canBet) return `<button type="button" class="sb-odd-pill" disabled><small>${lbl}</small><strong>—</strong></button>`;
+    const sel = isSlipSelected(m.id, '1X2', pick);
+    const dir = recordOddsMovement(`${m.id}:1X2:${pick}`, oddsVal);
+    const arrow = dir === 'up' ? '<span class="fb-odd-arrow up">▲</span>' : (dir === 'down' ? '<span class="fb-odd-arrow down">▼</span>' : '');
+    return `<button type="button" class="sb-odd-pill ${sel ? 'selected' : ''}" data-fb-pick="${escapeHtml(m.id)}|1X2|${pick}|${oddsVal}||PROVIDER_ODDS">
+      <small>${lbl}</small>
+      <strong class="mono" dir="ltr">${escapeHtml(formatOdds(oddsVal, oddsFmt))}${arrow}</strong>
+    </button>`;
+  };
+  return `<div class="sb-match-row ${isLive ? 'is-live' : ''}">
+    <div class="sb-mrow-top">
+      <div class="sb-mrow-meta">
+        <span class="sb-time-pill mono ${isLive ? 'live' : (isPost ? 'post' : '')}" dir="ltr">${escapeHtml(timeBadge)}</span>
+        ${showLeagueChip ? `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(m.leagueFlag)} ${escapeHtml(m.leagueName)}</span>` : ''}
+        ${m.odds ? `<span class="fb-mkt-tag prov">LIVE</span>` : ''}
+        ${isLocked ? `<span class="fb-mkt-tag susp">LOCK</span>` : ''}
+      </div>
+      <div class="sb-mrow-actions">
+        <button type="button" class="sb-fav-ico ${isFav ? 'active' : ''}" data-fb-fav="${escapeHtml(m.id)}" aria-label="Favorite match">${isFav ? '★' : '☆'}</button>
+      </div>
+    </div>
+    <div class="sb-mrow-body" data-fb-detail="${escapeHtml(m.id)}">
+      <div class="sb-mrow-teams">
+        <div class="sb-mrow-team">
+          <div class="sb-mrow-team-l">
+            ${m.home.logo ? `<img class="sb-team-logo" src="${escapeHtml(m.home.logo)}" alt="" loading="lazy" />` : ''}
+            <span class="sb-mrow-tname">${escapeHtml(m.home.name)}</span>
+          </div>
+          <span class="sb-mrow-score mono">${m.home.score !== null ? m.home.score : '—'}</span>
+        </div>
+        <div class="sb-mrow-team">
+          <div class="sb-mrow-team-l">
+            ${m.away.logo ? `<img class="sb-team-logo" src="${escapeHtml(m.away.logo)}" alt="" loading="lazy" />` : ''}
+            <span class="sb-mrow-tname">${escapeHtml(m.away.name)}</span>
+          </div>
+          <span class="sb-mrow-score mono">${m.away.score !== null ? m.away.score : '—'}</span>
+        </div>
+      </div>
+      <button type="button" class="sb-more-mkt-btn" data-fb-detail="${escapeHtml(m.id)}" aria-label="Open match live center">›</button>
+    </div>
+    ${ml
+      ? `<div class="sb-odds-row">
+          ${oddPill('HOME', '1', ml.home)}
+          ${oddPill('DRAW', 'X', ml.draw)}
+          ${oddPill('AWAY', '2', ml.away)}
+        </div>`
+      : (!isPost ? `<div class="sb-no-odds-row"><span>${escapeHtml(fc.noOdds)}</span><button type="button" class="sb-open-link" data-fb-detail="${escapeHtml(m.id)}">${escapeHtml(fc.statsBtn)}</button></div>` : '')
+    }
+  </div>`;
+}
+
 function renderFootballMatches() {
   if (!state.isProAdmin) return;
   const listEl = document.getElementById('fb-matches-list');
@@ -12014,6 +12353,18 @@ function renderFootballMatches() {
   const disCountries = Array.isArray(fbState.settings?.disabled_countries) ? fbState.settings.disabled_countries : [];
   const disLeagues = Array.isArray(fbState.settings?.disabled_leagues) ? fbState.settings.disabled_leagues : [];
   const disMatches = Array.isArray(fbState.settings?.disabled_matches) ? fbState.settings.disabled_matches : [];
+  const matchById = new Map();
+
+  updateSbFabBadge();
+  renderSbFeaturedCarousel(matchById);
+
+  if (fbState.sport !== 'football' && fbState.sport !== 'live') {
+    listEl.innerHTML = '';
+    return;
+  }
+
+  document.getElementById('btn-sb-group-league')?.classList.toggle('active', fbState.groupBy !== 'time');
+  document.getElementById('btn-sb-group-time')?.classList.toggle('active', fbState.groupBy === 'time');
 
   if (fbState.loading && !fbState.matches.length) {
     const skel = `<div class="fb-skeleton-card" aria-hidden="true">
@@ -12048,7 +12399,12 @@ function renderFootballMatches() {
   if (metaEl) {
     const liveCnt = fbState.matches.filter((m) => m.state === 'in').length;
     const tStr = fbState.fetchedAt ? new Date(fbState.fetchedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
-    metaEl.textContent = `${filtered.length} / ${fbState.matches.length} matches • ${liveCnt} live${tStr ? ` • Updated ${tStr}` : ''}${fbState.failedLeagues.length ? ` • Partial (${fbState.failedLeagues.length} skipped)` : ''}`;
+    metaEl.textContent = `${filtered.length} / ${fbState.matches.length} • ${liveCnt} live${tStr ? ` • ${tStr}` : ''}`;
+  }
+
+  const titleEl = document.getElementById('fb-page-title');
+  if (titleEl) {
+    titleEl.textContent = fbState.status === 'in' ? 'Live Now' : (fbState.status === 'pre' ? 'Upcoming' : (fbState.status === 'post' ? 'Results' : (fbState.status === 'fav' ? 'Favorites' : 'Live Now & Match Odds')));
   }
 
   if (!filtered.length) {
@@ -12056,95 +12412,56 @@ function renderFootballMatches() {
     return;
   }
 
-  const matchById = new Map();
-  listEl.innerHTML = filtered.map((m) => {
-    matchById.set(m.id, m);
-    const isLive = m.state === 'in';
-    const isPost = m.state === 'post';
-    const isFav = fbState.favorites.has(String(m.id));
-    const isLocked = fbState.manualLockedMatches.has(String(m.id));
-    const timeBadge = isLive
-      ? `● LIVE ${m.clock || m.statusDetail || ''}`
-      : (isPost
-          ? (m.statusDetail || 'FT')
-          : (m.date ? new Date(m.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : m.statusDetail));
-
-    const ml = m.odds?.moneyline;
-    const tot = m.odds?.total;
-    const sp = m.odds?.spread;
-    const canBet = !isPost && !isLocked && Boolean(m.odds);
-
-    const oddBtn = (market, pick, label, oddsVal, line = null) => {
-      if (!oddsVal || !canBet) {
-        return `<button type="button" class="fb-odd-btn" disabled><small>${escapeHtml(label)}</small><strong>—</strong></button>`;
+  if (fbState.groupBy === 'time') {
+    const sorted = [...filtered].sort((a, b) => {
+      const rank = (x) => x.state === 'in' ? 0 : (x.state === 'pre' ? 1 : 2);
+      if (rank(a) !== rank(b)) return rank(a) - rank(b);
+      return String(a.date || '').localeCompare(String(b.date || ''));
+    });
+    listEl.innerHTML = `<div class="sb-league-acc">${sorted.map((m) => buildSbMatchRowHtml(m, matchById, fc, oddsFmt, true)).join('')}</div>`;
+  } else {
+    const groups = new Map();
+    filtered.forEach((m) => {
+      const key = m.leagueSlug || m.leagueName || 'other';
+      if (!groups.has(key)) {
+        groups.set(key, { key, flag: m.leagueFlag || '⚽', country: m.leagueCountry || '', name: m.leagueName || key, items: [] });
       }
-      const sel = isSlipSelected(m.id, market, pick);
-      const dir = recordOddsMovement(`${m.id}:${market}:${pick}`, oddsVal);
-      const arrow = dir === 'up' ? '<span class="fb-odd-arrow up">▲</span>' : (dir === 'down' ? '<span class="fb-odd-arrow down">▼</span>' : '');
-      return `<button type="button" class="fb-odd-btn ${sel ? 'selected' : ''}" data-fb-pick="${escapeHtml(m.id)}|${market}|${pick}|${oddsVal}|${line ?? ''}|PROVIDER_ODDS">
-        <small>${escapeHtml(label)}</small>
-        <strong class="mono" dir="ltr">${escapeHtml(formatOdds(oddsVal, oddsFmt))}${arrow}</strong>
-      </button>`;
-    };
-
-    const extraChips = [];
-    if (canBet && tot) {
-      if (tot.over) extraChips.push({ market: 'OU', pick: 'OVER', line: tot.line, odds: tot.over, label: `${fc.overLbl(tot.line)} @ ${formatOdds(tot.over, oddsFmt)}` });
-      if (tot.under) extraChips.push({ market: 'OU', pick: 'UNDER', line: tot.line, odds: tot.under, label: `${fc.underLbl(tot.line)} @ ${formatOdds(tot.under, oddsFmt)}` });
-    }
-    if (canBet && sp) {
-      if (sp.home) extraChips.push({ market: 'SPREAD', pick: 'HOME', line: sp.home.line, odds: sp.home.odds, label: `${fc.spHomeLbl(sp.home.line)} @ ${formatOdds(sp.home.odds, oddsFmt)}` });
-      if (sp.away) extraChips.push({ market: 'SPREAD', pick: 'AWAY', line: sp.away.line, odds: sp.away.odds, label: `${fc.spAwayLbl(sp.away.line)} @ ${formatOdds(sp.away.odds, oddsFmt)}` });
-    }
-
-    return `
-      <div class="fb-match-card ${isLive ? 'is-live' : ''}">
-        <div class="fb-match-head">
-          <span class="fb-league-tag">${escapeHtml(m.leagueFlag)} ${escapeHtml(m.leagueName)}${m.odds ? ` • <span class="fb-mkt-tag prov">LIVE ODDS</span>` : ''}${isLocked ? ` <span class="fb-mkt-tag susp">LOCKED</span>` : ''}</span>
-          <div style="display:flex;align-items:center;gap:4px;">
-            <span class="fb-clock-pill mono ${isLive ? 'live' : (isPost ? 'post' : '')}" dir="ltr">${escapeHtml(timeBadge)}</span>
-            <button type="button" class="fb-fav-btn ${isFav ? 'active' : ''}" data-fb-fav="${escapeHtml(m.id)}" aria-label="Favorite match">${isFav ? '★' : '☆'}</button>
-          </div>
+      groups.get(key).items.push(m);
+    });
+    listEl.innerHTML = [...groups.values()].map((g) => {
+      const isCol = fbState.collapsedLeagues.has(g.key);
+      return `<div class="sb-league-acc ${isCol ? 'collapsed' : ''}" data-sb-acc="${escapeHtml(g.key)}">
+        <button type="button" class="sb-lg-acc-head" data-sb-acc-toggle="${escapeHtml(g.key)}" aria-expanded="${!isCol}">
+          <span class="sb-lg-acc-left">
+            <span>${escapeHtml(g.flag)}</span>
+            <span class="sb-lg-acc-title">${g.country ? `${escapeHtml(g.country)} • ` : ''}${escapeHtml(g.name)}</span>
+          </span>
+          <span class="sb-lg-acc-right">
+            <span class="sb-lg-cnt mono">${g.items.length}</span>
+            <span class="sb-lg-chev">${isCol ? '▸' : '▾'}</span>
+          </span>
+        </button>
+        <div class="sb-lg-acc-body">
+          ${g.items.map((m) => buildSbMatchRowHtml(m, matchById, fc, oddsFmt, false)).join('')}
         </div>
-        <div class="fb-teams-block" data-fb-detail="${escapeHtml(m.id)}">
-          <div class="fb-team-line">
-            <div class="fb-team-left">
-              ${m.home.logo ? `<img class="fb-team-logo" src="${escapeHtml(m.home.logo)}" alt="" loading="lazy" />` : ''}
-              <span class="fb-team-name">${escapeHtml(m.home.name)}</span>
-            </div>
-            <span class="fb-team-score mono">${m.home.score !== null ? m.home.score : '—'}</span>
-          </div>
-          <div class="fb-team-line">
-            <div class="fb-team-left">
-              ${m.away.logo ? `<img class="fb-team-logo" src="${escapeHtml(m.away.logo)}" alt="" loading="lazy" />` : ''}
-              <span class="fb-team-name">${escapeHtml(m.away.name)}</span>
-            </div>
-            <span class="fb-team-score mono">${m.away.score !== null ? m.away.score : '—'}</span>
-          </div>
-        </div>
-        ${ml
-          ? `<div class="fb-odds-grid">
-              ${oddBtn('1X2', 'HOME', fc.homeLbl, ml.home)}
-              ${oddBtn('1X2', 'DRAW', fc.drawLbl, ml.draw)}
-              ${oddBtn('1X2', 'AWAY', fc.awayLbl, ml.away)}
-            </div>`
-          : (!isPost ? `<div class="muted-small" style="font-size:11px;">${escapeHtml(fc.noOdds)}</div>` : '')
-        }
-        ${extraChips.length
-          ? `<div class="fb-extra-odds">${extraChips.map((ch) => {
-              const sel = isSlipSelected(m.id, ch.market, ch.pick);
-              return `<button type="button" class="fb-extra-odd-chip mono ${sel ? 'selected' : ''}" data-fb-pick="${escapeHtml(m.id)}|${ch.market}|${ch.pick}|${ch.odds}|${ch.line ?? ''}|PROVIDER_ODDS">${escapeHtml(ch.label)}</button>`;
-            }).join('')}</div>`
-          : ''
-        }
-        <div class="fb-match-foot">
-          <span class="muted-small">${escapeHtml(m.venue || m.leagueCountry || '')}</span>
-          <button type="button" class="mini-action-btn emerald" data-fb-detail="${escapeHtml(m.id)}">${escapeHtml(fc.statsBtn)}</button>
-        </div>
-      </div>
-    `;
-  }).join('');
+      </div>`;
+    }).join('');
+  }
 
+  listEl.querySelectorAll('[data-sb-acc-toggle]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const k = btn.dataset.sbAccToggle;
+      if (!k) return;
+      if (fbState.collapsedLeagues.has(k)) fbState.collapsedLeagues.delete(k);
+      else fbState.collapsedLeagues.add(k);
+      const acc = btn.closest('.sb-league-acc');
+      const isCol = fbState.collapsedLeagues.has(k);
+      acc?.classList.toggle('collapsed', isCol);
+      btn.setAttribute('aria-expanded', String(!isCol));
+      const chev = btn.querySelector('.sb-lg-chev');
+      if (chev) chev.textContent = isCol ? '▸' : '▾';
+    });
+  });
   listEl.querySelectorAll('[data-fb-fav]').forEach((btn) => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -12152,31 +12469,11 @@ function renderFootballMatches() {
     });
   });
   listEl.querySelectorAll('[data-fb-pick]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const [matchId, market, pick, oddsStr, lineStr, source] = String(btn.dataset.fbPick || '').split('|');
-      const m = matchById.get(matchId);
-      const odds = Number(oddsStr);
-      if (!m || !Number.isFinite(odds) || odds <= 1) return;
-      toggleFootballSlipPick({
-        matchId: m.id,
-        leagueSlug: m.leagueSlug,
-        country: m.leagueCountry || '',
-        matchDate: (m.date || '').slice(0, 10) || fbState.date,
-        homeName: m.home.name,
-        awayName: m.away.name,
-        matchClock: m.clock || '',
-        homeScore: m.home.score,
-        awayScore: m.away.score,
-        market,
-        pick,
-        line: lineStr !== '' ? Number(lineStr) : null,
-        odds,
-        source: source || 'PROVIDER_ODDS'
-      });
-    });
+    btn.addEventListener('click', () => handleSbPickClick(btn.dataset.fbPick, matchById));
   });
   listEl.querySelectorAll('[data-fb-detail]').forEach((el) => {
-    el.addEventListener('click', () => {
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
       const m = matchById.get(el.dataset.fbDetail);
       if (m) openFootballMatchDetail(m);
     });
@@ -12236,6 +12533,88 @@ function renderFootballSlip() {
   if (totalOddsEl) totalOddsEl.textContent = `${combinedOdds.toFixed(2)}x`;
   if (corrEl) corrEl.textContent = sameMatch ? `×${fbState.settings.combo_correlation_penalty} • Cap ${maxPay.toLocaleString('en-US')}` : `Cap ${maxPay.toLocaleString('en-US')}`;
   if (potEl) potEl.textContent = fmtMoneySb(estReturn);
+}
+
+function openSbBetslipModal() {
+  if (!state.isProAdmin) return;
+  const modal = document.getElementById('fb-betslip-modal');
+  if (!modal) return;
+  modal.classList.remove('hidden');
+  renderSbBetslipModal();
+}
+
+function closeSbBetslipModal() {
+  document.getElementById('fb-betslip-modal')?.classList.add('hidden');
+}
+
+function renderSbBetslipModal() {
+  const itemsEl = document.getElementById('sb-bs-items');
+  const footerEl = document.getElementById('sb-bs-footer');
+  const bannerEl = document.getElementById('sb-bs-mode-banner');
+  if (!itemsEl || !footerEl) return;
+  const fc = getFbCopy();
+  const oddsFmt = fbState.settings?.odds_format || 'decimal';
+  document.getElementById('sb-smode-single')?.classList.toggle('active', fbState.slipMode === 'single');
+  document.getElementById('sb-smode-multiple')?.classList.toggle('active', fbState.slipMode !== 'single');
+  updateSbFabBadge();
+
+  if (!fbState.slip.length) {
+    itemsEl.innerHTML = `<p class="panel-copy" style="text-align:center;padding:18px 0;">${escapeHtml(fc.emptySlip)}</p>`;
+    footerEl.classList.add('hidden');
+    bannerEl?.classList.add('hidden');
+    return;
+  }
+  footerEl.classList.remove('hidden');
+  const sameMatch = new Set(fbState.slip.map((s) => String(s.matchId))).size < fbState.slip.length;
+  const isSingleView = fbState.slipMode === 'single' && fbState.slip.length > 1;
+  const betType = fbState.slip.length > 1 ? (sameMatch ? 'BET_BUILDER' : 'COMBO') : 'SINGLE';
+  if (bannerEl) {
+    bannerEl.textContent = isSingleView
+      ? `Single mode (${fbState.slip.length} separate bets at stake each)`
+      : (betType === 'BET_BUILDER'
+          ? `Bet Builder (${fbState.slip.length} legs, corr. ×${fbState.settings.combo_correlation_penalty})`
+          : (betType === 'COMBO' ? `Multiple Combo (${fbState.slip.length} legs)` : `Single Selection • ${activeCurrency()}`));
+    bannerEl.classList.remove('hidden');
+  }
+  itemsEl.innerHTML = fbState.slip.map((s, idx) => `
+    <div class="fb-slip-card">
+      <div style="min-width:0;">
+        <strong style="font-size:12.5px;">${escapeHtml(s.homeName)} vs ${escapeHtml(s.awayName)}</strong>
+        <div class="muted-small">${escapeHtml(s.market)}: <strong>${escapeHtml(s.pick)}${s.line !== null && s.line !== undefined ? ` (${Number(s.line) > 0 && s.market === 'SPREAD' ? '+' : ''}${s.line})` : ''}</strong> <span class="fb-mkt-tag ${s.source === 'PROVIDER_ODDS' ? 'prov' : 'model'}">${s.source === 'PROVIDER_ODDS' ? 'LIVE' : 'MODEL'}</span></div>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <strong class="gold-label mono" dir="ltr">${escapeHtml(formatOdds(s.odds, oddsFmt))}</strong>
+        <button type="button" class="mini-action-btn coral" data-sb-rm-slip="${idx}">✕</button>
+      </div>
+    </div>
+  `).join('');
+  itemsEl.querySelectorAll('[data-sb-rm-slip]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      fbState.slip.splice(Number(btn.dataset.sbRmSlip), 1);
+      renderFootballWallet();
+      renderFootballMatches();
+      renderFootballSlip();
+      renderSbBetslipModal();
+    });
+  });
+
+  const stake = Math.max(0, Math.round(Number(document.getElementById('sb-bs-stake')?.value || 0)));
+  const maxPay = Number(fbState.settings?.max_payout_iqd || 5000000);
+  const totalOddsEl = document.getElementById('sb-bs-total-odds');
+  const corrEl = document.getElementById('sb-bs-corr-val');
+  const potEl = document.getElementById('sb-bs-potential');
+  if (isSingleView) {
+    const sumRet = fbState.slip.reduce((acc, s) => acc + Math.min(maxPay, Math.round(stake * Number(s.odds || 1))), 0);
+    if (totalOddsEl) totalOddsEl.textContent = `${fbState.slip.length} singles`;
+    if (corrEl) corrEl.textContent = `Total stake ${fmtMoneySb(stake * fbState.slip.length)}`;
+    if (potEl) potEl.textContent = fmtMoneySb(sumRet);
+  } else {
+    const combinedOdds = evaluateBetBuilderOdds(fbState.slip, fbState.settings);
+    const estReturn = Math.min(maxPay, Math.round(stake * combinedOdds));
+    if (totalOddsEl) totalOddsEl.textContent = `${combinedOdds.toFixed(2)}x`;
+    if (corrEl) corrEl.textContent = sameMatch ? `×${fbState.settings.combo_correlation_penalty} • Cap ${maxPay.toLocaleString('en-US')}` : `Cap ${maxPay.toLocaleString('en-US')}`;
+    if (potEl) potEl.textContent = fmtMoneySb(estReturn);
+  }
 }
 
 function renderFootballBetsHistory() {
@@ -12351,6 +12730,11 @@ function renderFootballLiveModal() {
 
   if (titleEl) titleEl.textContent = `${match.home.shortName} vs ${match.away.shortName}`;
   if (subEl) subEl.textContent = `${match.leagueFlag} ${match.leagueName}${match.venue ? ` • ${match.venue}` : ''}`;
+  const bcEl = document.getElementById('fb-detail-breadcrumb');
+  if (bcEl) {
+    bcEl.classList.remove('hidden');
+    bcEl.innerHTML = `<span>Football</span><span class="sb-bc-sep">/</span><span>${escapeHtml(match.leagueCountry || 'World')}</span><span class="sb-bc-sep">/</span><span>${escapeHtml(match.leagueName)}</span><span class="sb-bc-sep">/</span><strong>${escapeHtml(match.home.shortName)} vs ${escapeHtml(match.away.shortName)}</strong>`;
+  }
   if (liveBadge) liveBadge.classList.toggle('hidden', !isLive);
   if (lockBtn) {
     lockBtn.classList.toggle('hidden', !state.isProAdmin);
@@ -12552,7 +12936,7 @@ function renderFootballLiveModal() {
   bodyEl.querySelector('#btn-fb-goto-slip')?.addEventListener('click', () => {
     stopFootballLiveModalPolling();
     document.getElementById('fb-match-detail-modal')?.classList.add('hidden');
-    switchFootballTab('slip');
+    openSbBetslipModal();
   });
 }
 
@@ -12799,7 +13183,7 @@ async function settlePendingFootballSimBets() {
 }
 
 function openFootballHub() {
-  if (!state.isAdmin || !state.isProAdmin) {
+  if (!state.isAdmin || !state.isProAdmin || isSportsbookNavHidden()) {
     clearSportsbookUrlParam();
     switchNavTab('arena');
     return;
@@ -12811,14 +13195,108 @@ function openFootballHub() {
   updateFootballProxyBadge();
   const dateInp = document.getElementById('fb-date-input');
   if (dateInp && !dateInp.value) dateInp.value = fbState.date;
+  renderSbDateStrip();
+  renderSbTopLeaguesPanel();
   renderFootballApiMatrix();
   renderFootballWallet();
+  document.getElementById('btn-sb-fab-slip')?.classList.remove('hidden');
   syncSportsbookServerData();
   if (!fbState.matches.length && !fbState.loading) loadFootballBoard(false);
   else renderFootballMatches();
 }
 
-// Event bindings for Sportsbook V2
+// Event bindings for Sportsbook V3 & Admin Pro Hide/Show toggle
+document.getElementById('btn-pro-toggle-sportsbook-nav')?.addEventListener('click', () => {
+  if (!state.isProAdmin) return;
+  setSportsbookNavHidden(!isSportsbookNavHidden());
+});
+document.getElementById('fb-cfg-hide-nav')?.addEventListener('change', (e) => {
+  if (!state.isProAdmin) return;
+  setSportsbookNavHidden(Boolean(e.target.checked));
+});
+document.getElementById('btn-sb-quick-live')?.addEventListener('click', () => {
+  switchFootballTab('matches');
+  fbState.sport = 'live';
+  fbState.status = 'in';
+  document.querySelectorAll('[data-fb-status]').forEach((b) => b.classList.toggle('active', b.dataset.fbStatus === 'in'));
+  document.querySelectorAll('[data-sb-sport]').forEach((b) => b.classList.toggle('active', b.dataset.sbSport === 'live'));
+  document.getElementById('sb-sport-unavail')?.classList.add('hidden');
+  renderFootballMatches();
+});
+document.querySelectorAll('[data-sb-sport]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const sp = btn.dataset.sbSport || 'football';
+    fbState.sport = sp;
+    document.querySelectorAll('[data-sb-sport]').forEach((b) => b.classList.toggle('active', b.dataset.sbSport === sp));
+    const unavail = document.getElementById('sb-sport-unavail');
+    if (sp === 'live') {
+      fbState.status = 'in';
+      document.querySelectorAll('[data-fb-status]').forEach((b) => b.classList.toggle('active', b.dataset.fbStatus === 'in'));
+      unavail?.classList.add('hidden');
+    } else if (sp === 'football') {
+      if (fbState.status === 'in') {
+        fbState.status = 'all';
+        document.querySelectorAll('[data-fb-status]').forEach((b) => b.classList.toggle('active', b.dataset.fbStatus === 'all'));
+      }
+      unavail?.classList.add('hidden');
+    } else if (unavail) {
+      unavail.innerHTML = `<strong>${escapeHtml(sp.toUpperCase())} — Coming Soon / Not Connected</strong><div style="margin-top:3px;">Only Football uses a genuinely free zero-key live data feed right now. No fake matches or odds are shown for ${escapeHtml(sp)}.</div>`;
+      unavail.classList.remove('hidden');
+    }
+    renderFootballMatches();
+  });
+});
+document.getElementById('sb-lgtab-top')?.addEventListener('click', () => {
+  fbState.lgTab = 'top';
+  fbState.lgCollapsed = false;
+  renderSbTopLeaguesPanel();
+});
+document.getElementById('sb-lgtab-my')?.addEventListener('click', () => {
+  fbState.lgTab = 'my';
+  fbState.lgCollapsed = false;
+  renderSbTopLeaguesPanel();
+});
+document.getElementById('btn-sb-tl-collapse')?.addEventListener('click', () => {
+  fbState.lgCollapsed = !fbState.lgCollapsed;
+  renderSbTopLeaguesPanel();
+});
+document.getElementById('btn-sb-group-league')?.addEventListener('click', () => {
+  fbState.groupBy = 'league';
+  renderFootballMatches();
+});
+document.getElementById('btn-sb-group-time')?.addEventListener('click', () => {
+  fbState.groupBy = 'time';
+  renderFootballMatches();
+});
+document.getElementById('btn-sb-fab-slip')?.addEventListener('click', () => openSbBetslipModal());
+document.getElementById('btn-close-sb-slip')?.addEventListener('click', () => closeSbBetslipModal());
+document.getElementById('fb-betslip-modal')?.addEventListener('click', (e) => {
+  if (e.target?.id === 'fb-betslip-modal') closeSbBetslipModal();
+});
+document.getElementById('sb-smode-single')?.addEventListener('click', () => {
+  fbState.slipMode = 'single';
+  renderSbBetslipModal();
+});
+document.getElementById('sb-smode-multiple')?.addEventListener('click', () => {
+  fbState.slipMode = 'multiple';
+  renderSbBetslipModal();
+});
+document.getElementById('sb-bs-stake')?.addEventListener('input', () => renderSbBetslipModal());
+document.querySelectorAll('[data-sb-qstake]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const val = Number(btn.dataset.sbQstake || 1000);
+    const inp = document.getElementById('sb-bs-stake');
+    if (inp) inp.value = String(val);
+    renderSbBetslipModal();
+  });
+});
+document.getElementById('btn-sb-bs-clear')?.addEventListener('click', () => {
+  fbState.slip = [];
+  renderFootballWallet();
+  renderFootballMatches();
+  renderFootballSlip();
+  renderSbBetslipModal();
+});
 document.querySelectorAll('[data-fb-tab]').forEach((btn) => {
   btn.addEventListener('click', () => switchFootballTab(btn.dataset.fbTab));
 });
@@ -12899,100 +13377,118 @@ document.getElementById('btn-fb-clear-slip')?.addEventListener('click', () => {
   renderFootballWallet();
   renderFootballMatches();
   renderFootballSlip();
+  renderSbBetslipModal();
 });
 document.getElementById('btn-fb-save-cfg')?.addEventListener('click', () => saveSportsbookMasterSettings());
 document.getElementById('btn-fb-reload-cfg')?.addEventListener('click', () => syncSportsbookServerData());
 document.getElementById('btn-fb-refresh-monitor')?.addEventListener('click', () => loadSportsbookMonitor());
 document.getElementById('btn-fb-check-health')?.addEventListener('click', () => checkSportsbookProxyHealth());
 
-document.getElementById('btn-fb-place-sim')?.addEventListener('click', async () => {
+async function submitSportsbookBetFromUi(stakeInputId, policySelectId, feedbackElId, isSingleMulti = false) {
   if (!state.isProAdmin || !state.user?.uid) return;
   ensureFootballSimLoaded();
   const fc = getFbCopy();
-  const fbEl = document.getElementById('fb-slip-feedback');
+  const fbEl = document.getElementById(feedbackElId);
   const showFb = (msg, ok) => {
     if (!fbEl) return;
     fbEl.textContent = msg;
-    fbEl.style.color = ok ? '#30d158' : '#ff453a';
+    fbEl.style.color = ok ? '#2dd4bf' : '#fb7185';
     fbEl.classList.remove('hidden');
   };
-  const stake = Math.round(Number(document.getElementById('fb-slip-stake')?.value || 0));
+  const stake = Math.round(Number(document.getElementById(stakeInputId)?.value || 0));
   const minStake = Number(fbState.settings?.min_stake_iqd || 1000);
   const maxStake = Number(fbState.settings?.max_stake_iqd || 100000);
   if (!fbState.slip.length || !Number.isFinite(stake) || stake < minStake || stake > maxStake) {
     showFb(fc.badStake(minStake), false);
     return;
   }
+  const totalNeeded = isSingleMulti ? stake * fbState.slip.length : stake;
   const mode = isRealMoneyMode() ? 'REAL' : 'VIRTUAL';
-  if (stake > activeSportsbookBalance()) {
+  if (totalNeeded > activeSportsbookBalance()) {
     showFb(fc.noBalance, false);
     return;
   }
-  const policy = String(document.getElementById('fb-slip-policy')?.value || fbState.settings?.accept_policy || 'ask');
-  const sameMatch = new Set(fbState.slip.map((s) => String(s.matchId))).size < fbState.slip.length;
-  const betType = fbState.slip.length > 1 ? (sameMatch ? 'BET_BUILDER' : 'COMBO') : 'SINGLE';
+  const policy = String(document.getElementById(policySelectId)?.value || fbState.settings?.accept_policy || 'ask');
+  const batches = isSingleMulti ? fbState.slip.map((s) => [s]) : [fbState.slip];
+  let placedCodes = [];
+  let failedReal = null;
 
-  try {
-    const res = await placeSportsbookBetRpc({
-      requestId: newRequestId('sb'),
-      walletMode: mode,
-      betType,
-      stake,
-      acceptPolicy: policy,
-      selections: fbState.slip.map((s) => ({
-        match_id: String(s.matchId),
-        league_slug: s.leagueSlug,
-        country: s.country || '',
-        home_name: s.homeName,
-        away_name: s.awayName,
-        market_key: s.market,
-        selection_key: s.pick,
-        line: s.line ?? null,
-        odds: s.odds,
-        odds_source: s.source || 'MODEL_ESTIMATE',
-        match_clock: s.matchClock || '',
-        home_score: s.homeScore,
-        away_score: s.awayScore
-      })),
-      matchSnapshot: { placed_via: 'web_sportsbook_v2' }
-    });
-    fbState.serverBetsAvailable = true;
-    fbState.serverBets = await fetchUserSportsbookBetsRpc(60).catch(() => fbState.serverBets);
-    fbState.slip = [];
-    showFb(fc.betPlaced(res.bet_code || res.bet_id, mode), true);
-    renderFootballWallet();
-    renderFootballMatches();
-    renderFootballSlip();
-    renderFootballBetsHistory();
-  } catch (err) {
-    // NEVER fake a REAL wallet debit if server RPC failed or isn't migrated yet!
-    if (mode === 'REAL') {
-      showFb(`Real bet rejected: ${err?.message || err}`, false);
-      return;
+  for (const legs of batches) {
+    const sameMatch = new Set(legs.map((s) => String(s.matchId))).size < legs.length;
+    const betType = legs.length > 1 ? (sameMatch ? 'BET_BUILDER' : 'COMBO') : 'SINGLE';
+    try {
+      const res = await placeSportsbookBetRpc({
+        requestId: newRequestId('sb'),
+        walletMode: mode,
+        betType,
+        stake,
+        acceptPolicy: policy,
+        selections: legs.map((s) => ({
+          match_id: String(s.matchId),
+          league_slug: s.leagueSlug,
+          country: s.country || '',
+          home_name: s.homeName,
+          away_name: s.awayName,
+          market_key: s.market,
+          selection_key: s.pick,
+          line: s.line ?? null,
+          odds: s.odds,
+          odds_source: s.source || 'MODEL_ESTIMATE',
+          match_clock: s.matchClock || '',
+          home_score: s.homeScore,
+          away_score: s.awayScore
+        })),
+        matchSnapshot: { placed_via: 'web_sportsbook_v3' }
+      });
+      fbState.serverBetsAvailable = true;
+      placedCodes.push(res.bet_code || res.bet_id);
+    } catch (err) {
+      // NEVER fake a REAL wallet debit if server RPC failed or isn't migrated yet!
+      if (mode === 'REAL') {
+        failedReal = err?.message || err;
+        break;
+      }
+      const combinedOdds = evaluateBetBuilderOdds(legs, fbState.settings);
+      const betId = createVirtualBetId();
+      fbState.sim.balance -= stake;
+      fbState.sim.bets.unshift({
+        id: betId,
+        wallet_mode: 'VIRTUAL',
+        bet_type: betType,
+        createdAt: new Date().toISOString(),
+        stake,
+        combinedOdds,
+        potentialReturn: Math.min(Number(fbState.settings.max_payout_iqd || 5000000), Math.round(stake * combinedOdds)),
+        payout: 0,
+        status: 'OPEN',
+        selections: legs.map((s) => ({ ...s, result: 'PENDING' }))
+      });
+      saveFootballSimState(state.user.uid, fbState.sim);
+      placedCodes.push(`${betId} (local)`);
     }
-    const combinedOdds = evaluateBetBuilderOdds(fbState.slip, fbState.settings);
-    const betId = createVirtualBetId();
-    fbState.sim.balance -= stake;
-    fbState.sim.bets.unshift({
-      id: betId,
-      wallet_mode: 'VIRTUAL',
-      bet_type: betType,
-      createdAt: new Date().toISOString(),
-      stake,
-      combinedOdds,
-      potentialReturn: Math.min(Number(fbState.settings.max_payout_iqd || 5000000), Math.round(stake * combinedOdds)),
-      payout: 0,
-      status: 'OPEN',
-      selections: fbState.slip.map((s) => ({ ...s, result: 'PENDING' }))
-    });
-    saveFootballSimState(state.user.uid, fbState.sim);
-    fbState.slip = [];
-    showFb(`${fc.betPlaced(betId, 'VIRTUAL')} (local sandbox fallback)`, true);
-    renderFootballWallet();
-    renderFootballMatches();
-    renderFootballSlip();
-    renderFootballBetsHistory();
   }
+  if (failedReal) {
+    showFb(`Real bet rejected: ${failedReal}`, false);
+    return;
+  }
+  if (fbState.serverBetsAvailable) {
+    fbState.serverBets = await fetchUserSportsbookBetsRpc(60).catch(() => fbState.serverBets);
+  }
+  fbState.slip = [];
+  showFb(fc.betPlaced(placedCodes.join(', '), mode), true);
+  renderFootballWallet();
+  renderFootballMatches();
+  renderFootballSlip();
+  renderSbBetslipModal();
+  renderFootballBetsHistory();
+}
+
+document.getElementById('btn-fb-place-sim')?.addEventListener('click', () => {
+  submitSportsbookBetFromUi('fb-slip-stake', 'fb-slip-policy', 'fb-slip-feedback', false);
+});
+document.getElementById('btn-sb-bs-place')?.addEventListener('click', () => {
+  const isSingleMulti = fbState.slipMode === 'single' && fbState.slip.length > 1;
+  submitSportsbookBetFromUi('sb-bs-stake', 'sb-bs-policy', 'sb-bs-feedback', isSingleMulti);
 });
 
 applyFootballLanguage(currentLang);
