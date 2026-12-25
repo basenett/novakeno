@@ -60,6 +60,7 @@
     import { DEFAULT_GAME_CONFIG, normalizeGameConfig, formatIqdConfig, formatNumConfig } from './keno-config.js?v=15';
 
     let cfg = normalizeGameConfig(DEFAULT_GAME_CONFIG);
+    let sbCfg = { minStake: 1000, maxStake: 100000, maxPayout: 5000000, maxDailyPayout: 25000000 };
     let lang = (localStorage.getItem('novakeno_lang') || new URLSearchParams(location.search).get('lang') || 'en');
     if (!['en', 'ckb', 'kmr', 'ar'].includes(lang)) lang = 'en';
 
@@ -81,6 +82,9 @@
         s6b: () => 'Play strictly for entertainment and never wager more than you can afford to lose. Automated bots, multi-account abuse, tampering with clients, or exploiting bugs are strictly prohibited and may result in suspension.',
         s7: '7. Contact & Changes',
         s7b: (c) => `We may update these Terms and live game configuration at any time; updates take effect when published here. Questions: ${c.contactEmail}.`,
+        s8: '8. Sportsbook Rules & Limits',
+        s8b: (s) => `Sportsbook bets use your connected IQD wallet balance. Supported bet types include Single, Multiple (Accumulator), System combinations, and Bet Builder (correlated legs adjusted by the active correlation factor). Minimum stake is ${formatIqdConfig(s.minStake)}, maximum stake per bet is ${formatIqdConfig(s.maxStake)}, maximum payout per bet is ${formatIqdConfig(s.maxPayout)}, and maximum daily payout per player is ${formatIqdConfig(s.maxDailyPayout)}. Live odds may change before acceptance; bets placed are governed by your chosen odds-change policy (Ask, Higher only, or Accept any). Postponed, abandoned, or cancelled matches are voided and refunded at 1.00 odds. Settlement occurs automatically from official full-time results; errors or suspended VAR/goal incidents may temporarily pause markets.`,
+        s8kpi: ['Min / Max Stake', 'Max Payout / Bet', 'Max Payout / Day', 'Bet Types'],
         kpi: ['Min / Max Slip', 'Max Sets / Round', 'Max Stake / User', 'Max Payout / User', 'Max Payout / Draw', 'Draw Timing'],
         cols: ['Picks', 'Hits → Multiplier']
       },
@@ -101,6 +105,9 @@
         s6b: () => 'بۆ چێژ وەرگرتن یاری بکە. بۆت و ساختەکاری و دەستکاری ئەپ بە تەواوی قەدەغەن.',
         s7: '٧. پەیوەندی',
         s7b: (c) => `ئەگەر پرسیارت هەیە، پەیوەندی بکە بە: ${c.contactEmail}.`,
+        s8: '٨. یاسا و سنوورەکانی سپۆرتسبووک',
+        s8b: (s) => `گرەوەکانی سپۆرتسبووک بە باڵانسی بەستراوی IQD ئەنجام دەدرێن. جۆرەکانی گرەو بریتین لە: تاک (Single)، تێکەڵ (Multiple)، سیستەم (System)، و Bet Builder. کەمترین گرەو ${formatIqdConfig(s.minStake)}، زۆرترین گرەو بۆ هەر گرەوێک ${formatIqdConfig(s.maxStake)}، زۆرترین بردنەوە بۆ هەر گرەوێک ${formatIqdConfig(s.maxPayout)}، و زۆرترین بردنەوەی ڕۆژانە بۆ هەر یاریزانێک ${formatIqdConfig(s.maxDailyPayout)}ـە. ئۆدزی زیندوو پێش تۆمارکردن لەوانەیە بگۆڕدرێت بەپێی هەڵبژاردنی گۆڕانی ئۆدز. یارییە دواخراو یان هەڵوەشاوەکان بە ئۆدزی 1.00 گەڕێنرێنەوە و یەکلاکردنەوە لەسەر ئەنجامی فەرمی کۆتایی یاری ئەنجام دەدرێت.`,
+        s8kpi: ['کەمترین / زۆرترین گرەو', 'زۆرترین بردنەوە / گرەو', 'زۆرترین بردنەوە / ڕۆژ', 'جۆرەکانی گرەو'],
         kpi: ['کەمترین / زۆرترین', 'زۆرترین سێت', 'زۆرترین گرەو/کەس', 'زۆرترین بردنەوە/کەس', 'زۆرترین بردنەوە/گەڕ', 'کاتی دەرکەوتنی تۆپ'],
         cols: ['هەڵبژاردە', 'بەرکەوتن → چەند جارە']
       },
@@ -121,6 +128,9 @@
         s6b: () => 'ب بەرپرسیاری یاری بکە. بکارئینانا بۆتان و دەستکاریا سیستەمی یا قەدەغەیە.',
         s7: '٧. پەیوەندی',
         s7b: (c) => `بۆ هەر پسیارەکێ: ${c.contactEmail}.`,
+        s8: '٨. یاسا و سنوورێن سپۆرتسبووکێ',
+        s8b: (s) => `گرەوێن سپۆرتسبووکێ ب باڵانسێ تە یێ IQD دهێنە کرن. جۆرێن گرەوان: تاک (Single)، تێکەڵ (Multiple)، سیستەم (System)، و Bet Builder. کێمترین گرەو ${formatIqdConfig(s.minStake)}، زۆرترین گرەو ${formatIqdConfig(s.maxStake)}، زۆرترین خەلات بو هەر گرەوەکێ ${formatIqdConfig(s.maxPayout)}، و زۆرترین خەلاتێ ڕۆژانە ${formatIqdConfig(s.maxDailyPayout)} یە. ئۆدزێن زیندی بەری قەبوولکرنێ دشێن بهێنە گوهۆڕین. یاریێن پاشئێخستی یان هەلوەشاندی ب ئۆدزا 1.00 دێ هێنە زڤڕاندن و یەکلاکرن ژ ئەنجامێن فەرمی دهێتە کرن.`,
+        s8kpi: ['کێمترین / زۆرترین گرەو', 'زۆرترین خەلات / گرەو', 'زۆرترین خەلات / ڕۆژ', 'جۆرێن گرەوان'],
         kpi: ['کێمترین / زۆرترین', 'زۆرترین سێت', 'زۆرترین گرەو/کەس', 'زۆرترین خەلات/کەس', 'زۆرترین خەلات/گەڕ', 'دەمێ تەپکان'],
         cols: ['هەلبژاردن', 'بەرکەتن → لێکدەر']
       },
@@ -141,6 +151,9 @@
         s6b: () => 'العب بمسؤولية وللترفيه فقط. يُمنع استخدام البوتات أو التلاعب بالنظام أو إنشاء حسابات متعددة.',
         s7: '٧. التواصل',
         s7b: (c) => `للاستفسارات: ${c.contactEmail}.`,
+        s8: '٨. قواعد وحدود المراهنات الرياضية',
+        s8b: (s) => `تُجرى المراهنات الرياضية باستخدام رصيد محفظة IQD المرتبطة. تشمل أنواع الرهانات: الفردي (Single)، المتعدد (Multiple)، النظام (System)، ومنشئ الرهان (Bet Builder). الحد الأدنى للرهان ${formatIqdConfig(s.minStake)}، الحد الأقصى للرهان ${formatIqdConfig(s.maxStake)}، الحد الأقصى للربح لكل رهان ${formatIqdConfig(s.maxPayout)}، والحد الأقصى للربح اليومي لكل لاعب ${formatIqdConfig(s.maxDailyPayout)}. قد تتغير الاحتمالات المباشرة قبل التأكيد وتخضع لخيار قبول التغيرات الذي يختاره اللاعب. المباريات المؤجلة أو الملغاة تُلغى ويُعاد المبلغ باحتمال 1.00. تتم التسوية تلقائياً وفق النتائج الرسمية النهائية.`,
+        s8kpi: ['أدنى / أقصى رهان', 'أقصى ربح / رهان', 'أقصى ربح / يوم', 'أنواع الرهانات'],
         kpi: ['أدنى / أقصى قسيمة', 'أقصى مجموعات', 'أقصى رهان/لاعب', 'أقصى ربح/لاعب', 'أقصى ربح/جولة', 'توقيت الكرات'],
         cols: ['الاختيارات', 'المطابقات → المضاعف']
       }
@@ -176,6 +189,13 @@
         <h2>${t.s5}</h2><p>${t.s5b(cfg)}</p>
         <h2>${t.s6}</h2><p>${t.s6b(cfg)}</p>
         <h2>${t.s7}</h2><p>${t.s7b(cfg)}</p>
+        <h2>${t.s8}</h2><p>${t.s8b(sbCfg)}</p>
+        <div class="kpi-grid">
+          <div class="kpi"><small>${t.s8kpi[0]}</small><strong>${formatNumConfig(sbCfg.minStake)} – ${formatNumConfig(sbCfg.maxStake)} IQD</strong></div>
+          <div class="kpi"><small>${t.s8kpi[1]}</small><strong>${formatIqdConfig(sbCfg.maxPayout)}</strong></div>
+          <div class="kpi"><small>${t.s8kpi[2]}</small><strong>${formatIqdConfig(sbCfg.maxDailyPayout)}</strong></div>
+          <div class="kpi"><small>${t.s8kpi[3]}</small><strong>1X2 • Multi • System</strong></div>
+        </div>
       `;
     }
 

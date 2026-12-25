@@ -1,11 +1,14 @@
-// NovaKeno Private Sportsbook Backend Proxy (Supabase Edge Function)
-// Uses ONLY the genuinely free, zero-API-key ESPN Soccer public feed with:
-//   - Dynamic Origin CORS allow-list (production domain, AI Studio preview, localhost)
-//   - Server-side auth + sportsbook_settings access gate (Pro Admin always allowed;
-//     non-Pro users blocked unless enabled && visible_to_users && !maintenance_mode)
-//   - Allow-listed endpoints: scoreboard, summary, standings, health
-//   - Best-effort provider telemetry & security logging into Supabase
-//   - Zero fake/leaked API keys (optional keyed providers reported strictly as booleans)
+// NovaKeno Provider-Agnostic Sportsbook Backend Proxy (Supabase Edge Function)
+// Supports:
+//   - Zero-key free ESPN public soccer feed (live & prematch fixtures, scores, stats, standings)
+//   - Server-side keyed providers configured strictly in Admin Pro (NEVER exposed to clients):
+//       * API-Football (v3.football.api-sports.io)
+//       * The Odds API (api.the-odds-api.com)
+//       * football-data.org (api.football-data.org)
+//       * Custom base URL endpoint adapter
+//   - Stores API keys in `public.sportsbook_provider_secrets` (service_role ONLY)
+//     and also respects Supabase Edge Function Secrets (API_FOOTBALL_KEY, THE_ODDS_API_KEY, FOOTBALL_DATA_KEY)
+//   - Strict Origin CORS allow-list, auth verification, Pro Admin role check, and in-memory caching
 //
 // Deploy: supabase functions deploy sportsbook-proxy --no-verify-jwt
 
@@ -50,7 +53,7 @@ function buildCorsHeaders(req: Request) {
   };
 }
 
-function jsonResponse(req: Request, body: Record<string, unknown>, status = 200, cacheMaxAge = 10) {
+function jsonResponse(req: Request, body: Record<string, unknown>, status = 200, cacheMaxAge = 5) {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
@@ -72,11 +75,32 @@ function getCache(key: string) {
 }
 
 function setCache(key: string, data: unknown, ttlMs: number) {
-  if (memCache.size > 180) {
+  if (memCache.size > 220) {
     const oldest = memCache.keys().next().value;
     if (oldest) memCache.delete(oldest);
   }
   memCache.set(key, { data, expiresAt: Date.now() + ttlMs });
+}
+
+function safeHttpsUrl(raw: string): string {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  try {
+    const u = new URL(trimmed);
+    if (u.protocol !== 'https:') return '';
+    return u.toString().replace(/\/+$/, '');
+  } catch {
+    return '';
+  }
+}
+
+function maskPresent(val: string | undefined | null): boolean {
+  return Boolean(String(val || '').trim().length >= 8);
+}
+
+function last4(val: string | undefined | null): string {
+  const s = String(val || '').trim();
+  return s.length >= 8 ? `••••${s.slice(-4)}` : '';
 }
 
 function countLiveEvents(action: string, payload: unknown): number | null {
@@ -142,17 +166,116 @@ Deno.serve(async (req) => {
   const league = String(body?.league || '').trim();
   const forceFresh = Boolean(body?.forceFresh);
 
-  // Check sportsbook_settings gate (if table exists)
-  let settingsRow: { enabled?: boolean; visible_to_users?: boolean; maintenance_mode?: boolean; stale_feed_seconds?: number } | null = null;
+  // Read sportsbook_settings gate
+  let settingsRow: { enabled?: boolean; visible_to_users?: boolean; maintenance_mode?: boolean; provider_mode?: string } | null = null;
   try {
     const { data } = await adminClient
       .from('sportsbook_settings')
-      .select('enabled, visible_to_users, maintenance_mode, stale_feed_seconds')
+      .select('enabled, visible_to_users, maintenance_mode, provider_mode')
       .eq('id', 'default')
       .maybeSingle();
     if (data) settingsRow = data;
-  } catch (_) {
-    // Table may not be migrated yet — default safely to Pro-only
+  } catch (_) {}
+
+  // Load server-only stored provider secrets (never leaked back to client!)
+  let storedSecrets: {
+    provider_type?: string;
+    sports_api_key?: string;
+    live_api_key?: string;
+    sports_base_url?: string;
+    live_base_url?: string;
+  } | null = null;
+  try {
+    const { data } = await adminClient
+      .from('sportsbook_provider_secrets')
+      .select('provider_type, sports_api_key, live_api_key, sports_base_url, live_base_url')
+      .eq('id', 'default')
+      .maybeSingle();
+    if (data) storedSecrets = data;
+  } catch (_) {}
+
+  const envApiFootball = (Deno.env.get('API_FOOTBALL_KEY') || '').trim();
+  const envOddsApi = (Deno.env.get('THE_ODDS_API_KEY') || '').trim();
+  const envFootballData = (Deno.env.get('FOOTBALL_DATA_KEY') || '').trim();
+  const activeSportsKey = (storedSecrets?.sports_api_key || '').trim() || envOddsApi || envApiFootball;
+  const activeLiveKey = (storedSecrets?.live_api_key || '').trim() || envApiFootball || envFootballData;
+  const activeProviderType = String(storedSecrets?.provider_type || 'espn_public');
+
+  // PRO-ONLY: save server-side provider API keys & base URLs (never returned in plaintext)
+  if (action === 'save_provider_config') {
+    if (!isPro) {
+      return jsonResponse(req, { ok: false, error: 'FORBIDDEN_PRO_ADMIN_ONLY' }, 403, 0);
+    }
+    const allowedTypes = new Set(['auto', 'espn_public', 'api_football', 'the_odds_api', 'football_data_org', 'custom']);
+    const pType = allowedTypes.has(String(body?.provider_type || '')) ? String(body.provider_type) : 'espn_public';
+    const nextSportsUrl = safeHttpsUrl(body?.sports_base_url);
+    const nextLiveUrl = safeHttpsUrl(body?.live_base_url);
+    const patch: Record<string, unknown> = {
+      id: 'default',
+      provider_type: pType,
+      sports_base_url: nextSportsUrl,
+      live_base_url: nextLiveUrl,
+      updated_by: caller.id
+    };
+    // Only overwrite keys when explicitly supplied (blank = keep existing secret!)
+    if (typeof body?.sports_api_key === 'string' && body.sports_api_key.trim().length > 0) {
+      patch.sports_api_key = body.sports_api_key.trim().slice(0, 256);
+    } else if (body?.clear_sports_key === true) {
+      patch.sports_api_key = '';
+    }
+    if (typeof body?.live_api_key === 'string' && body.live_api_key.trim().length > 0) {
+      patch.live_api_key = body.live_api_key.trim().slice(0, 256);
+    } else if (body?.clear_live_key === true) {
+      patch.live_api_key = '';
+    }
+    const { error: upErr } = await adminClient
+      .from('sportsbook_provider_secrets')
+      .upsert(patch, { onConflict: 'id' });
+    if (upErr) {
+      return jsonResponse(req, { ok: false, error: upErr.message }, 400, 0);
+    }
+    const finalMode = body?.provider_mode === 'demo' ? 'demo' : (body?.provider_mode === 'live' ? 'live' : null);
+    if (finalMode) {
+      await adminClient.from('sportsbook_settings').update({
+        provider_mode: finalMode,
+        provider_primary: pType
+      }).eq('id', 'default');
+    } else {
+      await adminClient.from('sportsbook_settings').update({
+        provider_primary: pType
+      }).eq('id', 'default');
+    }
+    return jsonResponse(req, {
+      ok: true,
+      provider_type: pType,
+      sports_key_set: maskPresent((patch.sports_api_key as string | undefined) ?? storedSecrets?.sports_api_key ?? activeSportsKey),
+      live_key_set: maskPresent((patch.live_api_key as string | undefined) ?? storedSecrets?.live_api_key ?? activeLiveKey),
+      sports_base_url: nextSportsUrl,
+      live_base_url: nextLiveUrl
+    }, 200, 0);
+  }
+
+  // PRO-ONLY: get masked provider config status (strictly booleans + last4, NEVER full keys)
+  if (action === 'get_provider_status') {
+    if (!isPro) {
+      return jsonResponse(req, { ok: false, error: 'FORBIDDEN_PRO_ADMIN_ONLY' }, 403, 0);
+    }
+    return jsonResponse(req, {
+      ok: true,
+      provider_type: activeProviderType,
+      provider_mode: settingsRow?.provider_mode || 'live',
+      sports_base_url: storedSecrets?.sports_base_url || '',
+      live_base_url: storedSecrets?.live_base_url || '',
+      sports_key_configured: maskPresent(activeSportsKey),
+      sports_key_hint: last4(storedSecrets?.sports_api_key || activeSportsKey),
+      live_key_configured: maskPresent(activeLiveKey),
+      live_key_hint: last4(storedSecrets?.live_api_key || activeLiveKey),
+      env_keys: {
+        api_football: maskPresent(envApiFootball),
+        the_odds_api: maskPresent(envOddsApi),
+        football_data_org: maskPresent(envFootballData)
+      }
+    }, 200, 0);
   }
 
   const nonProAllowed = Boolean(
@@ -175,19 +298,19 @@ Deno.serve(async (req) => {
     return jsonResponse(req, { ok: false, error: 'FORBIDDEN_PRO_ADMIN_ONLY' }, 403, 0);
   }
 
-  // Health & optional provider capability check (NEVER exposes key values)
+  // Health check (strictly non-sensitive booleans)
   if (action === 'health') {
-    const hasApiFootball = Boolean((Deno.env.get('API_FOOTBALL_KEY') || '').trim());
-    const hasTheOddsApi = Boolean((Deno.env.get('THE_ODDS_API_KEY') || '').trim());
     return jsonResponse(req, {
       ok: true,
       server_time: new Date().toISOString(),
-      provider_primary: 'espn_public',
+      provider_primary: activeProviderType,
+      provider_mode: settingsRow?.provider_mode || 'live',
       cache_entries: memCache.size,
       allowed_leagues_count: ALLOWED_LEAGUES.size,
       optional_keys_configured: {
-        api_football: hasApiFootball,
-        the_odds_api: hasTheOddsApi
+        api_football: maskPresent(envApiFootball) || (activeProviderType === 'api_football' && maskPresent(activeLiveKey)),
+        the_odds_api: maskPresent(envOddsApi) || (activeProviderType === 'the_odds_api' && maskPresent(activeSportsKey)),
+        football_data_org: maskPresent(envFootballData) || (activeProviderType === 'football_data_org' && maskPresent(activeLiveKey))
       },
       settings_gate: {
         enabled: settingsRow ? Boolean(settingsRow.enabled) : true,
@@ -197,13 +320,35 @@ Deno.serve(async (req) => {
     }, 200, 0);
   }
 
+  // Optional: server-side odds fetch from The Odds API when configured
+  if (action === 'external_odds') {
+    const oddsKey = (storedSecrets?.sports_api_key || '').trim() || envOddsApi;
+    if (!oddsKey) {
+      return jsonResponse(req, { ok: false, error: 'NO_ODDS_API_KEY_CONFIGURED' }, 200, 0);
+    }
+    const sportKey = String(body?.sportKey || 'soccer_epl').replace(/[^a-z0-9_]/gi, '').slice(0, 64);
+    const cacheKey = `odds:${sportKey}`;
+    if (!forceFresh) {
+      const hit = getCache(cacheKey);
+      if (hit) return jsonResponse(req, { ok: true, cached: true, data: hit }, 200, 15);
+    }
+    const base = safeHttpsUrl(storedSecrets?.sports_base_url) || 'https://api.the-odds-api.com';
+    const url = `${base}/v4/sports/${sportKey}/odds/?apiKey=${encodeURIComponent(oddsKey)}&regions=eu&markets=h2h,totals&oddsFormat=decimal`;
+    const up = await fetch(url, { headers: { Accept: 'application/json' } });
+    if (!up.ok) return jsonResponse(req, { ok: false, error: `ODDS_UPSTREAM_${up.status}` }, 502, 0);
+    const data = await up.json();
+    setCache(cacheKey, data, 60000);
+    return jsonResponse(req, { ok: true, cached: false, data }, 200, 15);
+  }
+
+  // Default zero-key ESPN public soccer adapter (scoreboard, summary, standings)
   if (!ALLOWED_LEAGUES.has(league)) {
     return jsonResponse(req, { ok: false, error: 'INVALID_LEAGUE' }, 400, 0);
   }
 
   let upstreamUrl = '';
   let cacheKey = '';
-  let ttlMs = 30000;
+  let ttlMs = 15000;
 
   if (action === 'scoreboard') {
     const rawDate = String(body?.date || '').trim();
@@ -212,7 +357,7 @@ Deno.serve(async (req) => {
     upstreamUrl = hasDate
       ? `${ESPN_SITE_BASE}/${encodeURIComponent(league)}/scoreboard?dates=${rawDate}`
       : `${ESPN_SITE_BASE}/${encodeURIComponent(league)}/scoreboard`;
-    ttlMs = 30000;
+    ttlMs = 10000;
   } else if (action === 'summary') {
     const eventId = String(body?.eventId || '').trim();
     if (!/^\d{1,16}$/.test(eventId)) {
@@ -220,18 +365,18 @@ Deno.serve(async (req) => {
     }
     cacheKey = `sum:${league}:${eventId}`;
     upstreamUrl = `${ESPN_SITE_BASE}/${encodeURIComponent(league)}/summary?event=${eventId}`;
-    ttlMs = 15000; // fast live refresh inside Match Live Center while staying polite
+    ttlMs = 8000;
   } else if (action === 'standings') {
     cacheKey = `std:${league}`;
     upstreamUrl = `${ESPN_STANDINGS_BASE}/${encodeURIComponent(league)}/standings`;
-    ttlMs = 10 * 60 * 1000; // standings update slowly — 10 min cache
+    ttlMs = 10 * 60 * 1000;
   } else {
     return jsonResponse(req, { ok: false, error: 'INVALID_ACTION' }, 400, 0);
   }
 
   const logProvider = (statusCode: number, latencyMs: number, cacheHit: boolean, liveCount: number | null, errorMsg: string | null) => {
     adminClient.from('sportsbook_provider_logs').insert({
-      provider: 'espn_public',
+      provider: activeProviderType || 'espn_public',
       endpoint_action: action,
       league_slug: league,
       status_code: statusCode,
@@ -246,7 +391,7 @@ Deno.serve(async (req) => {
     const cached = getCache(cacheKey);
     if (cached) {
       logProvider(200, 1, true, countLiveEvents(action, cached), null);
-      return jsonResponse(req, { ok: true, cached: true, fetched_at: new Date().toISOString(), data: cached }, 200, 10);
+      return jsonResponse(req, { ok: true, cached: true, fetched_at: new Date().toISOString(), data: cached }, 200, 8);
     }
   }
 
@@ -266,7 +411,7 @@ Deno.serve(async (req) => {
     const data = await upRes.json();
     setCache(cacheKey, data, ttlMs);
     logProvider(upRes.status, latencyMs, false, countLiveEvents(action, data), null);
-    return jsonResponse(req, { ok: true, cached: false, latency_ms: latencyMs, fetched_at: new Date().toISOString(), data }, 200, 10);
+    return jsonResponse(req, { ok: true, cached: false, latency_ms: latencyMs, fetched_at: new Date().toISOString(), data }, 200, 8);
   } catch (err) {
     const latencyMs = Math.max(1, Date.now() - t0);
     const msg = `UPSTREAM_FETCH_ERROR: ${String((err as Error)?.message || err)}`;

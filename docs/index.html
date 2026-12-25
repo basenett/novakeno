@@ -21,7 +21,7 @@
   <link rel="preload" as="image" href="./assets/studio_bg.jpg" />
   <link rel="preload" as="audio" href="./assets/keno_music.mp3?v=5" />
   <link rel="preload" as="audio" href="./assets/keno_voices_en.mp3?v=1" />
-  <link rel="stylesheet" href="./styles.css?v=27" />
+  <link rel="stylesheet" href="./styles.css?v=28" />
 </head>
 <body class="auth-active">
   <div id="app-root">
@@ -467,103 +467,128 @@
         </div>
       </main>
 
-      <!-- SPORTSBOOK VIEW (PRO CONTROLLED • VIDEO-INSPIRED TEAL-SLATE LAYOUT) -->
+      <!-- SPORTSBOOK VIEW — FULL-SCREEN, VIDEO-MATCHED, REAL IQD WALLET -->
       <main id="tab-sportsbook" class="tab-content hidden" data-pro-only="true">
-        <div class="fb-shell sb-shell-v3">
+        <div class="fb-shell sb-shell-v4">
           <div id="fb-offline-banner" class="fb-offline-banner hidden" role="alert">
-            <span id="fb-offline-text">You appear to be offline — showing cached football data when available.</span>
+            <span id="fb-offline-text">You appear to be offline — showing cached data when available.</span>
           </div>
           <div id="fb-stale-banner" class="fb-stale-banner hidden" role="status">
-            <span id="fb-stale-text">Live feed delayed — markets paused until next fresh update.</span>
+            <span id="fb-stale-text">Live updates delayed — odds paused briefly.</span>
           </div>
 
-          <div class="sb-frame">
-            <!-- Top Compact Sportsbook Bar (Home | LIVE | Bets | Control | Monitor) -->
-            <div class="sb-top-bar" id="fb-subtabs-bar">
-              <button type="button" class="sb-top-btn active" data-fb-tab="matches" id="fb-tab-btn-matches" aria-label="Sportsbook Home">
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"></path><path d="M5 9.5V21h14V9.5"></path></svg>
-                <span>Home</span>
+          <div class="sb-frame sb-fullscreen-frame">
+            <!-- Sticky Top 3-Icon Bar matching video: Home | LIVE | Results/Bets (+ Pro-only Settings/Monitor) -->
+            <div class="sb-top-bar sb-v4-topbar" id="fb-subtabs-bar" role="tablist">
+              <button type="button" class="sb-top-btn active" data-fb-tab="matches" id="fb-tab-btn-matches" aria-label="Home">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"></path><path d="M5 9.5V21h14V9.5"></path></svg>
+                <span class="sb-top-lbl">Home</span>
               </button>
-              <button type="button" class="sb-top-btn sb-live-tab-btn" id="btn-sb-quick-live" aria-label="Live Matches">
+              <button type="button" class="sb-top-btn sb-live-tab-btn" id="btn-sb-quick-live" aria-label="Live">
                 <span class="sb-live-pill-badge">LIVE</span>
                 <span id="sb-live-count-pill" class="mono sb-live-cnt">0</span>
               </button>
               <button type="button" class="sb-top-btn" data-fb-tab="bets" id="fb-tab-btn-bets" aria-label="My Bets">
-                <span>Bets (<span id="fb-bets-count">0</span>)</span>
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"></path><rect x="7" y="12" width="3" height="6"></rect><rect x="12" y="8" width="3" height="10"></rect><rect x="17" y="5" width="3" height="13"></rect></svg>
+                <span class="sb-top-lbl">Bets (<span id="fb-bets-count">0</span>)</span>
               </button>
-              <button type="button" class="sb-top-btn" data-fb-tab="control" id="fb-tab-btn-control" data-pro-only="true" aria-label="Control">
-                <span>Control</span>
+              <button type="button" class="sb-top-btn sb-pro-mini-tab" data-fb-tab="control" id="fb-tab-btn-control" data-pro-only="true" aria-label="Settings" title="Sportsbook Settings">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
               </button>
-              <button type="button" class="sb-top-btn" data-fb-tab="monitor" id="fb-tab-btn-monitor" data-pro-only="true" aria-label="Monitor">
-                <span>Monitor</span>
+              <button type="button" class="sb-top-btn sb-pro-mini-tab" data-fb-tab="monitor" id="fb-tab-btn-monitor" data-pro-only="true" aria-label="Monitor" title="Monitor">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>
               </button>
               <button type="button" class="sb-top-btn hidden" data-fb-tab="slip" id="fb-tab-btn-slip" aria-label="Slip">
                 <span>Slip (<span id="fb-slip-count">0</span>)</span>
               </button>
-              <button id="btn-fb-refresh" type="button" class="sb-refresh-btn" aria-label="Refresh football data">
-                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"></path><path d="M21 3v6h-6"></path></svg>
+              <button id="btn-fb-refresh" type="button" class="sb-refresh-btn" aria-label="Refresh">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"></path><path d="M21 3v6h-6"></path></svg>
               </button>
             </div>
 
-            <!-- Compact Wallet & Mode Strip -->
+            <!-- Real Wallet Balance Bar (clean, ZERO virtual/demo/free text) -->
             <div class="sb-wallet-bar" id="fb-wallet-strip">
-              <div class="sb-wallet-left">
-                <div class="fb-badge-row" style="margin:0;">
-                  <span class="fb-sim-pill" id="fb-sim-pill">VIRTUAL vIQD</span>
-                  <span class="fb-free-pill" id="fb-free-pill">FREE FEED</span>
-                  <span class="fb-proxy-pill" id="fb-proxy-badge">PUBLIC</span>
-                </div>
-                <div class="sb-wallet-amt-line">
-                  <small id="fb-wallet-lbl">Balance:</small>
-                  <strong id="fb-virtual-balance" class="mono" dir="ltr">1,000,000 vIQD</strong>
-                </div>
+              <div class="sb-wallet-amt-line">
+                <small id="fb-wallet-lbl">Balance</small>
+                <strong id="fb-virtual-balance" class="mono" dir="ltr">0 IQD</strong>
               </div>
               <div class="fb-wallet-actions">
                 <button type="button" id="btn-fb-settle" class="sb-mini-btn accent">Settle</button>
-                <button type="button" id="btn-fb-reset-wallet" class="sb-mini-btn warn">Reset 1M</button>
               </div>
             </div>
 
-            <!-- VIEW: MATCHES HOME (DATE STRIP • SPORT ICONS • FEATURED • SEARCH • TOP LEAGUES • ACCORDIONS) -->
+            <!-- VIEW: MATCHES HOME -->
             <div id="fb-view-matches" class="sb-matches-view">
               <!-- Scrollable Date Strip (Today 25, Sat 26, Sun 27...) -->
-              <div id="sb-date-strip" class="sb-date-strip" role="tablist" aria-label="Select match day"></div>
+              <div id="sb-date-strip" class="sb-date-strip" role="tablist" aria-label="Select day"></div>
 
-              <!-- Horizontal Sport Icons Strip -->
-              <div class="sb-sport-strip" id="sb-sport-strip" role="tablist" aria-label="Select sport">
+              <!-- Collapsible Favourites Row (matching video) -->
+              <button type="button" id="btn-sb-fav-bar" class="sb-fav-strip-btn" aria-expanded="false">
+                <span class="sb-fav-strip-l">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" class="sb-star-gold"><path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"></path></svg>
+                  <span id="sb-fav-bar-lbl">Favourites</span>
+                </span>
+                <span id="sb-fav-bar-cnt" class="sb-fav-cnt mono">0</span>
+              </button>
+
+              <!-- Sport Chips with Clean Line Icons (matching video carousel) -->
+              <div class="sb-sport-strip" id="sb-sport-strip" role="tablist" aria-label="Sports">
                 <button type="button" class="sb-sport-item" data-sb-sport="live" id="sb-sport-live">
-                  <span class="sb-sport-ico sb-ico-live">●</span>
-                  <small>Live</small>
+                  <span class="sb-sport-circle live-ring">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="2.5" fill="currentColor"></circle><path d="M16.24 7.76a6 6 0 0 1 0 8.49M7.76 16.24a6 6 0 0 1 0-8.49"></path></svg>
+                  </span>
+                  <small id="sb-sp-lbl-live">Live</small>
                 </button>
                 <button type="button" class="sb-sport-item active" data-sb-sport="football" id="sb-sport-football">
-                  <span class="sb-sport-ico">⚽</span>
-                  <small>Football</small>
+                  <span class="sb-sport-circle">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"></circle><polygon points="12,7 15.8,9.8 14.3,14.2 9.7,14.2 8.2,9.8"></polygon><path d="M12 2.5V7M21 9.5l-5.2.3M17.5 19.5l-3.2-5.3M6.5 19.5l3.2-5.3M3 9.5l5.2.3"></path></svg>
+                  </span>
+                  <small id="sb-sp-lbl-football">Football</small>
                 </button>
                 <button type="button" class="sb-sport-item" data-sb-sport="tennis">
-                  <span class="sb-sport-ico">🎾</span>
-                  <small>Tennis</small>
+                  <span class="sb-sport-circle">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="9.5"></circle><path d="M4.5 6.5a10 10 0 0 1 0 11M19.5 6.5a10 10 0 0 0 0 11"></path></svg>
+                  </span>
+                  <small id="sb-sp-lbl-tennis">Tennis</small>
                 </button>
                 <button type="button" class="sb-sport-item" data-sb-sport="basketball">
-                  <span class="sb-sport-ico">🏀</span>
-                  <small>Basket</small>
+                  <span class="sb-sport-circle">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="9.5"></circle><path d="M2.5 12h19M12 2.5v19M5.2 5.2c3.5 3.6 3.5 10 0 13.6M18.8 5.2c-3.5 3.6-3.5 10 0 13.6"></path></svg>
+                  </span>
+                  <small id="sb-sp-lbl-basketball">Basketball</small>
                 </button>
                 <button type="button" class="sb-sport-item" data-sb-sport="volleyball">
-                  <span class="sb-sport-ico">🏐</span>
-                  <small>Volley</small>
+                  <span class="sb-sport-circle">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="9.5"></circle><path d="M12 12V2.5M12 12l8.2 4.8M12 12l-8.2 4.8"></path><path d="M12 7a11 11 0 0 1 7.2 3M7.5 14.5A11 11 0 0 1 6 5"></path></svg>
+                  </span>
+                  <small id="sb-sp-lbl-volleyball">Volleyball</small>
                 </button>
                 <button type="button" class="sb-sport-item" data-sb-sport="hockey">
-                  <span class="sb-sport-ico">🏒</span>
-                  <small>Hockey</small>
+                  <span class="sb-sport-circle">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 4l10.5 14.5a2 2 0 0 0 1.6.8H20"></path><circle cx="6.5" cy="18.5" r="2"></circle></svg>
+                  </span>
+                  <small id="sb-sp-lbl-hockey">Hockey</small>
+                </button>
+                <button type="button" class="sb-sport-item" data-sb-sport="table_tennis">
+                  <span class="sb-sport-circle">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="10" cy="10" r="6"></circle><path d="M14.5 14.5 20 20"></path><circle cx="19" cy="6" r="1.8"></circle></svg>
+                  </span>
+                  <small id="sb-sp-lbl-tt">T. Tennis</small>
                 </button>
               </div>
 
-              <!-- Honest Notice for Non-Connected Sports -->
-              <div id="sb-sport-unavail" class="fb-unavail-box hidden" style="margin:6px 10px 0;"></div>
-
-              <!-- Featured Live Horizontal Carousel -->
+              <!-- Featured Live Horizontal Carousel (matching video) -->
               <div id="sb-featured-wrap" class="sb-featured-wrap hidden">
                 <div id="sb-featured-carousel" class="sb-featured-carousel"></div>
               </div>
+
+              <!-- Booking Code Bar (matching video "Search bets / Enter Booking Code") -->
+              <div class="sb-booking-bar">
+                <div class="sb-booking-label" id="sb-booking-lbl">Bet Code</div>
+                <input id="sb-booking-input" type="text" maxlength="10" class="sb-booking-input mono" placeholder="Enter Booking Code" autocapitalize="characters" />
+                <button type="button" id="btn-sb-load-code" class="sb-booking-btn">Load</button>
+              </div>
+              <div id="sb-booking-msg" class="sb-inline-toast hidden" role="status"></div>
 
               <!-- Full-Width Clean Search Input -->
               <div class="sb-search-bar-wrap">
@@ -578,29 +603,29 @@
                     <button type="button" class="sb-tl-tab active" data-sb-lgtab="top" id="sb-lgtab-top">TOP LEAGUES</button>
                     <button type="button" class="sb-tl-tab" data-sb-lgtab="my" id="sb-lgtab-my">MY LEAGUES <span id="sb-my-lg-count" class="sb-tl-badge">0</span></button>
                   </div>
-                  <button type="button" id="btn-sb-tl-collapse" class="sb-tl-collapse" aria-label="Toggle leagues list">−</button>
+                  <button type="button" id="btn-sb-tl-collapse" class="sb-tl-collapse" aria-label="Toggle leagues">−</button>
                 </div>
                 <div id="sb-top-leagues-list" class="sb-tl-list"></div>
               </div>
 
-              <!-- Compact Country / League / Date Advanced Filters -->
+              <!-- Optional Country / League / Date filter row -->
               <details class="sb-adv-filters">
-                <summary>Filters (Country • League • Date)</summary>
+                <summary id="sb-adv-summary">Filters (Country • League • Date)</summary>
                 <div class="fb-controls-grid fb-controls-3" style="margin-top:8px;">
-                  <select id="fb-country-select" class="apple-input" aria-label="Filter by country"></select>
-                  <select id="fb-league-select" class="apple-input" aria-label="Select football league"></select>
-                  <input id="fb-date-input" type="date" class="apple-input" aria-label="Select match date" />
+                  <select id="fb-country-select" class="apple-input" aria-label="Country"></select>
+                  <select id="fb-league-select" class="apple-input" aria-label="League"></select>
+                  <input id="fb-date-input" type="date" class="apple-input" aria-label="Date" />
                 </div>
               </details>
 
-              <!-- Section Bar: Live Now / Match Odds + By League | By Time -->
+              <!-- Match Odds Header: By League | By Time + Market Selector Dropdown (matching video) -->
               <div class="sb-section-bar">
                 <div class="sb-section-title-row">
-                  <h2 id="fb-page-title" class="sb-section-title">Live Now</h2>
+                  <h2 id="fb-page-title" class="sb-section-title">Match odds</h2>
                   <div class="filter-group sb-compact-filters" id="fb-status-filters">
                     <button type="button" class="filter-pill active" data-fb-status="all" id="fb-flt-all">All</button>
                     <button type="button" class="filter-pill" data-fb-status="in" id="fb-flt-live"><span class="fb-live-dot" aria-hidden="true"></span> Live</button>
-                    <button type="button" class="filter-pill" data-fb-status="pre" id="fb-flt-pre">Prematch</button>
+                    <button type="button" class="filter-pill" data-fb-status="pre" id="fb-flt-pre">Today</button>
                     <button type="button" class="filter-pill" data-fb-status="post" id="fb-flt-post">FT</button>
                     <button type="button" class="filter-pill" data-fb-status="fav" id="fb-flt-fav">★</button>
                   </div>
@@ -610,31 +635,32 @@
                     <button type="button" class="sb-gt-btn active" data-sb-group="league" id="btn-sb-group-league">By League</button>
                     <button type="button" class="sb-gt-btn" data-sb-group="time" id="btn-sb-group-time">By Time</button>
                   </div>
-                  <div id="fb-feed-meta" class="sb-feed-meta"></div>
+                  <select id="sb-market-select" class="sb-mkt-select" aria-label="Market type">
+                    <option value="1x2">1x2</option>
+                    <option value="total">Total (O/U)</option>
+                    <option value="btts">Both Teams Score</option>
+                    <option value="dc">Double Chance</option>
+                    <option value="dnb">Draw No Bet</option>
+                  </select>
                 </div>
               </div>
 
-              <!-- Matches List (Collapsible League Accordions OR Chronological List) -->
+              <!-- Matches List (Collapsible League Accordions + inline market dropdowns) -->
               <div id="fb-matches-list" class="sb-matches-list"></div>
-
-              <!-- Honest API Sources Matrix -->
-              <details id="fb-api-matrix-details" class="fb-matrix-details" style="margin:10px;">
-                <summary id="fb-api-matrix-summary">API Sources &amp; Feature Availability Matrix (Honest Status)</summary>
-                <div id="fb-api-matrix-body" class="fb-matrix-body"></div>
-              </details>
+              <div id="fb-feed-meta" class="sb-feed-meta-foot hidden"></div>
             </div>
 
-            <!-- VIEW: BET SLIP (also mirrored cleanly inside the floating Betslip drawer!) -->
+            <!-- VIEW: BET SLIP (secondary inline fallback; primary is floating bottom-sheet!) -->
             <div id="fb-view-slip" class="hidden" style="padding:10px;">
               <div id="fb-slip-mode-banner" class="fb-slip-mode-banner hidden"></div>
               <div id="fb-slip-items" class="fb-slip-items"></div>
               <div id="fb-slip-footer" class="fb-slip-footer hidden">
                 <div class="fb-stake-row">
-                  <label for="fb-slip-stake" id="fb-slip-stake-lbl">Stake (vIQD)</label>
-                  <input id="fb-slip-stake" type="number" min="100" step="1000" value="10000" class="apple-input mono" style="max-width:160px;" />
+                  <label for="fb-slip-stake" id="fb-slip-stake-lbl">Stake (IQD)</label>
+                  <input id="fb-slip-stake" type="number" min="100" step="1000" value="5000" class="apple-input mono" style="max-width:160px;" />
                 </div>
                 <div class="fb-stake-row">
-                  <label for="fb-slip-policy" id="fb-slip-policy-lbl">Odds Change Policy</label>
+                  <label for="fb-slip-policy" id="fb-slip-policy-lbl">Odds Change</label>
                   <select id="fb-slip-policy" class="apple-input" style="max-width:170px;">
                     <option value="ask">Ask me</option>
                     <option value="higher_only">Higher only</option>
@@ -642,19 +668,19 @@
                   </select>
                 </div>
                 <div class="fb-slip-summary">
-                  <div class="fb-sum-line"><span id="fb-slip-odds-lbl">Combined Odds</span><strong id="fb-slip-total-odds" class="mono">1.00x</strong></div>
-                  <div class="fb-sum-line"><span id="fb-slip-corr-lbl" class="muted-small">Correlation / Cap</span><span id="fb-slip-corr-val" class="mono muted-small">—</span></div>
-                  <div class="fb-sum-line"><span id="fb-slip-ret-lbl">Est. Return</span><strong id="fb-slip-potential" class="mono emerald-text">0 vIQD</strong></div>
+                  <div class="fb-sum-line"><span id="fb-slip-odds-lbl">Total Odds</span><strong id="fb-slip-total-odds" class="mono">1.00x</strong></div>
+                  <div class="fb-sum-line"><span id="fb-slip-corr-lbl" class="muted-small">Limit</span><span id="fb-slip-corr-val" class="mono muted-small">—</span></div>
+                  <div class="fb-sum-line"><span id="fb-slip-ret-lbl">Total Win</span><strong id="fb-slip-potential" class="mono emerald-text">0 IQD</strong></div>
                 </div>
                 <div id="fb-slip-feedback" class="promo-feedback hidden"></div>
                 <div style="display:flex;gap:8px;">
                   <button type="button" id="btn-fb-clear-slip" class="mini-action-btn coral" style="padding:10px 14px;">Clear all</button>
-                  <button type="button" id="btn-fb-place-sim" class="apple-pill-btn gold" style="flex:1;">Place Simulated Bet (Virtual)</button>
+                  <button type="button" id="btn-fb-place-sim" class="apple-pill-btn gold" style="flex:1;">Place Bet</button>
                 </div>
               </div>
             </div>
 
-            <!-- VIEW: BETS HISTORY (OPEN / SETTLED) -->
+            <!-- VIEW: MY BETS HISTORY (OPEN / SETTLED) -->
             <div id="fb-view-bets" class="hidden" style="padding:10px;">
               <div class="filter-group" style="margin-bottom:10px;" id="fb-bets-filter-group">
                 <button type="button" class="filter-pill active" data-fb-bet-filter="all" id="fb-bflt-all">All</button>
@@ -664,32 +690,75 @@
               <div id="fb-bets-list" class="ledger-list"></div>
             </div>
 
-            <!-- VIEW: ADMIN PRO MASTER CONTROL PANEL -->
+            <!-- VIEW: ADMIN PRO SPORTSBOOK SETTINGS (PROVIDER KEYS SERVER-SIDE ONLY) -->
             <div id="fb-view-control" class="hidden" data-pro-only="true" style="padding:10px;">
+              <!-- Server-side API Keys & Demo/Live Switch (STRICTLY Admin Pro Only) -->
+              <div class="fb-ctrl-section sb-secret-section">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+                  <h3 class="section-subtitle" style="margin:0;">Sports Data Provider &amp; API Keys</h3>
+                  <span id="sb-admin-mode-badge" class="fb-status-chip live">LIVE MODE</span>
+                </div>
+                <div class="fb-num-grid">
+                  <label class="fb-num-field"><span>Data Mode (Admin Only)</span>
+                    <select id="fb-cfg-provider-mode" class="apple-input">
+                      <option value="live">Live Provider Feed</option>
+                      <option value="demo">Demo Sample Adapter</option>
+                    </select>
+                  </label>
+                  <label class="fb-num-field"><span>Primary Provider</span>
+                    <select id="fb-cfg-provider-type" class="apple-input">
+                      <option value="espn_public">Zero-Key ESPN Public (Football)</option>
+                      <option value="api_football">API-Football (v3.football.api-sports.io)</option>
+                      <option value="the_odds_api">The Odds API (the-odds-api.com)</option>
+                      <option value="football_data_org">football-data.org</option>
+                      <option value="custom">Custom HTTPS Provider</option>
+                    </select>
+                  </label>
+                  <label class="fb-num-field"><span>Sports / Odds API Key <small id="sb-key-sports-status" class="sb-key-hint">Not set</small></span>
+                    <input id="fb-cfg-sports-key" type="password" autocomplete="new-password" class="apple-input mono" placeholder="Paste key (stored server-side only)" />
+                  </label>
+                  <label class="fb-num-field"><span>Live Matches API Key <small id="sb-key-live-status" class="sb-key-hint">Not set</small></span>
+                    <input id="fb-cfg-live-key" type="password" autocomplete="new-password" class="apple-input mono" placeholder="Paste key (stored server-side only)" />
+                  </label>
+                  <label class="fb-num-field"><span>Sports Base URL (HTTPS)</span>
+                    <input id="fb-cfg-sports-url" type="url" class="apple-input mono" placeholder="https://api.the-odds-api.com" />
+                  </label>
+                  <label class="fb-num-field"><span>Live Base URL (HTTPS)</span>
+                    <input id="fb-cfg-live-url" type="url" class="apple-input mono" placeholder="https://v3.football.api-sports.io" />
+                  </label>
+                </div>
+                <div id="sb-provider-feedback" class="promo-feedback hidden" style="margin-top:8px;"></div>
+                <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">
+                  <button type="button" id="btn-sb-save-keys" class="mini-action-btn emerald" style="padding:9px 14px;">Save Keys Server-Side</button>
+                  <button type="button" id="btn-sb-check-keys" class="mini-action-btn blue" style="padding:9px 14px;">Check Key Status</button>
+                </div>
+              </div>
+
               <div class="fb-ctrl-section">
                 <h3 class="section-subtitle" style="margin:0 0 8px;">Master Switches</h3>
                 <div class="fb-toggle-grid">
                   <label class="fb-toggle-card"><input type="checkbox" id="fb-cfg-hide-nav" /> <span>Hide Sportsbook Button Completely</span></label>
                   <label class="fb-toggle-card"><input type="checkbox" id="fb-cfg-enabled" /> <span>Sportsbook Enabled</span></label>
                   <label class="fb-toggle-card"><input type="checkbox" id="fb-cfg-visible" /> <span>Visible to Users</span></label>
-                  <label class="fb-toggle-card"><input type="checkbox" id="fb-cfg-real-money" /> <span>Real Money Mode (IQD Wallet)</span></label>
+                  <label class="fb-toggle-card"><input type="checkbox" id="fb-cfg-real-money" checked /> <span>Real IQD Wallet Mode</span></label>
                   <label class="fb-toggle-card"><input type="checkbox" id="fb-cfg-maintenance" /> <span>Maintenance Mode</span></label>
                 </div>
                 <div class="fb-field-row" style="margin-top:8px;">
                   <label for="fb-cfg-maint-note">Maintenance Note</label>
-                  <input id="fb-cfg-maint-note" type="text" maxlength="240" class="apple-input" placeholder="Optional notice when maintenance mode is active..." />
+                  <input id="fb-cfg-maint-note" type="text" maxlength="240" class="apple-input" placeholder="Optional notice..." />
                 </div>
               </div>
 
               <div class="fb-ctrl-section">
-                <h3 class="section-subtitle" style="margin:0 0 8px;">House Margin, Risk &amp; Stakes</h3>
+                <h3 class="section-subtitle" style="margin:0 0 8px;">Margin, Stakes &amp; Payout Limits</h3>
                 <div class="fb-num-grid">
                   <label class="fb-num-field"><span>House Margin (%)</span><input id="fb-cfg-margin" type="number" step="0.5" min="2" max="30" class="apple-input mono" /></label>
                   <label class="fb-num-field"><span>Combo Corr. Penalty</span><input id="fb-cfg-corr" type="number" step="0.01" min="0.5" max="1" class="apple-input mono" /></label>
                   <label class="fb-num-field"><span>Max Combo Odds</span><input id="fb-cfg-max-odds" type="number" step="5" min="5" max="5000" class="apple-input mono" /></label>
                   <label class="fb-num-field"><span>Min Stake (IQD)</span><input id="fb-cfg-min-stake" type="number" step="500" min="100" class="apple-input mono" /></label>
                   <label class="fb-num-field"><span>Max Stake (IQD)</span><input id="fb-cfg-max-stake" type="number" step="1000" min="1000" class="apple-input mono" /></label>
-                  <label class="fb-num-field"><span>Max Payout (IQD)</span><input id="fb-cfg-max-payout" type="number" step="10000" min="10000" class="apple-input mono" /></label>
+                  <label class="fb-num-field"><span>Max Payout / Bet (IQD)</span><input id="fb-cfg-max-payout" type="number" step="10000" min="10000" class="apple-input mono" /></label>
+                  <label class="fb-num-field"><span>Max Payout / Day (IQD)</span><input id="fb-cfg-max-daily-payout" type="number" step="50000" min="10000" class="apple-input mono" /></label>
                   <label class="fb-num-field"><span>Odds Format</span>
                     <select id="fb-cfg-odds-fmt" class="apple-input">
                       <option value="decimal">Decimal (1.85)</option>
@@ -727,15 +796,21 @@
                   <label class="fb-num-field"><span>Countries</span><input id="fb-cfg-dis-countries" type="text" class="apple-input" placeholder="e.g. Russia" /></label>
                   <label class="fb-num-field"><span>Leagues (slugs)</span><input id="fb-cfg-dis-leagues" type="text" class="apple-input" placeholder="e.g. rus.1, chn.1" /></label>
                   <label class="fb-num-field"><span>Match IDs</span><input id="fb-cfg-dis-matches" type="text" class="apple-input" placeholder="e.g. 740821" /></label>
-                  <label class="fb-num-field"><span>Market Keys</span><input id="fb-cfg-dis-markets" type="text" class="apple-input" placeholder="e.g. OFFSIDES_OU, CARDS_OU" /></label>
+                  <label class="fb-num-field"><span>Market Keys</span><input id="fb-cfg-dis-markets" type="text" class="apple-input" placeholder="e.g. OFFSIDES_OU" /></label>
                 </div>
               </div>
 
               <div id="fb-ctrl-feedback" class="promo-feedback hidden" style="margin-bottom:8px;"></div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
                 <button type="button" id="btn-fb-save-cfg" class="apple-pill-btn gold" style="flex:1;">Save Master Settings</button>
-                <button type="button" id="btn-fb-reload-cfg" class="mini-action-btn blue" style="padding:10px 14px;">Reload from Server</button>
+                <button type="button" id="btn-fb-reload-cfg" class="mini-action-btn blue" style="padding:10px 14px;">Reload</button>
               </div>
+
+              <!-- Admin-only Provider Status Matrix (removed from player view!) -->
+              <details id="fb-api-matrix-details" class="fb-matrix-details">
+                <summary id="fb-api-matrix-summary">Admin Provider Status Matrix</summary>
+                <div id="fb-api-matrix-body" class="fb-matrix-body"></div>
+              </details>
             </div>
 
             <!-- VIEW: ADMIN PRO MONITORING DASHBOARD -->
@@ -753,11 +828,11 @@
             </div>
           </div>
 
-          <!-- Floating Circular Betslip FAB (bottom-right, video style) -->
-          <button type="button" id="btn-sb-fab-slip" class="sb-fab-slip hidden" aria-label="Open Betslip">
+          <!-- Floating Bottom-Center Circular Betslip FAB (exact video position!) -->
+          <button type="button" id="btn-sb-fab-slip" class="sb-fab-slip sb-fab-center hidden" aria-label="Open Betslip">
             <span id="sb-fab-badge" class="sb-fab-badge hidden">0</span>
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16l-3-2-3 2-2-2-2 2-3-2-3 2V4z"></path><path d="M8 9h8"></path><path d="M8 13h5"></path></svg>
-            <small>Betslip</small>
+            <small id="sb-fab-label">Betslip</small>
           </button>
         </div>
       </main>
@@ -1890,37 +1965,45 @@
       </div>
     </div>
 
-    <!-- FLOATING BETSLIP BOTTOM-SHEET MODAL (VIDEO-INSPIRED TEAL-SLATE DRAWER) -->
+    <!-- FLOATING BETSLIP BOTTOM-SHEET DRAWER (SINGLE / MULTIPLE / SYSTEM + BOOKING CODE) -->
     <div id="fb-betslip-modal" class="modal-backdrop sb-slip-backdrop hidden" role="dialog" aria-modal="true" aria-label="Betslip">
       <div class="bet-slip-sheet sb-slip-drawer">
         <div class="sb-slip-grab" aria-hidden="true"></div>
         <div class="sb-slip-head">
           <div class="sb-slip-title-wrap">
-            <strong>Betslip</strong>
+            <strong id="sb-bs-title">BETSLIP</strong>
             <span id="sb-bs-count-pill" class="sb-slip-count-pill">0</span>
-          </div>
-          <div class="sb-slip-mode-tabs" role="tablist" aria-label="Bet type">
-            <button type="button" class="sb-smode-btn" data-sb-smode="single" id="sb-smode-single">Single</button>
-            <button type="button" class="sb-smode-btn active" data-sb-smode="multiple" id="sb-smode-multiple">Multiple</button>
           </div>
           <button id="btn-close-sb-slip" class="close-btn sb-slip-close" type="button" aria-label="Close betslip">✕</button>
         </div>
+        <div class="sb-slip-mode-tabs sb-mode-3" role="tablist" aria-label="Bet type">
+          <button type="button" class="sb-smode-btn" data-sb-smode="single" id="sb-smode-single">Single</button>
+          <button type="button" class="sb-smode-btn active" data-sb-smode="multiple" id="sb-smode-multiple">Multiple</button>
+          <button type="button" class="sb-smode-btn" data-sb-smode="system" id="sb-smode-system">System</button>
+        </div>
         <div id="sb-bs-mode-banner" class="fb-slip-mode-banner sb-slip-banner hidden"></div>
         <div id="sb-bs-items" class="sb-slip-items"></div>
+        <div id="sb-booking-code-box" class="sb-code-box hidden">
+          <small>Your booking code</small>
+          <div class="sb-code-val-row">
+            <strong id="sb-booking-code-val" class="mono">—</strong>
+            <button type="button" id="btn-sb-copy-code" class="sb-mini-btn accent">Copy</button>
+          </div>
+        </div>
         <div id="sb-bs-footer" class="sb-slip-footer hidden">
           <div class="sb-quick-stakes">
-            <button type="button" class="sb-qs-chip" data-sb-qstake="1000">1K</button>
-            <button type="button" class="sb-qs-chip" data-sb-qstake="5000">5K</button>
-            <button type="button" class="sb-qs-chip" data-sb-qstake="10000">10K</button>
-            <button type="button" class="sb-qs-chip" data-sb-qstake="25000">25K</button>
-            <button type="button" class="sb-qs-chip" data-sb-qstake="50000">50K</button>
+            <button type="button" class="sb-qs-chip" data-sb-qstake="1000">+1K</button>
+            <button type="button" class="sb-qs-chip" data-sb-qstake="5000">+5K</button>
+            <button type="button" class="sb-qs-chip" data-sb-qstake="10000">+10K</button>
+            <button type="button" class="sb-qs-chip" data-sb-qstake="25000">+25K</button>
+            <button type="button" class="sb-qs-chip" data-sb-qstake="50000">+50K</button>
           </div>
           <div class="fb-stake-row">
-            <label for="sb-bs-stake" id="sb-bs-stake-lbl">Stake (vIQD)</label>
-            <input id="sb-bs-stake" type="number" min="100" step="1000" value="10000" class="apple-input mono sb-bs-input" />
+            <label for="sb-bs-stake" id="sb-bs-stake-lbl">Stake (IQD)</label>
+            <input id="sb-bs-stake" type="number" min="100" step="1000" value="5000" class="apple-input mono sb-bs-input" />
           </div>
           <div class="fb-stake-row">
-            <label for="sb-bs-policy" id="sb-bs-policy-lbl">Odds Change Policy</label>
+            <label for="sb-bs-policy" id="sb-bs-policy-lbl">Accept odds changes</label>
             <select id="sb-bs-policy" class="apple-input sb-bs-input">
               <option value="ask">Ask me</option>
               <option value="higher_only">Higher only</option>
@@ -1928,13 +2011,16 @@
             </select>
           </div>
           <div class="sb-bs-summary">
-            <div class="fb-sum-line"><span id="sb-bs-odds-lbl">Combined Odds</span><strong id="sb-bs-total-odds" class="mono">1.00x</strong></div>
-            <div class="fb-sum-line"><span id="sb-bs-corr-lbl" class="muted-small">Correlation / Cap</span><span id="sb-bs-corr-val" class="mono muted-small">—</span></div>
-            <div class="fb-sum-line sb-bs-ret-line"><span id="sb-bs-ret-lbl">Est. Return</span><strong id="sb-bs-potential" class="mono">0 vIQD</strong></div>
+            <div class="fb-sum-line"><span id="sb-bs-odds-lbl">Total odds</span><strong id="sb-bs-total-odds" class="mono">1.00x</strong></div>
+            <div class="fb-sum-line"><span id="sb-bs-corr-lbl" class="muted-small">Total stake</span><span id="sb-bs-corr-val" class="mono muted-small">—</span></div>
+            <div class="fb-sum-line sb-bs-ret-line"><span id="sb-bs-ret-lbl">Total Win</span><strong id="sb-bs-potential" class="mono">0 IQD</strong></div>
           </div>
           <div id="sb-bs-feedback" class="promo-feedback hidden"></div>
           <div class="sb-bs-actions">
             <button type="button" id="btn-sb-bs-clear" class="sb-bs-clear-btn">Clear all</button>
+            <button type="button" id="btn-sb-save-code" class="sb-bs-code-btn" title="Save Booking Code" aria-label="Save booking code">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>
+            </button>
             <button type="button" id="btn-sb-bs-place" class="sb-bs-place-btn">Place Bet</button>
           </div>
         </div>
@@ -2899,6 +2985,6 @@
     </section>
   </div>
 
-  <script type="module" src="./app.js?v=41"></script>
+  <script type="module" src="./app.js?v=42"></script>
 </body>
 </html>

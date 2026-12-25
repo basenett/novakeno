@@ -2418,6 +2418,36 @@ export async function toggleSportsbookFavoriteRpc({ favType = 'MATCH', refId, la
   return !error;
 }
 
+export async function saveSportsbookBookingCodeRpc(code, selections = []) {
+  if (!supabase) return false;
+  const { data: sess } = await supabase.auth.getSession();
+  const uid = sess?.session?.user?.id;
+  if (!uid || !code || !Array.isArray(selections) || !selections.length) return false;
+  const cleanCode = String(code).trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+  if (cleanCode.length < 4) return false;
+  const { error } = await supabase
+    .from('sportsbook_booking_codes')
+    .insert({
+      code: cleanCode,
+      created_by: uid,
+      selections
+    });
+  return !error;
+}
+
+export async function loadSportsbookBookingCodeRpc(code) {
+  if (!supabase) return null;
+  const cleanCode = String(code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+  if (cleanCode.length < 4) return null;
+  const { data, error } = await supabase
+    .from('sportsbook_booking_codes')
+    .select('code, selections, expires_at')
+    .eq('code', cleanCode)
+    .maybeSingle();
+  if (error || !data || !Array.isArray(data.selections)) return null;
+  return data;
+}
+
 // Expose data-only reconciliation tools on window for admin diagnostics without altering UI markup
 if (typeof window !== 'undefined') {
   window.NovaKenoAdmin = {
