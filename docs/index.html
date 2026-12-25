@@ -21,7 +21,7 @@
   <link rel="preload" as="image" href="./assets/studio_bg.jpg" />
   <link rel="preload" as="audio" href="./assets/keno_music.mp3?v=5" />
   <link rel="preload" as="audio" href="./assets/keno_voices_en.mp3?v=1" />
-  <link rel="stylesheet" href="./styles.css?v=23" />
+  <link rel="stylesheet" href="./styles.css?v=26" />
 </head>
 <body class="auth-active">
   <div id="app-root">
@@ -227,6 +227,7 @@
 
       <nav class="nav-tabs" id="main-nav-tabs" aria-label="Primary navigation">
         <button class="nav-tab active" data-nav="arena">Live Keno</button>
+        <button class="nav-tab hidden" id="nav-tab-sportsbook" data-nav="sportsbook" data-pro-only="true">Sportsbook</button>
         <button class="nav-tab" data-nav="dashboard">Dashboard</button>
         <button class="nav-tab hidden" id="nav-tab-admin" data-nav="admin">
           <span id="nav-tab-admin-label">Admin Pro</span>
@@ -463,6 +464,210 @@
           <span> · </span>
           <a href="./privacy.html" class="app-footer-link" target="_blank" rel="noopener" data-legal-link="privacy">Privacy</a>
         </footer>
+        </div>
+      </main>
+
+      <!-- SPORTSBOOK VIEW (PRO CONTROLLED • VIRTUAL SANDBOX OR REAL WALLET) -->
+      <main id="tab-sportsbook" class="tab-content hidden" data-pro-only="true">
+        <div class="fb-shell">
+          <div id="fb-offline-banner" class="fb-offline-banner hidden" role="alert">
+            <span id="fb-offline-text">You appear to be offline — showing cached football data when available.</span>
+          </div>
+          <div id="fb-stale-banner" class="fb-stale-banner hidden" role="status">
+            <span id="fb-stale-text">Live feed delayed — markets paused until next fresh update.</span>
+          </div>
+
+          <div class="glass-card fb-hero-card">
+            <div class="rtp-card-head" style="margin-bottom:8px;">
+              <div>
+                <div class="fb-badge-row">
+                  <span class="fb-sim-pill" id="fb-sim-pill">VIRTUAL SANDBOX (vIQD)</span>
+                  <span class="fb-free-pill" id="fb-free-pill">FREE NO-KEY FEED</span>
+                  <span class="fb-proxy-pill" id="fb-proxy-badge">PUBLIC READ</span>
+                </div>
+                <h2 id="fb-page-title" class="section-title" style="margin:6px 0 0;">Sportsbook</h2>
+                <p id="fb-page-sub" class="panel-copy" style="margin:3px 0 0;">Worldwide live scores, Match Live pitch tracker, lineups, standings &amp; markets. Real ESPN odds labeled PROVIDER_ODDS; stats-based house-margin lines labeled MODEL.</p>
+              </div>
+              <button id="btn-fb-refresh" type="button" class="rtp-icon-refresh" aria-label="Refresh football data">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"></path><path d="M21 3v6h-6"></path></svg>
+              </button>
+            </div>
+
+            <!-- Wallet Strip (Virtual vIQD OR Linked Real IQD Wallet when Admin Pro enables real money) -->
+            <div class="fb-wallet-strip" id="fb-wallet-strip">
+              <div>
+                <small id="fb-wallet-lbl">Virtual Sandbox Balance</small>
+                <strong id="fb-virtual-balance" class="mono gold-label" dir="ltr">1,000,000 vIQD</strong>
+              </div>
+              <div class="fb-wallet-actions">
+                <button type="button" id="btn-fb-settle" class="mini-action-btn emerald">Settle Results</button>
+                <button type="button" id="btn-fb-reset-wallet" class="mini-action-btn gold">Reset 1M</button>
+              </div>
+            </div>
+
+            <!-- Honest API Capability & Sources Toggle -->
+            <details id="fb-api-matrix-details" class="fb-matrix-details">
+              <summary id="fb-api-matrix-summary">API Sources &amp; Feature Availability Matrix (Honest Status)</summary>
+              <div id="fb-api-matrix-body" class="fb-matrix-body"></div>
+            </details>
+
+            <!-- Sub-navigation Tabs -->
+            <div class="fb-subtabs fb-subtabs-5" id="fb-subtabs-bar">
+              <button type="button" class="fb-subtab active" data-fb-tab="matches" id="fb-tab-btn-matches">Matches</button>
+              <button type="button" class="fb-subtab" data-fb-tab="slip" id="fb-tab-btn-slip">Slip (<span id="fb-slip-count">0</span>)</button>
+              <button type="button" class="fb-subtab" data-fb-tab="bets" id="fb-tab-btn-bets">Bets (<span id="fb-bets-count">0</span>)</button>
+              <button type="button" class="fb-subtab" data-fb-tab="control" id="fb-tab-btn-control" data-pro-only="true">Control</button>
+              <button type="button" class="fb-subtab" data-fb-tab="monitor" id="fb-tab-btn-monitor" data-pro-only="true">Monitor</button>
+            </div>
+
+            <!-- VIEW: MATCHES BOARD -->
+            <div id="fb-view-matches">
+              <div class="fb-controls-grid fb-controls-3">
+                <select id="fb-country-select" class="apple-input" aria-label="Filter by country"></select>
+                <select id="fb-league-select" class="apple-input" aria-label="Select football league"></select>
+                <input id="fb-date-input" type="date" class="apple-input" aria-label="Select match date" />
+              </div>
+              <div class="fb-filter-row">
+                <div class="filter-group" id="fb-status-filters">
+                  <button type="button" class="filter-pill active" data-fb-status="all" id="fb-flt-all">All</button>
+                  <button type="button" class="filter-pill" data-fb-status="in" id="fb-flt-live"><span class="fb-live-dot" aria-hidden="true"></span> Live</button>
+                  <button type="button" class="filter-pill" data-fb-status="pre" id="fb-flt-pre">Prematch</button>
+                  <button type="button" class="filter-pill" data-fb-status="post" id="fb-flt-post">Finished</button>
+                  <button type="button" class="filter-pill" data-fb-status="fav" id="fb-flt-fav">★ Favs</button>
+                </div>
+                <input id="fb-team-search" type="search" class="apple-input fb-search-input" placeholder="Search team, country or league..." />
+              </div>
+              <div id="fb-feed-meta" class="fb-feed-meta muted-small"></div>
+              <div id="fb-matches-list" class="fb-matches-list"></div>
+            </div>
+
+            <!-- VIEW: BET SLIP (SINGLE / COMBO / BET BUILDER) -->
+            <div id="fb-view-slip" class="hidden">
+              <div id="fb-slip-mode-banner" class="fb-slip-mode-banner hidden"></div>
+              <div id="fb-slip-items" class="fb-slip-items"></div>
+              <div id="fb-slip-footer" class="fb-slip-footer hidden">
+                <div class="fb-stake-row">
+                  <label for="fb-slip-stake" id="fb-slip-stake-lbl">Stake (vIQD)</label>
+                  <input id="fb-slip-stake" type="number" min="100" step="1000" value="10000" class="apple-input mono" style="max-width:160px;" />
+                </div>
+                <div class="fb-stake-row">
+                  <label for="fb-slip-policy" id="fb-slip-policy-lbl">Odds Change Policy</label>
+                  <select id="fb-slip-policy" class="apple-input" style="max-width:170px;">
+                    <option value="ask">Ask me</option>
+                    <option value="higher_only">Higher only</option>
+                    <option value="any">Accept any</option>
+                  </select>
+                </div>
+                <div class="fb-slip-summary">
+                  <div class="fb-sum-line"><span id="fb-slip-odds-lbl">Combined Odds</span><strong id="fb-slip-total-odds" class="mono">1.00x</strong></div>
+                  <div class="fb-sum-line"><span id="fb-slip-corr-lbl" class="muted-small">Correlation / Cap</span><span id="fb-slip-corr-val" class="mono muted-small">—</span></div>
+                  <div class="fb-sum-line"><span id="fb-slip-ret-lbl">Est. Return</span><strong id="fb-slip-potential" class="mono emerald-text">0 vIQD</strong></div>
+                </div>
+                <div id="fb-slip-feedback" class="promo-feedback hidden"></div>
+                <div style="display:flex;gap:8px;">
+                  <button type="button" id="btn-fb-clear-slip" class="mini-action-btn coral" style="padding:10px 14px;">Clear</button>
+                  <button type="button" id="btn-fb-place-sim" class="apple-pill-btn gold" style="flex:1;">Place Simulated Bet (Virtual)</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- VIEW: BETS HISTORY (OPEN / SETTLED) -->
+            <div id="fb-view-bets" class="hidden">
+              <div class="filter-group" style="margin-bottom:10px;" id="fb-bets-filter-group">
+                <button type="button" class="filter-pill active" data-fb-bet-filter="all" id="fb-bflt-all">All</button>
+                <button type="button" class="filter-pill" data-fb-bet-filter="open" id="fb-bflt-open">Open</button>
+                <button type="button" class="filter-pill" data-fb-bet-filter="settled" id="fb-bflt-settled">Settled</button>
+              </div>
+              <div id="fb-bets-list" class="ledger-list"></div>
+            </div>
+
+            <!-- VIEW: ADMIN PRO MASTER CONTROL PANEL -->
+            <div id="fb-view-control" class="hidden" data-pro-only="true">
+              <div class="fb-ctrl-section">
+                <h3 class="section-subtitle" style="margin:0 0 8px;">Master Switches</h3>
+                <div class="fb-toggle-grid">
+                  <label class="fb-toggle-card"><input type="checkbox" id="fb-cfg-enabled" /> <span>Sportsbook Enabled</span></label>
+                  <label class="fb-toggle-card"><input type="checkbox" id="fb-cfg-visible" /> <span>Visible to Users</span></label>
+                  <label class="fb-toggle-card"><input type="checkbox" id="fb-cfg-real-money" /> <span>Real Money Mode (IQD Wallet)</span></label>
+                  <label class="fb-toggle-card"><input type="checkbox" id="fb-cfg-maintenance" /> <span>Maintenance Mode</span></label>
+                </div>
+                <div class="fb-field-row" style="margin-top:8px;">
+                  <label for="fb-cfg-maint-note">Maintenance Note</label>
+                  <input id="fb-cfg-maint-note" type="text" maxlength="240" class="apple-input" placeholder="Optional notice when maintenance mode is active..." />
+                </div>
+              </div>
+
+              <div class="fb-ctrl-section">
+                <h3 class="section-subtitle" style="margin:0 0 8px;">House Margin, Risk &amp; Stakes</h3>
+                <div class="fb-num-grid">
+                  <label class="fb-num-field"><span>House Margin (%)</span><input id="fb-cfg-margin" type="number" step="0.5" min="2" max="30" class="apple-input mono" /></label>
+                  <label class="fb-num-field"><span>Combo Corr. Penalty</span><input id="fb-cfg-corr" type="number" step="0.01" min="0.5" max="1" class="apple-input mono" /></label>
+                  <label class="fb-num-field"><span>Max Combo Odds</span><input id="fb-cfg-max-odds" type="number" step="5" min="5" max="5000" class="apple-input mono" /></label>
+                  <label class="fb-num-field"><span>Min Stake (IQD)</span><input id="fb-cfg-min-stake" type="number" step="500" min="100" class="apple-input mono" /></label>
+                  <label class="fb-num-field"><span>Max Stake (IQD)</span><input id="fb-cfg-max-stake" type="number" step="1000" min="1000" class="apple-input mono" /></label>
+                  <label class="fb-num-field"><span>Max Payout (IQD)</span><input id="fb-cfg-max-payout" type="number" step="10000" min="10000" class="apple-input mono" /></label>
+                  <label class="fb-num-field"><span>Odds Format</span>
+                    <select id="fb-cfg-odds-fmt" class="apple-input">
+                      <option value="decimal">Decimal (1.85)</option>
+                      <option value="american">American (-118)</option>
+                      <option value="fractional">Fractional (17/20)</option>
+                    </select>
+                  </label>
+                  <label class="fb-num-field"><span>Accept Policy</span>
+                    <select id="fb-cfg-accept-policy" class="apple-input">
+                      <option value="ask">Ask user</option>
+                      <option value="higher_only">Higher odds only</option>
+                      <option value="any">Accept any</option>
+                    </select>
+                  </label>
+                </div>
+              </div>
+
+              <div class="fb-ctrl-section">
+                <h3 class="section-subtitle" style="margin:0 0 8px;">Auto-Suspension &amp; Feed Safety</h3>
+                <div class="fb-toggle-grid">
+                  <label class="fb-toggle-card"><input type="checkbox" id="fb-cfg-susp-goal" /> <span>Suspend on Goal</span></label>
+                  <label class="fb-toggle-card"><input type="checkbox" id="fb-cfg-susp-var" /> <span>Suspend on VAR</span></label>
+                  <label class="fb-toggle-card"><input type="checkbox" id="fb-cfg-susp-red" /> <span>Suspend on Red Card</span></label>
+                  <label class="fb-toggle-card"><input type="checkbox" id="fb-cfg-susp-pen" /> <span>Suspend on Penalty</span></label>
+                </div>
+                <div class="fb-num-grid" style="margin-top:8px;">
+                  <label class="fb-num-field"><span>Cooldown (sec)</span><input id="fb-cfg-cooldown" type="number" min="10" max="300" class="apple-input mono" /></label>
+                  <label class="fb-num-field"><span>Stale Feed Pause (sec)</span><input id="fb-cfg-stale" type="number" min="15" max="600" class="apple-input mono" /></label>
+                </div>
+              </div>
+
+              <div class="fb-ctrl-section">
+                <h3 class="section-subtitle" style="margin:0 0 8px;">Disabled Filters (comma-separated)</h3>
+                <div class="fb-num-grid">
+                  <label class="fb-num-field"><span>Countries</span><input id="fb-cfg-dis-countries" type="text" class="apple-input" placeholder="e.g. Russia" /></label>
+                  <label class="fb-num-field"><span>Leagues (slugs)</span><input id="fb-cfg-dis-leagues" type="text" class="apple-input" placeholder="e.g. rus.1, chn.1" /></label>
+                  <label class="fb-num-field"><span>Match IDs</span><input id="fb-cfg-dis-matches" type="text" class="apple-input" placeholder="e.g. 740821" /></label>
+                  <label class="fb-num-field"><span>Market Keys</span><input id="fb-cfg-dis-markets" type="text" class="apple-input" placeholder="e.g. OFFSIDES_OU, CARDS_OU" /></label>
+                </div>
+              </div>
+
+              <div id="fb-ctrl-feedback" class="promo-feedback hidden" style="margin-bottom:8px;"></div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" id="btn-fb-save-cfg" class="apple-pill-btn gold" style="flex:1;">Save Master Settings</button>
+                <button type="button" id="btn-fb-reload-cfg" class="mini-action-btn blue" style="padding:10px 14px;">Reload from Server</button>
+              </div>
+            </div>
+
+            <!-- VIEW: ADMIN PRO MONITORING DASHBOARD -->
+            <div id="fb-view-monitor" class="hidden" data-pro-only="true">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+                <h3 class="section-subtitle" style="margin:0;">Sportsbook Telemetry &amp; Audit Logs</h3>
+                <div style="display:flex;gap:6px;">
+                  <button type="button" id="btn-fb-check-health" class="mini-action-btn blue">Check Proxy Health</button>
+                  <button type="button" id="btn-fb-refresh-monitor" class="mini-action-btn emerald">Refresh Monitor</button>
+                </div>
+              </div>
+              <div id="fb-monitor-health-box" class="fb-matrix-details hidden" style="margin-bottom:10px;"></div>
+              <div id="fb-monitor-kpis" class="fb-kpi-grid"></div>
+              <div id="fb-monitor-logs" class="fb-monitor-logs"></div>
+            </div>
+          </div>
         </div>
       </main>
 
@@ -989,6 +1194,20 @@
             <div class="admin-bento-text">
               <strong id="tile-title-profit">Profit &amp; Revenue</strong>
               <small id="sub-admin-profit">Day • Week • Month</small>
+            </div>
+          </button>
+
+          <!-- Row 8: Private Football Sports Hub (Pro Admin Only • Virtual Simulation) -->
+          <button type="button" class="admin-bento-card tone-blue fb-bento-wide" data-admin-page="football" data-pro-only="true">
+            <div class="admin-bento-top">
+              <span class="admin-bento-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="m12 7 3 2.5-1 4h-4l-1-4L12 7z"></path><path d="M12 2v5"></path><path d="m15 9.5 5.5-1.5"></path><path d="m14 13.5 3.5 5.5"></path><path d="m10 13.5-3.5 5.5"></path><path d="m9 9.5-5.5-1.5"></path></svg>
+              </span>
+              <span id="badge-admin-football-live" class="admin-badge-pill subtle">SIM</span>
+            </div>
+            <div class="admin-bento-text">
+              <strong id="tile-title-football">Football Live Hub</strong>
+              <small id="sub-admin-football">42 Leagues • Free Feed • Virtual Only</small>
             </div>
           </button>
         </section>
@@ -1546,8 +1765,29 @@
             <div id="admin-profit-na-list" class="ledger-list"></div>
           </div>
         </section>
+
       </main>
     </section>
+
+    <!-- MATCH LIVE CENTER MODAL (PITCH TRACKER • STATS • TIMELINE • LINEUPS • TABLE • MARKETS) -->
+    <div id="fb-match-detail-modal" class="modal-backdrop hidden">
+      <div class="bet-slip-sheet fb-detail-sheet fb-live-sheet">
+        <div class="slip-header fb-live-header">
+          <div style="min-width:0;flex:1;">
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span id="fb-detail-live-badge" class="fb-clock-pill live hidden">● LIVE</span>
+              <h3 id="fb-detail-title" class="gold-label" style="font-size:14px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Match Live</h3>
+            </div>
+            <small id="fb-detail-subtitle" class="muted-small" style="font-size:10.5px;"></small>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <button id="btn-fb-detail-suspend" class="mini-action-btn coral hidden" type="button" data-pro-only="true" title="Suspend/Open all markets">Lock</button>
+            <button id="btn-close-fb-detail" class="close-btn" type="button" aria-label="Close">✕</button>
+          </div>
+        </div>
+        <div id="fb-detail-body" class="fb-detail-body fb-live-body"></div>
+      </div>
+    </div>
 
     <!-- BET SLIP MODAL -->
     <div id="bet-slip-modal" class="modal-backdrop hidden">
@@ -2507,6 +2747,6 @@
     </section>
   </div>
 
-  <script type="module" src="./app.js?v=35"></script>
+  <script type="module" src="./app.js?v=39"></script>
 </body>
 </html>

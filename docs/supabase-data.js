@@ -2239,6 +2239,185 @@ export async function loadAdminProfitAnalytics() {
   };
 }
 
+export async function invokeSportsbookProxy(payload = {}) {
+  if (!supabase) {
+    const err = new Error('Supabase client is not configured.');
+    err.code = 'PROXY_UNAVAILABLE';
+    throw err;
+  }
+  const { data: sessionRes } = await supabase.auth.getSession();
+  const accessToken = sessionRes?.session?.access_token;
+  if (!accessToken) {
+    const err = new Error('Authentication required for Sportsbook.');
+    err.status = 401;
+    err.code = 'UNAUTHORIZED';
+    throw err;
+  }
+  const { data, error } = await supabase.functions.invoke('sportsbook-proxy', {
+    body: payload,
+    headers: { Authorization: `Bearer ${accessToken}` }
+  });
+  if (error) {
+    const status = Number(error?.context?.status || error?.status || 0);
+    let bodyErr = '';
+    try {
+      if (error?.context && typeof error.context.json === 'function') {
+        const j = await error.context.json();
+        bodyErr = String(j?.error || j?.message || '');
+      }
+    } catch (_) {}
+    const outErr = new Error(bodyErr || error.message || 'Sportsbook proxy error');
+    if (status) outErr.status = status;
+    if (status === 401 || status === 403 || /FORBIDDEN/i.test(bodyErr)) {
+      outErr.code = 'FORBIDDEN_PRO_ADMIN_ONLY';
+    } else if (status === 404 || /Failed to send a request|FunctionsFetchError|not found/i.test(String(error.message || ''))) {
+      outErr.code = 'PROXY_UNAVAILABLE';
+    }
+    throw outErr;
+  }
+  if (data && data.ok === false) {
+    const outErr = new Error(String(data.error || 'Sportsbook proxy denied'));
+    outErr.code = /FORBIDDEN/i.test(String(data.error || '')) ? 'FORBIDDEN_PRO_ADMIN_ONLY' : 'PROXY_ERROR';
+    outErr.status = outErr.code === 'FORBIDDEN_PRO_ADMIN_ONLY' ? 403 : 400;
+    throw outErr;
+  }
+  return data;
+}
+
+// --- SPORTSBOOK ENGINE RPCs (Migration #13 — Server-Authoritative) ---
+export async function fetchSportsbookPublicConfig() {
+  if (!supabase) return null;
+  const { data, error } = await supabase.rpc('sportsbook_get_public_config');
+  if (error) return null;
+  return data || null;
+}
+
+export async function placeSportsbookBetRpc({
+  requestId,
+  walletMode = 'VIRTUAL',
+  betType = 'SINGLE',
+  stake,
+  acceptPolicy = 'ask',
+  selections = [],
+  matchSnapshot = {}
+}) {
+  if (!supabase) throw new Error('Supabase client is not configured.');
+  const { data, error } = await supabase.rpc('sportsbook_place_bet', {
+    p_request_id: String(requestId || newRequestId('sb')),
+    p_wallet_mode: String(walletMode || 'VIRTUAL').toUpperCase(),
+    p_bet_type: String(betType || 'SINGLE').toUpperCase(),
+    p_stake: Math.round(Number(stake || 0)),
+    p_accept_policy: String(acceptPolicy || 'ask').toLowerCase(),
+    p_selections: selections,
+    p_match_snapshot: matchSnapshot || {}
+  });
+  if (error) throw error;
+  if (data?.wallet_mode === 'REAL' && data?.balance_after !== undefined && data?.balance_after !== null) {
+    balanceStore.applyServer(data.balance_after, data.wallet_version);
+  }
+  return data;
+}
+
+export async function settleSportsbookBetRpc(betId, outcomeMap, providerRef = '') {
+  if (!supabase) throw new Error('Supabase client is not configured.');
+  const { data, error } = await supabase.rpc('sportsbook_settle_bet', {
+    p_bet_id: betId,
+    p_outcome_map: outcomeMap || {},
+    p_provider_ref: String(providerRef || '')
+  });
+  if (error) throw error;
+  if (data?.balance_after !== undefined && data?.balance_after !== null) {
+    await balanceStore.refresh();
+  }
+  return data;
+}
+
+export async function fetchUserSportsbookBetsRpc(limit = 50) {
+  if (!supabase) return [];
+  const { data, error } = await supabase.rpc('sportsbook_get_user_bets', {
+    p_limit: Math.max(1, Math.min(100, Number(limit || 50)))
+  });
+  if (error) throw error;
+  return Array.isArray(data) ? data : [];
+}
+
+export async function adminUpdateSportsbookSettingsRpc(patch = {}) {
+  if (!supabase) throw new Error('Supabase client is not configured.');
+  const { data, error } = await supabase.rpc('sportsbook_admin_update_settings', {
+    p_patch: patch || {}
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function adminSetSportsbookMarketStateRpc({
+  matchId,
+  marketKey = 'ALL',
+  status = 'SUSPENDED',
+  reason = 'MANUAL_ADMIN',
+  cooldownSeconds = null,
+  eventRef = null
+}) {
+  if (!supabase) throw new Error('Supabase client is not configured.');
+  const { data, error } = await supabase.rpc('sportsbook_admin_set_market_state', {
+    p_match_id: String(matchId || ''),
+    p_market_key: String(marketKey || 'ALL'),
+    p_status: String(status || 'SUSPENDED'),
+    p_reason: String(reason || ''),
+    p_cooldown_seconds: cooldownSeconds ? Number(cooldownSeconds) : null,
+    p_event_ref: eventRef ? String(eventRef) : null
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function adminGetSportsbookMonitoringRpc() {
+  if (!supabase) throw new Error('Supabase client is not configured.');
+  const { data, error } = await supabase.rpc('sportsbook_admin_get_monitoring');
+  if (error) throw error;
+  return data;
+}
+
+export async function fetchSportsbookFavorites() {
+  if (!supabase) return [];
+  const { data: sess } = await supabase.auth.getSession();
+  const uid = sess?.session?.user?.id;
+  if (!uid) return [];
+  const { data, error } = await supabase
+    .from('sportsbook_favorites')
+    .select('fav_type, ref_id, label, created_at')
+    .eq('user_id', uid)
+    .order('created_at', { ascending: false })
+    .limit(100);
+  if (error) return [];
+  return Array.isArray(data) ? data : [];
+}
+
+export async function toggleSportsbookFavoriteRpc({ favType = 'MATCH', refId, label = '', add = true }) {
+  if (!supabase) return false;
+  const { data: sess } = await supabase.auth.getSession();
+  const uid = sess?.session?.user?.id;
+  if (!uid || !refId) return false;
+  if (add) {
+    const { error } = await supabase
+      .from('sportsbook_favorites')
+      .upsert({
+        user_id: uid,
+        fav_type: String(favType).toUpperCase() === 'LEAGUE' ? 'LEAGUE' : 'MATCH',
+        ref_id: String(refId).slice(0, 80),
+        label: String(label || '').slice(0, 160)
+      });
+    return !error;
+  }
+  const { error } = await supabase
+    .from('sportsbook_favorites')
+    .delete()
+    .eq('user_id', uid)
+    .eq('fav_type', String(favType).toUpperCase() === 'LEAGUE' ? 'LEAGUE' : 'MATCH')
+    .eq('ref_id', String(refId).slice(0, 80));
+  return !error;
+}
+
 // Expose data-only reconciliation tools on window for admin diagnostics without altering UI markup
 if (typeof window !== 'undefined') {
   window.NovaKenoAdmin = {
