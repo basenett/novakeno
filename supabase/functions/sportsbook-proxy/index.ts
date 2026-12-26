@@ -791,12 +791,20 @@ Deno.serve(async (req) => {
     let pOdds = pOddsHit ? mapPrematchOdds(pOddsHit.response) : new Map<string, OddsEntry>();
     if (!pOddsHit || forceFresh) {
       const merged: unknown[] = [];
-      for (let pg = 1; pg <= 3; pg++) {
-        const pr = await fetchAf(afBase, `/odds?date=${iso}&page=${pg}`, afKey, 9000);
-        if (!pr.ok || !Array.isArray(pr.json?.response)) break;
-        merged.push(...pr.json.response);
-        const totPages = Number((pr.json?.paging as { total?: number })?.total || 1);
-        if (pg >= totPages) break;
+      const first = await fetchAf(afBase, `/odds?date=${iso}&page=1`, afKey, 9000);
+      if (first.ok && Array.isArray(first.json?.response)) {
+        merged.push(...first.json.response);
+        const totPages = Math.min(8, Number((first.json?.paging as { total?: number })?.total || 1));
+        for (let start = 2; start <= totPages; start += 4) {
+          const batch: Promise<Awaited<ReturnType<typeof fetchAf>>>[] = [];
+          for (let pg = start; pg < start + 4 && pg <= totPages; pg++) {
+            batch.push(fetchAf(afBase, `/odds?date=${iso}&page=${pg}`, afKey, 9000));
+          }
+          const resBatch = await Promise.all(batch);
+          for (const pr of resBatch) {
+            if (pr.ok && Array.isArray(pr.json?.response)) merged.push(...pr.json.response);
+          }
+        }
       }
       if (merged.length) {
         setCache(`af:odds_day:${iso}`, { response: merged }, 15 * 60000);
@@ -956,11 +964,16 @@ Deno.serve(async (req) => {
       const isBulk = action === 'live' || !league || league === 'all_top' || league === 'all';
       if (!isBulk && !ALLOWED_LEAGUES.has(league)) return json(req, { ok: false, error: 'INVALID_LEAGUE' }, 400);
       const iso = toIsoDate(body?.date);
+      const rawTz = String(body?.timezone || '').trim();
+      const tz = /^[A-Za-z_\/+-]{3,40}$/.test(rawTz) ? rawTz : '';
+      const tzParam = tz ? `&timezone=${encodeURIComponent(tz)}` : '';
       const isToday = action === 'live' || !body?.date || iso === new Date().toISOString().slice(0, 10);
       const warnings: string[] = [];
 
-      const liveRes = isToday ? await loadBulk('af:live', '/fixtures?live=all', 45000, 20000, 'live', isBulk ? 'all_top' : league) : { ok: true, cached: true, latencyMs: 1, json: { response: [] }, error: '' };
-      const dayRes = action === 'live' ? { ok: true, cached: true, latencyMs: 1, json: { response: [] }, error: '' } : await loadBulk(`af:day:${iso}`, `/fixtures?date=${iso}`, isToday ? 5 * 60000 : 30 * 60000, 60000, 'fixtures', isBulk ? 'all_top' : league);
+      // Safe cache floors protect daily API-Football quotas (especially 100 req/day Free tier)
+      const liveRes = isToday ? await loadBulk('af:live', '/fixtures?live=all', 45000, 25000, 'live', isBulk ? 'all_top' : league) : { ok: true, cached: true, latencyMs: 1, json: { response: [] }, error: '' };
+      const dayCk = `af:day:${iso}${tz ? `:${tz}` : ''}`;
+      const dayRes = action === 'live' ? { ok: true, cached: true, latencyMs: 1, json: { response: [] }, error: '' } : await loadBulk(dayCk, `/fixtures?date=${iso}${tzParam}`, isToday ? 5 * 60000 : 30 * 60000, 60000, 'fixtures', isBulk ? 'all_top' : league);
       if (!liveRes.ok && liveRes.error) warnings.push(`live: ${liveRes.error}`);
       if (!dayRes.ok && dayRes.error) warnings.push(`fixtures: ${dayRes.error}`);
 
@@ -977,7 +990,7 @@ Deno.serve(async (req) => {
 
       let lOdds = new Map<string, OddsEntry>(), pOdds = new Map<string, OddsEntry>();
       if (liveArr.length) {
-        const lh = getCache('af:odds_live', forceFresh ? 25000 : 0);
+        const lh = getCache('af:odds_live', forceFresh ? 30000 : 0);
         if (lh) lOdds = mapLiveOdds((lh as Record<string, unknown>)?.response);
         else {
           const lr = await fetchAf(afBase, '/odds/live', afKey, 8000);
@@ -990,19 +1003,25 @@ Deno.serve(async (req) => {
         const ph = getCache(`af:odds_day:${iso}`);
         if (ph) pOdds = mapPrematchOdds((ph as Record<string, unknown>)?.response);
         else {
-          // Fetch up to 5 pages (cached 15m) so maximum worldwide leagues receive real bookmaker odds
+          // Fetch up to 12 pages in parallel batches of 4 (cached 15m) for wide worldwide odds coverage
           const mergedOdds: unknown[] = [];
-          const maxPages = 5;
-          for (let pg = 1; pg <= maxPages; pg++) {
-            const pr = await fetchAf(afBase, `/odds?date=${iso}&page=${pg}`, afKey, 9000);
-            if (!pr.ok || !Array.isArray(pr.json?.response)) {
-              if (pg === 1) warnings.push(`odds: ${pr.error}`);
-              log('api_football', 'odds_day', `p${pg}`, pr.status, pr.latencyMs, false, 0, pr.error || null);
-              break;
+          const first = await fetchAf(afBase, `/odds?date=${iso}&page=1`, afKey, 9000);
+          if (!first.ok || !Array.isArray(first.json?.response)) {
+            warnings.push(`odds: ${first.error || `HTTP_${first.status}`}`);
+            log('api_football', 'odds_day', 'p1', first.status, first.latencyMs, false, 0, first.error || null);
+          } else {
+            mergedOdds.push(...first.json.response);
+            const totPages = Math.min(12, Number((first.json?.paging as { total?: number })?.total || 1));
+            for (let start = 2; start <= totPages; start += 4) {
+              const batch: Promise<Awaited<ReturnType<typeof fetchAf>>>[] = [];
+              for (let pg = start; pg < start + 4 && pg <= totPages; pg++) {
+                batch.push(fetchAf(afBase, `/odds?date=${iso}&page=${pg}`, afKey, 9000));
+              }
+              const resBatch = await Promise.all(batch);
+              for (const pr of resBatch) {
+                if (pr.ok && Array.isArray(pr.json?.response)) mergedOdds.push(...pr.json.response);
+              }
             }
-            mergedOdds.push(...pr.json.response);
-            const totPages = Number((pr.json?.paging as { total?: number })?.total || 1);
-            if (pg >= totPages) break;
           }
           const combinedOdds = { response: mergedOdds };
           setCache(`af:odds_day:${iso}`, combinedOdds, mergedOdds.length ? 15 * 60000 : 300000);
@@ -1035,8 +1054,13 @@ Deno.serve(async (req) => {
           return String(a?.league?.name || '').localeCompare(String(b?.league?.name || ''));
         });
       }
-      const events = list.slice(0, 1000).map((f) => mapAfEvent(f, lOdds.get(String(f?.fixture?.id || '')) || pOdds.get(String(f?.fixture?.id || '')) || null));
-      const data = { events, _provider: 'api_football', _warnings: warnings, _total_available: all.length, _odds_live_count: lOdds.size, _odds_prematch_count: pOdds.size };
+      let withOddsCount = 0;
+      const events = list.slice(0, 1000).map((f) => {
+        const odd = lOdds.get(String(f?.fixture?.id || '')) || pOdds.get(String(f?.fixture?.id || '')) || null;
+        if (odd) withOddsCount++;
+        return mapAfEvent(f, odd);
+      });
+      const data = { events, _provider: 'api_football', _warnings: warnings, _total_available: all.length, _with_odds_count: withOddsCount, _odds_live_count: lOdds.size, _odds_prematch_count: pOdds.size };
       log('api_football', action, isBulk ? 'all_top' : league, 200, Math.max(dayRes.latencyMs, liveRes.latencyMs), dayRes.cached && liveRes.cached, countLive(data), warnings.join('; ') || null);
       return json(req, { ok: true, provider: 'api_football', bulk: isBulk, cached: dayRes.cached && liveRes.cached, warnings, fetched_at: new Date().toISOString(), data }, 200, 10);
     }

@@ -453,10 +453,13 @@ export async function fetchFootballScoreboard({ league = 'all_top', country = ''
       if (cachedBulk) return cachedBulk;
     }
     try {
+      let tz = '';
+      try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (_) {}
       const proxyRes = await _sportsbookProxyFn({
         action: 'scoreboard',
         league: 'all_top',
         date: dateParam,
+        timezone: tz,
         forceFresh
       });
       if (proxyRes && proxyRes.ok !== false && proxyRes.bulk && Array.isArray(proxyRes.data?.events)) {
@@ -469,6 +472,8 @@ export async function fetchFootballScoreboard({ league = 'all_top', country = ''
           viaBackendProxy: true,
           provider: proxyRes.provider || 'api_football',
           warnings: Array.isArray(proxyRes.warnings) ? proxyRes.warnings : [],
+          totalAvailable: Number(proxyRes.data?._total_available || bulkMatches.length),
+          withOddsCount: Number(proxyRes.data?._with_odds_count || 0),
           fetchedAt: proxyRes.fetched_at || new Date().toISOString(),
           source: 'API-Football v3'
         };

@@ -121,7 +121,7 @@ import {
   resetFootballSimBalance,
   evaluateSimulatedBet,
   createVirtualBetId
-} from './football-data.js?v=7';
+} from './football-data.js?v=8';
 import {
   getDemoAdapterMatches,
   evaluateSystemBets,
@@ -12693,7 +12693,8 @@ function renderFootballMatches() {
     return;
   }
   if (fbState.error) {
-    listEl.innerHTML = `<div class="fb-unavail-box">${escapeHtml(fc.fetchErr)}</div>`;
+    const errDet = state.isProAdmin ? `<div class="muted-small mono" style="margin-top:6px;opacity:0.85;">${escapeHtml(fbState.error)}</div>` : '';
+    listEl.innerHTML = `<div class="fb-unavail-box">${escapeHtml(fc.fetchErr)}${errDet}</div>`;
     return;
   }
 
@@ -12714,9 +12715,11 @@ function renderFootballMatches() {
 
   if (metaEl) {
     const liveCnt = fbState.matches.filter((m) => m.state === 'in').length;
+    const withOddsCnt = filtered.filter((m) => m.odds?.moneyline && (Number(m.odds.moneyline.home) > 1 || Number(m.odds.moneyline.away) > 1)).length;
     const lgCnt = new Set(filtered.map((m) => m.leagueSlug || m.leagueName)).size;
     const tStr = fbState.fetchedAt ? new Date(fbState.fetchedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
-    metaEl.textContent = `${filtered.length} matches • ${lgCnt} leagues • ${liveCnt} live${tStr ? ` • ${tStr}` : ''}`;
+    const warnStr = (state.isProAdmin && Array.isArray(fbState.warnings) && fbState.warnings.length) ? ` • ⚠ ${fbState.warnings[0]}` : '';
+    metaEl.textContent = `${filtered.length} matches • ${lgCnt} leagues • ${liveCnt} live • ${withOddsCnt} with odds${tStr ? ` • ${tStr}` : ''}${warnStr}`;
   }
 
   const titleEl = document.getElementById('fb-page-title');
@@ -12755,15 +12758,14 @@ function renderFootballMatches() {
       g.items.push(m);
     });
 
-    // When showing many worldwide leagues (40+ matches, no search filter), keep first 2 + live leagues open
-    // and collapse the rest so scrolling matches the clean compact 365Scores/netwinbet view.
+    // Keep first 6 + ALL live leagues expanded so worldwide fixtures are immediately visible
     const autoCollapseKey = `${fbState.date || 'live'}|${fbState.status}|${fbState.country || ''}`;
-    if (!q && groups.size > 6 && fbState._leagueAutoCollapseKey !== autoCollapseKey) {
+    if (!q && groups.size > 10 && fbState._leagueAutoCollapseKey !== autoCollapseKey) {
       fbState._leagueAutoCollapseKey = autoCollapseKey;
       fbState.collapsedLeagues.clear();
       let idx = 0;
       for (const g of groups.values()) {
-        if (idx >= 2 && g.liveCount === 0) {
+        if (idx >= 6 && g.liveCount === 0) {
           fbState.collapsedLeagues.add(g.key);
         }
         idx++;
@@ -14147,6 +14149,7 @@ async function loadFootballBoard(forceFresh = false) {
     });
     fbState.matches = res.matches || [];
     fbState.failedLeagues = res.failedLeagues || [];
+    fbState.warnings = Array.isArray(res.warnings) ? res.warnings : [];
     fbState.fetchedAt = res.fetchedAt || '';
     fbState.viaBackendProxy = Boolean(res.viaBackendProxy);
     updateAdminModeBadge();
