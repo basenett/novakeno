@@ -21,7 +21,7 @@
   <link rel="preload" as="image" href="./assets/studio_bg.jpg" />
   <link rel="preload" as="audio" href="./assets/keno_music.mp3?v=5" />
   <link rel="preload" as="audio" href="./assets/keno_voices_en.mp3?v=1" />
-  <link rel="stylesheet" href="./styles.css?v=30" />
+  <link rel="stylesheet" href="./styles.css?v=31" />
 </head>
 <body class="auth-active">
   <div id="app-root">
@@ -696,12 +696,18 @@
                 </div>
                 <div class="sb-bh-dates">
                   <label class="sb-bh-date-box">
+                    <span class="sb-bh-date-lbl">From</span>
                     <input id="fb-bets-date-from" type="date" class="sb-bh-date-input" aria-label="From date" />
                   </label>
                   <label class="sb-bh-date-box">
+                    <span class="sb-bh-date-lbl">To</span>
                     <input id="fb-bets-date-to" type="date" class="sb-bh-date-input" aria-label="To date" />
                   </label>
                   <button type="button" id="btn-fb-bets-clear-dates" class="sb-bh-date-clear hidden" aria-label="Clear dates">✕</button>
+                </div>
+                <div class="sb-bh-check-row">
+                  <span id="fb-bets-settle-status" class="sb-bh-settle-status">Auto-checks finished matches on open</span>
+                  <button type="button" id="btn-fb-bets-check" class="sb-bh-check-btn">Check Results</button>
                 </div>
               </div>
               <div id="fb-bets-list" class="sb-bh-list"></div>
@@ -3065,6 +3071,6 @@
     </section>
   </div>
 
-  <script type="module" src="./app.js?v=46"></script>
+  <script type="module" src="./app.js?v=48"></script>
 </body>
 </html>

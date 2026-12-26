@@ -735,15 +735,16 @@ export async function fetchMatchDetail(leagueSlug, eventId, forceFresh = false) 
       name: homeName,
       shortName: hComp?.team?.abbreviation || 'HOM',
       logo: hComp?.team?.logos?.[0]?.href || hComp?.team?.logo || '',
-      score: hComp?.score !== undefined && hComp?.score !== '' ? Number(hComp.score) : null
+      score: hComp?.score !== null && hComp?.score !== undefined && hComp?.score !== '' ? Number(hComp.score) : null
     },
     away: {
       id: awayId,
       name: awayName,
       shortName: aComp?.team?.abbreviation || 'AWY',
       logo: aComp?.team?.logos?.[0]?.href || aComp?.team?.logo || '',
-      score: aComp?.score !== undefined && aComp?.score !== '' ? Number(aComp.score) : null
+      score: aComp?.score !== null && aComp?.score !== undefined && aComp?.score !== '' ? Number(aComp.score) : null
     },
+    provider: json?._provider || 'api_football',
     odds,
     stats,
     rawStatsMap,
@@ -1485,6 +1486,16 @@ export function resetFootballSimBalance(uid) {
   return cur;
 }
 
+function parseBetLine(bet, pick) {
+  const raw = bet?.line;
+  if (raw !== null && raw !== undefined && raw !== '') {
+    const n = Number(raw);
+    if (Number.isFinite(n)) return n;
+  }
+  const m = String(pick || '').match(/(-?\d+(?:\.\d+)?)/);
+  return m ? Number(m[1]) : NaN;
+}
+
 function evalOverUnder(actual, pick, line) {
   if (!Number.isFinite(actual) || !Number.isFinite(line)) return 'PENDING';
   const isOver = String(pick || '').startsWith('OVER');
@@ -1494,25 +1505,44 @@ function evalOverUnder(actual, pick, line) {
   return 'PENDING';
 }
 
-// Evaluates any selection strictly against REAL finished ESPN score/boxscore/commentary.
+// Evaluates any selection strictly against REAL finished score/boxscore/commentary.
 export function evaluateSimulatedBet(bet, detailOrMatch) {
-  if (!detailOrMatch || !detailOrMatch.completed) return 'PENDING';
-  const hs = Number(detailOrMatch.home?.score);
-  const as = Number(detailOrMatch.away?.score);
+  if (!detailOrMatch) return 'PENDING';
+  const statusDet = String(detailOrMatch.statusDetail || '').toUpperCase();
+  const isPost = Boolean(detailOrMatch.completed || detailOrMatch.state === 'post');
+  if (!isPost) return 'PENDING';
+  // Postponed / cancelled / abandoned matches MUST be VOID (refund), never scored as 0-0 loss
+  if (/\b(PST|CANC|ABD|POSTPONED|CANCELLED|ABANDONED)\b/.test(statusDet)) return 'VOID';
+
+  const hsRaw = detailOrMatch.home?.score;
+  const asRaw = detailOrMatch.away?.score;
+  if (hsRaw === null || hsRaw === undefined || hsRaw === '' || asRaw === null || asRaw === undefined || asRaw === '') {
+    return 'PENDING';
+  }
+  const hs = Number(hsRaw);
+  const as = Number(asRaw);
   if (!Number.isFinite(hs) || !Number.isFinite(as)) return 'PENDING';
 
-  const market = String(bet.market || bet.market_key || '').toUpperCase();
-  const pick = String(bet.pick || bet.selection_key || '').toUpperCase();
-  const line = Number(bet.line);
+  const market = String(bet.market || bet.market_key || '').toUpperCase().trim();
+  const pick = String(bet.pick || bet.selection_key || '').toUpperCase().trim();
+  const line = parseBetLine(bet, pick);
   const hS = detailOrMatch.rawStatsMap?.home || {};
   const aS = detailOrMatch.rawStatsMap?.away || {};
   const hc = detailOrMatch.halfCorners;
 
   if (market === '1X2') {
-    if (pick === 'HOME') return hs > as ? 'WIN' : 'LOST';
-    if (pick === 'DRAW') return hs === as ? 'WIN' : 'LOST';
-    if (pick === 'AWAY') return as > hs ? 'WIN' : 'LOST';
-  } else if (market === 'OU' || market === 'GOALS_OU') {
+    if (pick === 'HOME' || pick === '1') return hs > as ? 'WIN' : 'LOST';
+    if (pick === 'DRAW' || pick === 'X') return hs === as ? 'WIN' : 'LOST';
+    if (pick === 'AWAY' || pick === '2') return as > hs ? 'WIN' : 'LOST';
+  } else if (market === 'DOUBLE_CHANCE' || market === 'DC') {
+    if (pick === '1X' || pick === 'HOME_DRAW') return hs >= as ? 'WIN' : 'LOST';
+    if (pick === '12' || pick === 'HOME_AWAY') return hs !== as ? 'WIN' : 'LOST';
+    if (pick === 'X2' || pick === 'DRAW_AWAY') return as >= hs ? 'WIN' : 'LOST';
+  } else if (market === 'DRAW_NO_BET' || market === 'DNB') {
+    if (hs === as) return 'VOID';
+    if (pick === 'HOME' || pick === '1') return hs > as ? 'WIN' : 'LOST';
+    if (pick === 'AWAY' || pick === '2') return as > hs ? 'WIN' : 'LOST';
+  } else if (market === 'OU' || market === 'GOALS_OU' || market === 'TOTAL') {
     return evalOverUnder(hs + as, pick, line);
   } else if (market === 'TEAM_HOME_OU') {
     return evalOverUnder(hs, pick, line);
@@ -1520,13 +1550,13 @@ export function evaluateSimulatedBet(bet, detailOrMatch) {
     return evalOverUnder(as, pick, line);
   } else if (market === 'BTTS') {
     const both = hs > 0 && as > 0;
-    return pick === 'YES' ? (both ? 'WIN' : 'LOST') : (!both ? 'WIN' : 'LOST');
+    return (pick === 'YES' || pick === 'Y') ? (both ? 'WIN' : 'LOST') : (!both ? 'WIN' : 'LOST');
   } else if (market === 'FIRST_GOAL') {
     if (hs === 0 && as === 0) return pick === 'NONE' ? 'WIN' : 'LOST';
     if (!detailOrMatch.firstGoalSide) return 'PENDING';
     return pick === detailOrMatch.firstGoalSide ? 'WIN' : 'LOST';
   } else if (market === 'SPREAD' && Number.isFinite(line)) {
-    const diff = pick === 'HOME' ? (hs + line - as) : (as + line - hs);
+    const diff = (pick === 'HOME' || pick === '1') ? (hs + line - as) : (as + line - hs);
     return diff > 0 ? 'WIN' : (diff === 0 ? 'VOID' : 'LOST');
   } else if (market === 'CORNERS_OU') {
     if (!Number.isFinite(hS.wonCorners) || !Number.isFinite(aS.wonCorners)) return 'PENDING';
@@ -1554,16 +1584,18 @@ export function evaluateSimulatedBet(bet, detailOrMatch) {
   } else if (market === 'TEAM_AWAY_OFFSIDES_OU') {
     return Number.isFinite(aS.offsides) ? evalOverUnder(aS.offsides, pick, line) : 'PENDING';
   } else if (market === 'CARDS_OU') {
-    const ch = (Number(hS.yellowCards || 0) || 0) + (Number(hS.redCards || 0) || 0) * 2;
-    const ca = (Number(aS.yellowCards || 0) || 0) + (Number(aS.redCards || 0) || 0) * 2;
-    if (!Number.isFinite(hS.yellowCards) && !Number.isFinite(aS.yellowCards)) return 'PENDING';
+    const hasH = Number.isFinite(hS.yellowCards) || Number.isFinite(hS.redCards);
+    const hasA = Number.isFinite(aS.yellowCards) || Number.isFinite(aS.redCards);
+    if (!hasH && !hasA) return 'PENDING';
+    const ch = (Number(hS.yellowCards) || 0) + (Number(hS.redCards) || 0) * 2;
+    const ca = (Number(aS.yellowCards) || 0) + (Number(aS.redCards) || 0) * 2;
     return evalOverUnder(ch + ca, pick, line);
   } else if (market === 'TEAM_HOME_CARDS_OU') {
-    if (!Number.isFinite(hS.yellowCards)) return 'PENDING';
-    return evalOverUnder((Number(hS.yellowCards || 0) || 0) + (Number(hS.redCards || 0) || 0) * 2, pick, line);
+    if (!Number.isFinite(hS.yellowCards) && !Number.isFinite(hS.redCards)) return 'PENDING';
+    return evalOverUnder((Number(hS.yellowCards) || 0) + (Number(hS.redCards) || 0) * 2, pick, line);
   } else if (market === 'TEAM_AWAY_CARDS_OU') {
-    if (!Number.isFinite(aS.yellowCards)) return 'PENDING';
-    return evalOverUnder((Number(aS.yellowCards || 0) || 0) + (Number(aS.redCards || 0) || 0) * 2, pick, line);
+    if (!Number.isFinite(aS.yellowCards) && !Number.isFinite(aS.redCards)) return 'PENDING';
+    return evalOverUnder((Number(aS.yellowCards) || 0) + (Number(aS.redCards) || 0) * 2, pick, line);
   } else if (market === 'COMBOS') {
     if (pick === 'HOME_AND_BTTS') return (hs > as && hs > 0 && as > 0) ? 'WIN' : 'LOST';
     if (pick === 'BTTS_AND_O25') return (hs > 0 && as > 0 && (hs + as) > 2.5) ? 'WIN' : 'LOST';

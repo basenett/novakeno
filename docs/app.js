@@ -121,7 +121,7 @@ import {
   resetFootballSimBalance,
   evaluateSimulatedBet,
   createVirtualBetId
-} from './football-data.js?v=6';
+} from './football-data.js?v=7';
 import {
   getDemoAdapterMatches,
   evaluateSystemBets,
@@ -11954,6 +11954,8 @@ async function syncSportsbookServerData() {
     fbState.serverBetsAvailable = true;
     renderFootballWallet();
     if (fbState.tab === 'bets') renderFootballBetsHistory();
+    const hasOpen = bets.some((b) => ['OPEN', 'PENDING'].includes(String(b.status || '').toUpperCase()));
+    if (hasOpen) settlePendingFootballSimBets({ silent: true });
   } catch (_) {
     fbState.serverBetsAvailable = false;
   }
@@ -12169,8 +12171,12 @@ function switchFootballTab(tab) {
   ['matches', 'slip', 'bets', 'control', 'monitor'].forEach((k) => {
     document.getElementById(`fb-view-${k}`)?.classList.toggle('hidden', fbState.tab !== k);
   });
+  document.getElementById('btn-sb-fab-slip')?.classList.toggle('hidden', fbState.tab !== 'matches');
   if (fbState.tab === 'slip') renderFootballSlip();
-  if (fbState.tab === 'bets') renderFootballBetsHistory();
+  if (fbState.tab === 'bets') {
+    renderFootballBetsHistory();
+    settlePendingFootballSimBets({ silent: true });
+  }
   if (fbState.tab === 'control') {
     fillControlPanelFromSettings();
     loadProviderKeyStatus();
@@ -12230,7 +12236,7 @@ function renderSbDateStrip() {
   if (!el) return;
   const base = new Date();
   const chips = [{ iso: '', top: 'All', bot: 'Live' }];
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 8; i++) {
     const d = new Date(base.getTime() + i * 86400000);
     const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     const top = i === 0 ? 'Today' : d.toLocaleDateString([], { weekday: 'short' });
@@ -14162,59 +14168,138 @@ async function loadFootballBoard(forceFresh = false) {
   }
 }
 
-async function settlePendingFootballSimBets() {
+function needsBoxscoreStats(marketKey) {
+  const m = String(marketKey || '').toUpperCase();
+  return /CORNER|SOT|OFFSIDE|CARD|FIRST_GOAL|O25_AND_COR85/.test(m);
+}
+
+async function settlePendingFootballSimBets(opts = {}) {
   if (!state.isProAdmin || !state.user?.uid) return;
+  const silent = Boolean(opts?.silent);
+  const force = Boolean(opts?.force);
+  const now = Date.now();
+  if (fbState._settling) return;
+  if (!force && silent && fbState._lastAutoSettleAt && (now - fbState._lastAutoSettleAt) < 45000) return;
+
   ensureFootballSimLoaded();
   const fc = getFbCopy();
   const list = getCombinedBetsList();
   const pending = list.filter((b) => ['OPEN', 'PENDING'].includes(String(b.status || '').toUpperCase()));
+  const statusEl = document.getElementById('fb-bets-settle-status');
+  const setStatus = (msg) => { if (statusEl) statusEl.textContent = msg; };
+  const checkBtn = document.getElementById('btn-fb-bets-check');
+
   if (!pending.length) {
-    setBanner(fc.settledMsg(0));
+    setStatus('No open bets to check.');
+    if (!silent) setBanner(fc.settledMsg(0));
     return;
   }
+
+  fbState._settling = true;
+  fbState._lastAutoSettleAt = now;
+  if (checkBtn) checkBtn.disabled = true;
+  setStatus(`Checking ${pending.length} open bet(s)...`);
+
+  const detailCache = new Map();
+  const boardById = new Map((fbState.matches || []).map((m) => [String(m.id), m]));
   let settledCount = 0;
-  for (const bet of pending) {
-    const sels = Array.isArray(bet.selections) ? bet.selections : [];
-    const outcomeMap = {};
-    const selResults = [];
-    for (const s of sels) {
-      const mId = s.match_id || s.matchId;
-      const lg = s.league_slug || s.leagueSlug;
-      try {
-        const detail = await fetchMatchDetail(lg, mId, true);
-        const r = evaluateSimulatedBet(s, detail);
-        s.result = r;
-        if (s.id !== undefined) outcomeMap[String(s.id)] = r;
-        selResults.push(r);
-      } catch (_) {
-        selResults.push('PENDING');
+  let errors = [];
+
+  try {
+    for (const bet of pending) {
+      const sels = Array.isArray(bet.selections) ? bet.selections : [];
+      const outcomeMap = {};
+      const selResults = [];
+      let provRef = 'api_football';
+
+      for (const s of sels) {
+        const mId = String(s.match_id || s.matchId || '');
+        const lg = String(s.league_slug || s.leagueSlug || '');
+        const mKey = String(s.market_key || s.market || '');
+        const ck = `${lg}:${mId}`;
+
+        // Try finished match from in-memory scoreboard first if no boxscore stats needed
+        let detail = detailCache.get(ck) || null;
+        if (!detail && !needsBoxscoreStats(mKey)) {
+          const bm = boardById.get(mId);
+          if (bm && (bm.state === 'post' || bm.completed)) {
+            detail = {
+              id: mId,
+              completed: true,
+              state: 'post',
+              statusDetail: bm.statusDetail || '',
+              home: bm.home,
+              away: bm.away,
+              provider: bm.provider || 'api_football'
+            };
+          }
+        }
+        if (!detail) {
+          try {
+            detail = await fetchMatchDetail(lg, mId, force);
+            detailCache.set(ck, detail);
+          } catch (err) {
+            errors.push(`${s.home_name || s.homeName || mId}: ${err?.message || err}`);
+          }
+        }
+
+        if (detail) {
+          if (detail.provider) provRef = String(detail.provider);
+          if (detail.home?.score !== null && detail.home?.score !== undefined) s.final_home_score = detail.home.score;
+          if (detail.away?.score !== null && detail.away?.score !== undefined) s.final_away_score = detail.away.score;
+          const r = evaluateSimulatedBet(s, detail);
+          s.result = r;
+          if (s.id !== undefined) outcomeMap[String(s.id)] = r;
+          selResults.push(r);
+        } else {
+          selResults.push('PENDING');
+        }
+      }
+
+      const readyToSettle = selResults.includes('LOST') || (selResults.length > 0 && selResults.every((r) => r === 'WIN' || r === 'VOID'));
+      if (fbState.serverBetsAvailable && bet.bet_code) {
+        if (readyToSettle) {
+          try {
+            const res = await settleSportsbookBetRpc(bet.id, outcomeMap, provRef);
+            if (res?.status && res.status !== 'OPEN') settledCount++;
+          } catch (err) {
+            errors.push(`${bet.bet_code}: ${err?.message || err}`);
+          }
+        }
+      } else if (readyToSettle) {
+        if (selResults.includes('LOST')) {
+          bet.status = 'LOST'; bet.payout = 0; settledCount++;
+        } else if (selResults.every((r) => r === 'VOID')) {
+          bet.status = 'VOID'; bet.payout = Number(bet.stake || 0); fbState.sim.balance += bet.payout; settledCount++;
+        } else {
+          const effOdds = evaluateBetBuilderOdds(sels.map((s) => ({ ...s, odds: s.result === 'VOID' ? 1 : s.odds })), fbState.settings);
+          const payout = Math.min(Number(fbState.settings.max_payout_iqd || 5000000), Math.round(Number(bet.stake || 0) * effOdds));
+          bet.status = 'WON'; bet.payout = payout; fbState.sim.balance += payout; settledCount++;
+        }
       }
     }
-    if (fbState.serverBetsAvailable && bet.bet_code) {
-      if (selResults.includes('LOST') || (selResults.length && selResults.every((r) => r === 'WIN' || r === 'VOID'))) {
-        try {
-          const res = await settleSportsbookBetRpc(bet.id, outcomeMap, 'espn_public');
-          if (res?.status && res.status !== 'OPEN') settledCount++;
-        } catch (_) {}
-      }
+
+    if (fbState.serverBetsAvailable && settledCount > 0) {
+      try { fbState.serverBets = await fetchUserSportsbookBetsRpc(60); } catch (_) {}
+      try { await refreshProfileAndWallet?.(); } catch (_) {}
+    } else if (!fbState.serverBetsAvailable) {
+      saveFootballSimState(state.user.uid, fbState.sim);
+    }
+
+    if (errors.length) {
+      setStatus(`Settled ${settledCount} • Issue: ${errors[0]}`);
+    } else if (settledCount > 0) {
+      setStatus(`Settled ${settledCount} bet(s) from final results ✓`);
     } else {
-      if (selResults.includes('LOST')) {
-        bet.status = 'LOST'; bet.payout = 0; settledCount++;
-      } else if (selResults.length && selResults.every((r) => r === 'WIN' || r === 'VOID')) {
-        const effOdds = evaluateBetBuilderOdds(sels.map((s) => ({ ...s, odds: s.result === 'VOID' ? 1 : s.odds })), fbState.settings);
-        const payout = Math.min(Number(fbState.settings.max_payout_iqd || 5000000), Math.round(Number(bet.stake || 0) * effOdds));
-        bet.status = 'WIN'; bet.payout = payout; fbState.sim.balance += payout; settledCount++;
-      }
+      setStatus(`Checked ${pending.length} open bet(s) — match(es) not finished yet.`);
     }
+    if (!silent) setBanner(fc.settledMsg(settledCount));
+  } finally {
+    fbState._settling = false;
+    if (checkBtn) checkBtn.disabled = false;
+    renderFootballWallet();
+    renderFootballBetsHistory();
   }
-  if (fbState.serverBetsAvailable) {
-    try { fbState.serverBets = await fetchUserSportsbookBetsRpc(60); } catch (_) {}
-  } else {
-    saveFootballSimState(state.user.uid, fbState.sim);
-  }
-  renderFootballWallet();
-  renderFootballBetsHistory();
-  setBanner(fc.settledMsg(settledCount));
 }
 
 function openFootballHub() {
@@ -14521,7 +14606,8 @@ document.getElementById('fb-team-search')?.addEventListener('input', (e) => {
   renderFootballMatches();
 });
 document.getElementById('btn-fb-refresh')?.addEventListener('click', () => loadFootballBoard(true));
-document.getElementById('btn-fb-settle')?.addEventListener('click', () => settlePendingFootballSimBets());
+document.getElementById('btn-fb-settle')?.addEventListener('click', () => settlePendingFootballSimBets({ silent: false, force: true }));
+document.getElementById('btn-fb-bets-check')?.addEventListener('click', () => settlePendingFootballSimBets({ silent: false, force: true }));
 document.getElementById('btn-close-fb-detail')?.addEventListener('click', () => {
   stopFootballLiveModalPolling();
   document.getElementById('fb-match-detail-modal')?.classList.add('hidden');
