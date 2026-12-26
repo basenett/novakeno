@@ -21,7 +21,7 @@
   <link rel="preload" as="image" href="./assets/studio_bg.jpg" />
   <link rel="preload" as="audio" href="./assets/keno_music.mp3?v=5" />
   <link rel="preload" as="audio" href="./assets/keno_voices_en.mp3?v=1" />
-  <link rel="stylesheet" href="./styles.css?v=29" />
+  <link rel="stylesheet" href="./styles.css?v=30" />
 </head>
 <body class="auth-active">
   <div id="app-root">
@@ -680,14 +680,31 @@
               </div>
             </div>
 
-            <!-- VIEW: MY BETS HISTORY (OPEN / SETTLED) -->
-            <div id="fb-view-bets" class="hidden" style="padding:10px;">
-              <div class="filter-group" style="margin-bottom:10px;" id="fb-bets-filter-group">
-                <button type="button" class="filter-pill active" data-fb-bet-filter="all" id="fb-bflt-all">All</button>
-                <button type="button" class="filter-pill" data-fb-bet-filter="open" id="fb-bflt-open">Open</button>
-                <button type="button" class="filter-pill" data-fb-bet-filter="settled" id="fb-bflt-settled">Settled</button>
+            <!-- VIEW: MY BETS HISTORY (100% VIDEO LAYOUT: OPEN / SETTLED / WON / LOST / CASHOUT) -->
+            <div id="fb-view-bets" class="hidden sb-bets-view">
+              <div class="sb-bh-toolbar">
+                <div class="sb-bh-search-wrap">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                  <input id="fb-bets-search" type="search" autocomplete="off" spellcheck="false" class="sb-bh-search-input" placeholder="Enter Team or Championship name" aria-label="Search bet history" />
+                </div>
+                <div class="sb-bh-tabs" id="fb-bets-filter-group" role="tablist">
+                  <button type="button" class="sb-bh-tab active" data-fb-bet-filter="open" id="fb-bflt-open" role="tab">Open</button>
+                  <button type="button" class="sb-bh-tab" data-fb-bet-filter="settled" id="fb-bflt-settled" role="tab">Settled</button>
+                  <button type="button" class="sb-bh-tab" data-fb-bet-filter="won" id="fb-bflt-won" role="tab">Won</button>
+                  <button type="button" class="sb-bh-tab" data-fb-bet-filter="lost" id="fb-bflt-lost" role="tab">Lost</button>
+                  <button type="button" class="sb-bh-tab" data-fb-bet-filter="cashout" id="fb-bflt-cashout" role="tab">Cashout</button>
+                </div>
+                <div class="sb-bh-dates">
+                  <label class="sb-bh-date-box">
+                    <input id="fb-bets-date-from" type="date" class="sb-bh-date-input" aria-label="From date" />
+                  </label>
+                  <label class="sb-bh-date-box">
+                    <input id="fb-bets-date-to" type="date" class="sb-bh-date-input" aria-label="To date" />
+                  </label>
+                  <button type="button" id="btn-fb-bets-clear-dates" class="sb-bh-date-clear hidden" aria-label="Clear dates">✕</button>
+                </div>
               </div>
-              <div id="fb-bets-list" class="ledger-list"></div>
+              <div id="fb-bets-list" class="sb-bh-list"></div>
             </div>
 
             <!-- VIEW: ADMIN PRO SPORTSBOOK SETTINGS (PROVIDER KEYS SERVER-SIDE ONLY) -->
@@ -810,6 +827,39 @@
                 </div>
               </div>
 
+              <div class="fb-ctrl-section sb-lgmgr-card">
+                <div class="sb-admin-card-head">
+                  <div>
+                    <h3 class="section-subtitle" style="margin:0;">API Key Leagues Manager</h3>
+                    <small class="sb-admin-card-sub">View every league available in your API key &amp; enable/disable them directly</small>
+                  </div>
+                  <button type="button" id="btn-sb-load-leagues" class="mini-action-btn emerald">Load API Leagues</button>
+                </div>
+                <div class="sb-lgmgr-kpis">
+                  <div class="sb-mini-kpi"><small>Total in Key</small><strong id="sb-lgmgr-total" class="mono">—</strong></div>
+                  <div class="sb-mini-kpi ok"><small>Enabled</small><strong id="sb-lgmgr-enabled" class="mono">—</strong></div>
+                  <div class="sb-mini-kpi warn"><small>Disabled</small><strong id="sb-lgmgr-disabled" class="mono">—</strong></div>
+                </div>
+                <div class="sb-lgmgr-controls">
+                  <input id="sb-lgmgr-search" type="search" autocomplete="off" class="apple-input" placeholder="Search league or country..." />
+                  <select id="sb-lgmgr-filter" class="apple-input" aria-label="Filter leagues">
+                    <option value="all">All Leagues</option>
+                    <option value="odds">Odds Coverage ✓</option>
+                    <option value="today">Playing Today</option>
+                    <option value="enabled">Enabled Only</option>
+                    <option value="disabled">Disabled Only</option>
+                  </select>
+                </div>
+                <div class="sb-lgmgr-bulk">
+                  <button type="button" id="btn-sb-lgmgr-enable-all" class="mini-action-btn blue">Enable All</button>
+                  <button type="button" id="btn-sb-lgmgr-disable-shown" class="mini-action-btn coral">Disable Shown</button>
+                </div>
+                <div id="sb-lgmgr-feedback" class="promo-feedback hidden" style="margin-top:6px;"></div>
+                <div id="sb-lgmgr-list" class="sb-lgmgr-list">
+                  <div class="muted-small" style="padding:10px;text-align:center;">Tap &ldquo;Load API Leagues&rdquo; to inspect every league inside your API key.</div>
+                </div>
+              </div>
+
               <div id="fb-ctrl-feedback" class="promo-feedback hidden" style="margin-bottom:8px;"></div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
                 <button type="button" id="btn-fb-save-cfg" class="apple-pill-btn gold" style="flex:1;">Save Master Settings</button>
@@ -835,6 +885,26 @@
               <div id="fb-monitor-health-box" class="fb-matrix-details hidden" style="margin-bottom:10px;"></div>
               <div id="fb-monitor-kpis" class="fb-kpi-grid"></div>
               <div id="fb-monitor-logs" class="fb-monitor-logs"></div>
+
+              <div class="fb-ctrl-section sb-odds-insp-card" style="margin-top:12px;">
+                <div class="sb-admin-card-head">
+                  <div>
+                    <h3 class="section-subtitle" style="margin:0;">Live API Odds Inspector</h3>
+                    <small class="sb-admin-card-sub">Real matches &amp; real bookmaker odds pulled directly from your API key</small>
+                  </div>
+                  <button type="button" id="btn-sb-inspect-odds" class="mini-action-btn blue">Load API Odds</button>
+                </div>
+                <div id="sb-odds-insp-kpis" class="sb-lgmgr-kpis">
+                  <div class="sb-mini-kpi"><small>Fixtures Cached</small><strong class="mono">—</strong></div>
+                  <div class="sb-mini-kpi ok"><small>Live Odds</small><strong class="mono">—</strong></div>
+                  <div class="sb-mini-kpi"><small>Prematch Odds</small><strong class="mono">—</strong></div>
+                  <div class="sb-mini-kpi"><small>With Odds</small><strong class="mono">—</strong></div>
+                </div>
+                <input id="sb-odds-insp-search" type="search" autocomplete="off" class="apple-input" placeholder="Search team, league, or fixture ID..." style="margin-bottom:8px;" />
+                <div id="sb-odds-insp-list" class="sb-odds-insp-list">
+                  <div class="muted-small" style="padding:10px;text-align:center;">Tap &ldquo;Load API Odds&rdquo; to inspect live and prematch odds directly inside the site.</div>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -2995,6 +3065,6 @@
     </section>
   </div>
 
-  <script type="module" src="./app.js?v=45"></script>
+  <script type="module" src="./app.js?v=46"></script>
 </body>
 </html>

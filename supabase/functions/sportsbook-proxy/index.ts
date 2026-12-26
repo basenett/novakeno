@@ -4,8 +4,8 @@
 //
 // Supported actions:
 //   health | get_provider_status | save_keys (save_provider_config)
-//   check_key (status / test_api_football) | fixtures (scoreboard) | live
-//   odds (external_odds) | summary | standings
+//   check_key (status / test_api_football) | list_leagues | list_odds_preview
+//   fixtures (scoreboard) | live | odds (external_odds) | summary | standings
 //
 // Security:
 //   - Raw API keys are NEVER returned to clients or stored in public tables.
@@ -178,40 +178,164 @@ const parseOdd = (v: unknown) => {
   return Number.isFinite(n) && n > 1 && n < 200 ? Number(n.toFixed(2)) : null;
 };
 
+type ExtraMarketOption = {
+  pick: string;
+  label: string;
+  line: number | null;
+  odds: number;
+};
+type ExtraMarket = {
+  marketKey: string;
+  title: string;
+  category: string;
+  options: ExtraMarketOption[];
+};
 type OddsEntry = {
   provider: { displayName: string; name: string };
   moneyline?: { home?: { close: { odds: string } }; draw?: { close: { odds: string } }; away?: { close: { odds: string } } };
   total?: { over?: { close: { line: string; odds: string } }; under?: { close: { line: string; odds: string } } };
+  extraMarkets?: ExtraMarket[];
 };
+
+// deno-lint-ignore no-explicit-any
+function matchMwPick(rawVal: unknown): 'HOME' | 'DRAW' | 'AWAY' | null {
+  const s = String(rawVal ?? '').trim().toLowerCase();
+  if (s === 'home' || s === '1') return 'HOME';
+  if (s === 'draw' || s === 'x' || s === 'tie') return 'DRAW';
+  if (s === 'away' || s === '2') return 'AWAY';
+  return null;
+}
 
 // deno-lint-ignore no-explicit-any
 function mapPrematchOdds(arr: any): Map<string, OddsEntry> {
   const map = new Map<string, OddsEntry>();
   if (!Array.isArray(arr)) return map;
-  const pref = [8, 11, 4, 1, 6, 3, 2];
+  const pref = [8, 11, 4, 1, 6, 3, 2, 16, 15];
   for (const item of arr) {
     const id = String(item?.fixture?.id || '');
     const books = Array.isArray(item?.bookmakers) ? item.bookmakers : [];
     if (!id || !books.length) continue;
     const bk = pref.map((p) => books.find((b: { id?: number }) => Number(b.id) === p)).find(Boolean) || books[0];
     const bets = Array.isArray(bk?.bets) ? bk.bets : [];
-    const entry: OddsEntry = { provider: { displayName: String(bk?.name || 'API-Football'), name: String(bk?.name || 'API-Football') } };
-    const mw = bets.find((b: { id?: number; name?: string }) => Number(b.id) === 1 || /^match winner$/i.test(String(b.name || '')));
+    const bkName = String(bk?.name || 'API-Football');
+    const entry: OddsEntry = { provider: { displayName: bkName, name: bkName }, extraMarkets: [] };
+
+    // 1. Match Winner (1X2)
+    const mw = bets.find((b: { id?: number; name?: string }) => Number(b.id) === 1 || /^(match winner|fulltime result|1x2)$/i.test(String(b.name || '').trim()));
     if (mw?.values?.length) {
-      const h = parseOdd(mw.values.find((v: { value?: string }) => /^home$/i.test(String(v.value || '')))?.odd);
-      const d = parseOdd(mw.values.find((v: { value?: string }) => /^draw$/i.test(String(v.value || '')))?.odd);
-      const a = parseOdd(mw.values.find((v: { value?: string }) => /^away$/i.test(String(v.value || '')))?.odd);
-      if (h || d || a) entry.moneyline = { ...(h ? { home: { close: { odds: String(h) } } } : {}), ...(d ? { draw: { close: { odds: String(d) } } } : {}), ...(a ? { away: { close: { odds: String(a) } } } : {}) };
-    }
-    const ou = bets.find((b: { id?: number; name?: string }) => Number(b.id) === 5 || /^goals over\/under$/i.test(String(b.name || '')));
-    if (ou?.values?.length) {
-      for (const ln of ['2.5', '3.5', '1.5', '4.5']) {
-        const o = parseOdd(ou.values.find((v: { value?: string }) => String(v.value || '').trim() === `Over ${ln}`)?.odd);
-        const u = parseOdd(ou.values.find((v: { value?: string }) => String(v.value || '').trim() === `Under ${ln}`)?.odd);
-        if (o || u) { entry.total = { ...(o ? { over: { close: { line: ln, odds: String(o) } } } : {}), ...(u ? { under: { close: { line: ln, odds: String(u) } } } : {}) }; break; }
+      let h: number | null = null, d: number | null = null, a: number | null = null;
+      for (const v of mw.values) {
+        const k = matchMwPick(v?.value);
+        const odd = parseOdd(v?.odd);
+        if (!k || !odd) continue;
+        if (k === 'HOME' && h === null) h = odd;
+        if (k === 'DRAW' && d === null) d = odd;
+        if (k === 'AWAY' && a === null) a = odd;
+      }
+      if (h || d || a) {
+        entry.moneyline = {
+          ...(h ? { home: { close: { odds: String(h) } } } : {}),
+          ...(d ? { draw: { close: { odds: String(d) } } } : {}),
+          ...(a ? { away: { close: { odds: String(a) } } } : {})
+        };
       }
     }
-    if (entry.moneyline || entry.total) map.set(id, entry);
+
+    // 2. Goals Over/Under (all real lines)
+    const ou = bets.find((b: { id?: number; name?: string }) => Number(b.id) === 5 || /^goals over\/under$/i.test(String(b.name || '').trim()));
+    if (ou?.values?.length) {
+      const ouOpts: ExtraMarketOption[] = [];
+      for (const ln of ['0.5', '1.5', '2.5', '3.5', '4.5', '5.5']) {
+        const o = parseOdd(ou.values.find((v: { value?: string }) => String(v.value || '').trim().toLowerCase() === `over ${ln}`)?.odd);
+        const u = parseOdd(ou.values.find((v: { value?: string }) => String(v.value || '').trim().toLowerCase() === `under ${ln}`)?.odd);
+        if (o) ouOpts.push({ pick: `OVER_${ln}`, label: `Over ${ln}`, line: Number(ln), odds: o });
+        if (u) ouOpts.push({ pick: `UNDER_${ln}`, label: `Under ${ln}`, line: Number(ln), odds: u });
+        if (!entry.total && (ln === '2.5' || ln === '3.5' || ln === '1.5') && (o || u)) {
+          entry.total = {
+            ...(o ? { over: { close: { line: ln, odds: String(o) } } } : {}),
+            ...(u ? { under: { close: { line: ln, odds: String(u) } } } : {})
+          };
+        }
+      }
+      if (!entry.total && ouOpts.length) {
+        const firstO = ouOpts.find((x) => x.pick.startsWith('OVER_'));
+        const firstU = ouOpts.find((x) => x.pick.startsWith('UNDER_'));
+        if (firstO || firstU) {
+          const ln = String((firstO || firstU)!.line);
+          entry.total = {
+            ...(firstO ? { over: { close: { line: ln, odds: String(firstO.odds) } } } : {}),
+            ...(firstU ? { under: { close: { line: ln, odds: String(firstU.odds) } } } : {})
+          };
+        }
+      }
+      if (ouOpts.length) entry.extraMarkets!.push({ marketKey: 'GOALS_OU', title: 'Total Goals Over / Under', category: 'main', options: ouOpts });
+    }
+
+    // 3. Double Chance
+    const dc = bets.find((b: { id?: number; name?: string }) => Number(b.id) === 12 || /^double chance$/i.test(String(b.name || '').trim()));
+    if (dc?.values?.length) {
+      const opts: ExtraMarketOption[] = [];
+      for (const v of dc.values) {
+        const raw = String(v?.value || '').trim().toLowerCase();
+        const odd = parseOdd(v?.odd);
+        if (!odd) continue;
+        if (raw.includes('home/draw') || raw === '1x') opts.push({ pick: '1X', label: '1X', line: null, odds: odd });
+        else if (raw.includes('home/away') || raw === '12') opts.push({ pick: '12', label: '12', line: null, odds: odd });
+        else if (raw.includes('draw/away') || raw === 'x2') opts.push({ pick: 'X2', label: 'X2', line: null, odds: odd });
+      }
+      if (opts.length) entry.extraMarkets!.push({ marketKey: 'DOUBLE_CHANCE', title: 'Double Chance', category: 'main', options: opts });
+    }
+
+    // 4. Both Teams To Score (BTTS)
+    const btts = bets.find((b: { id?: number; name?: string }) => Number(b.id) === 8 || /^both teams score$/i.test(String(b.name || '').trim()));
+    if (btts?.values?.length) {
+      const opts: ExtraMarketOption[] = [];
+      const y = parseOdd(btts.values.find((v: { value?: string }) => /^yes$/i.test(String(v.value || '').trim()))?.odd);
+      const n = parseOdd(btts.values.find((v: { value?: string }) => /^no$/i.test(String(v.value || '').trim()))?.odd);
+      if (y) opts.push({ pick: 'YES', label: 'Yes', line: null, odds: y });
+      if (n) opts.push({ pick: 'NO', label: 'No', line: null, odds: n });
+      if (opts.length) entry.extraMarkets!.push({ marketKey: 'BTTS', title: 'Both Teams To Score', category: 'main', options: opts });
+    }
+
+    // 5. Draw No Bet
+    const dnb = bets.find((b: { id?: number; name?: string }) => Number(b.id) === 13 || /^draw no bet$/i.test(String(b.name || '').trim()));
+    if (dnb?.values?.length) {
+      const opts: ExtraMarketOption[] = [];
+      const h = parseOdd(dnb.values.find((v: { value?: string }) => /^home|1$/i.test(String(v.value || '').trim()))?.odd);
+      const a = parseOdd(dnb.values.find((v: { value?: string }) => /^away|2$/i.test(String(v.value || '').trim()))?.odd);
+      if (h) opts.push({ pick: 'HOME', label: 'Home', line: null, odds: h });
+      if (a) opts.push({ pick: 'AWAY', label: 'Away', line: null, odds: a });
+      if (opts.length) entry.extraMarkets!.push({ marketKey: 'DRAW_NO_BET', title: 'Draw No Bet', category: 'main', options: opts });
+    }
+
+    // 6. Corners Over/Under (real only)
+    const cor = bets.find((b: { id?: number; name?: string }) => Number(b.id) === 45 || /^corners over under$/i.test(String(b.name || '').trim()));
+    if (cor?.values?.length) {
+      const opts: ExtraMarketOption[] = [];
+      for (const v of cor.values) {
+        const raw = String(v?.value || '').trim();
+        const m = raw.match(/^(over|under)\s+(\d+(?:\.\d+)?)$/i);
+        const odd = parseOdd(v?.odd);
+        if (m && odd) opts.push({ pick: `${m[1].toUpperCase()}_${m[2]}`, label: `${m[1]} ${m[2]}`, line: Number(m[2]), odds: odd });
+      }
+      if (opts.length) entry.extraMarkets!.push({ marketKey: 'CORNERS_OU', title: 'Corners Over / Under', category: 'corners', options: opts.slice(0, 12) });
+    }
+
+    // 7. Cards Over/Under (real only)
+    const crd = bets.find((b: { id?: number; name?: string }) => Number(b.id) === 80 || /^cards over\/under$/i.test(String(b.name || '').trim()));
+    if (crd?.values?.length) {
+      const opts: ExtraMarketOption[] = [];
+      for (const v of crd.values) {
+        const raw = String(v?.value || '').trim();
+        const m = raw.match(/^(over|under)\s+(\d+(?:\.\d+)?)$/i);
+        const odd = parseOdd(v?.odd);
+        if (m && odd) opts.push({ pick: `${m[1].toUpperCase()}_${m[2]}`, label: `${m[1]} ${m[2]}`, line: Number(m[2]), odds: odd });
+      }
+      if (opts.length) entry.extraMarkets!.push({ marketKey: 'CARDS_OU', title: 'Cards Over / Under', category: 'props', options: opts.slice(0, 8) });
+    }
+
+    if (!entry.extraMarkets?.length) delete entry.extraMarkets;
+    if (entry.moneyline || entry.total || entry.extraMarkets?.length) map.set(id, entry);
   }
   return map;
 }
@@ -224,15 +348,29 @@ function mapLiveOdds(arr: any): Map<string, OddsEntry> {
     const id = String(item?.fixture?.id || '');
     if (!id || item?.status?.blocked || item?.status?.stopped || item?.status?.finished) continue;
     const odds = Array.isArray(item?.odds) ? item.odds : [];
-    const entry: OddsEntry = { provider: { displayName: 'API-Football Live', name: 'API-Football Live' } };
+    const entry: OddsEntry = { provider: { displayName: 'API-Football Live', name: 'API-Football Live' }, extraMarkets: [] };
+
     const mw = odds.find((o: { id?: number; name?: string }) => Number(o.id) === 59 || /fulltime result|match winner|1x2/i.test(String(o.name || '')));
     if (mw?.values?.length) {
       const av = mw.values.filter((v: { suspended?: boolean }) => !v.suspended);
-      const h = parseOdd(av.find((v: { value?: string }) => /^home$/i.test(String(v.value || '')))?.odd);
-      const d = parseOdd(av.find((v: { value?: string }) => /^draw$/i.test(String(v.value || '')))?.odd);
-      const a = parseOdd(av.find((v: { value?: string }) => /^away$/i.test(String(v.value || '')))?.odd);
-      if (h || d || a) entry.moneyline = { ...(h ? { home: { close: { odds: String(h) } } } : {}), ...(d ? { draw: { close: { odds: String(d) } } } : {}), ...(a ? { away: { close: { odds: String(a) } } } : {}) };
+      let h: number | null = null, d: number | null = null, a: number | null = null;
+      for (const v of av) {
+        const k = matchMwPick(v?.value);
+        const odd = parseOdd(v?.odd);
+        if (!k || !odd) continue;
+        if (k === 'HOME' && h === null) h = odd;
+        if (k === 'DRAW' && d === null) d = odd;
+        if (k === 'AWAY' && a === null) a = odd;
+      }
+      if (h || d || a) {
+        entry.moneyline = {
+          ...(h ? { home: { close: { odds: String(h) } } } : {}),
+          ...(d ? { draw: { close: { odds: String(d) } } } : {}),
+          ...(a ? { away: { close: { odds: String(a) } } } : {})
+        };
+      }
     }
+
     const ou = odds.find((o: { id?: number; name?: string }) => Number(o.id) === 36 || Number(o.id) === 25 || /^over\/under line$|^match goals$/i.test(String(o.name || '')));
     if (ou?.values?.length) {
       const av = ou.values.filter((v: { suspended?: boolean; handicap?: unknown }) => !v.suspended && String(v.handicap ?? '').trim() !== '');
@@ -243,8 +381,64 @@ function mapLiveOdds(arr: any): Map<string, OddsEntry> {
         const o = parseOdd(mo.odd), u = parseOdd(mu?.odd);
         if (o || u) entry.total = { ...(o ? { over: { close: { line: ln, odds: String(o) } } } : {}), ...(u ? { under: { close: { line: ln, odds: String(u) } } } : {}) };
       }
+      const ouOpts: ExtraMarketOption[] = [];
+      for (const v of av) {
+        const side = String(v?.value || '').trim().toUpperCase();
+        const ln = String(v?.handicap || '').trim();
+        const odd = parseOdd(v?.odd);
+        if ((side === 'OVER' || side === 'UNDER') && ln && odd) {
+          ouOpts.push({ pick: `${side}_${ln}`, label: `${side === 'OVER' ? 'Over' : 'Under'} ${ln}`, line: Number(ln), odds: odd });
+        }
+      }
+      if (ouOpts.length) entry.extraMarkets!.push({ marketKey: 'GOALS_OU', title: 'Total Goals Over / Under', category: 'main', options: ouOpts.slice(0, 12) });
     }
-    if (entry.moneyline || entry.total) map.set(id, entry);
+
+    // Live Both Teams To Score
+    const btts = odds.find((o: { id?: number; name?: string }) => Number(o.id) === 69 || /both teams to score/i.test(String(o.name || '')));
+    if (btts?.values?.length) {
+      const av = btts.values.filter((v: { suspended?: boolean }) => !v.suspended);
+      const opts: ExtraMarketOption[] = [];
+      const y = parseOdd(av.find((v: { value?: string }) => /^yes$/i.test(String(v.value || '').trim()))?.odd);
+      const n = parseOdd(av.find((v: { value?: string }) => /^no$/i.test(String(v.value || '').trim()))?.odd);
+      if (y) opts.push({ pick: 'YES', label: 'Yes', line: null, odds: y });
+      if (n) opts.push({ pick: 'NO', label: 'No', line: null, odds: n });
+      if (opts.length) entry.extraMarkets!.push({ marketKey: 'BTTS', title: 'Both Teams To Score', category: 'main', options: opts });
+    }
+
+    // Live Double Chance
+    const dc = odds.find((o: { id?: number; name?: string }) => Number(o.id) === 20 || /double chance/i.test(String(o.name || '')));
+    if (dc?.values?.length) {
+      const av = dc.values.filter((v: { suspended?: boolean }) => !v.suspended);
+      const opts: ExtraMarketOption[] = [];
+      for (const v of av) {
+        const raw = String(v?.value || '').trim().toLowerCase();
+        const odd = parseOdd(v?.odd);
+        if (!odd) continue;
+        if (raw.includes('home/draw') || raw === '1x' || raw.includes('1x')) opts.push({ pick: '1X', label: '1X', line: null, odds: odd });
+        else if (raw.includes('home/away') || raw === '12') opts.push({ pick: '12', label: '12', line: null, odds: odd });
+        else if (raw.includes('draw/away') || raw === 'x2') opts.push({ pick: 'X2', label: 'X2', line: null, odds: odd });
+      }
+      if (opts.length) entry.extraMarkets!.push({ marketKey: 'DOUBLE_CHANCE', title: 'Double Chance', category: 'main', options: opts });
+    }
+
+    // Live Corners
+    const cor = odds.find((o: { id?: number; name?: string }) => /total corners|corner/i.test(String(o.name || '')));
+    if (cor?.values?.length) {
+      const av = cor.values.filter((v: { suspended?: boolean; handicap?: unknown }) => !v.suspended && String(v.handicap ?? '').trim() !== '');
+      const opts: ExtraMarketOption[] = [];
+      for (const v of av) {
+        const side = String(v?.value || '').trim().toUpperCase();
+        const ln = String(v?.handicap || '').trim();
+        const odd = parseOdd(v?.odd);
+        if ((side === 'OVER' || side === 'UNDER') && ln && odd) {
+          opts.push({ pick: `${side}_${ln}`, label: `${side === 'OVER' ? 'Over' : 'Under'} ${ln}`, line: Number(ln), odds: odd });
+        }
+      }
+      if (opts.length) entry.extraMarkets!.push({ marketKey: 'CORNERS_OU', title: 'Corners Over / Under', category: 'corners', options: opts.slice(0, 10) });
+    }
+
+    if (!entry.extraMarkets?.length) delete entry.extraMarkets;
+    if (entry.moneyline || entry.total || entry.extraMarkets?.length) map.set(id, entry);
   }
   return map;
 }
@@ -516,6 +710,154 @@ Deno.serve(async (req) => {
     }, 200);
   }
 
+  // --- PRO: List ALL leagues available in the configured API-Football key (cached 6h) ---
+  if (action === 'list_leagues') {
+    if (!isPro) return json(req, { ok: false, error: 'FORBIDDEN_PRO_ADMIN_ONLY' }, 403);
+    if (!isSet(afKey)) {
+      return json(req, { ok: false, error: 'API_FOOTBALL_KEY_NOT_CONFIGURED', leagues: [] }, 200);
+    }
+    const ck = 'af:leagues:current';
+    let rawJson = getCache(ck, forceFresh ? 60000 : 0) as Record<string, unknown> | null;
+    if (!rawJson) {
+      const r = await fetchAf(afBase, '/leagues?current=true', afKey, 12000);
+      log('api_football', 'list_leagues', 'all', r.status, r.latencyMs, false, null, r.error || null);
+      if (!r.ok || !Array.isArray(r.json?.response)) {
+        return json(req, { ok: false, error: r.error || `HTTP_${r.status}`, leagues: [] }, 200);
+      }
+      rawJson = r.json;
+      setCache(ck, rawJson, 6 * 3600000);
+    }
+    // Count today's fixtures per league from cache if available
+    const todayIso = toIsoDate(body?.date);
+    const dayCache = (getCache(`af:day:${todayIso}`) as Record<string, unknown> | null)?.response;
+    const fxCounts = new Map<number, number>();
+    if (Array.isArray(dayCache)) {
+      for (const fx of dayCache as Array<{ league?: { id?: number } }>) {
+        const lid = Number(fx?.league?.id || 0);
+        if (lid) fxCounts.set(lid, (fxCounts.get(lid) || 0) + 1);
+      }
+    }
+    // deno-lint-ignore no-explicit-any
+    const leagues = ((rawJson.response as any[]) || []).map((item) => {
+      const lg = item?.league || {};
+      const ct = item?.country || {};
+      const lid = Number(lg.id || 0);
+      const slug = AF_ID_TO_SLUG.get(lid) || `af.${lid}`;
+      const seasons = Array.isArray(item?.seasons) ? item.seasons : [];
+      const cur = seasons.find((s: { current?: boolean }) => s.current) || seasons[seasons.length - 1] || {};
+      return {
+        id: lid,
+        slug,
+        name: String(lg.name || slug),
+        type: String(lg.type || 'League'),
+        logo: String(lg.logo || ''),
+        country: String(ct.name || ''),
+        flag: flagForCountry(ct.name || ''),
+        season: Number(cur?.year || 0),
+        coverage_odds: Boolean(cur?.coverage?.odds),
+        coverage_fixtures: Boolean(cur?.coverage?.fixtures?.events || cur?.coverage?.fixtures?.statistics_fixtures || true),
+        today_fixtures: fxCounts.get(lid) || 0
+      };
+    }).sort((a, b) => {
+      if (b.today_fixtures !== a.today_fixtures) return b.today_fixtures - a.today_fixtures;
+      if (Number(b.coverage_odds) !== Number(a.coverage_odds)) return Number(b.coverage_odds) - Number(a.coverage_odds);
+      const ca = a.country.localeCompare(b.country);
+      return ca !== 0 ? ca : a.name.localeCompare(b.name);
+    });
+    return json(req, { ok: true, provider: 'api_football', total: leagues.length, with_odds_coverage: leagues.filter((l) => l.coverage_odds).length, leagues }, 200);
+  }
+
+  // --- PRO: Inspect real API-Football odds loaded for today (visible right inside Admin Panel!) ---
+  if (action === 'list_odds_preview') {
+    if (!isPro) return json(req, { ok: false, error: 'FORBIDDEN_PRO_ADMIN_ONLY' }, 403);
+    if (!isSet(afKey)) {
+      return json(req, { ok: false, error: 'API_FOOTBALL_KEY_NOT_CONFIGURED', items: [] }, 200);
+    }
+    const iso = toIsoDate(body?.date);
+    const liveHit = getCache('af:live') as Record<string, unknown> | null;
+    const dayHit = getCache(`af:day:${iso}`) as Record<string, unknown> | null;
+    const lOddsHit = getCache('af:odds_live') as Record<string, unknown> | null;
+    const pOddsHit = getCache(`af:odds_day:${iso}`) as Record<string, unknown> | null;
+
+    // Fetch live/day odds if cache is empty or forceFresh requested
+    let lOdds = lOddsHit ? mapLiveOdds(lOddsHit.response) : new Map<string, OddsEntry>();
+    if (!lOddsHit || forceFresh) {
+      const lr = await fetchAf(afBase, '/odds/live', afKey, 9000);
+      if (lr.ok && Array.isArray(lr.json?.response)) {
+        setCache('af:odds_live', lr.json, 45000);
+        lOdds = mapLiveOdds(lr.json.response);
+      }
+    }
+    let pOdds = pOddsHit ? mapPrematchOdds(pOddsHit.response) : new Map<string, OddsEntry>();
+    if (!pOddsHit || forceFresh) {
+      const merged: unknown[] = [];
+      for (let pg = 1; pg <= 3; pg++) {
+        const pr = await fetchAf(afBase, `/odds?date=${iso}&page=${pg}`, afKey, 9000);
+        if (!pr.ok || !Array.isArray(pr.json?.response)) break;
+        merged.push(...pr.json.response);
+        const totPages = Number((pr.json?.paging as { total?: number })?.total || 1);
+        if (pg >= totPages) break;
+      }
+      if (merged.length) {
+        setCache(`af:odds_day:${iso}`, { response: merged }, 15 * 60000);
+        pOdds = mapPrematchOdds(merged);
+      }
+    }
+
+    // Build fixture lookup map
+    // deno-lint-ignore no-explicit-any
+    const fxMap = new Map<string, any>();
+    for (const src of [dayHit?.response, liveHit?.response]) {
+      if (!Array.isArray(src)) continue;
+      for (const fx of src) {
+        const id = String(fx?.fixture?.id || '');
+        if (id) fxMap.set(id, fx);
+      }
+    }
+
+    const items: Array<Record<string, unknown>> = [];
+    const seen = new Set<string>();
+    const pushItem = (id: string, odd: OddsEntry, isLiveOdd: boolean) => {
+      if (seen.has(id)) return;
+      seen.add(id);
+      const fx = fxMap.get(id);
+      const bttsM = odd.extraMarkets?.find((m) => m.marketKey === 'BTTS');
+      items.push({
+        fixture_id: id,
+        is_live: isLiveOdd,
+        bookmaker: odd.provider?.displayName || 'API-Football',
+        league: fx?.league?.name || '',
+        country: fx?.league?.country || '',
+        flag: flagForCountry(fx?.league?.country || ''),
+        home: fx?.teams?.home?.name || `Fixture #${id}`,
+        away: fx?.teams?.away?.name || '',
+        date: fx?.fixture?.date || '',
+        home_odd: odd.moneyline?.home?.close?.odds ? Number(odd.moneyline.home.close.odds) : null,
+        draw_odd: odd.moneyline?.draw?.close?.odds ? Number(odd.moneyline.draw.close.odds) : null,
+        away_odd: odd.moneyline?.away?.close?.odds ? Number(odd.moneyline.away.close.odds) : null,
+        ou_line: odd.total?.over?.close?.line || odd.total?.under?.close?.line || null,
+        over_odd: odd.total?.over?.close?.odds ? Number(odd.total.over.close.odds) : null,
+        under_odd: odd.total?.under?.close?.odds ? Number(odd.total.under.close.odds) : null,
+        btts_yes: bttsM?.options.find((o) => o.pick === 'YES')?.odds || null,
+        btts_no: bttsM?.options.find((o) => o.pick === 'NO')?.odds || null,
+        market_count: (odd.moneyline ? 1 : 0) + (odd.extraMarkets?.length || 0)
+      });
+    };
+    for (const [id, odd] of lOdds.entries()) pushItem(id, odd, true);
+    for (const [id, odd] of pOdds.entries()) pushItem(id, odd, false);
+
+    return json(req, {
+      ok: true,
+      provider: 'api_football',
+      date: iso,
+      total_fixtures_cached: fxMap.size,
+      live_odds_count: lOdds.size,
+      prematch_odds_count: pOdds.size,
+      total_with_odds: items.length,
+      items: items.slice(0, 250)
+    }, 200);
+  }
+
   const nonProAllowed = Boolean(settingsRow?.enabled && settingsRow?.visible_to_users && !settingsRow?.maintenance_mode);
   if (!isPro && !nonProAllowed) return json(req, { ok: false, error: 'FORBIDDEN_PRO_ADMIN_ONLY' }, 403);
 
@@ -625,8 +967,7 @@ Deno.serve(async (req) => {
       const liveArr = Array.isArray(liveRes.json?.response) ? liveRes.json.response : [];
       const dayArr = Array.isArray(dayRes.json?.response) ? dayRes.json.response : [];
       if (!liveArr.length && !dayArr.length && warnings.length) {
-        if (!isBulk && body?.fallbackEspn !== false) return await fetchEspn('scoreboard', league, String(body?.date || ''));
-        return json(req, { ok: false, provider: 'api_football', error: `API_FOOTBALL: ${warnings.join(' | ')}`, fallback_recommended: true }, 502);
+        return json(req, { ok: false, provider: 'api_football', error: `API_FOOTBALL: ${warnings.join(' | ')}` }, 502);
       }
 
       // deno-lint-ignore no-explicit-any
@@ -649,9 +990,9 @@ Deno.serve(async (req) => {
         const ph = getCache(`af:odds_day:${iso}`);
         if (ph) pOdds = mapPrematchOdds((ph as Record<string, unknown>)?.response);
         else {
-          // Fetch up to 3 pages (cached 15m) so more worldwide leagues receive real bookmaker odds
+          // Fetch up to 5 pages (cached 15m) so maximum worldwide leagues receive real bookmaker odds
           const mergedOdds: unknown[] = [];
-          const maxPages = 3;
+          const maxPages = 5;
           for (let pg = 1; pg <= maxPages; pg++) {
             const pr = await fetchAf(afBase, `/odds?date=${iso}&page=${pg}`, afKey, 9000);
             if (!pr.ok || !Array.isArray(pr.json?.response)) {
@@ -673,7 +1014,7 @@ Deno.serve(async (req) => {
       const targetId = !isBulk ? AF_LEAGUE_IDS[league] : null;
       const all = [...byId.values()];
       let list = targetId ? all.filter((f) => Number(f?.league?.id || 0) === targetId) : all;
-      // Sort worldwide matches: LIVE first -> Top Europe & Iraq/Arab -> alphabetical country & league
+      // Sort worldwide matches: LIVE first -> Iraq -> Top Europe & Arab -> alphabetical country & league
       if (isBulk) {
         const rankOf = (f: { fixture?: { status?: { short?: string } }; league?: { id?: number } }) => {
           const sh = String(f?.fixture?.status?.short || '').toUpperCase();
@@ -694,8 +1035,8 @@ Deno.serve(async (req) => {
           return String(a?.league?.name || '').localeCompare(String(b?.league?.name || ''));
         });
       }
-      const events = list.slice(0, 500).map((f) => mapAfEvent(f, lOdds.get(String(f?.fixture?.id || '')) || pOdds.get(String(f?.fixture?.id || '')) || null));
-      const data = { events, _provider: 'api_football', _warnings: warnings, _total_available: all.length };
+      const events = list.slice(0, 1000).map((f) => mapAfEvent(f, lOdds.get(String(f?.fixture?.id || '')) || pOdds.get(String(f?.fixture?.id || '')) || null));
+      const data = { events, _provider: 'api_football', _warnings: warnings, _total_available: all.length, _odds_live_count: lOdds.size, _odds_prematch_count: pOdds.size };
       log('api_football', action, isBulk ? 'all_top' : league, 200, Math.max(dayRes.latencyMs, liveRes.latencyMs), dayRes.cached && liveRes.cached, countLive(data), warnings.join('; ') || null);
       return json(req, { ok: true, provider: 'api_football', bulk: isBulk, cached: dayRes.cached && liveRes.cached, warnings, fetched_at: new Date().toISOString(), data }, 200, 10);
     }
@@ -707,12 +1048,39 @@ Deno.serve(async (req) => {
       if (hit) { log('api_football', 'summary', league, 200, 1, true, null, null); return json(req, { ok: true, provider: 'api_football', cached: true, fetched_at: new Date().toISOString(), data: hit }, 200, 8); }
       const r = await fetchAf(afBase, `/fixtures?id=${eventId}`, afKey);
       log('api_football', 'summary', league, r.status, r.latencyMs, false, null, r.error || null);
-      if (!r.ok) return json(req, { ok: false, provider: 'api_football', error: `API_FOOTBALL: ${r.error}`, fallback_recommended: true }, 502);
+      if (!r.ok) return json(req, { ok: false, provider: 'api_football', error: `API_FOOTBALL: ${r.error}` }, 502);
       const fx = Array.isArray(r.json?.response) ? r.json.response[0] : null;
       if (!fx) return json(req, { ok: false, error: 'FIXTURE_NOT_FOUND' }, 404);
+      const fxState = afStatus(fx?.fixture?.status, String(fx?.fixture?.date || '')).type.state;
       const lh = getCache('af:odds_live') as Record<string, unknown> | null;
       const ph = getCache(`af:odds_day:${String(fx?.fixture?.date || '').slice(0, 10)}`) as Record<string, unknown> | null;
-      const odd = (lh ? mapLiveOdds(lh.response).get(eventId) : undefined) || (ph ? mapPrematchOdds(ph.response).get(eventId) : undefined) || null;
+      let odd: OddsEntry | null = (lh ? mapLiveOdds(lh.response).get(eventId) : undefined) || (ph ? mapPrematchOdds(ph.response).get(eventId) : undefined) || null;
+      // Fetch direct per-fixture REAL odds from API-Football if bulk cache didn't contain this match's markets
+      if ((!odd || !odd.extraMarkets?.length) && fxState !== 'post') {
+        const fxOddsPath = fxState === 'in' ? `/odds/live?fixture=${eventId}` : `/odds?fixture=${eventId}`;
+        const fxCk = `af:fxodd:${fxState}:${eventId}`;
+        const fxHit = getCache(fxCk, forceFresh ? 20000 : 0) as OddsEntry | null;
+        if (fxHit) {
+          odd = fxHit;
+        } else {
+          const or = await fetchAf(afBase, fxOddsPath, afKey, 8000);
+          if (or.ok && Array.isArray(or.json?.response) && or.json.response.length) {
+            const parsed = fxState === 'in' ? mapLiveOdds(or.json.response).get(eventId) : mapPrematchOdds(or.json.response).get(eventId);
+            if (parsed) {
+              odd = parsed;
+              setCache(fxCk, parsed, fxState === 'in' ? 35000 : 5 * 60000);
+            }
+          }
+          // If live odds endpoint was empty, try prematch endpoint as backup real bookmaker odds
+          if (!odd && fxState === 'in') {
+            const pr = await fetchAf(afBase, `/odds?fixture=${eventId}`, afKey, 8000);
+            if (pr.ok && Array.isArray(pr.json?.response) && pr.json.response.length) {
+              const parsed = mapPrematchOdds(pr.json.response).get(eventId);
+              if (parsed) { odd = parsed; setCache(fxCk, parsed, 120000); }
+            }
+          }
+        }
+      }
       const sum = mapAfSummary(fx, odd);
       const st = sum.header.competitions[0]?.status?.type?.state;
       setCache(ck, sum, st === 'post' ? 300000 : (st === 'in' ? 25000 : 120000));

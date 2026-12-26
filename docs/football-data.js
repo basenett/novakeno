@@ -295,11 +295,12 @@ function extractOdds(oddsArr) {
   const spAwayLine = parseLineNumber(pick.pointSpread?.away?.close?.line ?? pick.pointSpread?.away?.open?.line);
   const spAwayDec = americanToDecimal(pick.pointSpread?.away?.close?.odds ?? pick.pointSpread?.away?.open?.odds);
 
+  const extraMarkets = Array.isArray(pick.extraMarkets) ? pick.extraMarkets.filter((m) => m && m.marketKey && Array.isArray(m.options) && m.options.length > 0) : [];
   const hasMoneyline = homeDec !== null || drawDec !== null || awayDec !== null;
   const hasTotal = ouLine !== null && (overDec !== null || underDec !== null);
   const hasSpread = (spHomeLine !== null && spHomeDec !== null) || (spAwayLine !== null && spAwayDec !== null);
 
-  if (!hasMoneyline && !hasTotal && !hasSpread) return null;
+  if (!hasMoneyline && !hasTotal && !hasSpread && !extraMarkets.length) return null;
 
   return {
     provider: providerName,
@@ -311,7 +312,8 @@ function extractOdds(oddsArr) {
           home: spHomeLine !== null && spHomeDec !== null ? { line: spHomeLine, odds: spHomeDec } : null,
           away: spAwayLine !== null && spAwayDec !== null ? { line: spAwayLine, odds: spAwayDec } : null
         }
-      : null
+      : null,
+    extraMarkets
   };
 }
 
@@ -1133,150 +1135,58 @@ export function buildSportsbookMarkets(match, detail = null, settings = DEFAULT_
   const hName = match.home?.shortName || 'Home';
   const aName = match.away?.shortName || 'Away';
 
-  // 1. 1X2 (prefer REAL provider odds, else clearly labeled MODEL_ESTIMATE)
-  const ml = detail?.odds?.moneyline || match.odds?.moneyline;
+  // REAL API PROVIDER ODDS ONLY (NO MODEL_ESTIMATE / synthetic odds!)
+  const realOdds = detail?.odds || match.odds || null;
+  const ml = realOdds?.moneyline;
   if (ml && (ml.home || ml.draw || ml.away)) {
-    groups.push(mkGroup('1X2', '1x2 Match Result', 'main', 'PROVIDER_ODDS', [
+    const mlOpts = [
       { pick: 'HOME', label: `${hName}`, odds: ml.home, line: null },
       { pick: 'DRAW', label: 'X (Draw)', odds: ml.draw, line: null },
       { pick: 'AWAY', label: `${aName}`, odds: ml.away, line: null }
-    ].filter((o) => Number.isFinite(o.odds))));
-  } else {
-    const pDraw = Math.max(0.14, Math.min(0.36, 0.28 * Math.exp(-0.22 * Math.abs(hScore - aScore))));
-    const remP = 1 - pDraw;
-    const scoreBoost = hScore > aScore ? 0.22 : (aScore > hScore ? -0.22 : 0);
-    const pH = Math.max(0.08, Math.min(0.82, remP * (homeShare + scoreBoost)));
-    const pA = Math.max(0.06, remP - pH);
-    groups.push(mkGroup('1X2', '1x2 Match Result', 'main', 'MODEL_ESTIMATE', [
-      { pick: 'HOME', label: `${hName}`, odds: applyMarginOdds(pH, margin), line: null },
-      { pick: 'DRAW', label: 'X (Draw)', odds: applyMarginOdds(pDraw, margin), line: null },
-      { pick: 'AWAY', label: `${aName}`, odds: applyMarginOdds(pA, margin), line: null }
-    ]));
-  }
-
-  // 1b. Double Chance & Draw No Bet (derived cleanly from 1X2 probabilities)
-  const mkt1x2 = groups.find((g) => g.marketKey === '1X2');
-  if (mkt1x2?.options?.length >= 3) {
-    const oH = Number(mkt1x2.options.find((o) => o.pick === 'HOME')?.odds || 0);
-    const oD = Number(mkt1x2.options.find((o) => o.pick === 'DRAW')?.odds || 0);
-    const oA = Number(mkt1x2.options.find((o) => o.pick === 'AWAY')?.odds || 0);
-    if (oH > 1 && oD > 1 && oA > 1) {
-      const iH = 1 / oH, iD = 1 / oD, iA = 1 / oA, invSum = iH + iD + iA;
-      const pH = iH / invSum, pD = iD / invSum, pA = iA / invSum;
-      groups.push(mkGroup('DOUBLE_CHANCE', 'Double Chance', 'main', 'MODEL_ESTIMATE', [
-        { pick: '1X', label: '1X', odds: applyMarginOdds(pH + pD, margin), line: null },
-        { pick: '12', label: '12', odds: applyMarginOdds(pH + pA, margin), line: null },
-        { pick: 'X2', label: 'X2', odds: applyMarginOdds(pD + pA, margin), line: null }
-      ]));
-      groups.push(mkGroup('DRAW_NO_BET', 'Draw No Bet', 'main', 'MODEL_ESTIMATE', [
-        { pick: 'HOME', label: hName, odds: applyMarginOdds(pH / Math.max(0.05, pH + pA), margin), line: null },
-        { pick: 'AWAY', label: aName, odds: applyMarginOdds(pA / Math.max(0.05, pH + pA), margin), line: null }
-      ]));
+    ].filter((o) => Number.isFinite(o.odds) && o.odds > 1.01);
+    if (mlOpts.length) {
+      groups.push(mkGroup('1X2', '1x2 Match Result', 'main', 'PROVIDER_ODDS', mlOpts));
     }
   }
 
-  // 2. Total Goals O/U (Real provider line first + additional Poisson lines)
-  const provTot = detail?.odds?.total || match.odds?.total;
-  const ouOpts = [];
-  if (provTot?.line && (provTot.over || provTot.under)) {
-    ouOpts.push(
+  // Real Extra Markets returned directly by API-Football (/odds or /odds/live)
+  const extras = Array.isArray(realOdds?.extraMarkets) ? realOdds.extraMarkets : [];
+  const addedKeys = new Set(groups.map((g) => g.marketKey));
+
+  const provTot = realOdds?.total;
+  const hasRealOuInExtras = extras.some((em) => String(em?.marketKey || '').toUpperCase() === 'GOALS_OU');
+  if (!hasRealOuInExtras && provTot?.line && (provTot.over || provTot.under)) {
+    const ouOpts = [
       { pick: `OVER_${provTot.line}`, selKey: 'OVER', label: `Over ${provTot.line}`, odds: provTot.over, line: provTot.line },
       { pick: `UNDER_${provTot.line}`, selKey: 'UNDER', label: `Under ${provTot.line}`, odds: provTot.under, line: provTot.line }
-    );
-    groups.push(mkGroup('OU', `Total Goals (${provTot.line})`, 'main', 'PROVIDER_ODDS', ouOpts.filter((o) => Number.isFinite(o.odds))));
-  }
-  const goalLines = [1.5, 2.5, 3.5].filter((l) => l > totGoalsNow - 0.1);
-  if (goalLines.length) {
-    const modOpts = [];
-    for (const ln of goalLines) {
-      const remLine = ln - totGoalsNow;
-      const pOver = remLine <= 0 ? 0.96 : poissonTailOver(remLine, lamTot);
-      modOpts.push(
-        { pick: `OVER_${ln}`, selKey: 'OVER', label: `Over ${ln}`, odds: applyMarginOdds(pOver, margin), line: ln },
-        { pick: `UNDER_${ln}`, selKey: 'UNDER', label: `Under ${ln}`, odds: applyMarginOdds(1 - pOver, margin), line: ln }
-      );
+    ].filter((o) => Number.isFinite(o.odds) && o.odds > 1.01);
+    if (ouOpts.length) {
+      groups.push(mkGroup('OU', `Total Goals (${provTot.line})`, 'main', 'PROVIDER_ODDS', ouOpts));
+      addedKeys.add('OU');
     }
-    groups.push(mkGroup('GOALS_OU', 'Total Goals Over / Under', 'main', 'MODEL_ESTIMATE', modOpts));
   }
 
-  // 3. BTTS (Both Teams To Score)
-  const pHscores = hScore > 0 ? 1 : (1 - Math.exp(-lamH));
-  const pAscores = aScore > 0 ? 1 : (1 - Math.exp(-lamA));
-  const pBtts = Math.max(0.05, Math.min(0.95, pHscores * pAscores));
-  groups.push(mkGroup('BTTS', 'Both Teams To Score (BTTS)', 'main', 'MODEL_ESTIMATE', [
-    { pick: 'YES', label: 'Yes', odds: applyMarginOdds(pBtts, margin), line: null },
-    { pick: 'NO', label: 'No', odds: applyMarginOdds(1 - pBtts, margin), line: null }
-  ], (hScore > 0 && aScore > 0) ? 'ALREADY_SETTLED' : ''));
-
-  // 4. First Goal
-  const firstGoalDone = Boolean(detail?.firstGoalSide || totGoalsNow > 0);
-  const pNoGoal = Math.exp(-lamTot);
-  const pFGHome = (1 - pNoGoal) * homeShare;
-  const pFGAway = (1 - pNoGoal) * awayShare;
-  groups.push(mkGroup('FIRST_GOAL', 'First Goal', 'main', 'MODEL_ESTIMATE', [
-    { pick: 'HOME', label: hName, odds: applyMarginOdds(pFGHome, margin), line: null },
-    { pick: 'NONE', label: 'None', odds: applyMarginOdds(pNoGoal, margin), line: null },
-    { pick: 'AWAY', label: aName, odds: applyMarginOdds(pFGAway, margin), line: null }
-  ], firstGoalDone ? 'FIRST_GOAL_SCORED' : ''));
-
-  // 5. Team Goals O/U
-  const buildTeamOU = (mktKey, title, curVal, fullLambda, cat, lines) => {
-    const opts = [];
-    for (const ln of lines) {
-      if (ln <= curVal - 0.1) continue;
-      const pOver = poissonTailOver(ln - curVal, fullLambda);
-      opts.push(
-        { pick: `OVER_${ln}`, selKey: 'OVER', label: `Over ${ln}`, odds: applyMarginOdds(pOver, margin), line: ln },
-        { pick: `UNDER_${ln}`, selKey: 'UNDER', label: `Under ${ln}`, odds: applyMarginOdds(1 - pOver, margin), line: ln }
-      );
+  for (const em of extras) {
+    const key = String(em?.marketKey || '').toUpperCase();
+    if (!key || addedKeys.has(key)) continue;
+    const opts = (Array.isArray(em.options) ? em.options : [])
+      .filter((o) => o && Number.isFinite(Number(o.odds)) && Number(o.odds) > 1.01)
+      .map((o) => {
+        let lbl = String(o.label || o.pick || '');
+        if (key === 'DRAW_NO_BET') lbl = o.pick === 'HOME' ? hName : (o.pick === 'AWAY' ? aName : lbl);
+        return {
+          pick: String(o.pick || ''),
+          selKey: String(o.pick || '').startsWith('OVER') ? 'OVER' : (String(o.pick || '').startsWith('UNDER') ? 'UNDER' : String(o.pick || '')),
+          label: lbl,
+          odds: Number(Number(o.odds).toFixed(2)),
+          line: o.line !== null && o.line !== undefined && o.line !== '' ? Number(o.line) : null
+        };
+      });
+    if (opts.length) {
+      groups.push(mkGroup(key, String(em.title || key), String(em.category || 'main'), 'PROVIDER_ODDS', opts));
+      addedKeys.add(key);
     }
-    if (opts.length) groups.push(mkGroup(mktKey, title, cat, 'MODEL_ESTIMATE', opts));
-  };
-  buildTeamOU('TEAM_HOME_OU', `${hName} Total Goals`, hScore, lamH, 'goals', [0.5, 1.5, 2.5]);
-  buildTeamOU('TEAM_AWAY_OU', `${aName} Total Goals`, aScore, lamA, 'goals', [0.5, 1.5, 2.5]);
-
-  // 6. Corners (Full Match, Team 1/2, 1st Half, 2nd Half)
-  const expCorTot = (9.6) * remFrac;
-  const expCorH = 5.2 * homeShare / 0.53 * remFrac;
-  const expCorA = Math.max(0.4, expCorTot - expCorH);
-  buildTeamOU('CORNERS_OU', 'Total Corners Over / Under', curCornersH + curCornersA, expCorTot, 'corners', [7.5, 8.5, 9.5, 10.5]);
-  buildTeamOU('TEAM_HOME_CORNERS_OU', `${hName} Corners`, curCornersH, expCorH, 'corners', [3.5, 4.5, 5.5]);
-  buildTeamOU('TEAM_AWAY_CORNERS_OU', `${aName} Corners`, curCornersA, expCorA, 'corners', [3.5, 4.5, 5.5]);
-  if (h1CornersNow !== null && minute < 45) {
-    buildTeamOU('CORNERS_H1_OU', '1st Half Total Corners', h1CornersNow, 4.6 * hRemFrac, 'half', [3.5, 4.5, 5.5]);
   }
-  buildTeamOU('CORNERS_H2_OU', '2nd Half Total Corners', h2CornersNow ?? 0, 5.0 * h2RemFrac, 'half', [3.5, 4.5, 5.5]);
-
-  // 7. Shots on Target (Total + Team 1/2)
-  const expSotTot = 8.4 * remFrac;
-  const expSotH = expSotTot * homeShare;
-  const expSotA = expSotTot * awayShare;
-  buildTeamOU('SOT_OU', 'Total Shots on Target', curSotH + curSotA, expSotTot, 'props', [7.5, 8.5, 9.5]);
-  buildTeamOU('TEAM_HOME_SOT_OU', `${hName} Shots on Target`, curSotH, expSotH, 'props', [3.5, 4.5, 5.5]);
-  buildTeamOU('TEAM_AWAY_SOT_OU', `${aName} Shots on Target`, curSotA, expSotA, 'props', [2.5, 3.5, 4.5]);
-
-  // 8. Offsides (Total + Team 1/2)
-  buildTeamOU('OFFSIDES_OU', 'Total Offsides', curOffH + curOffA, 3.6 * remFrac, 'props', [2.5, 3.5, 4.5]);
-  buildTeamOU('TEAM_HOME_OFFSIDES_OU', `${hName} Offsides`, curOffH, 1.8 * remFrac, 'props', [1.5, 2.5]);
-  buildTeamOU('TEAM_AWAY_OFFSIDES_OU', `${aName} Offsides`, curOffA, 1.8 * remFrac, 'props', [1.5, 2.5]);
-
-  // 9. Bookings / Cards (Total + Team 1/2)
-  buildTeamOU('CARDS_OU', 'Total Booking Points / Cards', curCardsH + curCardsA, 4.2 * remFrac, 'props', [3.5, 4.5, 5.5]);
-  buildTeamOU('TEAM_HOME_CARDS_OU', `${hName} Cards`, curCardsH, 2.0 * remFrac, 'props', [1.5, 2.5]);
-  buildTeamOU('TEAM_AWAY_CARDS_OU', `${aName} Cards`, curCardsA, 2.2 * remFrac, 'props', [1.5, 2.5]);
-
-  // 10. Pre-built Conservative Combos / Bet Builder presets
-  const mlHomeOdds = groups.find((g) => g.marketKey === '1X2')?.options.find((o) => o.pick === 'HOME')?.odds || 2.1;
-  const o25Odds = groups.find((g) => g.marketKey === 'GOALS_OU')?.options.find((o) => o.pick === 'OVER_2.5')?.odds || 1.95;
-  const bttsYesOdds = groups.find((g) => g.marketKey === 'BTTS')?.options.find((o) => o.pick === 'YES')?.odds || 1.85;
-  const o85CorOdds = groups.find((g) => g.marketKey === 'CORNERS_OU')?.options.find((o) => o.pick === 'OVER_8.5')?.odds || 1.82;
-  const calcCombo = (arr) => Number(Math.min(maxCombo, Math.max(1.25, arr.reduce((a, b) => a * b, 1) * corrPenalty)).toFixed(2));
-  groups.push(mkGroup('COMBOS', 'Smart Combos (Correlation Adjusted)', 'builder', 'MODEL_ESTIMATE', [
-    { pick: 'HOME_AND_BTTS', label: `${hName} Win + BTTS Yes`, odds: calcCombo([mlHomeOdds, bttsYesOdds]), line: null },
-    { pick: 'BTTS_AND_O25', label: 'BTTS Yes + Over 2.5 Goals', odds: calcCombo([bttsYesOdds, o25Odds]), line: null },
-    { pick: 'O25_AND_COR85', label: 'Over 2.5 Goals + Over 8.5 Corners', odds: calcCombo([o25Odds, o85CorOdds]), line: null },
-    { pick: 'HOME_AND_O15', label: `${hName} Win + Over 1.5 Goals`, odds: calcCombo([mlHomeOdds, 1.38]), line: null }
-  ]));
 
   return groups;
 }
