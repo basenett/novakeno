@@ -40,6 +40,10 @@ export const DEFAULT_SPORTSBOOK_SETTINGS = {
   auto_suspend_on_penalty: true,
   suspend_cooldown_seconds: 45,
   stale_feed_seconds: 90,
+  live_enabled: true,
+  upcoming_enabled: true,
+  refresh_interval_seconds: 20,
+  featured_match_ids: [],
   disabled_sports: [],
   disabled_countries: [],
   disabled_leagues: [],
@@ -1136,18 +1140,25 @@ export function buildSportsbookMarkets(match, detail = null, settings = DEFAULT_
   const h1CornersNow = hc?.available ? (hc.home.h1 + hc.away.h1) : (minute < 45 ? curCornersH + curCornersA : null);
   const h2CornersNow = hc?.available ? (hc.home.h2 + hc.away.h2) : (minute < 45 ? 0 : null);
 
-  // REAL API PROVIDER ODDS ONLY (NO MODEL_ESTIMATE / synthetic odds!)
+  // REAL API PROVIDER ODDS ONLY in live mode — DEMO markets ONLY when match.isDemoSample && provider_mode === 'demo'
+  const isDemoMode = Boolean(match.isDemoSample) && cfg.provider_mode === 'demo';
+  if (match.isDemoSample && !isDemoMode) return [];
   const realOdds = detail?.odds || match.odds || null;
-  const effectiveProvider = detail?.provider || match.provider || 'espn_public';
+  const effectiveProvider = isDemoMode ? 'demo' : (detail?.provider || match.provider || 'espn_public');
   const isMatchLive = state === 'in' && !isPost;
-  const oddsIsTrueLive = Boolean(realOdds?.isLive) && effectiveProvider !== 'espn_public';
+  const oddsIsTrueLive = isDemoMode ? isMatchLive : (Boolean(realOdds?.isLive) && !String(effectiveProvider).toLowerCase().startsWith('espn'));
   const oddsUpdatedMs = realOdds?.updatedAt ? Date.parse(String(realOdds.updatedAt)) : NaN;
   const oddsAgeSec = Number.isFinite(oddsUpdatedMs) ? Math.max(0, Math.round((Date.now() - oddsUpdatedMs) / 1000)) : null;
   const maxLiveAgeSec = Math.max(120, Number(cfg.stale_feed_seconds || 90) * 2);
-  const isLiveOddsStale = isMatchLive && oddsAgeSec !== null && oddsAgeSec > maxLiveAgeSec;
-  const liveSafetySusp = isMatchLive && !oddsIsTrueLive
-    ? 'PRE-MATCH • LOCKED'
-    : (isLiveOddsStale ? 'STALE ODDS' : '');
+  const isLiveOddsStale = !isDemoMode && isMatchLive && oddsAgeSec !== null && oddsAgeSec > maxLiveAgeSec;
+  const liveSafetySusp = isDemoMode ? '' : (
+    isMatchLive && !oddsIsTrueLive
+      ? 'PRE-MATCH • LOCKED'
+      : (isLiveOddsStale ? 'STALE ODDS' : '')
+  );
+  const marketSource = isDemoMode ? 'DEMO' : 'PROVIDER_ODDS';
+  const sportSlug = String(match.sport || 'football').toLowerCase();
+  const isThreeWaySport = sportSlug === 'football' || sportSlug === 'hockey';
 
   const mkGroup = (key, title, category, source, items, extraSusp = '') => {
     const blk = isMarketBlocked(key, match, cfg);
@@ -1156,10 +1167,11 @@ export function buildSportsbookMarkets(match, detail = null, settings = DEFAULT_
     return {
       marketKey: key,
       title,
-      category, // 'main' | 'goals' | 'corners' | 'props' | 'half' | 'builder'
-      source,   // 'PROVIDER_ODDS'
+      category, // 'main' | 'goals' | 'corners' | 'cards' | 'half' | 'props' | 'scorers' | 'period' | 'builder'
+      source,   // 'PROVIDER_ODDS' | 'DEMO'
+      isDemo: isDemoMode,
       isLiveOdds: oddsIsTrueLive,
-      oddsProvider: realOdds?.provider || '',
+      oddsProvider: isDemoMode ? 'DEMO' : (realOdds?.provider || ''),
       oddsUpdatedAt: realOdds?.updatedAt || null,
       oddsAgeSec,
       suspended: closed,
@@ -1168,6 +1180,7 @@ export function buildSportsbookMarkets(match, detail = null, settings = DEFAULT_
         ...opt,
         marketKey: key,
         source,
+        isDemo: isDemoMode,
         isLiveOdds: oddsIsTrueLive,
         suspended: closed || !Number.isFinite(opt.odds) || opt.odds <= 1.01
       }))
@@ -1182,19 +1195,24 @@ export function buildSportsbookMarkets(match, detail = null, settings = DEFAULT_
   if (ml && (ml.home || ml.draw || ml.away)) {
     const mlOpts = [
       { pick: 'HOME', label: `${hName}`, odds: ml.home, line: null },
-      { pick: 'DRAW', label: 'X (Draw)', odds: ml.draw, line: null },
+      ...(isThreeWaySport ? [{ pick: 'DRAW', label: 'X (Draw)', odds: ml.draw, line: null }] : []),
       { pick: 'AWAY', label: `${aName}`, odds: ml.away, line: null }
     ].filter((o) => Number.isFinite(o.odds) && o.odds > 1.01);
-    const hasAll3 = mlOpts.length === 3;
-    const ov = hasAll3 ? ((1 / ml.home) + (1 / ml.draw) + (1 / ml.away)) : null;
-    const ovOk = hasAll3 && ov !== null && ov >= 0.95 && ov <= 1.40;
-    const mlSusp = !hasAll3 ? 'INCOMPLETE 1X2' : (!ovOk ? 'ODDS CHECK' : '');
+    let mlSusp = '';
+    if (isThreeWaySport) {
+      const hasAll3 = mlOpts.length === 3;
+      const ov = hasAll3 ? ((1 / ml.home) + (1 / ml.draw) + (1 / ml.away)) : null;
+      const ovOk = hasAll3 && ov !== null && ov >= 0.95 && ov <= 1.40;
+      mlSusp = !hasAll3 ? 'INCOMPLETE 1X2' : (!ovOk ? 'ODDS CHECK' : '');
+    } else if (mlOpts.length < 2) {
+      mlSusp = 'INCOMPLETE 2WAY';
+    }
     if (mlOpts.length) {
-      groups.push(mkGroup('1X2', '1x2 Match Result', 'main', 'PROVIDER_ODDS', mlOpts, mlSusp));
+      groups.push(mkGroup(isThreeWaySport ? '1X2' : 'MATCH_WINNER', isThreeWaySport ? '1x2 Match Result' : 'Match Winner', 'main', marketSource, mlOpts, mlSusp));
     }
   }
 
-  // Real Extra Markets returned directly by API-Football (/odds or /odds/live)
+  // Extra markets returned directly by provider OR demo adapter
   const extras = Array.isArray(realOdds?.extraMarkets) ? realOdds.extraMarkets : [];
   const addedKeys = new Set(groups.map((g) => g.marketKey));
 
@@ -1206,7 +1224,10 @@ export function buildSportsbookMarkets(match, detail = null, settings = DEFAULT_
       { pick: `UNDER_${provTot.line}`, selKey: 'UNDER', label: `Under ${provTot.line}`, odds: provTot.under, line: provTot.line }
     ].filter((o) => Number.isFinite(o.odds) && o.odds > 1.01);
     if (ouOpts.length) {
-      groups.push(mkGroup('OU', `Total Goals (${provTot.line})`, 'main', 'PROVIDER_ODDS', ouOpts));
+      const totTitle = sportSlug === 'basketball' ? `Total Points (${provTot.line})`
+        : (sportSlug === 'cricket' ? `Total Runs (${provTot.line})`
+        : (sportSlug === 'tennis' ? `Total Games (${provTot.line})` : `Total Goals (${provTot.line})`));
+      groups.push(mkGroup('OU', totTitle, 'main', marketSource, ouOpts));
       addedKeys.add('OU');
     }
   }
@@ -1228,7 +1249,7 @@ export function buildSportsbookMarkets(match, detail = null, settings = DEFAULT_
         };
       });
     if (opts.length) {
-      groups.push(mkGroup(key, String(em.title || key), String(em.category || 'main'), 'PROVIDER_ODDS', opts));
+      groups.push(mkGroup(key, String(em.title || key), String(em.category || 'main'), marketSource, opts));
       addedKeys.add(key);
     }
   }
