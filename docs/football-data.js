@@ -301,10 +301,15 @@ function extractOdds(oddsArr) {
   const spAwayDec = americanToDecimal(pick.pointSpread?.away?.close?.odds ?? pick.pointSpread?.away?.open?.odds);
 
   const extraMarkets = Array.isArray(pick.extraMarkets) ? pick.extraMarkets.filter((m) => m && m.marketKey && Array.isArray(m.options) && m.options.length > 0) : [];
+  const bookmakers = Array.isArray(pick.bookmakers) ? pick.bookmakers.filter((b) => b && (b.home || b.away)) : [];
+  const bestOdds = pick.bestOdds && typeof pick.bestOdds === 'object' ? pick.bestOdds : null;
   const hasMoneyline = homeDec !== null || drawDec !== null || awayDec !== null;
   const hasAll3 = homeDec !== null && homeDec > 1.01 && drawDec !== null && drawDec > 1.01 && awayDec !== null && awayDec > 1.01;
-  const overround = hasAll3 ? ((1 / homeDec) + (1 / drawDec) + (1 / awayDec)) : null;
-  const overroundOk = hasAll3 && overround !== null && overround >= 0.95 && overround <= 1.40;
+  const has2Way = homeDec !== null && homeDec > 1.01 && awayDec !== null && awayDec > 1.01;
+  const overround = hasAll3
+    ? ((1 / homeDec) + (1 / drawDec) + (1 / awayDec))
+    : (has2Way ? ((1 / homeDec) + (1 / awayDec)) : null);
+  const overroundOk = overround !== null && overround >= 0.90 && overround <= 1.45;
   const hasTotal = ouLine !== null && (overDec !== null || underDec !== null);
   const hasSpread = (spHomeLine !== null && spHomeDec !== null) || (spAwayLine !== null && spAwayDec !== null);
 
@@ -314,7 +319,7 @@ function extractOdds(oddsArr) {
     provider: providerName,
     isLive: isLiveOdds,
     updatedAt,
-    moneyline: hasMoneyline ? { home: homeDec, draw: drawDec, away: awayDec, hasAll3, overroundOk } : null,
+    moneyline: hasMoneyline ? { home: homeDec, draw: drawDec, away: awayDec, hasAll3, has2Way, overroundOk } : null,
     total: hasTotal ? { line: ouLine, over: overDec, under: underDec } : null,
     spread: hasSpread
       ? {
@@ -322,7 +327,9 @@ function extractOdds(oddsArr) {
           away: spAwayLine !== null && spAwayDec !== null ? { line: spAwayLine, odds: spAwayDec } : null
         }
       : null,
-    extraMarkets
+    extraMarkets,
+    bookmakers,
+    bestOdds
   };
 }
 
@@ -361,11 +368,20 @@ function normalizeMatch(ev, leagueSlug) {
     if (state === 'in') normOdds.provider = `${normOdds.provider} (Pre-Match Only)`;
   }
 
+  const sportKey = String(ev._sport || 'football').toLowerCase();
+  const sportIcons = { football: '⚽', tennis: '🎾', basketball: '🏀', hockey: '🏒', american_football: '🏈', volleyball: '🏐', cricket: '🏏', table_tennis: '🏓' };
+  const finalFlag = sportKey !== 'football'
+    ? (sportIcons[sportKey] || resolvedFlag)
+    : resolvedFlag;
+
   return {
     id: String(ev.id),
+    sport: sportKey,
+    sportKey: String(ev._sportKey || sportKey),
+    eventLink: String(ev._eventLink || ''),
     leagueSlug: effectiveSlug,
     leagueName: ev._leagueName || leagueMeta.name,
-    leagueFlag: resolvedFlag,
+    leagueFlag: finalFlag,
     leagueLogo: ev._leagueLogo || '',
     leagueCountry: resolvedCountry,
     provider: normProvider,
@@ -475,6 +491,10 @@ export async function fetchFootballScoreboard({ league = 'all_top', country = ''
       const proxyRes = await _sportsbookProxyFn({
         action: 'scoreboard',
         league: 'all_top',
+        region: 'uk',
+        sports: 'soccer,tennis,basketball,ice_hockey,american_football,volleyball',
+        markets: 'h2h',
+        includeLinks: true,
         date: dateParam,
         timezone: tz,
         forceFresh
@@ -489,6 +509,7 @@ export async function fetchFootballScoreboard({ league = 'all_top', country = ''
           viaBackendProxy: true,
           provider: proxyRes.provider || 'api_football',
           warnings: Array.isArray(proxyRes.warnings) ? proxyRes.warnings : [],
+          sportCounts: proxyRes.data?._sport_counts || null,
           totalAvailable: Number(proxyRes.data?._total_available || bulkMatches.length),
           withOddsCount: Number(proxyRes.data?._with_odds_count || 0),
           fetchedAt: proxyRes.fetched_at || new Date().toISOString(),
@@ -1171,7 +1192,8 @@ export function buildSportsbookMarkets(match, detail = null, settings = DEFAULT_
   );
   const marketSource = isDemoMode ? 'DEMO' : 'PROVIDER_ODDS';
   const sportSlug = String(match.sport || 'football').toLowerCase();
-  const isThreeWaySport = sportSlug === 'football' || sportSlug === 'hockey';
+  const rawMlDraw = Number(realOdds?.moneyline?.draw || 0);
+  const isThreeWaySport = sportSlug === 'football' || (sportSlug === 'hockey' && rawMlDraw > 1.01);
 
   const mkGroup = (key, title, category, source, items, extraSusp = '') => {
     const blk = isMarketBlocked(key, match, cfg);
@@ -1215,13 +1237,13 @@ export function buildSportsbookMarkets(match, detail = null, settings = DEFAULT_
     if (isThreeWaySport) {
       const hasAll3 = mlOpts.length === 3;
       const ov = hasAll3 ? ((1 / ml.home) + (1 / ml.draw) + (1 / ml.away)) : null;
-      const ovOk = hasAll3 && ov !== null && ov >= 0.95 && ov <= 1.40;
+      const ovOk = hasAll3 && ov !== null && ov >= 0.90 && ov <= 1.45;
       mlSusp = !hasAll3 ? 'INCOMPLETE 1X2' : (!ovOk ? 'ODDS CHECK' : '');
     } else if (mlOpts.length < 2) {
       mlSusp = 'INCOMPLETE 2WAY';
     }
     if (mlOpts.length) {
-      groups.push(mkGroup(isThreeWaySport ? '1X2' : 'MATCH_WINNER', isThreeWaySport ? '1x2 Match Result' : 'Match Winner', 'main', marketSource, mlOpts, mlSusp));
+      groups.push(mkGroup(isThreeWaySport ? '1X2' : 'MATCH_WINNER', isThreeWaySport ? '1x2 Match Result' : 'Match Winner (H2H)', 'main', marketSource, mlOpts, mlSusp));
     }
   }
 

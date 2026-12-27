@@ -16,10 +16,11 @@
 export const SPORTSBOOK_SPORTS = [
   { key: 'live', labelKey: 'live' },
   { key: 'football', labelKey: 'football' },
-  { key: 'basketball', labelKey: 'basketball' },
   { key: 'tennis', labelKey: 'tennis' },
-  { key: 'volleyball', labelKey: 'volleyball' },
+  { key: 'basketball', labelKey: 'basketball' },
   { key: 'hockey', labelKey: 'hockey' },
+  { key: 'american_football', labelKey: 'american_football' },
+  { key: 'volleyball', labelKey: 'volleyball' },
   { key: 'cricket', labelKey: 'cricket' },
   { key: 'table_tennis', labelKey: 'table_tennis' }
 ];
@@ -568,6 +569,10 @@ export function getDemoAdapterMatches(sport = 'football') {
     // Hockey
     mk('d-hk-501', 'hockey', 'nhl', 'NHL', 'USA', '🏒', 'NY Rangers', 'Toronto Maple Leafs', 'in', 'P2 11:08', 2, 1, { home: 1.92, draw: 3.95, away: 3.15 }, { line: 5.5, over: 1.84, under: 1.96 }, -48, false),
     mk('d-hk-502', 'hockey', 'nhl', 'NHL', 'USA', '🏒', 'Edmonton Oilers', 'Florida Panthers', 'pre', '', null, null, { home: 2.08, draw: 4.00, away: 2.88 }, { line: 6.5, over: 1.94, under: 1.86 }, 240, false),
+
+    // American Football
+    mk('d-af-801', 'american_football', 'usa.nfl', 'NFL', 'USA', '🏈', 'Kansas City Chiefs', 'Buffalo Bills', 'in', 'Q3 08:22', 21, 17, { home: 1.72, draw: null, away: 2.18 }, { line: 48.5, over: 1.90, under: 1.90 }, -55, true),
+    mk('d-af-802', 'american_football', 'usa.nfl', 'NFL', 'USA', '🏈', 'San Francisco 49ers', 'Philadelphia Eagles', 'pre', '', null, null, { home: 1.95, draw: null, away: 1.88 }, { line: 45.5, over: 1.88, under: 1.92 }, 260, false),
 
     // Cricket
     mk('d-cr-701', 'cricket', 'icc.t20', 'ICC T20 Series', 'World', '🏏', 'India', 'Australia', 'in', '14.2 ov • 128/3', 128, 0, { home: 1.58, draw: null, away: 2.42 }, { line: 172.5, over: 1.90, under: 1.90 }, -70, true),

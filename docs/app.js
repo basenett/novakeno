@@ -11500,7 +11500,7 @@ function getFbCopy(lang = currentLang) {
         QUARTER_WINNER: 'Quarter Winner', SET_WINNER: 'Set Winner', PERIOD_WINNER: 'Period Winner',
         CORRECT_SET_SCORE: 'Correct Set Score', TOP_BATSMAN: 'Top Batsman', TOP_BOWLER: 'Top Bowler', SPREAD: 'Handicap'
       },
-      sports: { live: 'Live', football: 'Football', basketball: 'Basketball', tennis: 'Tennis', volleyball: 'Volleyball', hockey: 'Hockey', cricket: 'Cricket', table_tennis: 'T. Tennis' },
+      sports: { live: 'Live', football: 'Football', basketball: 'Basketball', tennis: 'Tennis', volleyball: 'Volleyball', hockey: 'Hockey', american_football: 'NFL', cricket: 'Cricket', table_tennis: 'T. Tennis' },
       statNames: {
         possession: 'Possession', corners: 'Corners', shots: 'Shots', shotsOnTarget: 'Shots on Target',
         blockedShots: 'Blocked Shots', offsides: 'Offsides', yellowCards: 'Yellow Cards',
@@ -11618,7 +11618,7 @@ function getFbCopy(lang = currentLang) {
         QUARTER_WINNER: 'براوەی چارەک', SET_WINNER: 'براوەی سێت', PERIOD_WINNER: 'براوەی گێم',
         CORRECT_SET_SCORE: 'ئەنجامی سێتەکان', TOP_BATSMAN: 'باشترین باتسمان', TOP_BOWLER: 'باشترین بۆوڵەر', SPREAD: 'هاندیکاپ'
       },
-      sports: { live: 'زیندوو', football: 'تۆپی پێ', basketball: 'باسکەتبۆڵ', tennis: 'تێنس', volleyball: 'ڤۆڵیبۆڵ', hockey: 'هۆکی', cricket: 'کریکیت', table_tennis: 'تێنسی سەر مێز' },
+      sports: { live: 'زیندوو', football: 'تۆپی پێ', basketball: 'باسکەتبۆڵ', tennis: 'تێنس', volleyball: 'ڤۆڵیبۆڵ', hockey: 'هۆکی', american_football: 'فوتبۆڵی ئەمریکی', cricket: 'کریکیت', table_tennis: 'تێنسی سەر مێز' },
       statNames: {
         possession: 'کۆنترۆڵی تۆپ', corners: 'کۆڕنەر', shots: 'شوت', shotsOnTarget: 'شوت بۆ گۆڵ',
         blockedShots: 'شوتی بلۆککراو', offsides: 'ئۆفساید', yellowCards: 'کارتی زەرد',
@@ -11736,7 +11736,7 @@ function getFbCopy(lang = currentLang) {
         QUARTER_WINNER: 'براوەی چارەکێ', SET_WINNER: 'براوەی سێتێ', PERIOD_WINNER: 'براوەی گێمێ',
         CORRECT_SET_SCORE: 'ئەنجامێ سێتان', TOP_BATSMAN: 'باشترین باتسمان', TOP_BOWLER: 'باشترین بۆوڵەر', SPREAD: 'هاندیکاپ'
       },
-      sports: { live: 'زیندی', football: 'تۆپا پێی', basketball: 'باسکەتبۆڵ', tennis: 'تێنس', volleyball: 'ڤۆڵیبۆڵ', hockey: 'هۆکی', cricket: 'کریکیت', table_tennis: 'تێنسا مێزێ' },
+      sports: { live: 'زیندی', football: 'تۆپا پێی', basketball: 'باسکەتبۆڵ', tennis: 'تێنس', volleyball: 'ڤۆڵیبۆڵ', hockey: 'هۆکی', american_football: 'فوتبۆڵا ئەمریکی', cricket: 'کریکیت', table_tennis: 'تێنسا مێزێ' },
       statNames: {
         possession: 'کۆنترۆڵا تەپێ', corners: 'کۆڕنەر', shots: 'شوت', shotsOnTarget: 'شوت بو گۆڵێ',
         blockedShots: 'شوتێن گرتی', offsides: 'ئۆفساید', yellowCards: 'کارتا زەر',
@@ -11854,7 +11854,7 @@ function getFbCopy(lang = currentLang) {
         QUARTER_WINNER: 'الفائز بالربع', SET_WINNER: 'الفائز بالمجموعة', PERIOD_WINNER: 'الفائز بالشوط',
         CORRECT_SET_SCORE: 'نتيجة المجموعات', TOP_BATSMAN: 'أفضل ضارب', TOP_BOWLER: 'أفضل رامي', SPREAD: 'الهانديكاب'
       },
-      sports: { live: 'مباشر', football: 'كرة القدم', basketball: 'كرة السلة', tennis: 'تنس', volleyball: 'الكرة الطائرة', hockey: 'الهوكي', cricket: 'الكريكت', table_tennis: 'تنس الطاولة' },
+      sports: { live: 'مباشر', football: 'كرة القدم', basketball: 'كرة السلة', tennis: 'تنس', volleyball: 'الكرة الطائرة', hockey: 'الهوكي', american_football: 'كرة القدم الأمريكية', cricket: 'الكريكت', table_tennis: 'تنس الطاولة' },
       statNames: {
         possession: 'الاستحواذ', corners: 'الركنيات', shots: 'التسديدات', shotsOnTarget: 'على المرمى',
         blockedShots: 'تسديدات مسدودة', offsides: 'التسلل', yellowCards: 'بطاقات صفراء',
@@ -12230,6 +12230,7 @@ function applyFootballLanguage(lang = currentLang) {
   setTxt('sb-sp-lbl-basketball', fc.sports.basketball);
   setTxt('sb-sp-lbl-volleyball', fc.sports.volleyball);
   setTxt('sb-sp-lbl-hockey', fc.sports.hockey);
+  setTxt('sb-sp-lbl-amf', fc.sports.american_football);
   setTxt('sb-sp-lbl-cricket', fc.sports.cricket);
   setTxt('sb-sp-lbl-tt', fc.sports.table_tennis);
   const myLgBtn = document.getElementById('sb-lgtab-my');
@@ -12570,18 +12571,28 @@ function humanPickLabel(leg) {
   return p.replace(/_/g, ' ');
 }
 
+function safeExternalHttpUrl(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  try {
+    const u = new URL(s);
+    if (u.protocol === 'https:' || u.protocol === 'http:') return u.toString();
+  } catch (_) {}
+  return '';
+}
+
 function getEffectiveMoneyline(m) {
   const realMl = m?.odds?.moneyline;
   if (realMl && (Number(realMl.home) > 1 || Number(realMl.draw) > 1 || Number(realMl.away) > 1)) {
     const sp = String(m?.sport || 'football').toLowerCase();
-    const is3Way = sp === 'football' || sp === 'hockey';
+    const is3Way = sp === 'football' || (sp === 'hockey' && Number(realMl.draw) > 1.01);
     const isDemo = Boolean(m?.isDemoSample) && isDemoSportsbookMode();
     const h = Number(realMl.home) > 1 ? Number(realMl.home) : null;
     const d = is3Way && Number(realMl.draw) > 1 ? Number(realMl.draw) : null;
     const a = Number(realMl.away) > 1 ? Number(realMl.away) : null;
     const hasAll = is3Way ? Boolean(h && d && a) : Boolean(h && a);
     const ov = hasAll ? (is3Way ? ((1 / h) + (1 / d) + (1 / a)) : ((1 / h) + (1 / a))) : null;
-    const overroundOk = hasAll && ov !== null && ov >= 0.95 && ov <= 1.40;
+    const overroundOk = hasAll && ov !== null && ov >= 0.90 && ov <= 1.45;
     const isMatchLive = m?.state === 'in';
     const isLiveOdds = isDemo ? isMatchLive : (Boolean(m?.odds?.isLive) && m?.provider !== 'espn_public');
     const bettable = hasAll && overroundOk && (isDemo || !isMatchLive || isLiveOdds);
@@ -12606,13 +12617,16 @@ function renderSbFeaturedCarousel(matchById) {
   const car = document.getElementById('sb-featured-carousel');
   if (!wrap || !car) return;
   const oddsFmt = fbState.settings?.odds_format || 'decimal';
+  const sportScoped = fbState.matches.filter((m) => (
+    fbState.sport === 'live' ? m.state === 'in' : (m.sport || 'football') === fbState.sport
+  ));
   const liveFirst = [
-    ...fbState.matches.filter((m) => m.state === 'in' && getEffectiveMoneyline(m)?.bettable),
-    ...fbState.matches.filter((m) => m.state === 'in' && !getEffectiveMoneyline(m)?.bettable),
-    ...fbState.matches.filter((m) => m.state === 'pre' && getEffectiveMoneyline(m)?.bettable),
-    ...fbState.matches.filter((m) => m.state === 'pre' && !getEffectiveMoneyline(m)?.bettable)
+    ...sportScoped.filter((m) => m.state === 'in' && getEffectiveMoneyline(m)?.bettable),
+    ...sportScoped.filter((m) => m.state === 'in' && !getEffectiveMoneyline(m)?.bettable),
+    ...sportScoped.filter((m) => m.state === 'pre' && getEffectiveMoneyline(m)?.bettable),
+    ...sportScoped.filter((m) => m.state === 'pre' && !getEffectiveMoneyline(m)?.bettable)
   ].slice(0, 8);
-  if (!liveFirst.length || (fbState.sport !== 'football' && fbState.sport !== 'live')) {
+  if (!liveFirst.length) {
     wrap.classList.add('hidden');
     return;
   }
@@ -12623,19 +12637,22 @@ function renderSbFeaturedCarousel(matchById) {
     const isLocked = fbState.manualLockedMatches.has(String(m.id));
     const ml = getEffectiveMoneyline(m);
     const canBet = !isLocked && m.state !== 'post' && Boolean(ml?.bettable);
+    const is3Way = ml ? ml.is3Way : (String(m.sport || 'football') === 'football');
+    const mkKey = is3Way ? '1X2' : 'MATCH_WINNER';
     const flag = getCountryFlag(m.leagueCountry, m.leagueFlag);
     const badge = isLive
       ? (m.clock || 'LIVE')
       : (m.date ? new Date(m.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'PRE');
+    const bkCount = Array.isArray(m.odds?.bookmakers) ? m.odds.bookmakers.length : 0;
     const pill = (pick, label, oddsVal) => {
       if (!canBet || !oddsVal) return `<button type="button" class="sb-feat-odd" disabled><small>${label}</small><strong>${oddsVal && isLive ? '🔒' : '—'}</strong></button>`;
-      const sel = isSlipSelected(m.id, '1X2', pick);
-      return `<button type="button" class="sb-feat-odd ${sel ? 'selected' : ''}" data-fb-pick="${escapeHtml(m.id)}|1X2|${pick}|${oddsVal}||PROVIDER_ODDS"><small>${label}</small><strong class="mono">${escapeHtml(formatOdds(oddsVal, oddsFmt))}</strong></button>`;
+      const sel = isSlipSelected(m.id, mkKey, pick);
+      return `<button type="button" class="sb-feat-odd ${sel ? 'selected' : ''}" data-fb-pick="${escapeHtml(m.id)}|${mkKey}|${pick}|${oddsVal}||${escapeHtml(ml.source || 'PROVIDER_ODDS')}"><small>${label}</small><strong class="mono">${escapeHtml(formatOdds(oddsVal, oddsFmt))}</strong></button>`;
     };
     return `<div class="sb-feat-card">
       <div class="sb-feat-head">
         <span class="sb-feat-lg">${escapeHtml(flag)} ${escapeHtml(m.leagueName)}</span>
-        <span class="sb-feat-badge mono ${isLive ? '' : 'pre'}">${escapeHtml(badge)}</span>
+        <span class="sb-feat-badge mono ${isLive ? '' : 'pre'}">${escapeHtml(badge)}${bkCount > 1 ? ` · ${bkCount}bk` : ''}</span>
       </div>
       <div class="sb-feat-teams" data-fb-detail="${escapeHtml(m.id)}">
         <div class="sb-feat-team-row">
@@ -12647,9 +12664,9 @@ function renderSbFeaturedCarousel(matchById) {
           <strong class="mono">${m.away.score !== null ? m.away.score : '—'}</strong>
         </div>
       </div>
-      <div class="sb-feat-odds">
+      <div class="sb-feat-odds ${is3Way ? '' : 'cols-2'}">
         ${pill('HOME', '1', ml?.home)}
-        ${pill('DRAW', 'X', ml?.draw)}
+        ${is3Way ? pill('DRAW', 'X', ml?.draw) : ''}
         ${pill('AWAY', '2', ml?.away)}
       </div>
     </div>`;
@@ -12780,6 +12797,9 @@ function buildSbMatchRowHtml(m, matchById, fc, oddsFmt, showLeagueChip = false) 
     }
   }
 
+  const bookmakers = Array.isArray(m.odds?.bookmakers) ? m.odds.bookmakers : [];
+  const bestOdds = m.odds?.bestOdds || null;
+
   let expandedHtml = '';
   if (isExpanded && !isPost) {
     const allMkts = buildSportsbookMarkets(m, null, fbState.settings);
@@ -12794,7 +12814,36 @@ function buildSbMatchRowHtml(m, matchById, fc, oddsFmt, showLeagueChip = false) 
         }
         return g;
       });
+    let inlineBksHtml = '';
+    if (bookmakers.length > 0) {
+      const hasDrawCol = bookmakers.some((b) => Number(b.draw) > 1.01);
+      const bestH = Number(bestOdds?.home?.odds ?? bestOdds?.home?.price ?? 0);
+      const bestD = Number(bestOdds?.draw?.odds ?? bestOdds?.draw?.price ?? 0);
+      const bestA = Number(bestOdds?.away?.odds ?? bestOdds?.away?.price ?? 0);
+      const bkMkKey = hasDrawCol ? '1X2' : 'MATCH_WINNER';
+      inlineBksHtml = `<div class="sb-inline-bks">
+        <div class="sb-imkt-title">UK Bookmakers (${bookmakers.length})${bestOdds?.hasArb ? ' • ⚡ Best Edge' : ''}</div>
+        <div class="sb-bk-mini-list">
+          ${bookmakers.slice(0, 5).map((bk) => {
+            const safeUrl = safeExternalHttpUrl(bk.link);
+            const hBest = bestH > 1 && Number(bk.home) >= bestH - 0.001;
+            const dBest = hasDrawCol && bestD > 1 && Number(bk.draw) >= bestD - 0.001;
+            const aBest = bestA > 1 && Number(bk.away) >= bestA - 0.001;
+            return `<div class="sb-bk-mini-row">
+              <span class="sb-bk-name">${escapeHtml(bk.name || bk.key)}${bk.isExchange ? ' <em class="sb-bk-exch">EX</em>' : ''}</span>
+              <div class="sb-bk-prices mono" dir="ltr">
+                ${bk.home ? `<button type="button" class="sb-bk-odd-chip ${hBest ? 'best' : ''}" ${!canBet ? 'disabled' : ''} data-fb-pick="${escapeHtml(m.id)}|${bkMkKey}|HOME|${bk.home}||PROVIDER_ODDS">1: ${escapeHtml(formatOdds(bk.home, oddsFmt))}</button>` : ''}
+                ${hasDrawCol && bk.draw ? `<button type="button" class="sb-bk-odd-chip ${dBest ? 'best' : ''}" ${!canBet ? 'disabled' : ''} data-fb-pick="${escapeHtml(m.id)}|${bkMkKey}|DRAW|${bk.draw}||PROVIDER_ODDS">X: ${escapeHtml(formatOdds(bk.draw, oddsFmt))}</button>` : ''}
+                ${bk.away ? `<button type="button" class="sb-bk-odd-chip ${aBest ? 'best' : ''}" ${!canBet ? 'disabled' : ''} data-fb-pick="${escapeHtml(m.id)}|${bkMkKey}|AWAY|${bk.away}||PROVIDER_ODDS">2: ${escapeHtml(formatOdds(bk.away, oddsFmt))}</button>` : ''}
+                ${safeUrl ? `<a class="sb-bk-link" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" aria-label="Open on ${escapeHtml(bk.name || bk.key)}">↗</a>` : ''}
+              </div>
+            </div>`;
+          }).join('')}
+        </div>
+      </div>`;
+    }
     expandedHtml = `<div class="sb-inline-mkts">
+      ${inlineBksHtml}
       ${quickGroups.length
         ? quickGroups.map((g) => `
           <div class="sb-imkt-group">
@@ -12804,7 +12853,7 @@ function buildSbMatchRowHtml(m, matchById, fc, oddsFmt, showLeagueChip = false) 
             </div>
           </div>
         `).join('')
-        : `<div class="muted-small" style="padding:6px 0;text-align:center;">No real API odds published for this match yet.</div>`}
+        : (!inlineBksHtml ? `<div class="muted-small" style="padding:6px 0;text-align:center;">No real API odds published for this match yet.</div>` : '')}
       <button type="button" class="sb-open-link sb-inline-more-btn" data-fb-detail="${escapeHtml(m.id)}">${escapeHtml(fc.moreMarketsLbl)}</button>
     </div>`;
   }
@@ -12815,6 +12864,8 @@ function buildSbMatchRowHtml(m, matchById, fc, oddsFmt, showLeagueChip = false) 
       <div class="sb-mrow-meta">
         <span class="sb-time-pill mono ${isLive ? 'live' : (isPost ? 'post' : '')}" dir="ltr">${isLive ? '<span class="sb-live-dot-sm"></span>' : ''}${escapeHtml(timeBadge)}</span>
         ${m.isDemoSample && isDemoSportsbookMode() ? `<span class="sb-demo-odd-tag">${escapeHtml(fc.demoBadge)}</span>` : ''}
+        ${bookmakers.length > 0 ? `<span class="sb-bk-chip mono" title="Bookmakers compared">${bookmakers.length} books</span>` : ''}
+        ${bestOdds?.hasArb ? `<span class="sb-bk-arb-chip mono" title="Cross-bookmaker best-price edge">⚡ Best</span>` : ''}
         ${showLeagueChip ? `<span class="sb-mrow-lgchip">${escapeHtml(flag)} ${escapeHtml(m.leagueName)}</span>` : ''}
         ${isLocked ? `<span class="fb-mkt-tag susp">LOCK</span>` : ''}
       </div>
@@ -12890,9 +12941,13 @@ function renderFootballMatches() {
     return;
   }
   const isDemo = isDemoSportsbookMode();
-  if (!isDemo && fbState.sport !== 'football' && fbState.sport !== 'live') {
-    listEl.innerHTML = `<p class="panel-copy" style="text-align:center;padding:20px 10px;">${escapeHtml(fc.sportUnavail(fc.sports[fbState.sport] || fbState.sport))}</p>`;
-    return;
+  const LIVE_SUPPORTED_SPORTS = new Set(['live', 'football', 'tennis', 'basketball', 'hockey', 'american_football', 'volleyball']);
+  if (!isDemo && !LIVE_SUPPORTED_SPORTS.has(fbState.sport)) {
+    const hasAnyForSport = fbState.matches.some((m) => (m.sport || 'football') === fbState.sport);
+    if (!hasAnyForSport) {
+      listEl.innerHTML = `<p class="panel-copy" style="text-align:center;padding:20px 10px;">${escapeHtml(fc.sportUnavail(fc.sports[fbState.sport] || fbState.sport))}</p>`;
+      return;
+    }
   }
   if (!upcomingEnabled && fbState.status === 'pre') {
     listEl.innerHTML = `<div class="fb-unavail-box">${escapeHtml(fc.upcomingDisabledMsg)}</div>`;
@@ -12921,6 +12976,7 @@ function renderFootballMatches() {
 
   const q = (fbState.search || '').trim().toLowerCase();
   const filtered = fbState.matches.filter((m) => {
+    if (fbState.sport !== 'live' && (m.sport || 'football') !== fbState.sport) return false;
     if (disCountries.includes(m.leagueCountry) || disLeagues.includes(m.leagueSlug) || disMatches.includes(String(m.id))) return false;
     if (fbState.status === 'fav' && !fbState.favorites.has(String(m.id))) return false;
     if (fbState.status !== 'all' && fbState.status !== 'fav' && m.state !== fbState.status) return false;
@@ -12986,7 +13042,7 @@ function renderFootballMatches() {
     });
 
     // Keep first 6 + ALL live leagues expanded so worldwide fixtures are immediately visible
-    const autoCollapseKey = `${fbState.date || 'live'}|${fbState.status}|${fbState.country || ''}`;
+    const autoCollapseKey = `${fbState.sport}|${fbState.date || 'live'}|${fbState.status}|${fbState.country || ''}`;
     if (!q && groups.size > 10 && fbState._leagueAutoCollapseKey !== autoCollapseKey) {
       fbState._leagueAutoCollapseKey = autoCollapseKey;
       fbState.collapsedLeagues.clear();
@@ -13063,6 +13119,9 @@ function renderFootballMatches() {
   });
   listEl.querySelectorAll('[data-fb-pick]').forEach((btn) => {
     btn.addEventListener('click', () => handleSbPickClick(btn.dataset.fbPick, matchById));
+  });
+  listEl.querySelectorAll('.sb-bk-link').forEach((a) => {
+    a.addEventListener('click', (e) => e.stopPropagation());
   });
   listEl.querySelectorAll('[data-fb-detail]').forEach((el) => {
     el.addEventListener('click', (e) => {
@@ -13349,12 +13408,21 @@ function renderSbDesktopSidebar() {
     btn.addEventListener('click', () => {
       fbState.sport = btn.dataset.sbSideSport || 'football';
       document.querySelectorAll('[data-sb-sport]').forEach((b) => b.classList.toggle('active', b.dataset.sbSport === fbState.sport));
-      loadFootballBoard(false);
+      if (fbState.sport === 'live') {
+        fbState.status = 'in';
+        document.querySelectorAll('[data-fb-status]').forEach((b) => b.classList.toggle('active', b.dataset.fbStatus === 'in'));
+      } else if (fbState.status === 'in') {
+        fbState.status = 'all';
+        document.querySelectorAll('[data-fb-status]').forEach((b) => b.classList.toggle('active', b.dataset.fbStatus === 'all'));
+      }
+      if (isDemo || !fbState.matches.length) loadFootballBoard(false);
+      else renderFootballMatches();
     });
   });
 
   const lgMap = new Map();
   fbState.matches.forEach((m) => {
+    if (fbState.sport !== 'live' && (m.sport || 'football') !== fbState.sport) return;
     const k = m.leagueSlug || m.leagueName;
     if (!k) return;
     if (!lgMap.has(k)) lgMap.set(k, { key: k, name: m.leagueName || k, flag: getCountryFlag(m.leagueCountry, m.leagueFlag), count: 0 });
@@ -13870,6 +13938,57 @@ function renderFootballLiveModal() {
           <button type="button" class="mini-action-btn gold" id="btn-fb-goto-slip">${escapeHtml(fc.slipTitle || 'Slip')} →</button>
         </div>`
       : '';
+    const bkList = Array.isArray(dOdds?.bookmakers) ? dOdds.bookmakers : (Array.isArray(match.odds?.bookmakers) ? match.odds.bookmakers : []);
+    const bkBest = dOdds?.bestOdds || match.odds?.bestOdds || null;
+    let bookmakerCompareHtml = '';
+    if (bkList.length > 0 && (fbState.marketCat === 'all' || fbState.marketCat === 'main')) {
+      const hasDrawCol = bkList.some((b) => Number(b.draw) > 1.01);
+      const bkMkKey = hasDrawCol ? '1X2' : 'MATCH_WINNER';
+      const bestH = Number(bkBest?.home?.odds ?? bkBest?.home?.price ?? 0);
+      const bestD = Number(bkBest?.draw?.odds ?? bkBest?.draw?.price ?? 0);
+      const bestA = Number(bkBest?.away?.odds ?? bkBest?.away?.price ?? 0);
+      const canBetBk = !isLocked && !isPost && (!isLive || hasTrueLiveOdds);
+      const pickSrc = isDemoMatch ? 'DEMO' : 'PROVIDER_ODDS';
+      const summaryTag = bkBest?.hasArb
+        ? `<span class="fb-mkt-tag prov">⚡ BEST EDGE (${bkList.length})</span>`
+        : `<span class="fb-mkt-tag model">${bkList.length} UK BOOKS</span>`;
+      bookmakerCompareHtml = `<details class="fb-mkt-card sb-bk-compare-card" open>
+        <summary><span>🏦 Bookmaker Odds Comparison</span>${summaryTag}</summary>
+        <div class="sb-bk-table-wrap">
+          <table class="sb-bk-compare-table">
+            <thead>
+              <tr>
+                <th class="bk-col">Bookmaker</th>
+                <th>1</th>
+                ${hasDrawCol ? '<th>X</th>' : ''}
+                <th>2</th>
+                <th class="link-col">Link</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${bkList.map((bk) => {
+                const safeUrl = safeExternalHttpUrl(bk.link);
+                const hBest = bestH > 1 && Number(bk.home) >= bestH - 0.001;
+                const dBest = hasDrawCol && bestD > 1 && Number(bk.draw) >= bestD - 0.001;
+                const aBest = bestA > 1 && Number(bk.away) >= bestA - 0.001;
+                const cellBtn = (pick, val, isBest) => {
+                  if (!val) return '<td class="mono muted-small">—</td>';
+                  const sel = isSlipSelected(match.id, bkMkKey, pick);
+                  return `<td><button type="button" class="sb-bk-tbl-btn mono ${isBest ? 'best' : ''} ${sel ? 'selected' : ''}" ${!canBetBk ? 'disabled' : ''} data-fb-mpick="${bkMkKey}|${pick}|${val}||${pickSrc}">${escapeHtml(formatOdds(val, oddsFmt))}</button></td>`;
+                };
+                return `<tr>
+                  <td class="bk-col"><strong>${escapeHtml(bk.name || bk.key)}</strong>${bk.isExchange ? ' <span class="sb-bk-exch">EXCH</span>' : ''}</td>
+                  ${cellBtn('HOME', bk.home, hBest)}
+                  ${hasDrawCol ? cellBtn('DRAW', bk.draw, dBest) : ''}
+                  ${cellBtn('AWAY', bk.away, aBest)}
+                  <td class="link-col">${safeUrl ? `<a class="sb-bk-link" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" aria-label="Open on ${escapeHtml(bk.name || bk.key)}">↗</a>` : '<span class="muted-small">—</span>'}</td>
+                </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      </details>`;
+    }
     const groupsHtml = visGroups.length
       ? visGroups.map((g, gi) => {
           const suspended = g.suspended || isLocked;
@@ -13894,10 +14013,10 @@ function renderFootballLiveModal() {
           </details>`;
         }).join('')
       : `<div class="sb-bh-empty" style="margin:8px 0;background:rgba(15,32,56,0.75);color:#cbd5e1;border:1px dashed rgba(148,182,224,0.3);">
-          <p style="margin:0;font-weight:700;">${isLive ? 'No live in-play odds available from API-Football right now.' : 'No real API odds published for this match yet.'}</p>
+          <p style="margin:0;font-weight:700;">${isLive ? 'No live in-play odds available from provider right now.' : 'No real API odds published for this match yet.'}</p>
           <small style="opacity:0.8;">${isLive ? 'Pre-match odds are intentionally hidden during live play to protect against wrong odds.' : 'Only real bookmaker odds returned by your API key are shown here.'}</small>
         </div>`;
-    contentHtml = `${catHtml}${feedNoticeHtml}${builderBar}${groupsHtml}`;
+    contentHtml = `${catHtml}${feedNoticeHtml}${builderBar}${bookmakerCompareHtml}${groupsHtml}`;
   }
 
   const related = Array.isArray(d?.relatedMatches) ? d.relatedMatches : [];
@@ -14832,7 +14951,7 @@ async function quoteOddsRelayCostUi() {
   if (!state.isProAdmin) return;
   setOrCovStatus('Requesting quote=true preview (0 tokens spent)...', true);
   try {
-    const res = await invokeSportsbookProxy({ action: 'oddsrelay_quote', region: 'global', sports: 'soccer', markets: 'h2h,totals' });
+    const res = await invokeSportsbookProxy({ action: 'oddsrelay_quote', region: 'uk', sports: 'soccer,tennis,basketball,ice_hockey,american_football,volleyball', markets: 'h2h' });
     setOrCovStatus(`Quote OK • Cost preview: ${JSON.stringify(res.quote?.meta?.cost ?? res.tokens?.cost ?? 'see logs')} • Remaining tokens: ${res.tokens?.remaining ?? '—'}`, true);
   } catch (err) {
     const code = String(err?.code || err?.details?.error || err?.message || '');
@@ -15105,7 +15224,7 @@ document.querySelectorAll('[data-sb-sport]').forEach((btn) => {
       fbState.status = 'all';
       document.querySelectorAll('[data-fb-status]').forEach((b) => b.classList.toggle('active', b.dataset.fbStatus === 'all'));
     }
-    if (fbState.settings?.provider_mode === 'demo') loadFootballBoard(false);
+    if (fbState.settings?.provider_mode === 'demo' || !fbState.matches.length) loadFootballBoard(false);
     else renderFootballMatches();
   });
 });
