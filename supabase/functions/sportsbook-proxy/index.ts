@@ -19,11 +19,14 @@ import {
   DEFAULT_ODDSRELAY_BASE,
   fetchOddsRelay,
   fetchOddsRelayPaged,
+  combineTokenUsage,
   extractArray,
+  extractNextCursor,
   isFootballSport,
   inferCountryFromSport,
   classifyFootballMarket,
   buildPriorityCoverageReport,
+  summarizeMarketAvailability,
   mapOddsRelayEventToNovaBet
 } from './oddsrelay.ts';
 
@@ -684,15 +687,18 @@ Deno.serve(async (req) => {
 
     const finalS = (patch.sports_api_key as string | undefined) ?? rawS;
     const finalL = (patch.live_api_key as string | undefined) ?? rawL;
-    const sSet = isSet(finalS || envOdds || (pType === 'api_football' ? envAf : ''));
-    const lSet = isSet(finalL || (pType === 'api_football' ? finalS : '') || envAf || envFd);
+    const sSet = isSet(finalS || (pType === 'oddsrelay' ? envOr : '') || envOdds || (pType === 'api_football' ? envAf : ''));
+    const lSet = isSet(finalL || (pType === 'oddsrelay' ? (finalS || envOr) : '') || (pType === 'api_football' ? finalS : '') || envAf || envFd);
     log(pType, 'save_keys', 'system', 200, 1, false, null, warnings.length ? warnings.join('; ') : null);
     return json(req, {
       ok: true, saved: true, provider_type: pType, warnings,
       sports_base_url: nextSUrl, live_base_url: nextLUrl,
-      sports_key_set: sSet, sports_key_configured: sSet, sports_key_hint: hint4(finalS || envOdds || envAf),
-      live_key_set: lSet, live_key_configured: lSet, live_key_hint: hint4(finalL || (pType === 'api_football' ? finalS : '') || envAf || envFd),
-      secret_rotation_cmd: 'supabase secrets set APIFOOTBALL_KEY="YOUR_KEY"'
+      sports_key_set: sSet, sports_key_configured: sSet, sports_key_hint: hint4(finalS || envOr || envOdds || envAf),
+      live_key_set: lSet, live_key_configured: lSet, live_key_hint: hint4(finalL || (pType === 'oddsrelay' ? (finalS || envOr) : '') || (pType === 'api_football' ? finalS : '') || envAf || envFd),
+      oddsrelay_ready: isSet(envOr || (pType === 'oddsrelay' ? (finalS || finalL) : '')),
+      secret_rotation_cmd: pType === 'oddsrelay'
+        ? 'supabase secrets set ODDSRELAY_KEY="YOUR_KEY"'
+        : 'supabase secrets set APIFOOTBALL_KEY="YOUR_KEY"'
     }, 200);
   }
 
@@ -700,10 +706,13 @@ Deno.serve(async (req) => {
   if (action === 'get_provider_status') {
     if (!isPro) return json(req, { ok: false, error: 'FORBIDDEN_PRO_ADMIN_ONLY' }, 403);
     const sSet = isSet(activeS), lSet = isSet(activeL);
+    const defaultUrl = providerType === 'oddsrelay'
+      ? DEFAULT_ODDSRELAY_BASE
+      : (providerType === 'api_football' ? DEFAULT_AF_BASE : '');
     return json(req, {
       ok: true, provider_type: providerType, provider_mode: settingsRow?.provider_mode || 'live',
-      sports_base_url: normalizeHttpsBaseUrl(secretsRow?.sports_base_url) || (providerType === 'api_football' ? DEFAULT_AF_BASE : ''),
-      live_base_url: normalizeHttpsBaseUrl(secretsRow?.live_base_url) || (providerType === 'api_football' ? DEFAULT_AF_BASE : ''),
+      sports_base_url: normalizeHttpsBaseUrl(secretsRow?.sports_base_url) || defaultUrl,
+      live_base_url: normalizeHttpsBaseUrl(secretsRow?.live_base_url) || defaultUrl,
       sports_key_configured: sSet, sports_key_set: sSet, sports_key_hint: hint4(rawS || activeS),
       live_key_configured: lSet, live_key_set: lSet, live_key_hint: hint4(rawL || (providerType === 'api_football' ? rawS : '') || activeL),
       api_football_ready: isSet(afKey),
@@ -725,14 +734,21 @@ Deno.serve(async (req) => {
     } catch { /* table may not exist before migration 16 */ }
   };
 
-  // --- PRO: OddsRelay v2 Health ---
+  // --- PRO: OddsRelay v2 Health (api.oddsrelay.io/v2/health requires Authorization: Bearer) ---
   if (action === 'oddsrelay_health') {
     if (!isPro) return json(req, { ok: false, error: 'FORBIDDEN_PRO_ADMIN_ONLY' }, 403);
-    const r = await fetchOddsRelay(orBase, '/v2/health', orKey, { requireAuth: false, timeoutMs: 8000 });
+    if (!isSet(orKey)) {
+      return json(req, {
+        ok: false, status: 'NOT_SET', key_configured: false, base_url: orBase,
+        error: 'ODDSRELAY_KEY_NOT_CONFIGURED',
+        hint: 'Add ODDSRELAY_KEY in Supabase Edge Function Secrets (supabase secrets set ODDSRELAY_KEY="...").'
+      }, 200);
+    }
+    const r = await fetchOddsRelay(orBase, '/v2/health', orKey, { requireAuth: true, timeoutMs: 8000 });
     log('oddsrelay', 'health', 'system', r.status, r.latencyMs, false, null, r.error || null);
     return json(req, {
       ok: r.ok, status: r.status, latency_ms: r.latencyMs,
-      key_configured: isSet(orKey), base_url: orBase,
+      key_configured: true, base_url: orBase,
       tokens: r.tokens, data: r.json, error: r.error || null
     }, 200);
   }
@@ -748,11 +764,11 @@ Deno.serve(async (req) => {
       }, 200);
     }
     const [sportsRes, regionsRes, booksRes, covRes, healthRes] = await Promise.all([
-      fetchOddsRelayPaged(orBase, '/v2/sports', orKey, { arrayKeys: ['sports'], maxPages: 8 }),
+      fetchOddsRelayPaged(orBase, '/v2/sports', orKey, { arrayKeys: ['sports'], maxPages: 20 }),
       fetchOddsRelay(orBase, '/v2/regions', orKey, { timeoutMs: 10000 }),
-      fetchOddsRelayPaged(orBase, '/v2/bookmakers', orKey, { arrayKeys: ['bookmakers'], maxPages: 5 }),
+      fetchOddsRelayPaged(orBase, '/v2/bookmakers', orKey, { arrayKeys: ['bookmakers'], maxPages: 12 }),
       fetchOddsRelay(orBase, '/v2/coverage', orKey, { timeoutMs: 12000 }),
-      fetchOddsRelay(orBase, '/v2/health', orKey, { requireAuth: false, timeoutMs: 8000 })
+      fetchOddsRelay(orBase, '/v2/health', orKey, { requireAuth: true, timeoutMs: 8000 })
     ]);
 
     const rawSports = sportsRes.items as Array<Record<string, unknown>>;
@@ -763,27 +779,39 @@ Deno.serve(async (req) => {
     const regionCodes: string[] = rawRegions.map((rg) => String(typeof rg === 'string' ? rg : (rg?.code ?? rg?.key ?? rg?.region ?? ''))).filter(Boolean);
     const regionParam = String(body?.region || (regionCodes.includes('global') ? 'global' : (regionCodes.slice(0, 3).join(',') || 'uk,eu,us')));
 
-    // Discover events (free paged endpoint) across soccer competitions
+    // Discover events (free paged endpoint) across soccer competitions + track event states
     const evMap = new Map<string, Record<string, unknown>>();
+    const [evRes, stateRes] = await Promise.all([
+      fetchOddsRelayPaged(orBase, `/v2/events?sports=soccer&region=${encodeURIComponent(regionParam)}`, orKey, { arrayKeys: ['events'], maxPages: 20 }),
+      fetchOddsRelay(orBase, `/v2/events/state?region=${encodeURIComponent(regionParam)}`, orKey, { timeoutMs: 10000 })
+    ]);
+    const stateItems = stateRes.ok ? extractArray(stateRes.json, 'states', 'events') : [];
+    const stateByEventId = new Map<string, string>();
+    for (const si of stateItems as Array<Record<string, unknown>>) {
+      const sid = String(si?.id ?? si?.event_id ?? '').trim();
+      const sVal = String(si?.state ?? si?.status ?? '').trim().toLowerCase();
+      if (sid && sVal) stateByEventId.set(sid, sVal);
+    }
+
     const compLiveCount = new Map<string, number>();
     const compUpCount = new Map<string, number>();
-    const evRes = await fetchOddsRelayPaged(orBase, `/v2/events?sports=soccer&region=${encodeURIComponent(regionParam)}`, orKey, { arrayKeys: ['events'], maxPages: 8 });
+    let endedFilteredCount = 0;
     for (const rawEv of evRes.items as Array<Record<string, unknown>>) {
-      const id = String(rawEv?.id ?? rawEv?.event_id ?? '');
+      const id = String(rawEv?.id ?? rawEv?.event_id ?? '').trim();
       if (!id || evMap.has(id)) continue;
       evMap.set(id, rawEv);
       const ck = String(rawEv?.sport_key ?? rawEv?.sport ?? rawEv?.competition ?? '');
-      const st = String(rawEv?.state ?? rawEv?.status ?? '').toLowerCase();
-      const isLv = Boolean(rawEv?.in_play) || /live|in_play|inplay|started|1h|2h|ht/.test(st);
+      const mergedState = stateByEventId.get(id) || String(rawEv?.state ?? rawEv?.status ?? '').toLowerCase();
+      if (/post|finished|complete|ended|settled|gone|cancel/.test(mergedState)) {
+        endedFilteredCount++;
+        continue;
+      }
+      const isLv = (!stateByEventId.has(id) && Boolean(rawEv?.in_play)) || /live|in_play|inplay|started|1h|2h|ht/.test(mergedState);
       if (ck) {
         if (isLv) compLiveCount.set(ck, (compLiveCount.get(ck) || 0) + 1);
         else compUpCount.set(ck, (compUpCount.get(ck) || 0) + 1);
       }
     }
-
-    // Track event states via /v2/events/state
-    const stateRes = await fetchOddsRelay(orBase, `/v2/events/state?region=${encodeURIComponent(regionParam)}`, orKey, { timeoutMs: 10000 });
-    const stateItems = stateRes.ok ? extractArray(stateRes.json, 'states', 'events') : [];
 
     // Build normalized global football competition catalog
     const compRows = footballSports.map((s) => {
@@ -813,9 +841,17 @@ Deno.serve(async (req) => {
     });
 
     const countriesSet = new Set(compRows.map((c) => c.country));
-    const priorityReport = buildPriorityCoverageReport(compRows);
+    const priorityReport = buildPriorityCoverageReport(compRows, {
+      discoveryErrorStatus: !sportsRes.ok ? sportsRes.status : null,
+      discoveryError: !sportsRes.ok ? sportsRes.error : null
+    });
     const marketKeysSet = new Set<string>();
-    for (const c of compRows) for (const mk of c.available_markets) marketKeysSet.add(classifyFootballMarket(mk).key);
+    for (const c of compRows) {
+      for (const mk of c.available_markets) {
+        const cls = classifyFootballMarket(mk);
+        if (!cls.blocked) marketKeysSet.add(cls.key);
+      }
+    }
     const covMarkets = extractArray((covRes.json as Record<string, unknown>)?.markets, 'markets');
     for (const mk of covMarkets) {
       const k = typeof mk === 'string' ? mk : String((mk as Record<string, unknown>)?.key ?? '');
@@ -824,6 +860,7 @@ Deno.serve(async (req) => {
         if (!cls.blocked) marketKeysSet.add(cls.key);
       }
     }
+    const marketAvailability = summarizeMarketAvailability(marketKeysSet);
 
     const regionRows = rawRegions.map((rg) => {
       const code = String(typeof rg === 'string' ? rg : (rg?.code ?? rg?.key ?? rg?.region ?? '')).trim();
@@ -845,6 +882,29 @@ Deno.serve(async (req) => {
       };
     }).filter((b) => b.bookmaker_key);
 
+    const latestTokens = combineTokenUsage([
+      healthRes.tokens,
+      sportsRes.tokens,
+      regionsRes.tokens,
+      booksRes.tokens,
+      covRes.tokens,
+      evRes.tokens,
+      stateRes.tokens
+    ]);
+    const endpointStatus = {
+      health: { ok: healthRes.ok, status: healthRes.status, error: healthRes.error || null },
+      sports: { ok: sportsRes.ok, status: sportsRes.status, pages: sportsRes.pages, truncated: sportsRes.truncated, partial: sportsRes.partial, error: sportsRes.error || null },
+      regions: { ok: regionsRes.ok, status: regionsRes.status, error: regionsRes.error || null },
+      bookmakers: { ok: booksRes.ok, status: booksRes.status, pages: booksRes.pages, truncated: booksRes.truncated, partial: booksRes.partial, error: booksRes.error || null },
+      coverage: { ok: covRes.ok, status: covRes.status, error: covRes.error || null },
+      events: { ok: evRes.ok, status: evRes.status, pages: evRes.pages, truncated: evRes.truncated, partial: evRes.partial, error: evRes.error || null },
+      events_state: { ok: stateRes.ok, status: stateRes.status, count: stateItems.length, error: stateRes.error || null }
+    };
+    const totalLive = [...compLiveCount.values()].reduce((a, b) => a + b, 0);
+    const totalUp = [...compUpCount.values()].reduce((a, b) => a + b, 0);
+    const anyTruncated = Boolean(sportsRes.truncated || booksRes.truncated || evRes.truncated);
+    const providerStatus = !sportsRes.ok ? ((sportsRes.status === 401 || sportsRes.status === 403) ? 'permission_restricted' : 'api_error') : (healthRes.ok ? 'healthy' : 'degraded');
+
     // Best-effort persist to Supabase catalog & audit tables (requires migration 16)
     try {
       if (regionRows.length) await admin.from('oddsrelay_regions').upsert(regionRows, { onConflict: 'region_code' });
@@ -852,47 +912,62 @@ Deno.serve(async (req) => {
       if (compRows.length) await admin.from('oddsrelay_competitions').upsert(compRows, { onConflict: 'competition_key' });
       await admin.from('oddsrelay_coverage_audits').insert({
         triggered_by: 'discovery',
-        provider_status: healthRes.ok ? 'healthy' : 'degraded',
+        provider_status: providerStatus,
         total_countries: countriesSet.size,
         total_competitions: compRows.length,
         available_with_events: compRows.filter((c) => c.availability_status === 'available_with_events').length,
         available_no_events: compRows.filter((c) => c.availability_status === 'available_no_events').length,
         priority_available: priorityReport.available_with_events + priorityReport.available_no_events,
         priority_unavailable: priorityReport.unavailable,
-        live_event_count: [...compLiveCount.values()].reduce((a, b) => a + b, 0),
-        upcoming_event_count: [...compUpCount.values()].reduce((a, b) => a + b, 0),
+        live_event_count: totalLive,
+        upcoming_event_count: totalUp,
         regions_count: regionRows.length,
         bookmakers_count: bookRows.length,
         global_bookmakers_count: bookRows.filter((b) => b.is_global).length,
         market_keys: [...marketKeysSet],
-        tokens_cost: evRes.tokens.cost ?? sportsRes.tokens.cost ?? 0,
-        tokens_remaining: evRes.tokens.remaining ?? sportsRes.tokens.remaining ?? null,
+        tokens_cost: latestTokens.cost ?? 0,
+        tokens_remaining: latestTokens.remaining ?? null,
         summary: {
           priority_report: priorityReport,
+          endpoint_status: endpointStatus,
+          market_availability: marketAvailability,
           events_state_count: stateItems.length,
+          ended_filtered_count: endedFilteredCount,
+          sports_truncated: sportsRes.truncated,
+          bookmakers_truncated: booksRes.truncated,
           events_truncated: evRes.truncated,
+          truncated: anyTruncated,
           region_param: regionParam,
           correlated_pricing_supported: false
         }
       });
     } catch { /* non-blocking before migration 16 */ }
 
-    const latestTokens = evRes.tokens.remaining !== null ? evRes.tokens : sportsRes.tokens;
-    await persistOrSync('discover:football', '/v2/sports,/v2/events,/v2/regions,/v2/bookmakers,/v2/coverage', sportsRes.etag, sportsRes.status, latestTokens, sportsRes.error || evRes.error || null);
-    log('oddsrelay', 'discover', 'global', sportsRes.status, healthRes.latencyMs, false, [...compLiveCount.values()].reduce((a, b) => a + b, 0), sportsRes.error || evRes.error || null);
+    const firstErr = sportsRes.error || evRes.error || regionsRes.error || booksRes.error || null;
+    await persistOrSync('discover:football', '/v2/sports,/v2/events,/v2/regions,/v2/bookmakers,/v2/coverage,/v2/events/state', sportsRes.etag, sportsRes.status, latestTokens, firstErr);
+    log('oddsrelay', 'discover', 'global', sportsRes.status, healthRes.latencyMs, false, totalLive, firstErr);
 
     return json(req, {
-      ok: true,
+      ok: sportsRes.ok,
       provider: 'oddsrelay',
+      provider_status: providerStatus,
+      error: !sportsRes.ok ? (sportsRes.error || `ODDSRELAY_HTTP_${sportsRes.status}`) : null,
       correlated_pricing_supported: false,
       bet_builder_real_money_allowed: false,
       total_countries: countriesSet.size,
       total_competitions: compRows.length,
       available_with_events: compRows.filter((c) => c.availability_status === 'available_with_events').length,
       available_no_events: compRows.filter((c) => c.availability_status === 'available_no_events').length,
-      live_event_count: [...compLiveCount.values()].reduce((a, b) => a + b, 0),
-      upcoming_event_count: [...compUpCount.values()].reduce((a, b) => a + b, 0),
+      live_event_count: totalLive,
+      upcoming_event_count: totalUp,
+      ended_filtered_count: endedFilteredCount,
       events_state_count: stateItems.length,
+      sports_truncated: sportsRes.truncated,
+      bookmakers_truncated: booksRes.truncated,
+      events_truncated: evRes.truncated,
+      truncated: anyTruncated,
+      endpoint_status: endpointStatus,
+      market_availability: marketAvailability,
       regions: regionRows,
       bookmakers_total: bookRows.length,
       global_bookmakers: bookRows.filter((b) => b.is_global).length,
@@ -921,7 +996,7 @@ Deno.serve(async (req) => {
   // --- OddsRelay event state changes (updated-since synchronization) ---
   if (action === 'oddsrelay_changes') {
     if (!isSet(orKey)) return json(req, { ok: false, error: 'ODDSRELAY_KEY_NOT_CONFIGURED' }, 200);
-    const since = String(body?.since || '').trim();
+    const since = String(body?.since || '').trim().slice(0, 64);
     const qs = since ? `?since=${encodeURIComponent(since)}` : '';
     const r = await fetchOddsRelay(orBase, `/v2/events/changes${qs}`, orKey);
     return json(req, { ok: r.ok, status: r.status, tokens: r.tokens, data: r.json, error: r.error || null }, 200);
@@ -932,20 +1007,24 @@ Deno.serve(async (req) => {
     if (!isSet(orKey)) return json(req, { ok: false, error: 'ODDSRELAY_KEY_NOT_CONFIGURED' }, 200);
     const evId = String(body?.eventId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
     if (!evId) return json(req, { ok: false, error: 'INVALID_EVENT_ID' }, 400);
+    const expectedState = String(body?.event_state || body?.state || '').trim().toLowerCase().slice(0, 32);
     const ck = `or:evodd:${evId}`;
-    const cached = getCache(ck) as { etag: string | null; data: unknown } | null;
+    const rawCached = getCache(ck) as { etag: string | null; state?: string; data: unknown } | null;
+    const cached = (!forceFresh && rawCached && (!expectedState || !rawCached.state || rawCached.state === expectedState)) ? rawCached : null;
     const r = await fetchOddsRelay(orBase, `/v2/odds/event/${encodeURIComponent(evId)}`, orKey, { etag: cached?.etag || null });
     if (r.notModified && cached) {
       return json(req, { ok: true, provider: 'oddsrelay', not_modified: true, cached: true, tokens: r.tokens, data: cached.data }, 200, 10);
     }
     if (!r.ok) return json(req, { ok: false, provider: 'oddsrelay', error: r.error, status: r.status, tokens: r.tokens }, 200);
     const foundMarkets = new Set<string>();
-    const mapped = mapOddsRelayEventToNovaBet(r.json, foundMarkets);
-    setCache(ck, { etag: r.etag, data: mapped }, 20000);
+    const mapped = mapOddsRelayEventToNovaBet(r.json, foundMarkets, expectedState);
+    const nextState = mapped?.status?.type?.state || expectedState || '';
+    setCache(ck, { etag: r.etag, state: nextState, data: mapped }, nextState === 'in' ? 10000 : 20000);
     await persistOrSync(ck, `/v2/odds/event/${evId}`, r.etag, r.status, r.tokens, null);
     return json(req, {
       ok: true, provider: 'oddsrelay', cached: false, etag: r.etag, tokens: r.tokens,
-      market_keys: [...foundMarkets], correlated_pricing_supported: false, data: mapped
+      market_keys: [...foundMarkets], market_availability: summarizeMarketAvailability(foundMarkets),
+      correlated_pricing_supported: false, data: mapped
     }, 200, 10);
   }
 
@@ -1412,9 +1491,10 @@ Deno.serve(async (req) => {
     if (action === 'scoreboard' || action === 'fixtures' || action === 'live' || action === 'oddsrelay_odds') {
       const inPlay = action === 'live' ? '&in_play=only' : '';
       const mkts = String(body?.markets || 'h2h,totals').replace(/[^a-z0-9,_-]/gi, '').slice(0, 256);
+      const basePath = `/v2/odds/raw?region=${encodeURIComponent(regionParam)}&sports=${encodeURIComponent(sportsParam)}&markets=${encodeURIComponent(mkts)}${inPlay}`;
       const ck = `or:raw:${regionParam}:${sportsParam}:${action}:${mkts}`;
       const cached = !forceFresh ? getCache(ck) as { etag: string | null; data: Record<string, unknown> } | null : null;
-      const r = await fetchOddsRelay(orBase, `/v2/odds/raw?region=${encodeURIComponent(regionParam)}&sports=${encodeURIComponent(sportsParam)}&markets=${encodeURIComponent(mkts)}${inPlay}`, orKey, { etag: cached?.etag || null });
+      const r = await fetchOddsRelay(orBase, basePath, orKey, { etag: cached?.etag || null });
       if (r.notModified && cached) {
         log('oddsrelay', action, sportsParam, 304, r.latencyMs, true, null, null);
         return json(req, { ok: true, provider: 'oddsrelay', not_modified: true, cached: true, tokens: r.tokens, fetched_at: new Date().toISOString(), data: cached.data }, 200, 10);
@@ -1423,30 +1503,66 @@ Deno.serve(async (req) => {
         log('oddsrelay', action, sportsParam, r.status, r.latencyMs, false, null, r.error);
         return json(req, { ok: false, provider: 'oddsrelay', error: r.error, status: r.status, tokens: r.tokens }, 502);
       }
-      const rawEvents = extractArray(r.json, 'events');
+      let rawEvents = extractArray(r.json, 'events');
+      let finalTokens = r.tokens;
+      let pages = 1;
+      let truncated = false;
+      let lastCursor: string | null = null;
+      const nextCursor = extractNextCursor(r.json);
+      if (nextCursor && rawEvents.length) {
+        const paged = await fetchOddsRelayPaged(orBase, basePath, orKey, {
+          arrayKeys: ['events'],
+          maxPages: 15,
+          initialCursor: nextCursor,
+          initialItems: rawEvents,
+          initialTokens: r.tokens,
+          initialEtag: r.etag
+        });
+        rawEvents = paged.items;
+        finalTokens = paged.tokens;
+        pages = paged.pages;
+        truncated = paged.truncated;
+        lastCursor = paged.nextCursor;
+      }
       const seen = new Set<string>();
       const foundMarkets = new Set<string>();
       const events = rawEvents
-        .filter((e) => { const id = String(e?.id ?? e?.event_id ?? ''); if (!id || seen.has(id)) return false; seen.add(id); return true; })
+        .filter((e) => {
+          const rec = e as Record<string, unknown>;
+          const id = String(rec?.id ?? rec?.event_id ?? '');
+          if (!id || seen.has(id)) return false;
+          seen.add(id);
+          return true;
+        })
         .map((e) => mapOddsRelayEventToNovaBet(e, foundMarkets));
       const data = {
         events, _provider: 'oddsrelay', _total_available: events.length,
+        _pages: pages, _truncated: truncated,
         _with_odds_count: events.filter((e) => e.competitions[0]?.odds?.length).length,
-        _market_keys: [...foundMarkets], _correlated_pricing_supported: false
+        _market_keys: [...foundMarkets],
+        _market_availability: summarizeMarketAvailability(foundMarkets),
+        _correlated_pricing_supported: false
       };
       setCache(ck, { etag: r.etag, data }, action === 'live' ? 12000 : 45000);
-      await persistOrSync(ck, '/v2/odds/raw', r.etag, r.status, r.tokens, null);
-      log('oddsrelay', action, sportsParam, r.status, r.latencyMs, false, countLive(data), null);
-      return json(req, { ok: true, provider: 'oddsrelay', cached: false, tokens: r.tokens, fetched_at: new Date().toISOString(), data }, 200, 10);
+      await persistOrSync(ck, '/v2/odds/raw', r.etag, r.status, finalTokens, truncated ? 'PAGINATION_TRUNCATED' : null, truncated ? lastCursor : null);
+      log('oddsrelay', action, sportsParam, r.status, r.latencyMs, false, countLive(data), truncated ? 'PAGINATION_TRUNCATED' : null);
+      return json(req, { ok: true, provider: 'oddsrelay', cached: false, pages, truncated, tokens: finalTokens, fetched_at: new Date().toISOString(), data }, 200, 10);
     }
     if (action === 'summary') {
       const evId = String(body?.eventId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
       if (!evId) return json(req, { ok: false, error: 'INVALID_EVENT_ID' }, 400);
-      const r = await fetchOddsRelay(orBase, `/v2/odds/event/${encodeURIComponent(evId)}`, orKey);
+      const ck = `or:evodd:${evId}`;
+      const cached = !forceFresh ? getCache(ck) as { etag: string | null; data: ReturnType<typeof mapOddsRelayEventToNovaBet> } | null : null;
+      const r = await fetchOddsRelay(orBase, `/v2/odds/event/${encodeURIComponent(evId)}`, orKey, { etag: cached?.etag || null });
+      if (r.notModified && cached) {
+        return json(req, { ok: true, provider: 'oddsrelay', not_modified: true, cached: true, tokens: r.tokens, data: { header: { competitions: cached.data.competitions }, odds: cached.data.competitions[0]?.odds || [], boxscore: { teams: [] }, keyEvents: [], rosters: [], _provider: 'oddsrelay' } }, 200, 8);
+      }
       if (!r.ok) return json(req, { ok: false, provider: 'oddsrelay', error: r.error }, 502);
       const foundMarkets = new Set<string>();
       const mapped = mapOddsRelayEventToNovaBet(r.json, foundMarkets);
-      return json(req, { ok: true, provider: 'oddsrelay', tokens: r.tokens, market_keys: [...foundMarkets], data: { header: { competitions: mapped.competitions }, odds: mapped.competitions[0]?.odds || [], boxscore: { teams: [] }, keyEvents: [], rosters: [], _provider: 'oddsrelay' } }, 200, 8);
+      setCache(ck, { etag: r.etag, state: mapped?.status?.type?.state || '', data: mapped }, mapped?.status?.type?.state === 'in' ? 10000 : 20000);
+      await persistOrSync(ck, `/v2/odds/event/${evId}`, r.etag, r.status, r.tokens, null);
+      return json(req, { ok: true, provider: 'oddsrelay', tokens: r.tokens, market_keys: [...foundMarkets], market_availability: summarizeMarketAvailability(foundMarkets), data: { header: { competitions: mapped.competitions }, odds: mapped.competitions[0]?.odds || [], boxscore: { teams: [] }, keyEvents: [], rosters: [], _provider: 'oddsrelay' } }, 200, 8);
     }
     return json(req, { ok: false, error: 'INVALID_ACTION' }, 400);
   }

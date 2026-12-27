@@ -2324,6 +2324,13 @@ export async function fetchSportsbookPublicConfig() {
   return data || null;
 }
 
+export async function fetchAdminOddsRelayCoverageRpc() {
+  if (!supabase) return null;
+  const { data, error } = await supabase.rpc('admin_get_oddsrelay_coverage');
+  if (error) throw error;
+  return data || null;
+}
+
 export async function placeSportsbookBetRpc({
   requestId,
   walletMode = 'VIRTUAL',

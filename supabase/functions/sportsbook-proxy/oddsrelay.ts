@@ -180,10 +180,11 @@ export async function fetchOddsRelay(
     const res = await fetch(`${cleanBase}${cleanPath}`, { headers, signal: ctrl.signal });
     const latencyMs = Math.max(1, Date.now() - t0);
     const tokens = extractTokens(res.headers);
-    const etag = res.headers.get('etag') || opts.etag || null;
     if (res.status === 304) {
-      return { ok: true, notModified: true, status: 304, latencyMs, etag, tokens, json: null, error: '' };
+      const etag304 = res.headers.get('etag') || opts.etag || null;
+      return { ok: true, notModified: true, status: 304, latencyMs, etag: etag304, tokens, json: null, error: '' };
     }
+    const etag = res.headers.get('etag') || null;
     const text = await res.text();
     let json: unknown = {};
     try { json = text ? JSON.parse(text) : {}; } catch { json = { raw: text.slice(0, 300) }; }
@@ -221,20 +222,39 @@ export function extractNextCursor(payload: any): string | null {
   return s || null;
 }
 
+export function combineTokenUsage(list: OrTokenInfo[]): OrTokenInfo {
+  let cost: number | null = null;
+  let remaining: number | null = null;
+  let limit: number | null = null;
+  let resetAt: string | null = null;
+  for (const t of list) {
+    if (!t) continue;
+    if (t.cost !== null && Number.isFinite(t.cost)) cost = (cost ?? 0) + t.cost;
+    if (t.remaining !== null && Number.isFinite(t.remaining)) remaining = t.remaining;
+    if (t.limit !== null && Number.isFinite(t.limit)) limit = t.limit;
+    if (t.resetAt) resetAt = t.resetAt;
+  }
+  return { cost, remaining, limit, resetAt };
+}
+
 export async function fetchOddsRelayPaged(
   baseUrl: string,
   basePath: string,
   apiKey: string,
-  opts: { arrayKeys?: string[]; maxPages?: number; timeoutMs?: number } = {}
-): Promise<{ ok: boolean; items: unknown[]; pages: number; tokens: OrTokenInfo; etag: string | null; error: string; status: number; truncated: boolean }> {
-  const maxPages = Math.max(1, Math.min(20, opts.maxPages ?? 8));
-  const items: unknown[] = [];
+  opts: { arrayKeys?: string[]; maxPages?: number; timeoutMs?: number; initialCursor?: string | null; initialItems?: unknown[]; initialTokens?: OrTokenInfo; initialEtag?: string | null } = {}
+): Promise<{ ok: boolean; partial: boolean; items: unknown[]; pages: number; nextCursor: string | null; tokens: OrTokenInfo; etag: string | null; error: string; status: number; truncated: boolean }> {
+  const maxPages = Math.max(1, Math.min(30, opts.maxPages ?? 12));
+  const items: unknown[] = Array.isArray(opts.initialItems) ? [...opts.initialItems] : [];
   const seenCursors = new Set<string>();
-  let cursor: string | null = null;
-  let pages = 0;
-  let totalCost: number | null = null;
-  let lastTokens: OrTokenInfo = { cost: null, remaining: null, limit: null, resetAt: null };
-  let firstEtag: string | null = null;
+  let cursor: string | null = opts.initialCursor ? String(opts.initialCursor).trim() : null;
+  if (cursor) seenCursors.add(cursor);
+  let pages = items.length ? 1 : 0;
+  let totalCost: number | null = opts.initialTokens?.cost ?? null;
+  let lastRemaining: number | null = opts.initialTokens?.remaining ?? null;
+  let lastLimit: number | null = opts.initialTokens?.limit ?? null;
+  let lastResetAt: string | null = opts.initialTokens?.resetAt ?? null;
+  let firstEtag: string | null = opts.initialEtag ?? null;
+  const makeTokens = (): OrTokenInfo => ({ cost: totalCost, remaining: lastRemaining, limit: lastLimit, resetAt: lastResetAt });
 
   while (pages < maxPages) {
     const sep = basePath.includes('?') ? '&' : '?';
@@ -243,20 +263,23 @@ export async function fetchOddsRelayPaged(
     pages++;
     if (!firstEtag && r.etag) firstEtag = r.etag;
     if (r.tokens.cost !== null) totalCost = (totalCost ?? 0) + r.tokens.cost;
-    lastTokens = { ...r.tokens, cost: totalCost };
+    if (r.tokens.remaining !== null) lastRemaining = r.tokens.remaining;
+    if (r.tokens.limit !== null) lastLimit = r.tokens.limit;
+    if (r.tokens.resetAt) lastResetAt = r.tokens.resetAt;
     if (!r.ok) {
-      return { ok: pages > 1, items, pages, tokens: lastTokens, etag: firstEtag, error: r.error, status: r.status, truncated: false };
+      const hasPartial = items.length > 0;
+      return { ok: hasPartial, partial: hasPartial, items, pages, nextCursor: cursor, tokens: makeTokens(), etag: firstEtag, error: r.error, status: r.status, truncated: hasPartial };
     }
     const batch = extractArray(r.json, ...(opts.arrayKeys || []));
     items.push(...batch);
     const next = extractNextCursor(r.json);
     if (!next || seenCursors.has(next) || !batch.length) {
-      return { ok: true, items, pages, tokens: lastTokens, etag: firstEtag, error: '', status: r.status, truncated: false };
+      return { ok: true, partial: false, items, pages, nextCursor: null, tokens: makeTokens(), etag: firstEtag, error: '', status: r.status, truncated: false };
     }
     seenCursors.add(next);
     cursor = next;
   }
-  return { ok: true, items, pages, tokens: lastTokens, etag: firstEtag, error: '', status: 200, truncated: true };
+  return { ok: true, partial: false, items, pages, nextCursor: cursor, tokens: makeTokens(), etag: firstEtag, error: '', status: 200, truncated: true };
 }
 
 export function isFootballSport(s: Record<string, unknown>): boolean {
@@ -388,8 +411,14 @@ export function classifyFootballMarket(rawKey: string, rawTitle = ''): { key: st
 }
 
 export function buildPriorityCoverageReport(
-  discoveredComps: Array<{ competition_key: string; title: string; country: string; availability_status: string; live_event_count: number; upcoming_event_count: number }>
+  discoveredComps: Array<{ competition_key: string; title: string; country: string; availability_status: string; live_event_count: number; upcoming_event_count: number }>,
+  opts: { discoveryErrorStatus?: number | null; discoveryError?: string | null } = {}
 ) {
+  const errStatus = opts.discoveryErrorStatus ?? null;
+  const fallbackStatus = (errStatus === 401 || errStatus === 403)
+    ? 'permission_restricted'
+    : (errStatus && errStatus >= 400 ? 'api_error' : (opts.discoveryError ? 'api_error' : 'unavailable'));
+
   const results = PRIORITY_FOOTBALL_REQUESTS.map((req) => {
     const matches = discoveredComps.filter((c) => {
       const hay = `${c.competition_key} ${c.title} ${c.country}`.toLowerCase().replace(/_/g, ' ');
@@ -399,7 +428,7 @@ export function buildPriorityCoverageReport(
       return countryHit && req.patterns.some((pat) => hay.includes(pat));
     });
     if (!matches.length) {
-      return { country: req.country, region: req.region, label: req.label, status: 'unavailable', matched_keys: [], live_events: 0, upcoming_events: 0 };
+      return { country: req.country, region: req.region, label: req.label, status: fallbackStatus, matched_keys: [], live_events: 0, upcoming_events: 0 };
     }
     const liveEvents = matches.reduce((sum, m) => sum + Number(m.live_event_count || 0), 0);
     const upcomingEvents = matches.reduce((sum, m) => sum + Number(m.upcoming_event_count || 0), 0);
@@ -419,20 +448,39 @@ export function buildPriorityCoverageReport(
     available_with_events: results.filter((r) => r.status === 'available_with_events').length,
     available_no_events: results.filter((r) => r.status === 'available_no_events').length,
     unavailable: results.filter((r) => r.status === 'unavailable').length,
+    api_error: results.filter((r) => r.status === 'api_error').length,
+    permission_restricted: results.filter((r) => r.status === 'permission_restricted').length,
     items: results
+  };
+}
+
+export function summarizeMarketAvailability(marketKeys: Iterable<string>) {
+  const keys = [...marketKeys].map((k) => String(k || '').toUpperCase());
+  const has = (rx: RegExp) => keys.some((k) => rx.test(k));
+  return {
+    match_result: has(/^1X2$|^DOUBLE_CHANCE$|^DRAW_NO_BET$/),
+    goals: has(/^GOALS_OU$|^BTTS$|^TEAM_TOTALS$|^H[12]_GOALS_OU$|^CORRECT_SCORE$|^GOAL_BANDS$/),
+    corners: has(/^CORNERS_/),
+    cards: has(/^CARDS_|^RED_CARDS$/),
+    shots: has(/SHOTS|_SOT$/),
+    offsides: has(/^OFFSIDES$/),
+    fouls: has(/^FOULS$/),
+    penalties: has(/^PENALTIES$/),
+    player_markets: has(/^PLAYER_/),
+    bet_builder_supported: false
   };
 }
 
 // Normalizes an OddsRelay event + optional bookmaker odds into NovaBet's unified event schema
 // deno-lint-ignore no-explicit-any
-export function mapOddsRelayEventToNovaBet(ev: any, marketSetOut?: Set<string>) {
+export function mapOddsRelayEventToNovaBet(ev: any, marketSetOut?: Set<string>, overrideState = '') {
   const id = String(ev?.id ?? ev?.event_id ?? '').trim();
   const sportKey = String(ev?.sport_key ?? ev?.sport ?? ev?.competition ?? '').trim();
   const commence = String(ev?.commence_time ?? ev?.start_time ?? ev?.date ?? '').trim();
   const homeName = String(ev?.home_team ?? ev?.home?.name ?? ev?.participants?.[0]?.name ?? 'Home').trim();
   const awayName = String(ev?.away_team ?? ev?.away?.name ?? ev?.participants?.[1]?.name ?? 'Away').trim();
-  const rawStatus = String(ev?.state ?? ev?.status ?? '').toLowerCase();
-  const isLive = Boolean(ev?.in_play) || /live|in_play|inplay|started|1h|2h|ht/.test(rawStatus);
+  const rawStatus = String(overrideState || ev?.state || ev?.status || '').toLowerCase();
+  const isLive = Boolean(!overrideState && ev?.in_play) || /live|in_play|inplay|started|1h|2h|ht/.test(rawStatus);
   const isPost = /post|finished|complete|ended|settled|gone|cancel/.test(rawStatus);
   const state = isPost ? 'post' : (isLive ? 'in' : 'pre');
   const { country, region } = inferCountryFromSport(sportKey, String(ev?.sport_title ?? ev?.league ?? sportKey), String(ev?.country ?? ''));
