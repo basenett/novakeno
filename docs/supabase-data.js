@@ -2257,6 +2257,20 @@ export function normalizeHttpsBaseUrl(raw) {
   }
 }
 
+function formatProxyError(raw, fallback = 'Sportsbook proxy error') {
+  if (!raw) return fallback;
+  if (typeof raw === 'string') return raw.trim() || fallback;
+  if (typeof raw === 'object') {
+    const cand = raw.message || raw.detail || raw.code || raw.error || '';
+    if (typeof cand === 'string' && cand.trim()) return cand.trim();
+    try {
+      const s = JSON.stringify(raw);
+      if (s && s !== '{}') return s.slice(0, 260);
+    } catch (_) {}
+  }
+  return String(raw || fallback);
+}
+
 export async function invokeSportsbookProxy(payload = {}) {
   if (!supabase) {
     const err = new Error('Supabase client is not configured.');
@@ -2291,10 +2305,10 @@ export async function invokeSportsbookProxy(payload = {}) {
     try {
       if (error?.context && typeof error.context.json === 'function') {
         bodyJson = await error.context.json();
-        bodyErr = String(bodyJson?.error || bodyJson?.message || '');
+        bodyErr = formatProxyError(bodyJson?.error ?? bodyJson?.message ?? bodyJson, '');
       }
     } catch (_) {}
-    const outErr = new Error(bodyErr || error.message || 'Sportsbook proxy error');
+    const outErr = new Error(bodyErr || formatProxyError(error.message, 'Sportsbook proxy error'));
     if (status) outErr.status = status;
     if (bodyJson && typeof bodyJson === 'object') outErr.details = bodyJson;
     if (status === 401 || status === 403 || /FORBIDDEN/i.test(bodyErr)) {
@@ -2315,8 +2329,17 @@ export async function invokeSportsbookProxy(payload = {}) {
     throw outErr;
   }
   if (data && data.ok === false) {
-    const outErr = new Error(String(data.error || 'Sportsbook proxy denied'));
-    outErr.code = /FORBIDDEN/i.test(String(data.error || '')) ? 'FORBIDDEN_PRO_ADMIN_ONLY' : String(data.error || 'PROXY_ERROR').slice(0, 64);
+    const errText = formatProxyError(data.error, 'Sportsbook proxy denied');
+    const hintText = data.hint && typeof data.hint === 'string' ? ` — ${data.hint}` : '';
+    const epSummary = data.endpoint_status && typeof data.endpoint_status === 'object'
+      ? Object.entries(data.endpoint_status)
+          .filter(([, v]) => v && v.ok === false)
+          .map(([k, v]) => `${k}:HTTP_${v.status || '?'}${v.error ? `(${formatProxyError(v.error, '')})` : ''}`)
+          .join(', ')
+      : '';
+    const fullMsg = `${errText}${epSummary ? ` [${epSummary}]` : ''}${hintText}`;
+    const outErr = new Error(fullMsg);
+    outErr.code = /FORBIDDEN/i.test(errText) ? 'FORBIDDEN_PRO_ADMIN_ONLY' : errText.slice(0, 64);
     outErr.status = outErr.code === 'FORBIDDEN_PRO_ADMIN_ONLY' ? 403 : 400;
     outErr.details = data;
     throw outErr;

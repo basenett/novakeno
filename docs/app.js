@@ -86,7 +86,7 @@ import {
   loadSportsbookBookingCodeRpc,
   normalizeHttpsBaseUrl,
   newRequestId
-} from './supabase-data.js?v=15';
+} from './supabase-data.js?v=16';
 import { KenoStudioRenderer } from './keno-studio.js?v=13';
 import { KenoAudioEngine } from './audio.js?v=7';
 import { AUTH_I18N } from './auth-i18n.js?v=2';
@@ -14509,14 +14509,17 @@ async function loadAdminApiLeagues(forceFresh = false) {
     }
   } catch (err) {
     fbState.adminLeagues = [];
+    const readable = typeof err?.message === 'string' && err.message && err.message !== '[object Object]'
+      ? err.message
+      : (() => { try { return JSON.stringify(err?.details || err?.code || err); } catch (_) { return String(err); } })();
     if (err?.code === 'PROXY_UNAVAILABLE' || err?.status === 404) {
       showLgMgrFeedback('Edge Function "sportsbook-proxy" returned 404 (NOT_FOUND). Deploy under exact slug "sportsbook-proxy" (with "s") first.', false);
-    } else if (/ODDSRELAY_KEY_NOT_CONFIGURED/i.test(String(err?.code || err?.message || ''))) {
+    } else if (/ODDSRELAY_KEY_NOT_CONFIGURED/i.test(String(err?.code || readable))) {
       showLgMgrFeedback('ODDSRELAY_KEY is not configured in Supabase Edge Function Secrets yet.', false);
-    } else if (/API_FOOTBALL/i.test(String(err?.message || ''))) {
-      showLgMgrFeedback(`API-Football key required for /leagues (${err?.message || err}). For OddsRelay competitions, switch provider to OddsRelay v2 above.`, false);
+    } else if (/API_FOOTBALL/i.test(readable)) {
+      showLgMgrFeedback(`API-Football key required for /leagues (${readable}). For OddsRelay competitions, switch provider to OddsRelay v2 above.`, false);
     } else {
-      showLgMgrFeedback(`Edge Function error: ${err?.message || err}`, false);
+      showLgMgrFeedback(`OddsRelay error: ${readable}`, false);
     }
   } finally {
     fbState.adminLeaguesLoading = false;
