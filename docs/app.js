@@ -14462,9 +14462,43 @@ async function toggleAdminLeagueEnabled(slug) {
 
 async function loadAdminApiLeagues(forceFresh = false) {
   if (!state.isProAdmin) return;
+  const activeProv = String(
+    document.getElementById('fb-cfg-provider-type')?.value ||
+    fbState.providerStatus?.provider_type ||
+    fbState.settings?.provider_primary ||
+    ''
+  ).toLowerCase();
   fbState.adminLeaguesLoading = true;
   renderAdminApiLeagues();
   try {
+    if (activeProv === 'oddsrelay') {
+      const res = await invokeSportsbookProxy({ action: 'oddsrelay_discover' });
+      fbState.orCoverage = res;
+      if (typeof renderOddsRelayCoverage === 'function') renderOddsRelayCoverage();
+      const comps = Array.isArray(res?.competitions) ? res.competitions : [];
+      fbState.adminLeagues = comps
+        .map((c) => {
+          const liveCnt = Number(c.live_event_count || 0);
+          const upCnt = Number(c.upcoming_event_count || 0);
+          return {
+            id: String(c.competition_key || ''),
+            slug: String(c.competition_key || ''),
+            name: String(c.title || c.competition_key || 'Competition'),
+            country: String(c.country || 'World'),
+            flag: getCountryFlag(c.country || '', '🌍'),
+            coverage_odds: c.availability_status === 'available_with_events' || (liveCnt + upCnt) > 0,
+            today_fixtures: liveCnt + upCnt,
+            live_events: liveCnt,
+            upcoming_events: upCnt
+          };
+        })
+        .sort((a, b) => (b.live_events - a.live_events) || (b.today_fixtures - a.today_fixtures) || a.country.localeCompare(b.country) || a.name.localeCompare(b.name));
+      showLgMgrFeedback(
+        `OddsRelay (0 tokens): ${res.total_competitions || comps.length} leagues across ${res.total_countries || 0} countries • ${Number(res.live_event_count || 0)} LIVE • ${Number(res.upcoming_event_count || 0)} Upcoming${res.truncated ? ' (partial)' : ''}.`,
+        true
+      );
+      return;
+    }
     const res = await invokeSportsbookProxy({ action: 'list_leagues', date: fbState.date || undefined, forceFresh });
     if (!res?.ok) {
       fbState.adminLeagues = [];
@@ -14477,8 +14511,10 @@ async function loadAdminApiLeagues(forceFresh = false) {
     fbState.adminLeagues = [];
     if (err?.code === 'PROXY_UNAVAILABLE' || err?.status === 404) {
       showLgMgrFeedback('Edge Function "sportsbook-proxy" returned 404 (NOT_FOUND). Deploy under exact slug "sportsbook-proxy" (with "s") first.', false);
+    } else if (/ODDSRELAY_KEY_NOT_CONFIGURED/i.test(String(err?.code || err?.message || ''))) {
+      showLgMgrFeedback('ODDSRELAY_KEY is not configured in Supabase Edge Function Secrets yet.', false);
     } else if (/API_FOOTBALL/i.test(String(err?.message || ''))) {
-      showLgMgrFeedback(`API-Football key required for /leagues (${err?.message || err}). For OddsRelay competitions, use Monitoring → Run Discovery Audit.`, false);
+      showLgMgrFeedback(`API-Football key required for /leagues (${err?.message || err}). For OddsRelay competitions, switch provider to OddsRelay v2 above.`, false);
     } else {
       showLgMgrFeedback(`Edge Function error: ${err?.message || err}`, false);
     }
