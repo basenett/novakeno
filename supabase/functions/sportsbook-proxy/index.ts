@@ -659,7 +659,7 @@ Deno.serve(async (req) => {
       provider: prov, endpoint_action: ep, league_slug: lg || 'system',
       status_code: code, latency_ms: ms, cache_hit: hit,
       live_match_count: liveCnt, error_msg: err ? err.slice(0, 290) : null
-    }).then(() => {}).catch(() => {});
+    }).then(() => {}, () => {});
   };
 
   // --- PRO: Save keys & normalized URLs (NEVER blocked by league/status probes) ---
