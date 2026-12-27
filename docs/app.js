@@ -121,7 +121,7 @@ import {
   resetFootballSimBalance,
   evaluateSimulatedBet,
   createVirtualBetId
-} from './football-data.js?v=8';
+} from './football-data.js?v=9';
 import {
   getDemoAdapterMatches,
   evaluateSystemBets,
@@ -12401,10 +12401,23 @@ function humanPickLabel(leg) {
 function getEffectiveMoneyline(m) {
   const realMl = m?.odds?.moneyline;
   if (realMl && (Number(realMl.home) > 1 || Number(realMl.draw) > 1 || Number(realMl.away) > 1)) {
+    const h = Number(realMl.home) > 1 ? Number(realMl.home) : null;
+    const d = Number(realMl.draw) > 1 ? Number(realMl.draw) : null;
+    const a = Number(realMl.away) > 1 ? Number(realMl.away) : null;
+    const hasAll3 = Boolean(h && d && a);
+    const ov = hasAll3 ? ((1 / h) + (1 / d) + (1 / a)) : null;
+    const overroundOk = hasAll3 && ov !== null && ov >= 0.95 && ov <= 1.40;
+    const isMatchLive = m?.state === 'in';
+    const isLiveOdds = Boolean(m?.odds?.isLive) && m?.provider !== 'espn_public';
+    const bettable = hasAll3 && overroundOk && (!isMatchLive || isLiveOdds);
     return {
-      home: Number(realMl.home) > 1 ? Number(realMl.home) : null,
-      draw: Number(realMl.draw) > 1 ? Number(realMl.draw) : null,
-      away: Number(realMl.away) > 1 ? Number(realMl.away) : null,
+      home: h,
+      draw: d,
+      away: a,
+      hasAll3,
+      overroundOk,
+      isLiveOdds,
+      bettable,
       source: 'PROVIDER_ODDS'
     };
   }
@@ -12417,10 +12430,10 @@ function renderSbFeaturedCarousel(matchById) {
   if (!wrap || !car) return;
   const oddsFmt = fbState.settings?.odds_format || 'decimal';
   const liveFirst = [
-    ...fbState.matches.filter((m) => m.state === 'in' && m.odds?.moneyline),
-    ...fbState.matches.filter((m) => m.state === 'in' && !m.odds?.moneyline),
-    ...fbState.matches.filter((m) => m.state === 'pre' && m.odds?.moneyline),
-    ...fbState.matches.filter((m) => m.state === 'pre' && !m.odds?.moneyline)
+    ...fbState.matches.filter((m) => m.state === 'in' && getEffectiveMoneyline(m)?.bettable),
+    ...fbState.matches.filter((m) => m.state === 'in' && !getEffectiveMoneyline(m)?.bettable),
+    ...fbState.matches.filter((m) => m.state === 'pre' && getEffectiveMoneyline(m)?.bettable),
+    ...fbState.matches.filter((m) => m.state === 'pre' && !getEffectiveMoneyline(m)?.bettable)
   ].slice(0, 8);
   if (!liveFirst.length || (fbState.sport !== 'football' && fbState.sport !== 'live')) {
     wrap.classList.add('hidden');
@@ -12432,13 +12445,13 @@ function renderSbFeaturedCarousel(matchById) {
     const isLive = m.state === 'in';
     const isLocked = fbState.manualLockedMatches.has(String(m.id));
     const ml = getEffectiveMoneyline(m);
-    const canBet = !isLocked && m.state !== 'post' && Boolean(ml);
+    const canBet = !isLocked && m.state !== 'post' && Boolean(ml?.bettable);
     const flag = getCountryFlag(m.leagueCountry, m.leagueFlag);
     const badge = isLive
       ? (m.clock || 'LIVE')
       : (m.date ? new Date(m.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'PRE');
     const pill = (pick, label, oddsVal) => {
-      if (!canBet || !oddsVal) return `<button type="button" class="sb-feat-odd" disabled><small>${label}</small><strong>—</strong></button>`;
+      if (!canBet || !oddsVal) return `<button type="button" class="sb-feat-odd" disabled><small>${label}</small><strong>${oddsVal && isLive ? '🔒' : '—'}</strong></button>`;
       const sel = isSlipSelected(m.id, '1X2', pick);
       return `<button type="button" class="sb-feat-odd ${sel ? 'selected' : ''}" data-fb-pick="${escapeHtml(m.id)}|1X2|${pick}|${oddsVal}||PROVIDER_ODDS"><small>${label}</small><strong class="mono">${escapeHtml(formatOdds(oddsVal, oddsFmt))}</strong></button>`;
     };
@@ -12542,9 +12555,9 @@ function buildSbMatchRowHtml(m, matchById, fc, oddsFmt, showLeagueChip = false) 
   const mktView = fbState.marketView || '1x2';
   const flag = getCountryFlag(m.leagueCountry, m.leagueFlag);
 
-  const makePill = (marketKey, pick, lbl, oddsVal, line = '', src = 'PROVIDER_ODDS') => {
-    if (!oddsVal || !canBet) {
-      return `<button type="button" class="sb-odd-pill" disabled><small>${escapeHtml(lbl)}</small><strong>—</strong></button>`;
+  const makePill = (marketKey, pick, lbl, oddsVal, line = '', src = 'PROVIDER_ODDS', disabled = false) => {
+    if (!oddsVal || !canBet || disabled) {
+      return `<button type="button" class="sb-odd-pill" disabled><small>${escapeHtml(lbl)}</small><strong>${disabled ? '🔒' : '—'}</strong></button>`;
     }
     const sel = isSlipSelected(m.id, marketKey, pick);
     const dir = recordOddsMovement(`${m.id}:${marketKey}:${pick}`, oddsVal);
@@ -12558,22 +12571,32 @@ function buildSbMatchRowHtml(m, matchById, fc, oddsFmt, showLeagueChip = false) 
   let primaryRowHtml = '';
   if (mktView === '1x2') {
     if (ml && !isPost) {
-      const hasDraw = Number(ml.draw) > 1;
-      primaryRowHtml = `<div class="sb-odds-row ${hasDraw ? '' : 'cols-2'}">
-        ${makePill('1X2', 'HOME', '1', ml.home, '', ml.source)}
-        ${hasDraw ? makePill('1X2', 'DRAW', 'X', ml.draw, '', ml.source) : ''}
-        ${makePill('1X2', 'AWAY', '2', ml.away, '', ml.source)}
-      </div>`;
+      if (!ml.bettable) {
+        const lockLbl = (isLive && !ml.isLiveOdds)
+          ? 'No live in-play odds (pre-match locked)'
+          : (!ml.hasAll3 ? '1X2 suspended (missing Draw)' : 'Odds suspended');
+        primaryRowHtml = `<div class="sb-no-odds-row"><span>🔒 ${escapeHtml(lockLbl)}</span><button type="button" class="sb-open-link" data-fb-detail="${escapeHtml(m.id)}">${escapeHtml(fc.statsBtn)}</button></div>`;
+      } else {
+        primaryRowHtml = `<div class="sb-odds-row">
+          ${makePill('1X2', 'HOME', '1', ml.home, '', ml.source, false)}
+          ${makePill('1X2', 'DRAW', 'X', ml.draw, '', ml.source, false)}
+          ${makePill('1X2', 'AWAY', '2', ml.away, '', ml.source, false)}
+        </div>`;
+      }
     } else if (!isPost) {
       primaryRowHtml = `<div class="sb-no-odds-row"><span>${escapeHtml(fc.noOdds)}</span><button type="button" class="sb-open-link" data-fb-detail="${escapeHtml(m.id)}">${escapeHtml(fc.statsBtn)}</button></div>`;
     }
   } else {
     const grp = getQuickCardMarketGroup(m, mktView, fbState.settings);
     if (grp && Array.isArray(grp.options) && grp.options.length && !isPost) {
-      const colsCls = grp.options.length === 2 ? 'cols-2' : '';
-      primaryRowHtml = `<div class="sb-odds-row ${colsCls}">
-        ${grp.options.slice(0, 3).map((opt) => makePill(grp.marketKey, opt.pick, opt.label, opt.odds, opt.line ?? '', grp.source || 'PROVIDER_ODDS')).join('')}
-      </div>`;
+      if (grp.suspended) {
+        primaryRowHtml = `<div class="sb-no-odds-row"><span>🔒 ${escapeHtml(grp.suspendReason || 'Suspended')}</span><button type="button" class="sb-open-link" data-fb-detail="${escapeHtml(m.id)}">${escapeHtml(fc.statsBtn)}</button></div>`;
+      } else {
+        const colsCls = grp.options.length === 2 ? 'cols-2' : '';
+        primaryRowHtml = `<div class="sb-odds-row ${colsCls}">
+          ${grp.options.slice(0, 3).map((opt) => makePill(grp.marketKey, opt.pick, opt.label, opt.odds, opt.line ?? '', grp.source || 'PROVIDER_ODDS', Boolean(opt.suspended))).join('')}
+        </div>`;
+      }
     } else if (!isPost) {
       primaryRowHtml = `<div class="sb-no-odds-row"><span>${escapeHtml(fc.noOdds)}</span><button type="button" class="sb-open-link" data-fb-detail="${escapeHtml(m.id)}">${escapeHtml(fc.statsBtn)}</button></div>`;
     }
@@ -12597,9 +12620,9 @@ function buildSbMatchRowHtml(m, matchById, fc, oddsFmt, showLeagueChip = false) 
       ${quickGroups.length
         ? quickGroups.map((g) => `
           <div class="sb-imkt-group">
-            <div class="sb-imkt-title">${escapeHtml(g.title)}</div>
+            <div class="sb-imkt-title">${escapeHtml(g.title)}${g.suspended ? ` • 🔒 ${escapeHtml(g.suspendReason || 'LOCKED')}` : ''}</div>
             <div class="sb-imkt-grid ${g.options.length === 3 ? 'cols-3' : ''}">
-              ${g.options.slice(0, 6).map((opt) => makePill(g.marketKey, opt.pick, opt.label, opt.odds, opt.line ?? '', g.source || 'PROVIDER_ODDS')).join('')}
+              ${g.options.slice(0, 6).map((opt) => makePill(g.marketKey, opt.pick, opt.label, opt.odds, opt.line ?? '', g.source || 'PROVIDER_ODDS', Boolean(g.suspended || opt.suspended))).join('')}
             </div>
           </div>
         `).join('')
@@ -13486,6 +13509,19 @@ function renderFootballLiveModal() {
     const catHtml = `<div class="fb-cat-strip">${cats.map((c) => `<button type="button" class="fb-cat-pill ${fbState.marketCat === c.key ? 'active' : ''}" data-fb-mcat="${c.key}">${escapeHtml(c.label)}</button>`).join('')}</div>`;
     const allGroups = buildSportsbookMarkets(match, d, fbState.settings);
     const visGroups = fbState.marketCat === 'all' ? allGroups : allGroups.filter((g) => g.category === fbState.marketCat);
+    const dOdds = d?.odds || match.odds || null;
+    const dProv = d?.provider || match.provider || 'espn_public';
+    const hasTrueLiveOdds = Boolean(dOdds?.isLive) && dProv !== 'espn_public';
+    let feedNoticeHtml = '';
+    if (dProv === 'espn_public' && isLive) {
+      feedNoticeHtml = `<div class="fb-susp-alert" style="margin:2px 0;">⚠️ ESPN Fallback Feed: Live in-play odds are unavailable here. Pre-match odds are LOCKED to prevent wrong payouts.</div>`;
+    } else if (isLive && dOdds && !hasTrueLiveOdds) {
+      feedNoticeHtml = `<div class="fb-susp-alert" style="margin:2px 0;">⚠️ Pre-match odds only — waiting for real API-Football live in-play odds. Betting is locked.</div>`;
+    } else if (isLive && hasTrueLiveOdds) {
+      const updMs = dOdds?.updatedAt ? Date.parse(String(dOdds.updatedAt)) : NaN;
+      const ageTxt = Number.isFinite(updMs) ? ` • updated ${Math.max(0, Math.round((Date.now() - updMs) / 1000))}s ago` : '';
+      feedNoticeHtml = `<div class="muted-small" style="padding:4px 8px;border-radius:8px;background:rgba(16,185,129,0.12);color:#34d399;font-weight:700;">● Verified Live Odds • ${escapeHtml(dOdds.provider || 'API-Football Live')}${escapeHtml(ageTxt)}</div>`;
+    }
     const matchLegs = fbState.slip.filter((s) => String(s.matchId) === String(match.id));
     const builderBar = matchLegs.length
       ? `<div class="fb-builder-bar">
@@ -13497,7 +13533,9 @@ function renderFootballLiveModal() {
       ? visGroups.map((g, gi) => {
           const suspended = g.suspended || isLocked;
           const tagCls = suspended ? 'susp' : 'prov';
-          const tagTxt = suspended ? (isLocked ? 'LOCKED' : (g.suspendReason || 'SUSPENDED')) : (isLive ? 'LIVE ODDS' : 'API ODDS');
+          const tagTxt = suspended
+            ? (isLocked ? 'LOCKED' : (g.suspendReason || 'SUSPENDED'))
+            : (g.isLiveOdds ? 'LIVE ODDS' : (isLive ? 'PRE-MATCH • LOCKED' : 'PRE-MATCH'));
           const colsCls = g.options.length === 3 ? 'cols-3' : (g.category === 'builder' ? 'cols-1' : '');
           return `<details class="fb-mkt-card" ${gi < 6 ? 'open' : ''}>
             <summary><span>★ ${escapeHtml(g.title)}</span><span class="fb-mkt-tag ${tagCls}">${escapeHtml(tagTxt)}</span></summary>
@@ -13514,10 +13552,10 @@ function renderFootballLiveModal() {
           </details>`;
         }).join('')
       : `<div class="sb-bh-empty" style="margin:8px 0;background:#ffffff;color:#475569;border:1px dashed #cbd5df;">
-          <p style="margin:0;font-weight:700;">No real API odds published for this match yet.</p>
-          <small style="opacity:0.8;">Only real bookmaker odds returned by your API key are shown here.</small>
+          <p style="margin:0;font-weight:700;">${isLive ? 'No live in-play odds available from API-Football right now.' : 'No real API odds published for this match yet.'}</p>
+          <small style="opacity:0.8;">${isLive ? 'Pre-match odds are intentionally hidden during live play to protect against wrong odds.' : 'Only real bookmaker odds returned by your API key are shown here.'}</small>
         </div>`;
-    contentHtml = `${catHtml}${builderBar}${groupsHtml}`;
+    contentHtml = `${catHtml}${feedNoticeHtml}${builderBar}${groupsHtml}`;
   }
 
   bodyEl.innerHTML = `${scoreHtml}${suspBanner}${pitchHtml}${stripHtml}<div style="display:flex;flex-direction:column;gap:8px;">${contentHtml}</div>`;
@@ -14666,6 +14704,43 @@ async function submitSportsbookBetFromUi(stakeInputId, policySelectId, feedbackE
   if (evalRes.hasConflict) {
     showFb('Conflicting selections in the same match — remove one leg first.', false);
     return;
+  }
+
+  // PRE-BET LIVE SAFETY GATE: never accept real-money bets on pre-match, stale, ESPN, or incomplete-1X2 odds during a live match!
+  for (const s of fbState.slip) {
+    const mid = String(s.matchId);
+    const liveMatch = fbState.matches.find((m) => String(m.id) === mid) || (fbState.activeMatch && String(fbState.activeMatch.id) === mid ? fbState.activeMatch : null);
+    const det = fbState.activeDetail && String(fbState.activeDetail.id) === mid ? fbState.activeDetail : null;
+    const st = det?.state || liveMatch?.state || 'pre';
+    if (st === 'post' || det?.completed || liveMatch?.completed) {
+      showFb(`Match ended (${s.homeName} vs ${s.awayName}) — remove it from slip.`, false);
+      return;
+    }
+    if (st === 'in') {
+      const prov = det?.provider || liveMatch?.provider || 'espn_public';
+      const oddsObj = det?.odds || liveMatch?.odds || null;
+      if (prov === 'espn_public' || !oddsObj?.isLive) {
+        showFb(`Live betting blocked for ${s.homeName} vs ${s.awayName}: no verified live in-play odds feed.`, false);
+        return;
+      }
+      const curH = det?.home?.score ?? liveMatch?.home?.score;
+      const curA = det?.away?.score ?? liveMatch?.away?.score;
+      if (s.homeScore !== null && s.homeScore !== undefined && curH !== null && curH !== undefined && (Number(s.homeScore) !== Number(curH) || Number(s.awayScore) !== Number(curA))) {
+        showFb(`Score changed in ${s.homeName} vs ${s.awayName} (${curH}-${curA}) — please remove and re-add selection.`, false);
+        return;
+      }
+      const mkts = liveMatch ? buildSportsbookMarkets(liveMatch, det, fbState.settings) : [];
+      const grp = mkts.find((g) => String(g.marketKey).toUpperCase() === String(s.market).toUpperCase());
+      if (grp?.suspended) {
+        showFb(`Market suspended (${grp.suspendReason || 'LIVE LOCK'}) for ${s.homeName} vs ${s.awayName}.`, false);
+        return;
+      }
+      const liveOpt = grp?.options?.find((o) => String(o.pick).toUpperCase() === String(s.pick).toUpperCase());
+      if (liveOpt && Number(liveOpt.odds) > 1 && Math.abs(Number(liveOpt.odds) - Number(s.odds)) / Number(s.odds) > 0.03) {
+        showFb(`Odds moved for ${s.homeName} vs ${s.awayName} (${Number(s.odds).toFixed(2)} → ${Number(liveOpt.odds).toFixed(2)}) — please confirm new odds.`, false);
+        return;
+      }
+    }
   }
 
   let batches = [fbState.slip];

@@ -276,19 +276,20 @@ function extractOdds(oddsArr) {
   if (!pick) return null;
 
   const providerName = pick.provider?.displayName || pick.provider?.name || 'Provider';
-  const isLiveOdds = /live/i.test(providerName);
+  const isLiveOdds = typeof pick.isLive === 'boolean' ? pick.isLive : /\blive\b/i.test(providerName);
+  const updatedAt = pick.updatedAt || pick.update || null;
 
-  const mlHomeRaw = pick.moneyline?.home?.close?.odds ?? pick.moneyline?.home?.open?.odds ?? pick.homeTeamOdds?.odds?.value ?? pick.homeTeamOdds?.moneyLine;
-  const mlDrawRaw = pick.moneyline?.draw?.close?.odds ?? pick.moneyline?.draw?.open?.odds ?? pick.drawOdds?.odds?.value ?? pick.drawOdds?.value ?? pick.drawOdds?.moneyLine;
-  const mlAwayRaw = pick.moneyline?.away?.close?.odds ?? pick.moneyline?.away?.open?.odds ?? pick.awayTeamOdds?.odds?.value ?? pick.awayTeamOdds?.moneyLine;
+  const mlHomeRaw = pick.moneyline?.home?.live?.odds ?? pick.moneyline?.home?.current?.odds ?? pick.moneyline?.home?.close?.odds ?? pick.moneyline?.home?.open?.odds ?? pick.homeTeamOdds?.odds?.value ?? pick.homeTeamOdds?.moneyLine;
+  const mlDrawRaw = pick.moneyline?.draw?.live?.odds ?? pick.moneyline?.draw?.current?.odds ?? pick.moneyline?.draw?.close?.odds ?? pick.moneyline?.draw?.open?.odds ?? pick.drawOdds?.odds?.value ?? pick.drawOdds?.value ?? pick.drawOdds?.moneyLine ?? pick.homeTeamOdds?.drawOdds;
+  const mlAwayRaw = pick.moneyline?.away?.live?.odds ?? pick.moneyline?.away?.current?.odds ?? pick.moneyline?.away?.close?.odds ?? pick.moneyline?.away?.open?.odds ?? pick.awayTeamOdds?.odds?.value ?? pick.awayTeamOdds?.moneyLine;
 
   const homeDec = americanToDecimal(mlHomeRaw);
   const drawDec = americanToDecimal(mlDrawRaw);
   const awayDec = americanToDecimal(mlAwayRaw);
 
-  const ouLine = parseLineNumber(pick.total?.over?.close?.line ?? pick.total?.over?.open?.line ?? pick.overUnder);
-  const overDec = americanToDecimal(pick.total?.over?.close?.odds ?? pick.total?.over?.open?.odds ?? pick.overOdds);
-  const underDec = americanToDecimal(pick.total?.under?.close?.odds ?? pick.total?.under?.open?.odds ?? pick.underOdds);
+  const ouLine = parseLineNumber(pick.total?.over?.live?.line ?? pick.total?.over?.close?.line ?? pick.total?.over?.open?.line ?? pick.overUnder);
+  const overDec = americanToDecimal(pick.total?.over?.live?.odds ?? pick.total?.over?.close?.odds ?? pick.total?.over?.open?.odds ?? pick.overOdds);
+  const underDec = americanToDecimal(pick.total?.under?.live?.odds ?? pick.total?.under?.close?.odds ?? pick.total?.under?.open?.odds ?? pick.underOdds);
 
   const spHomeLine = parseLineNumber(pick.pointSpread?.home?.close?.line ?? pick.pointSpread?.home?.open?.line);
   const spHomeDec = americanToDecimal(pick.pointSpread?.home?.close?.odds ?? pick.pointSpread?.home?.open?.odds);
@@ -297,6 +298,9 @@ function extractOdds(oddsArr) {
 
   const extraMarkets = Array.isArray(pick.extraMarkets) ? pick.extraMarkets.filter((m) => m && m.marketKey && Array.isArray(m.options) && m.options.length > 0) : [];
   const hasMoneyline = homeDec !== null || drawDec !== null || awayDec !== null;
+  const hasAll3 = homeDec !== null && homeDec > 1.01 && drawDec !== null && drawDec > 1.01 && awayDec !== null && awayDec > 1.01;
+  const overround = hasAll3 ? ((1 / homeDec) + (1 / drawDec) + (1 / awayDec)) : null;
+  const overroundOk = hasAll3 && overround !== null && overround >= 0.95 && overround <= 1.40;
   const hasTotal = ouLine !== null && (overDec !== null || underDec !== null);
   const hasSpread = (spHomeLine !== null && spHomeDec !== null) || (spAwayLine !== null && spAwayDec !== null);
 
@@ -305,7 +309,8 @@ function extractOdds(oddsArr) {
   return {
     provider: providerName,
     isLive: isLiveOdds,
-    moneyline: hasMoneyline ? { home: homeDec, draw: drawDec, away: awayDec } : null,
+    updatedAt,
+    moneyline: hasMoneyline ? { home: homeDec, draw: drawDec, away: awayDec, hasAll3, overroundOk } : null,
     total: hasTotal ? { line: ouLine, over: overDec, under: underDec } : null,
     spread: hasSpread
       ? {
@@ -344,6 +349,14 @@ function normalizeMatch(ev, leagueSlug) {
   const homeScore = home.score !== undefined && home.score !== '' ? Number(home.score) : null;
   const awayScore = away.score !== undefined && away.score !== '' ? Number(away.score) : null;
 
+  const normProvider = ev._provider || 'espn_public';
+  const normOdds = extractOdds(comp.odds);
+  // CRITICAL: ESPN public soccer feeds NEVER carry true live in-play odds!
+  if (normOdds && normProvider === 'espn_public') {
+    normOdds.isLive = false;
+    if (state === 'in') normOdds.provider = `${normOdds.provider} (Pre-Match Only)`;
+  }
+
   return {
     id: String(ev.id),
     leagueSlug: effectiveSlug,
@@ -351,7 +364,7 @@ function normalizeMatch(ev, leagueSlug) {
     leagueFlag: resolvedFlag,
     leagueLogo: ev._leagueLogo || '',
     leagueCountry: resolvedCountry,
-    provider: ev._provider || 'espn_public',
+    provider: normProvider,
     date: ev.date || comp.date || '',
     state,
     clock,
@@ -372,7 +385,7 @@ function normalizeMatch(ev, leagueSlug) {
       logo: away.team?.logo || '',
       score: Number.isFinite(awayScore) ? awayScore : null
     },
-    odds: extractOdds(comp.odds)
+    odds: normOdds
   };
 }
 
@@ -720,7 +733,13 @@ export async function fetchMatchDetail(leagueSlug, eventId, forceFresh = false) 
     .sort((a, b) => (b.goals - a.goals) || (b.shotsOnTarget - a.shotsOnTarget) || (b.assists - a.assists))
     .slice(0, 8);
 
+  const detailProvider = json?._provider || 'espn_public';
   const odds = extractOdds(comp?.odds) || extractOdds(json?.odds);
+  // CRITICAL: ESPN public summary ONLY has pre-match/opening lines, NEVER live in-play odds!
+  if (odds && detailProvider === 'espn_public') {
+    odds.isLive = false;
+    if (state === 'in') odds.provider = `${odds.provider} (Pre-Match Only)`;
+  }
 
   // Detect live suspension trigger from the latest real commentary events (strict VAR regex!)
   const latestSuspEvent = state === 'in'
@@ -749,7 +768,7 @@ export async function fetchMatchDetail(leagueSlug, eventId, forceFresh = false) 
       logo: aComp?.team?.logos?.[0]?.href || aComp?.team?.logo || '',
       score: aComp?.score !== null && aComp?.score !== undefined && aComp?.score !== '' ? Number(aComp.score) : null
     },
-    provider: json?._provider || 'api_football',
+    provider: detailProvider,
     odds,
     stats,
     rawStatsMap,
@@ -1117,21 +1136,39 @@ export function buildSportsbookMarkets(match, detail = null, settings = DEFAULT_
   const h1CornersNow = hc?.available ? (hc.home.h1 + hc.away.h1) : (minute < 45 ? curCornersH + curCornersA : null);
   const h2CornersNow = hc?.available ? (hc.home.h2 + hc.away.h2) : (minute < 45 ? 0 : null);
 
+  // REAL API PROVIDER ODDS ONLY (NO MODEL_ESTIMATE / synthetic odds!)
+  const realOdds = detail?.odds || match.odds || null;
+  const effectiveProvider = detail?.provider || match.provider || 'espn_public';
+  const isMatchLive = state === 'in' && !isPost;
+  const oddsIsTrueLive = Boolean(realOdds?.isLive) && effectiveProvider !== 'espn_public';
+  const oddsUpdatedMs = realOdds?.updatedAt ? Date.parse(String(realOdds.updatedAt)) : NaN;
+  const oddsAgeSec = Number.isFinite(oddsUpdatedMs) ? Math.max(0, Math.round((Date.now() - oddsUpdatedMs) / 1000)) : null;
+  const maxLiveAgeSec = Math.max(120, Number(cfg.stale_feed_seconds || 90) * 2);
+  const isLiveOddsStale = isMatchLive && oddsAgeSec !== null && oddsAgeSec > maxLiveAgeSec;
+  const liveSafetySusp = isMatchLive && !oddsIsTrueLive
+    ? 'PRE-MATCH • LOCKED'
+    : (isLiveOddsStale ? 'STALE ODDS' : '');
+
   const mkGroup = (key, title, category, source, items, extraSusp = '') => {
     const blk = isMarketBlocked(key, match, cfg);
-    const closed = isPost || blk.blocked || Boolean(globalSusp) || Boolean(extraSusp);
-    const reason = isPost ? 'MATCH_ENDED' : (blk.blocked ? blk.reason : (globalSusp || extraSusp || ''));
+    const closed = isPost || blk.blocked || Boolean(globalSusp) || Boolean(liveSafetySusp) || Boolean(extraSusp);
+    const reason = isPost ? 'MATCH_ENDED' : (blk.blocked ? blk.reason : (globalSusp || extraSusp || liveSafetySusp || ''));
     return {
       marketKey: key,
       title,
       category, // 'main' | 'goals' | 'corners' | 'props' | 'half' | 'builder'
-      source,   // 'PROVIDER_ODDS' | 'MODEL_ESTIMATE'
+      source,   // 'PROVIDER_ODDS'
+      isLiveOdds: oddsIsTrueLive,
+      oddsProvider: realOdds?.provider || '',
+      oddsUpdatedAt: realOdds?.updatedAt || null,
+      oddsAgeSec,
       suspended: closed,
       suspendReason: reason,
       options: items.map((opt) => ({
         ...opt,
         marketKey: key,
         source,
+        isLiveOdds: oddsIsTrueLive,
         suspended: closed || !Number.isFinite(opt.odds) || opt.odds <= 1.01
       }))
     };
@@ -1141,8 +1178,6 @@ export function buildSportsbookMarkets(match, detail = null, settings = DEFAULT_
   const hName = match.home?.shortName || 'Home';
   const aName = match.away?.shortName || 'Away';
 
-  // REAL API PROVIDER ODDS ONLY (NO MODEL_ESTIMATE / synthetic odds!)
-  const realOdds = detail?.odds || match.odds || null;
   const ml = realOdds?.moneyline;
   if (ml && (ml.home || ml.draw || ml.away)) {
     const mlOpts = [
@@ -1150,8 +1185,12 @@ export function buildSportsbookMarkets(match, detail = null, settings = DEFAULT_
       { pick: 'DRAW', label: 'X (Draw)', odds: ml.draw, line: null },
       { pick: 'AWAY', label: `${aName}`, odds: ml.away, line: null }
     ].filter((o) => Number.isFinite(o.odds) && o.odds > 1.01);
+    const hasAll3 = mlOpts.length === 3;
+    const ov = hasAll3 ? ((1 / ml.home) + (1 / ml.draw) + (1 / ml.away)) : null;
+    const ovOk = hasAll3 && ov !== null && ov >= 0.95 && ov <= 1.40;
+    const mlSusp = !hasAll3 ? 'INCOMPLETE 1X2' : (!ovOk ? 'ODDS CHECK' : '');
     if (mlOpts.length) {
-      groups.push(mkGroup('1X2', '1x2 Match Result', 'main', 'PROVIDER_ODDS', mlOpts));
+      groups.push(mkGroup('1X2', '1x2 Match Result', 'main', 'PROVIDER_ODDS', mlOpts, mlSusp));
     }
   }
 

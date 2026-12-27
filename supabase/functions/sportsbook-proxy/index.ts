@@ -192,6 +192,8 @@ type ExtraMarket = {
 };
 type OddsEntry = {
   provider: { displayName: string; name: string };
+  isLive?: boolean;
+  updatedAt?: string;
   moneyline?: { home?: { close: { odds: string } }; draw?: { close: { odds: string } }; away?: { close: { odds: string } } };
   total?: { over?: { close: { line: string; odds: string } }; under?: { close: { line: string; odds: string } } };
   extraMarkets?: ExtraMarket[];
@@ -217,10 +219,10 @@ function mapPrematchOdds(arr: any): Map<string, OddsEntry> {
     if (!id || !books.length) continue;
     const bk = pref.map((p) => books.find((b: { id?: number }) => Number(b.id) === p)).find(Boolean) || books[0];
     const bets = Array.isArray(bk?.bets) ? bk.bets : [];
-    const bkName = String(bk?.name || 'API-Football');
-    const entry: OddsEntry = { provider: { displayName: bkName, name: bkName }, extraMarkets: [] };
+    const bkName = String(bk?.name || 'API-Football').replace(/\blive\b/gi, '').trim() || 'API-Football';
+    const entry: OddsEntry = { provider: { displayName: bkName, name: bkName }, isLive: false, updatedAt: String(item?.update || ''), extraMarkets: [] };
 
-    // 1. Match Winner (1X2)
+    // 1. Match Winner (1X2) — require ALL 3 outcomes & valid bookmaker overround
     const mw = bets.find((b: { id?: number; name?: string }) => Number(b.id) === 1 || /^(match winner|fulltime result|1x2)$/i.test(String(b.name || '').trim()));
     if (mw?.values?.length) {
       let h: number | null = null, d: number | null = null, a: number | null = null;
@@ -232,12 +234,15 @@ function mapPrematchOdds(arr: any): Map<string, OddsEntry> {
         if (k === 'DRAW' && d === null) d = odd;
         if (k === 'AWAY' && a === null) a = odd;
       }
-      if (h || d || a) {
-        entry.moneyline = {
-          ...(h ? { home: { close: { odds: String(h) } } } : {}),
-          ...(d ? { draw: { close: { odds: String(d) } } } : {}),
-          ...(a ? { away: { close: { odds: String(a) } } } : {})
-        };
+      if (h && d && a) {
+        const ov = (1 / h) + (1 / d) + (1 / a);
+        if (ov >= 0.95 && ov <= 1.40) {
+          entry.moneyline = {
+            home: { close: { odds: String(h) } },
+            draw: { close: { odds: String(d) } },
+            away: { close: { odds: String(a) } }
+          };
+        }
       }
     }
 
@@ -347,10 +352,19 @@ function mapLiveOdds(arr: any): Map<string, OddsEntry> {
   for (const item of arr) {
     const id = String(item?.fixture?.id || '');
     if (!id || item?.status?.blocked || item?.status?.stopped || item?.status?.finished) continue;
-    const odds = Array.isArray(item?.odds) ? item.odds : [];
-    const entry: OddsEntry = { provider: { displayName: 'API-Football Live', name: 'API-Football Live' }, extraMarkets: [] };
+    // Support both official /odds/live (`item.odds[]`) and bookmaker-wrapped (`item.bookmakers[].bets[]`) shapes
+    const rawBooks = Array.isArray(item?.bookmakers) ? item.bookmakers : [];
+    const pref = [8, 11, 4, 1, 6, 3, 2, 16, 15];
+    const pickedBk = rawBooks.length
+      ? (pref.map((p) => rawBooks.find((b: { id?: number }) => Number(b.id) === p)).find(Boolean) || rawBooks[0])
+      : null;
+    const odds = Array.isArray(item?.odds) ? item.odds : (Array.isArray(pickedBk?.bets) ? pickedBk.bets : []);
+    if (!odds.length) continue;
+    const updatedAt = String(item?.update || '');
+    const dispName = pickedBk?.name ? `${String(pickedBk.name)} Live` : 'API-Football Live';
+    const entry: OddsEntry = { provider: { displayName: dispName, name: dispName }, isLive: true, updatedAt, extraMarkets: [] };
 
-    const mw = odds.find((o: { id?: number; name?: string }) => Number(o.id) === 59 || /fulltime result|match winner|1x2/i.test(String(o.name || '')));
+    const mw = odds.find((o: { id?: number; name?: string; suspended?: boolean }) => !o.suspended && (Number(o.id) === 59 || Number(o.id) === 1 || /fulltime result|match winner|1x2/i.test(String(o.name || ''))));
     if (mw?.values?.length) {
       const av = mw.values.filter((v: { suspended?: boolean }) => !v.suspended);
       let h: number | null = null, d: number | null = null, a: number | null = null;
@@ -362,12 +376,16 @@ function mapLiveOdds(arr: any): Map<string, OddsEntry> {
         if (k === 'DRAW' && d === null) d = odd;
         if (k === 'AWAY' && a === null) a = odd;
       }
-      if (h || d || a) {
-        entry.moneyline = {
-          ...(h ? { home: { close: { odds: String(h) } } } : {}),
-          ...(d ? { draw: { close: { odds: String(d) } } } : {}),
-          ...(a ? { away: { close: { odds: String(a) } } } : {})
-        };
+      // Strictly require ALL 3 non-suspended outcomes & valid bookmaker overround for 1X2
+      if (h && d && a) {
+        const ov = (1 / h) + (1 / d) + (1 / a);
+        if (ov >= 0.95 && ov <= 1.40) {
+          entry.moneyline = {
+            home: { close: { odds: String(h) } },
+            draw: { close: { odds: String(d) } },
+            away: { close: { odds: String(a) } }
+          };
+        }
       }
     }
 
@@ -990,12 +1008,12 @@ Deno.serve(async (req) => {
 
       let lOdds = new Map<string, OddsEntry>(), pOdds = new Map<string, OddsEntry>();
       if (liveArr.length) {
-        const lh = getCache('af:odds_live', forceFresh ? 30000 : 0);
+        const lh = getCache('af:odds_live', forceFresh ? 15000 : 0);
         if (lh) lOdds = mapLiveOdds((lh as Record<string, unknown>)?.response);
         else {
           const lr = await fetchAf(afBase, '/odds/live', afKey, 8000);
-          if (lr.ok && Array.isArray(lr.json?.response)) { setCache('af:odds_live', lr.json, 45000); lOdds = mapLiveOdds(lr.json.response); }
-          else { setCache('af:odds_live', { response: [] }, 180000); warnings.push(`live_odds: ${lr.error}`); }
+          if (lr.ok && Array.isArray(lr.json?.response)) { setCache('af:odds_live', lr.json, 20000); lOdds = mapLiveOdds(lr.json.response); }
+          else { setCache('af:odds_live', { response: [] }, 60000); warnings.push(`live_odds: ${lr.error}`); }
           log('api_football', 'odds_live', 'all_top', lr.status, lr.latencyMs, false, lOdds.size, lr.error || null);
         }
       }
@@ -1056,7 +1074,12 @@ Deno.serve(async (req) => {
       }
       let withOddsCount = 0;
       const events = list.slice(0, 1000).map((f) => {
-        const odd = lOdds.get(String(f?.fixture?.id || '')) || pOdds.get(String(f?.fixture?.id || '')) || null;
+        const fid = String(f?.fixture?.id || '');
+        const fState = afStatus(f?.fixture?.status, String(f?.fixture?.date || '')).type.state;
+        // CRITICAL: For LIVE matches, NEVER fall back to pre-match odds (causes huge arbitrage losses!)
+        const odd = fState === 'in'
+          ? (lOdds.get(fid) || null)
+          : (fState === 'pre' ? (pOdds.get(fid) || null) : null);
         if (odd) withOddsCount++;
         return mapAfEvent(f, odd);
       });
@@ -1076,14 +1099,17 @@ Deno.serve(async (req) => {
       const fx = Array.isArray(r.json?.response) ? r.json.response[0] : null;
       if (!fx) return json(req, { ok: false, error: 'FIXTURE_NOT_FOUND' }, 404);
       const fxState = afStatus(fx?.fixture?.status, String(fx?.fixture?.date || '')).type.state;
-      const lh = getCache('af:odds_live') as Record<string, unknown> | null;
+      const lh = getCache('af:odds_live', 15000) as Record<string, unknown> | null;
       const ph = getCache(`af:odds_day:${String(fx?.fixture?.date || '').slice(0, 10)}`) as Record<string, unknown> | null;
-      let odd: OddsEntry | null = (lh ? mapLiveOdds(lh.response).get(eventId) : undefined) || (ph ? mapPrematchOdds(ph.response).get(eventId) : undefined) || null;
-      // Fetch direct per-fixture REAL odds from API-Football if bulk cache didn't contain this match's markets
-      if ((!odd || !odd.extraMarkets?.length) && fxState !== 'post') {
+      // CRITICAL: For LIVE matches, ONLY use live in-play odds (never pre-match 0-0 odds!)
+      let odd: OddsEntry | null = fxState === 'in'
+        ? (lh ? mapLiveOdds(lh.response).get(eventId) : undefined) || null
+        : (fxState === 'pre' ? ((ph ? mapPrematchOdds(ph.response).get(eventId) : undefined) || null) : null);
+      // Fetch direct per-fixture REAL odds from API-Football (always refresh live odds for match detail)
+      if (fxState === 'in' || (fxState === 'pre' && (!odd || !odd.extraMarkets?.length))) {
         const fxOddsPath = fxState === 'in' ? `/odds/live?fixture=${eventId}` : `/odds?fixture=${eventId}`;
         const fxCk = `af:fxodd:${fxState}:${eventId}`;
-        const fxHit = getCache(fxCk, forceFresh ? 20000 : 0) as OddsEntry | null;
+        const fxHit = getCache(fxCk, fxState === 'in' ? 10000 : (forceFresh ? 20000 : 0)) as OddsEntry | null;
         if (fxHit) {
           odd = fxHit;
         } else {
@@ -1092,17 +1118,10 @@ Deno.serve(async (req) => {
             const parsed = fxState === 'in' ? mapLiveOdds(or.json.response).get(eventId) : mapPrematchOdds(or.json.response).get(eventId);
             if (parsed) {
               odd = parsed;
-              setCache(fxCk, parsed, fxState === 'in' ? 35000 : 5 * 60000);
+              setCache(fxCk, parsed, fxState === 'in' ? 15000 : 5 * 60000);
             }
           }
-          // If live odds endpoint was empty, try prematch endpoint as backup real bookmaker odds
-          if (!odd && fxState === 'in') {
-            const pr = await fetchAf(afBase, `/odds?fixture=${eventId}`, afKey, 8000);
-            if (pr.ok && Array.isArray(pr.json?.response) && pr.json.response.length) {
-              const parsed = mapPrematchOdds(pr.json.response).get(eventId);
-              if (parsed) { odd = parsed; setCache(fxCk, parsed, 120000); }
-            }
-          }
+          // NEVER fall back to pre-match /odds?fixture=... during a live match!
         }
       }
       const sum = mapAfSummary(fx, odd);
