@@ -9585,6 +9585,37 @@ function applyStage1Language(lang) {
   setText('drawer-lbl-transactions', c.transactions);
   setText('drawer-lbl-past-sets', c.pastSets);
   setText('drawer-lbl-support', c.support);
+  const tgCopyMap = {
+    kmr: {
+      lbl: 'پشتەڤانیا تیلیگرام',
+      dep: 'پێدڤی ب هاریکاریێیە بۆ دیپۆست؟ @Novvabetsupport',
+      wd: 'پێدڤی ب هاریکاریێیە بۆ وێدراو؟ @Novvabetsupport'
+    },
+    ckb: {
+      lbl: 'پشتگیری تێلێگرام',
+      dep: 'پێویستت بە هاوکارییە بۆ دیپۆست؟ @Novvabetsupport',
+      wd: 'پێویستت بە هاوکارییە بۆ وێدراو؟ @Novvabetsupport'
+    },
+    ar: {
+      lbl: 'دعم تيليجرام',
+      dep: 'تحتاج مساعدة في الإيداع؟ @Novvabetsupport',
+      wd: 'تحتاج مساعدة في السحب؟ @Novvabetsupport'
+    },
+    en: {
+      lbl: 'Telegram Support',
+      dep: 'Need help with your deposit? @Novvabetsupport',
+      wd: 'Need help with your withdrawal? @Novvabetsupport'
+    }
+  };
+  const tgC = tgCopyMap[lang] || tgCopyMap.en;
+  setText('auth-telegram-support-label', tgC.lbl);
+  setText('signin-telegram-support-label', tgC.lbl);
+  setText('drawer-lbl-telegram-support', tgC.lbl);
+  setText('dash-telegram-support-title', tgC.lbl);
+  setText('deposit-telegram-support-label', tgC.lbl);
+  setText('deposit-telegram-support-sub', tgC.dep);
+  setText('withdraw-telegram-support-label', tgC.lbl);
+  setText('withdraw-telegram-support-sub', tgC.wd);
   setText('drawer-lbl-language', c.language);
   setText('drawer-lbl-theme', c.appearance);
   setText('drawer-lbl-terms', c.terms);
