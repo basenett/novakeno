@@ -2299,8 +2299,16 @@ export async function invokeSportsbookProxy(payload = {}) {
     if (bodyJson && typeof bodyJson === 'object') outErr.details = bodyJson;
     if (status === 401 || status === 403 || /FORBIDDEN/i.test(bodyErr)) {
       outErr.code = 'FORBIDDEN_PRO_ADMIN_ONLY';
-    } else if (status === 404 || /Failed to send a request|FunctionsFetchError|not found/i.test(String(error.message || ''))) {
+    } else if (
+      status === 404 ||
+      /NOT_FOUND|Requested function was not found|Failed to send a request|FunctionsFetchError|not found/i.test(
+        `${bodyErr} ${bodyJson?.code || ''} ${error.message || ''}`
+      )
+    ) {
       outErr.code = 'PROXY_UNAVAILABLE';
+      if (!outErr.status) outErr.status = 404;
+      outErr.message =
+        'Edge Function "sportsbook-proxy" returned 404 (NOT_FOUND). Confirm it is deployed under exact slug "sportsbook-proxy" (with "s") on gmwpcktgbmimtkhkllka.';
     } else if (bodyErr) {
       outErr.code = bodyErr.slice(0, 64);
     }
@@ -2314,6 +2322,22 @@ export async function invokeSportsbookProxy(payload = {}) {
     throw outErr;
   }
   return data;
+}
+
+// --- ODDSRELAY v2 CONVENIENCE HELPERS (Admin Pro / Authorized via sportsbook-proxy) ---
+export async function fetchOddsRelayUsage() {
+  return await invokeSportsbookProxy({ action: 'oddsrelay_usage' });
+}
+
+export async function fetchOddsRelayPricing() {
+  return await invokeSportsbookProxy({ action: 'oddsrelay_pricing' });
+}
+
+export async function fetchOddsRelayEventOdds(eventId, { region = '', markets = '', forceFresh = false } = {}) {
+  const payload = { action: 'oddsrelay_event_odds', eventId: String(eventId || '').trim(), forceFresh: Boolean(forceFresh) };
+  if (region) payload.region = String(region).trim();
+  if (markets) payload.markets = String(markets).trim();
+  return await invokeSportsbookProxy(payload);
 }
 
 // --- SPORTSBOOK ENGINE RPCs (Migration #13 — Server-Authoritative) ---

@@ -978,6 +978,8 @@
                   </div>
                   <div style="display:flex;gap:6px;flex-wrap:wrap;">
                     <button type="button" id="btn-or-health" class="mini-action-btn blue">Health</button>
+                    <button type="button" id="btn-or-usage" class="mini-action-btn">Usage</button>
+                    <button type="button" id="btn-or-pricing" class="mini-action-btn">Pricing</button>
                     <button type="button" id="btn-or-quote" class="mini-action-btn">Quote Cost</button>
                     <button type="button" id="btn-or-discover" class="mini-action-btn emerald">Run Discovery Audit</button>
                   </div>
@@ -1008,7 +1010,7 @@
                   </select>
                 </div>
                 <div id="or-cov-list" class="or-cov-table-wrap">
-                  <div class="muted-small" style="padding:12px;text-align:center;">Set <code>ODDSRELAY_KEY</code> in Supabase Edge Function Secrets, deploy <code>sportsbook-proxy</code>, run migration 16, then tap &ldquo;Run Discovery Audit&rdquo;.</div>
+                  <div class="muted-small" style="padding:12px;text-align:center;">Ensure <code>ODDSRELAY_KEY</code> is set in Supabase Edge Function Secrets and <code>sportsbook-proxy</code> (with &ldquo;s&rdquo;) is deployed, then tap &ldquo;Run Discovery Audit&rdquo;.</div>
                 </div>
               </div>
             </div>
@@ -3271,6 +3273,6 @@
     </section>
   </div>
 
-  <script type="module" src="./app.js?v=54"></script>
+  <script type="module" src="./app.js?v=55"></script>
 </body>
 </html>

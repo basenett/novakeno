@@ -78,13 +78,15 @@ import {
   adminSetSportsbookMarketStateRpc,
   adminGetSportsbookMonitoringRpc,
   fetchAdminOddsRelayCoverageRpc,
+  fetchOddsRelayUsage,
+  fetchOddsRelayPricing,
   fetchSportsbookFavorites,
   toggleSportsbookFavoriteRpc,
   saveSportsbookBookingCodeRpc,
   loadSportsbookBookingCodeRpc,
   normalizeHttpsBaseUrl,
   newRequestId
-} from './supabase-data.js?v=14';
+} from './supabase-data.js?v=15';
 import { KenoStudioRenderer } from './keno-studio.js?v=13';
 import { KenoAudioEngine } from './audio.js?v=7';
 import { AUTH_I18N } from './auth-i18n.js?v=2';
@@ -122,7 +124,7 @@ import {
   resetFootballSimBalance,
   evaluateSimulatedBet,
   createVirtualBetId
-} from './football-data.js?v=10';
+} from './football-data.js?v=11';
 import {
   SPORTSBOOK_SPORTS,
   getDemoAdapterMatches,
@@ -14169,8 +14171,16 @@ async function loadProviderKeyStatus(runKeyProbe = true) {
     const lHint = document.getElementById('sb-key-live-status');
     if (sHint) { sHint.textContent = 'Server check unavailable'; sHint.classList.add('unset'); }
     if (lHint) { lHint.textContent = 'Server check unavailable'; lHint.classList.add('unset'); }
-    setProviderStatusBadge('OFFLINE', 'err');
-    showProviderFeedback(`Deploy sportsbook-proxy & run migration 14 to manage server keys (${err?.message || err}).`, 'err');
+    if (err?.code === 'PROXY_UNAVAILABLE' || err?.status === 404) {
+      setProviderStatusBadge('404 NOT DEPLOYED', 'err');
+      showProviderFeedback('Edge Function "sportsbook-proxy" returned 404 (NOT_FOUND). Deploy under exact slug "sportsbook-proxy" (with "s") on gmwpcktgbmimtkhkllka.', 'err');
+    } else if (err?.code === 'FORBIDDEN_PRO_ADMIN_ONLY' || err?.status === 401 || err?.status === 403) {
+      setProviderStatusBadge('AUTH REQUIRED', 'err');
+      showProviderFeedback(`Admin Pro session check failed (${err?.message || err}). Sign in again as Admin Pro.`, 'err');
+    } else {
+      setProviderStatusBadge('OFFLINE', 'err');
+      showProviderFeedback(`Provider status error: ${err?.message || err}`, 'err');
+    }
   }
 }
 
@@ -14191,8 +14201,14 @@ async function saveProviderKeys() {
     sports_base_url: normSportsUrl,
     live_base_url: normLiveUrl
   };
-  if (sportsKeyInput?.value?.trim()) payload.sports_api_key = sportsKeyInput.value.trim();
-  if (liveKeyInput?.value?.trim()) payload.live_api_key = liveKeyInput.value.trim();
+  if (providerType === 'oddsrelay') {
+    // ODDSRELAY_KEY lives strictly in Supabase Edge Function Secrets — never persist it in DB.
+    delete payload.sports_api_key;
+    delete payload.live_api_key;
+  } else {
+    if (sportsKeyInput?.value?.trim()) payload.sports_api_key = sportsKeyInput.value.trim();
+    if (liveKeyInput?.value?.trim()) payload.live_api_key = liveKeyInput.value.trim();
+  }
   // Always clear masked key fields right after staging payload in memory so keys never stay in DOM
   if (sportsKeyInput) sportsKeyInput.value = '';
   if (liveKeyInput) liveKeyInput.value = '';
@@ -14218,12 +14234,23 @@ async function saveProviderKeys() {
     const { sportsSet, liveSet } = updateMaskedKeyHints(res);
     setProviderStatusBadge('SAVED', 'ok');
     const warnSuffix = Array.isArray(res?.warnings) && res.warnings.length ? ` • Note: ${res.warnings.join('; ')}` : '';
-    showProviderFeedback(`Saved server-side (${res.provider_type}). Sports key: ${sportsSet ? 'SET' : 'not set'}, Live key: ${liveSet ? 'SET' : 'not set'}. Tap "Check Key Status" to verify /status.${warnSuffix}`, 'ok');
+    if (res.provider_type === 'oddsrelay') {
+      showProviderFeedback(`Saved provider as OddsRelay v2. ODDSRELAY_KEY is read strictly from Supabase Edge Function Secrets (${res.oddsrelay_ready ? 'SET' : 'NOT SET'}). Use Monitoring → OddsRelay Health / Discovery Audit.${warnSuffix}`, res.oddsrelay_ready ? 'ok' : 'warn');
+    } else {
+      showProviderFeedback(`Saved server-side (${res.provider_type}). Sports key: ${sportsSet ? 'SET' : 'not set'}, Live key: ${liveSet ? 'SET' : 'not set'}. Tap "Check Key Status" to verify /status.${warnSuffix}`, 'ok');
+    }
     // Decoupled: never fail save because of a live league probe; refresh board in background without blocking!
     loadFootballBoard(true).catch(() => {});
   } catch (err) {
+    const msg = String(err?.message || err);
     setProviderStatusBadge('SAVE ERROR', 'err');
-    showProviderFeedback(`Could not save keys server-side: ${err?.message || err}`, 'err');
+    if (err?.code === 'PROXY_UNAVAILABLE' || err?.status === 404) {
+      showProviderFeedback('Edge Function "sportsbook-proxy" returned 404 (NOT_FOUND). Deploy exact slug "sportsbook-proxy" (with "s") before saving.', 'err');
+    } else if (/check constraint|provider_type/i.test(msg)) {
+      showProviderFeedback(`Database constraint needs "'oddsrelay'" added to public.sportsbook_provider_secrets.provider_type (${msg}).`, 'err');
+    } else {
+      showProviderFeedback(`Could not save keys server-side: ${msg}`, 'err');
+    }
   } finally {
     if (saveBtn) saveBtn.disabled = false;
   }
@@ -14287,7 +14314,7 @@ async function saveSportsbookMasterSettings() {
     updateAdminModeBadge();
     renderFootballWallet();
     loadFootballBoard(true);
-    showMsg(`Run migration 14 in Supabase first (${err?.message || err}). Applied locally for preview.`, false);
+    showMsg(`Could not save to Supabase (${err?.message || err}). Applied locally for preview.`, false);
   }
 }
 
@@ -14448,7 +14475,13 @@ async function loadAdminApiLeagues(forceFresh = false) {
     }
   } catch (err) {
     fbState.adminLeagues = [];
-    showLgMgrFeedback(`Edge Function error: ${err?.message || err}. Redeploy sportsbook-proxy first.`, false);
+    if (err?.code === 'PROXY_UNAVAILABLE' || err?.status === 404) {
+      showLgMgrFeedback('Edge Function "sportsbook-proxy" returned 404 (NOT_FOUND). Deploy under exact slug "sportsbook-proxy" (with "s") first.', false);
+    } else if (/API_FOOTBALL/i.test(String(err?.message || ''))) {
+      showLgMgrFeedback(`API-Football key required for /leagues (${err?.message || err}). For OddsRelay competitions, use Monitoring → Run Discovery Audit.`, false);
+    } else {
+      showLgMgrFeedback(`Edge Function error: ${err?.message || err}`, false);
+    }
   } finally {
     fbState.adminLeaguesLoading = false;
     renderAdminApiLeagues();
@@ -14688,7 +14721,7 @@ async function runOddsRelayDiscover() {
     if (code === 'ODDSRELAY_KEY_NOT_CONFIGURED') {
       setOrCovStatus('ODDSRELAY_KEY is not configured in Supabase Edge Function Secrets yet.', false);
     } else if (code === 'PROXY_UNAVAILABLE') {
-      setOrCovStatus('Edge Function unreachable. Deploy sportsbook-proxy first.', false);
+      setOrCovStatus('Edge Function "sportsbook-proxy" returned 404 (NOT_FOUND). Deploy exact slug "sportsbook-proxy" (with "s") on gmwpcktgbmimtkhkllka.', false);
     } else if (code === 'FORBIDDEN_PRO_ADMIN_ONLY') {
       setOrCovStatus('Admin Pro role required to run OddsRelay discovery.', false);
     } else {
@@ -14709,8 +14742,49 @@ async function checkOddsRelayHealthUi() {
     const code = String(err?.code || err?.details?.error || err?.message || '');
     if (code === 'ODDSRELAY_KEY_NOT_CONFIGURED') {
       setOrCovStatus('ODDSRELAY_KEY is not configured in Supabase Edge Function Secrets yet.', false);
+    } else if (code === 'PROXY_UNAVAILABLE') {
+      setOrCovStatus('Edge Function "sportsbook-proxy" returned 404 (NOT_FOUND). Deploy exact slug "sportsbook-proxy" (with "s").', false);
     } else {
       setOrCovStatus(`OddsRelay health error: ${code || err}`, false);
+    }
+  }
+}
+
+async function checkOddsRelayUsageUi() {
+  if (!state.isProAdmin) return;
+  setOrCovStatus('Checking OddsRelay /v2/usage...', true);
+  try {
+    const res = await fetchOddsRelayUsage();
+    const toks = res?.tokens || {};
+    const summary = res?.data ? JSON.stringify(res.data).slice(0, 180) : '';
+    setOrCovStatus(`OddsRelay /v2/usage OK (HTTP ${res.status || 200}) • Remaining: ${toks.remaining ?? '—'} / Limit: ${toks.limit ?? '—'}${summary ? ` • ${summary}` : ''}`, true);
+  } catch (err) {
+    const code = String(err?.code || err?.details?.error || err?.message || '');
+    if (code === 'ODDSRELAY_KEY_NOT_CONFIGURED') {
+      setOrCovStatus('Usage unavailable: ODDSRELAY_KEY is not configured in Supabase Edge Function Secrets.', false);
+    } else if (code === 'PROXY_UNAVAILABLE') {
+      setOrCovStatus('Edge Function "sportsbook-proxy" returned 404 (NOT_FOUND). Deploy exact slug "sportsbook-proxy" (with "s").', false);
+    } else {
+      setOrCovStatus(`OddsRelay usage error: ${code || err}`, false);
+    }
+  }
+}
+
+async function checkOddsRelayPricingUi() {
+  if (!state.isProAdmin) return;
+  setOrCovStatus('Checking OddsRelay /v2/pricing...', true);
+  try {
+    const res = await fetchOddsRelayPricing();
+    const summary = res?.data ? JSON.stringify(res.data).slice(0, 200) : 'Pricing retrieved';
+    setOrCovStatus(`OddsRelay /v2/pricing OK (HTTP ${res.status || 200}) • ${summary}`, true);
+  } catch (err) {
+    const code = String(err?.code || err?.details?.error || err?.message || '');
+    if (code === 'ODDSRELAY_KEY_NOT_CONFIGURED') {
+      setOrCovStatus('Pricing unavailable: ODDSRELAY_KEY is not configured in Supabase Edge Function Secrets.', false);
+    } else if (code === 'PROXY_UNAVAILABLE') {
+      setOrCovStatus('Edge Function "sportsbook-proxy" returned 404 (NOT_FOUND). Deploy exact slug "sportsbook-proxy" (with "s").', false);
+    } else {
+      setOrCovStatus(`OddsRelay pricing error: ${code || err}`, false);
     }
   }
 }
@@ -14725,6 +14799,8 @@ async function quoteOddsRelayCostUi() {
     const code = String(err?.code || err?.details?.error || err?.message || '');
     if (code === 'ODDSRELAY_KEY_NOT_CONFIGURED') {
       setOrCovStatus('Quote unavailable: ODDSRELAY_KEY is not configured in Supabase Edge Function Secrets.', false);
+    } else if (code === 'PROXY_UNAVAILABLE') {
+      setOrCovStatus('Edge Function "sportsbook-proxy" returned 404 (NOT_FOUND). Deploy exact slug "sportsbook-proxy" (with "s").', false);
     } else {
       setOrCovStatus(`Quote failed: ${code || err}`, false);
     }
@@ -14746,7 +14822,7 @@ async function checkSportsbookProxyHealth() {
       <div class="fb-matrix-row"><span>Optional keys configured (booleans only): OddsRelay=${k.oddsrelay ? 'Yes' : 'No'}, API-Football=${k.api_football ? 'Yes' : 'No'}, The Odds API=${k.the_odds_api ? 'Yes' : 'No'}</span><span class="fb-status-chip ${anyKey ? 'live' : 'model'}">${escapeHtml(h.provider_primary || 'espn_public')}</span></div>
     `;
   } catch (err) {
-    box.innerHTML = `<div class="fb-unavail-box">Edge Function not deployed yet or unreachable: ${escapeHtml(err?.message || err)}. Deploy with: <code>supabase functions deploy sportsbook-proxy --no-verify-jwt</code></div>`;
+    box.innerHTML = `<div class="fb-unavail-box">${escapeHtml(err?.message || err)} — Target URL: <code>https://gmwpcktgbmimtkhkllka.supabase.co/functions/v1/sportsbook-proxy</code></div>`;
   }
 }
 
@@ -15254,6 +15330,8 @@ document.getElementById('sb-odds-insp-search')?.addEventListener('input', (e) =>
 });
 document.getElementById('btn-or-discover')?.addEventListener('click', () => runOddsRelayDiscover());
 document.getElementById('btn-or-health')?.addEventListener('click', () => checkOddsRelayHealthUi());
+document.getElementById('btn-or-usage')?.addEventListener('click', () => checkOddsRelayUsageUi());
+document.getElementById('btn-or-pricing')?.addEventListener('click', () => checkOddsRelayPricingUi());
 document.getElementById('btn-or-quote')?.addEventListener('click', () => quoteOddsRelayCostUi());
 document.getElementById('or-cov-filter')?.addEventListener('change', () => renderOddsRelayCoverage());
 document.getElementById('or-cov-search')?.addEventListener('input', () => renderOddsRelayCoverage());
