@@ -1557,7 +1557,23 @@ body.light-mode .install-toast-close {
 
 .promo-dialog { max-width: 380px; width: 92%; margin: auto; }
 .dialog-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
-.promo-feedback { margin-top: 8px; font-size: 13px; font-weight: 700; }
+.promo-feedback {
+  margin-top: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.45;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+#sb-lgmgr-feedback, #or-cov-status {
+  direction: ltr;
+  text-align: left;
+  font-size: 12px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(148, 163, 184, 0.12);
+}
 
 .bento-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
 .bento-tile { display: flex; flex-direction: column; gap: 4px; }

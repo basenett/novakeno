@@ -2257,18 +2257,26 @@ export function normalizeHttpsBaseUrl(raw) {
   }
 }
 
-function formatProxyError(raw, fallback = 'Sportsbook proxy error') {
-  if (!raw) return fallback;
-  if (typeof raw === 'string') return raw.trim() || fallback;
+function formatProxyError(raw, fallback = 'Sportsbook proxy error', depth = 0) {
+  if (!raw || depth > 3) return fallback;
+  if (typeof raw === 'string') {
+    const t = raw.trim();
+    return (t && t !== '[object Object]') ? t : fallback;
+  }
   if (typeof raw === 'object') {
-    const cand = raw.message || raw.detail || raw.code || raw.error || '';
-    if (typeof cand === 'string' && cand.trim()) return cand.trim();
+    const code = typeof raw.code === 'string' ? raw.code.trim() : '';
+    const nested = raw.message ?? raw.detail ?? raw.description ?? raw.reason ?? raw.error ?? raw.errors;
+    const msg = nested !== undefined ? formatProxyError(nested, '', depth + 1) : '';
+    if (code && msg && msg !== code) return `${code}: ${msg}`;
+    if (msg) return msg;
+    if (code) return code;
     try {
       const s = JSON.stringify(raw);
-      if (s && s !== '{}') return s.slice(0, 260);
+      if (s && s !== '{}' && s !== '[]') return s.slice(0, 260);
     } catch (_) {}
   }
-  return String(raw || fallback);
+  const str = String(raw);
+  return (str && str !== '[object Object]') ? str : fallback;
 }
 
 export async function invokeSportsbookProxy(payload = {}) {

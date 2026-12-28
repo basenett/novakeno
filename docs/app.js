@@ -14628,9 +14628,23 @@ async function loadAdminApiLeagues(forceFresh = false) {
     }
   } catch (err) {
     fbState.adminLeagues = [];
-    const readable = typeof err?.message === 'string' && err.message && err.message !== '[object Object]'
-      ? err.message
-      : (() => { try { return JSON.stringify(err?.details || err?.code || err); } catch (_) { return String(err); } })();
+    const det = (err && typeof err.details === 'object') ? err.details : null;
+    const epErrs = det?.endpoint_status && typeof det.endpoint_status === 'object'
+      ? Object.entries(det.endpoint_status)
+          .filter(([, v]) => v && v.ok === false)
+          .map(([k, v]) => `${k}: HTTP ${v.status || '?'}${v.error && v.error !== '[object Object]' ? ` (${v.error})` : ''}`)
+          .join(' • ')
+      : '';
+    let readable = (typeof err?.message === 'string' && err.message.trim() && err.message.trim() !== '[object Object]')
+      ? err.message.trim()
+      : '';
+    if (!readable || readable.includes('"[object Object]"')) {
+      const rawErr = det?.error;
+      const errStr = (typeof rawErr === 'string' && rawErr !== '[object Object]')
+        ? rawErr
+        : (rawErr && typeof rawErr === 'object' ? [rawErr.code, rawErr.message].filter(Boolean).join(': ') : '');
+      readable = [errStr, epErrs, det?.hint || ''].filter(Boolean).join(' — ') || String(err?.code || 'Unknown error');
+    }
     if (err?.code === 'PROXY_UNAVAILABLE' || err?.status === 404) {
       showLgMgrFeedback('Edge Function "sportsbook-proxy" returned 404 (NOT_FOUND). Deploy under exact slug "sportsbook-proxy" (with "s") first.', false);
     } else if (/ODDSRELAY_KEY_NOT_CONFIGURED/i.test(String(err?.code || readable))) {
