@@ -77,9 +77,6 @@ import {
   adminUpdateSportsbookSettingsRpc,
   adminSetSportsbookMarketStateRpc,
   adminGetSportsbookMonitoringRpc,
-  fetchAdminOddsRelayCoverageRpc,
-  fetchOddsRelayUsage,
-  fetchOddsRelayPricing,
   fetchSportsbookFavorites,
   toggleSportsbookFavoriteRpc,
   saveSportsbookBookingCodeRpc,
@@ -87,7 +84,7 @@ import {
   normalizeHttpsBaseUrl,
   newRequestId,
   saveSupportChannelRow
-} from './supabase-data.js?v=21';
+} from './supabase-data.js?v=22';
 import { KenoStudioRenderer } from './keno-studio.js?v=13';
 import { KenoAudioEngine } from './audio.js?v=7';
 import { AUTH_I18N } from './auth-i18n.js?v=2';
@@ -127,7 +124,7 @@ import {
   resetFootballSimBalance,
   evaluateSimulatedBet,
   createVirtualBetId
-} from './football-data.js?v=13';
+} from './football-data.js?v=14';
 import {
   SPORTSBOOK_SPORTS,
   getDemoAdapterMatches,
@@ -12586,7 +12583,6 @@ function switchFootballTab(tab) {
   if (fbState.tab === 'monitor') {
     loadSportsbookMonitor();
     if (!fbState.adminOddsPreview) loadAdminOddsInspector(false);
-    if (!fbState.orCoverage) loadSavedOddsRelayCoverage();
   }
 }
 
@@ -12807,7 +12803,7 @@ function getEffectiveMoneyline(m) {
     const ov = hasAll ? (is3Way ? ((1 / h) + (1 / d) + (1 / a)) : ((1 / h) + (1 / a))) : null;
     const overroundOk = hasAll && ov !== null && ov >= 0.90 && ov <= 1.45;
     const isMatchLive = m?.state === 'in';
-    const isLiveOdds = isDemo ? isMatchLive : (Boolean(m?.odds?.isLive) && m?.provider !== 'espn_public');
+    const isLiveOdds = isDemo ? isMatchLive : Boolean(m?.odds?.isLive);
     const bettable = hasAll && overroundOk && (isDemo || !isMatchLive || isLiveOdds);
     return {
       home: h,
@@ -14139,13 +14135,11 @@ function renderFootballLiveModal() {
     const visGroups = fbState.marketCat === 'all' ? allGroups : allGroups.filter((g) => g.category === fbState.marketCat);
     const isDemoMatch = Boolean(match.isDemoSample) && isDemoSportsbookMode();
     const dOdds = d?.odds || match.odds || null;
-    const dProv = isDemoMatch ? 'demo' : (d?.provider || match.provider || 'espn_public');
-    const hasTrueLiveOdds = isDemoMatch ? isLive : (Boolean(dOdds?.isLive) && dProv !== 'espn_public');
+    const dProv = isDemoMatch ? 'demo' : (d?.provider || match.provider || 'api_football');
+    const hasTrueLiveOdds = isDemoMatch ? isLive : Boolean(dOdds?.isLive);
     let feedNoticeHtml = '';
     if (isDemoMatch) {
       feedNoticeHtml = `<div class="fb-susp-alert" style="margin:2px 0;background:rgba(245,197,66,0.16);border-color:rgba(245,197,66,0.45);color:#fef08a;">● ${escapeHtml(fc.demoBanner)}</div>`;
-    } else if (dProv === 'espn_public' && isLive) {
-      feedNoticeHtml = `<div class="fb-susp-alert" style="margin:2px 0;">⚠️ ESPN Fallback Feed: Live in-play odds are unavailable here. Pre-match odds are LOCKED to prevent wrong payouts.</div>`;
     } else if (isLive && dOdds && !hasTrueLiveOdds) {
       feedNoticeHtml = `<div class="fb-susp-alert" style="margin:2px 0;">⚠️ Pre-match odds only — waiting for real API-Football live in-play odds. Betting is locked.</div>`;
     } else if (isLive && hasTrueLiveOdds) {
@@ -14913,252 +14907,6 @@ async function loadAdminOddsInspector(forceFresh = true) {
   }
 }
 
-// --- ADMIN PRO: ODDSRELAY v2 GLOBAL FOOTBALL COVERAGE & AUDIT DASHBOARD ---
-function setOrCovStatus(msg, ok = true) {
-  const el = document.getElementById('or-cov-status');
-  if (!el) return;
-  el.textContent = msg;
-  el.style.color = ok ? '#10b981' : '#f59e0b';
-  el.classList.remove('hidden');
-}
-
-function normalizeOrCoveragePayload(raw) {
-  if (!raw) return null;
-  if (raw.latest_audit || Array.isArray(raw.competitions) && raw.priority_report === undefined) {
-    const la = raw.latest_audit;
-    if (!la) return null;
-    const sum = la.summary || {};
-    const bks = Array.isArray(raw.bookmakers) ? raw.bookmakers : [];
-    return {
-      ok: true,
-      provider: 'oddsrelay',
-      provider_status: la.provider_status || 'unknown',
-      total_countries: Number(la.total_countries || 0),
-      total_competitions: Number(la.total_competitions || 0),
-      available_with_events: Number(la.available_with_events || 0),
-      available_no_events: Number(la.available_no_events || 0),
-      live_event_count: Number(la.live_event_count || 0),
-      upcoming_event_count: Number(la.upcoming_event_count || 0),
-      regions: Array.isArray(raw.regions) ? raw.regions : [],
-      bookmakers_total: Number(la.bookmakers_count || bks.length || 0),
-      global_bookmakers: Number(la.global_bookmakers_count || bks.filter((b) => b.is_global).length || 0),
-      bookmakers: bks,
-      market_keys: Array.isArray(la.market_keys) ? la.market_keys : [],
-      market_availability: sum.market_availability || null,
-      competitions: Array.isArray(raw.competitions) ? raw.competitions : [],
-      priority_report: sum.priority_report || { items: [] },
-      truncated: Boolean(sum.truncated || sum.events_truncated || sum.sports_truncated || sum.bookmakers_truncated),
-      tokens: { cost: la.tokens_cost ?? null, remaining: la.tokens_remaining ?? null },
-      synced_at: la.created_at || ''
-    };
-  }
-  return raw;
-}
-
-async function loadSavedOddsRelayCoverage() {
-  if (!state.isProAdmin) return;
-  try {
-    const res = await fetchAdminOddsRelayCoverageRpc();
-    const norm = normalizeOrCoveragePayload(res);
-    if (norm) {
-      fbState.orCoverage = norm;
-      renderOddsRelayCoverage();
-      if (norm.synced_at) {
-        setOrCovStatus(`Loaded last saved audit (${String(norm.synced_at).slice(0, 19).replace('T', ' ')}) • Status: ${norm.provider_status || 'unknown'}.`, norm.provider_status === 'healthy');
-      }
-    }
-  } catch (err) {
-    // Silent before migration 16 or when unauthorized
-    const msg = String(err?.message || err || '');
-    if (!/FORBIDDEN/i.test(msg)) setOrCovStatus(`No saved audit loaded yet (${msg}).`, false);
-  }
-}
-
-function renderOddsRelayCoverage() {
-  const kpiEl = document.getElementById('or-cov-kpis');
-  const badgeEl = document.getElementById('or-cov-badges');
-  const listEl = document.getElementById('or-cov-list');
-  if (!kpiEl || !listEl) return;
-  const d = fbState.orCoverage;
-  if (!d) return;
-
-  const toks = d.tokens || {};
-  kpiEl.innerHTML = `
-    <div class="sb-mini-kpi"><small>Countries</small><strong class="mono">${Number(d.total_countries || 0)}</strong></div>
-    <div class="sb-mini-kpi"><small>Competitions</small><strong class="mono">${Number(d.total_competitions || 0)}</strong></div>
-    <div class="sb-mini-kpi ok"><small>Live Events</small><strong class="mono">${Number(d.live_event_count || 0)}</strong></div>
-    <div class="sb-mini-kpi"><small>Upcoming</small><strong class="mono">${Number(d.upcoming_event_count || 0)}</strong></div>
-    <div class="sb-mini-kpi"><small>Regions</small><strong class="mono">${Array.isArray(d.regions) ? d.regions.length : 0}</strong></div>
-    <div class="sb-mini-kpi"><small>Bookmakers</small><strong class="mono">${Number(d.bookmakers_total || 0)} (${Number(d.global_bookmakers || 0)} global)</strong></div>
-  `;
-  if (badgeEl) {
-    const pr = d.priority_report || {};
-    const errCnt = Number(pr.api_error || 0) + Number(pr.permission_restricted || 0);
-    const ma = d.market_availability || null;
-    const maBadges = ma ? [
-      ['1X2', ma.match_result], ['Goals', ma.goals], ['Corners', ma.corners],
-      ['Cards', ma.cards], ['Shots', ma.shots], ['Offsides', ma.offsides],
-      ['Fouls', ma.fouls], ['Penalties', ma.penalties], ['Players', ma.player_markets],
-      ['Bet Builder', false]
-    ].map(([lbl, ok]) => `<span class="or-cov-pill ${ok ? 'ok' : 'warn'}">${escapeHtml(lbl)}: ${ok ? 'Yes' : (lbl === 'Bet Builder' ? 'Locked' : 'No')}</span>`).join('') : '';
-    badgeEl.innerHTML = `
-      <span class="or-cov-pill ok">Priority w/ Events: ${Number(pr.available_with_events || 0)}</span>
-      <span class="or-cov-pill warn">No Events Today: ${Number(pr.available_no_events || 0)}</span>
-      <span class="or-cov-pill err">Unavailable: ${Number(pr.unavailable || 0)}</span>
-      ${errCnt ? `<span class="or-cov-pill err">API/Perm Errors: ${errCnt}</span>` : ''}
-      ${d.truncated ? `<span class="or-cov-pill warn">Partial: Pagination limit hit</span>` : ''}
-      <span class="or-cov-pill">Markets: ${Array.isArray(d.market_keys) ? d.market_keys.length : 0}</span>
-      <span class="or-cov-pill">Tokens Cost: ${toks.cost ?? '—'} • Remaining: ${toks.remaining ?? '—'}</span>
-      <span class="or-cov-pill">Synced: ${escapeHtml(String(d.synced_at || '').slice(0, 19).replace('T', ' '))}</span>
-      ${maBadges}
-    `;
-  }
-
-  const flt = String(document.getElementById('or-cov-filter')?.value || 'priority');
-  const q = String(document.getElementById('or-cov-search')?.value || '').trim().toLowerCase();
-  const matchQ = (txt) => !q || String(txt || '').toLowerCase().includes(q);
-  const statusPill = (st) => {
-    if (st === 'available_with_events') return '<span class="or-cov-pill ok">Available • Events</span>';
-    if (st === 'available_no_events') return '<span class="or-cov-pill warn">Available • No Events</span>';
-    if (st === 'permission_restricted') return '<span class="or-cov-pill err">Permission Restricted</span>';
-    if (st === 'api_error') return '<span class="or-cov-pill err">API Error</span>';
-    return '<span class="or-cov-pill err">Unavailable</span>';
-  };
-
-  let rows = [];
-  if (['priority', 'available_with_events', 'available_no_events', 'unavailable', 'permission_restricted', 'api_error'].includes(flt)) {
-    const items = Array.isArray(d.priority_report?.items) ? d.priority_report.items : [];
-    rows = items
-      .filter((it) => (flt === 'priority' || it.status === flt) && matchQ(`${it.country} ${it.label} ${(it.matched_keys || []).join(' ')}`))
-      .map((it) => `<div class="or-cov-row"><div><strong>${escapeHtml(it.country)} — ${escapeHtml(it.label)}</strong><div class="muted-small mono">${escapeHtml((it.matched_keys || []).join(', ') || (it.status === 'permission_restricted' ? 'Blocked by API permissions (401/403)' : (it.status === 'api_error' ? 'Discovery endpoint error' : 'No matching key returned by API')))}</div></div><div style="display:flex;gap:6px;align-items:center;">${(it.live_events || it.upcoming_events) ? `<span class="muted-small mono">L:${it.live_events} U:${it.upcoming_events}</span>` : ''}${statusPill(it.status)}</div></div>`);
-  } else if (flt === 'all_comps') {
-    rows = (Array.isArray(d.competitions) ? d.competitions : [])
-      .filter((c) => matchQ(`${c.country} ${c.title} ${c.competition_key}`))
-      .slice(0, 250)
-      .map((c) => `<div class="or-cov-row"><div><strong>${escapeHtml(c.country)} — ${escapeHtml(c.title)}</strong><div class="muted-small mono">${escapeHtml(c.competition_key)} • L:${Number(c.live_event_count || 0)} U:${Number(c.upcoming_event_count || 0)}</div></div>${statusPill(c.availability_status)}</div>`);
-  } else if (flt === 'markets') {
-    rows = (Array.isArray(d.market_keys) ? d.market_keys : [])
-      .filter((mk) => matchQ(mk))
-      .map((mk) => `<div class="or-cov-row"><strong class="mono">${escapeHtml(mk)}</strong><span class="or-cov-pill ok">Discovered</span></div>`);
-  } else if (flt === 'regions') {
-    const rRows = (Array.isArray(d.regions) ? d.regions : [])
-      .filter((r) => matchQ(`${r.region_code} ${r.name}`))
-      .map((r) => `<div class="or-cov-row"><div><strong>Region: ${escapeHtml(r.region_code)}</strong> <span class="muted-small">${escapeHtml(r.name || '')}</span></div><span class="or-cov-pill ${r.scope === 'global' ? 'ok' : ''}">${escapeHtml(r.scope || 'regional')}</span></div>`);
-    const bRows = (Array.isArray(d.bookmakers) ? d.bookmakers : [])
-      .filter((b) => matchQ(`${b.bookmaker_key} ${b.title} ${(b.region_codes || []).join(' ')}`))
-      .slice(0, 120)
-      .map((b) => `<div class="or-cov-row"><div><strong>${escapeHtml(b.title || b.bookmaker_key)}</strong><div class="muted-small mono">${escapeHtml((b.region_codes || []).join(', ') || 'global')}</div></div><span class="or-cov-pill ${b.is_global ? 'ok' : 'warn'}">${b.is_global ? 'Global' : 'Regional'}${b.is_exchange ? ' • Exch' : ''}</span></div>`);
-    rows = [...rRows, ...bRows];
-  }
-  listEl.innerHTML = rows.length ? rows.join('') : `<div class="muted-small" style="padding:12px;text-align:center;">No entries match this filter.</div>`;
-}
-
-async function runOddsRelayDiscover() {
-  if (!state.isProAdmin) return;
-  const btn = document.getElementById('btn-or-discover');
-  if (btn) btn.disabled = true;
-  setOrCovStatus('Running free OddsRelay v2 discovery (/v2/sports, /v2/events, /v2/events/state, /v2/regions, /v2/bookmakers, /v2/coverage)...', true);
-  try {
-    const res = await invokeSportsbookProxy({ action: 'oddsrelay_discover' });
-    fbState.orCoverage = res;
-    renderOddsRelayCoverage();
-    setOrCovStatus(`Discovered ${res.total_competitions} football competitions across ${res.total_countries} countries (${res.live_event_count} live, ${res.upcoming_event_count} upcoming)${res.truncated ? ' • partial pagination' : ''}.`, true);
-  } catch (err) {
-    const det = err?.details || null;
-    if (det?.priority_report) {
-      fbState.orCoverage = det;
-      renderOddsRelayCoverage();
-    }
-    const code = String(err?.code || det?.error || err?.message || '');
-    if (code === 'ODDSRELAY_KEY_NOT_CONFIGURED') {
-      setOrCovStatus('ODDSRELAY_KEY is not configured in Supabase Edge Function Secrets yet.', false);
-    } else if (code === 'PROXY_UNAVAILABLE') {
-      setOrCovStatus('Edge Function "sportsbook-proxy" returned 404 (NOT_FOUND). Deploy exact slug "sportsbook-proxy" (with "s") on gmwpcktgbmimtkhkllka.', false);
-    } else if (code === 'FORBIDDEN_PRO_ADMIN_ONLY') {
-      setOrCovStatus('Admin Pro role required to run OddsRelay discovery.', false);
-    } else {
-      setOrCovStatus(`OddsRelay discovery error: ${code || err?.message || err}`, false);
-    }
-  } finally {
-    if (btn) btn.disabled = false;
-  }
-}
-
-async function checkOddsRelayHealthUi() {
-  if (!state.isProAdmin) return;
-  setOrCovStatus('Checking OddsRelay /v2/health...', true);
-  try {
-    const res = await invokeSportsbookProxy({ action: 'oddsrelay_health' });
-    setOrCovStatus(`OddsRelay /v2/health OK (HTTP ${res.status}, ${res.latency_ms}ms) • Key configured: ${res.key_configured ? 'Yes' : 'No'}`, true);
-  } catch (err) {
-    const code = String(err?.code || err?.details?.error || err?.message || '');
-    if (code === 'ODDSRELAY_KEY_NOT_CONFIGURED') {
-      setOrCovStatus('ODDSRELAY_KEY is not configured in Supabase Edge Function Secrets yet.', false);
-    } else if (code === 'PROXY_UNAVAILABLE') {
-      setOrCovStatus('Edge Function "sportsbook-proxy" returned 404 (NOT_FOUND). Deploy exact slug "sportsbook-proxy" (with "s").', false);
-    } else {
-      setOrCovStatus(`OddsRelay health error: ${code || err}`, false);
-    }
-  }
-}
-
-async function checkOddsRelayUsageUi() {
-  if (!state.isProAdmin) return;
-  setOrCovStatus('Checking OddsRelay /v2/usage...', true);
-  try {
-    const res = await fetchOddsRelayUsage();
-    const toks = res?.tokens || {};
-    const summary = res?.data ? JSON.stringify(res.data).slice(0, 180) : '';
-    setOrCovStatus(`OddsRelay /v2/usage OK (HTTP ${res.status || 200}) • Remaining: ${toks.remaining ?? '—'} / Limit: ${toks.limit ?? '—'}${summary ? ` • ${summary}` : ''}`, true);
-  } catch (err) {
-    const code = String(err?.code || err?.details?.error || err?.message || '');
-    if (code === 'ODDSRELAY_KEY_NOT_CONFIGURED') {
-      setOrCovStatus('Usage unavailable: ODDSRELAY_KEY is not configured in Supabase Edge Function Secrets.', false);
-    } else if (code === 'PROXY_UNAVAILABLE') {
-      setOrCovStatus('Edge Function "sportsbook-proxy" returned 404 (NOT_FOUND). Deploy exact slug "sportsbook-proxy" (with "s").', false);
-    } else {
-      setOrCovStatus(`OddsRelay usage error: ${code || err}`, false);
-    }
-  }
-}
-
-async function checkOddsRelayPricingUi() {
-  if (!state.isProAdmin) return;
-  setOrCovStatus('Checking OddsRelay /v2/pricing...', true);
-  try {
-    const res = await fetchOddsRelayPricing();
-    const summary = res?.data ? JSON.stringify(res.data).slice(0, 200) : 'Pricing retrieved';
-    setOrCovStatus(`OddsRelay /v2/pricing OK (HTTP ${res.status || 200}) • ${summary}`, true);
-  } catch (err) {
-    const code = String(err?.code || err?.details?.error || err?.message || '');
-    if (code === 'ODDSRELAY_KEY_NOT_CONFIGURED') {
-      setOrCovStatus('Pricing unavailable: ODDSRELAY_KEY is not configured in Supabase Edge Function Secrets.', false);
-    } else if (code === 'PROXY_UNAVAILABLE') {
-      setOrCovStatus('Edge Function "sportsbook-proxy" returned 404 (NOT_FOUND). Deploy exact slug "sportsbook-proxy" (with "s").', false);
-    } else {
-      setOrCovStatus(`OddsRelay pricing error: ${code || err}`, false);
-    }
-  }
-}
-
-async function quoteOddsRelayCostUi() {
-  if (!state.isProAdmin) return;
-  setOrCovStatus('Requesting quote=true preview (0 tokens spent)...', true);
-  try {
-    const res = await invokeSportsbookProxy({ action: 'oddsrelay_quote', region: 'uk', sports: 'soccer,tennis,basketball,ice_hockey,american_football,volleyball', markets: 'h2h' });
-    setOrCovStatus(`Quote OK • Cost preview: ${JSON.stringify(res.quote?.meta?.cost ?? res.tokens?.cost ?? 'see logs')} • Remaining tokens: ${res.tokens?.remaining ?? '—'}`, true);
-  } catch (err) {
-    const code = String(err?.code || err?.details?.error || err?.message || '');
-    if (code === 'ODDSRELAY_KEY_NOT_CONFIGURED') {
-      setOrCovStatus('Quote unavailable: ODDSRELAY_KEY is not configured in Supabase Edge Function Secrets.', false);
-    } else if (code === 'PROXY_UNAVAILABLE') {
-      setOrCovStatus('Edge Function "sportsbook-proxy" returned 404 (NOT_FOUND). Deploy exact slug "sportsbook-proxy" (with "s").', false);
-    } else {
-      setOrCovStatus(`Quote failed: ${code || err}`, false);
-    }
-  }
-}
-
 async function checkSportsbookProxyHealth() {
   const box = document.getElementById('fb-monitor-health-box');
   if (!box) return;
@@ -15680,13 +15428,6 @@ document.getElementById('sb-odds-insp-search')?.addEventListener('input', (e) =>
   fbState.adminOddsSearch = e.target.value || '';
   renderAdminOddsInspector();
 });
-document.getElementById('btn-or-discover')?.addEventListener('click', () => runOddsRelayDiscover());
-document.getElementById('btn-or-health')?.addEventListener('click', () => checkOddsRelayHealthUi());
-document.getElementById('btn-or-usage')?.addEventListener('click', () => checkOddsRelayUsageUi());
-document.getElementById('btn-or-pricing')?.addEventListener('click', () => checkOddsRelayPricingUi());
-document.getElementById('btn-or-quote')?.addEventListener('click', () => quoteOddsRelayCostUi());
-document.getElementById('or-cov-filter')?.addEventListener('change', () => renderOddsRelayCoverage());
-document.getElementById('or-cov-search')?.addEventListener('input', () => renderOddsRelayCoverage());
 document.getElementById('fb-team-search')?.addEventListener('input', (e) => {
   fbState.search = e.target.value || '';
   renderFootballMatches();
@@ -15762,9 +15503,8 @@ async function submitSportsbookBetFromUi(stakeInputId, policySelectId, feedbackE
       return;
     }
     if (st === 'in') {
-      const prov = det?.provider || liveMatch?.provider || 'espn_public';
       const oddsObj = det?.odds || liveMatch?.odds || null;
-      if (prov === 'espn_public' || !oddsObj?.isLive) {
+      if (!oddsObj?.isLive) {
         showFb(`Live betting blocked for ${s.homeName} vs ${s.awayName}: no verified live in-play odds feed.`, false);
         return;
       }

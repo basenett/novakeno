@@ -2351,30 +2351,30 @@ function formatProxyError(raw, fallback = 'Sportsbook proxy error', depth = 0) {
 
 const _sbProxyCache = new Map();
 const _sbProxyCacheTtls = {
-  config: 30_000,
-  'get-provider-status': 30_000,
-  'check-config': 30_000,
-  'get-config': 30_000,
-  'proxy-config': 30_000,
-  endpoints: 30_000,
-  'list-endpoints': 30_000,
-  'provider-status': 30_000,
-  info: 30_000,
-  health: 60_000,
-  status: 60_000,
-  quota: 60_000,
-  'check-quota': 60_000,
-  usage: 60_000,
-  'check-key': 60_000,
-  leagues: 10 * 60_000,
-  'list-leagues': 10 * 60_000,
-  fixtures: 45_000,
-  scoreboard: 45_000,
-  live: 15_000,
-  odds: 60_000,
-  'live-odds': 15_000,
-  'list-odds-preview': 20_000,
-  standings: 5 * 60_000
+  config: 60_000,
+  'get-provider-status': 60_000,
+  'check-config': 60_000,
+  'get-config': 60_000,
+  'proxy-config': 60_000,
+  endpoints: 60_000,
+  'list-endpoints': 60_000,
+  'provider-status': 60_000,
+  info: 60_000,
+  health: 5 * 60_000,
+  status: 5 * 60_000,
+  quota: 5 * 60_000,
+  'check-quota': 5 * 60_000,
+  usage: 5 * 60_000,
+  'check-key': 5 * 60_000,
+  leagues: 24 * 60 * 60_000,
+  'list-leagues': 24 * 60 * 60_000,
+  fixtures: 3 * 60_000,
+  scoreboard: 3 * 60_000,
+  live: 45_000,
+  odds: 5 * 60_000,
+  'live-odds': 45_000,
+  'list-odds-preview': 60_000,
+  standings: 6 * 60 * 60_000
 };
 
 export function clearSportsbookProxyCache() {
@@ -2395,10 +2395,11 @@ export async function invokeSportsbookProxy(payload = {}) {
     err.code = 'UNAUTHORIZED';
     throw err;
   }
-  // Never mutate caller object, never send browser API keys in payload.
+  // Never mutate caller object, never send any API key/secret from the browser.
   const body = { ...(payload || {}) };
-  delete body.sports_api_key;
-  delete body.live_api_key;
+  for (const k of Object.keys(body)) {
+    if (/api.?key|secret|token/i.test(k)) delete body[k];
+  }
   const act = String(body.action || '').toLowerCase().replace(/_/g, '-');
   const forceFresh = Boolean(body.forceFresh);
   const ttlMs = _sbProxyCacheTtls[act] || 0;
@@ -2512,31 +2513,11 @@ export async function fetchApiFootballLiveOdds(fixtureId = '', forceFresh = fals
   return await invokeSportsbookProxy(payload);
 }
 
-// Legacy compatibility stubs (kept so older imports never break)
-export async function fetchOddsRelayUsage() {
-  return await invokeSportsbookProxy({ action: 'health' });
-}
-
-export async function fetchOddsRelayPricing() {
-  return await invokeSportsbookProxy({ action: 'config' });
-}
-
-export async function fetchOddsRelayEventOdds(eventId, { forceFresh = false } = {}) {
-  return await fetchApiFootballOdds(eventId, forceFresh);
-}
-
-// --- SPORTSBOOK ENGINE RPCs (Migration #13 — Server-Authoritative) ---
+// --- SPORTSBOOK ENGINE RPCs (Server-Authoritative — API-Football v3 Only) ---
 export async function fetchSportsbookPublicConfig() {
   if (!supabase) return null;
   const { data, error } = await supabase.rpc('sportsbook_get_public_config');
   if (error) return null;
-  return data || null;
-}
-
-export async function fetchAdminOddsRelayCoverageRpc() {
-  if (!supabase) return null;
-  const { data, error } = await supabase.rpc('admin_get_oddsrelay_coverage');
-  if (error) throw error;
   return data || null;
 }
 

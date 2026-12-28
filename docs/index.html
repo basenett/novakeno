@@ -781,7 +781,6 @@
                   <label class="fb-num-field"><span>Primary Provider</span>
                     <select id="fb-cfg-provider-type" class="apple-input">
                       <option value="api_football">API-Football v3 (api-sports.io)</option>
-                      <option value="espn_public">Zero-Key ESPN Public Fallback</option>
                     </select>
                   </label>
                   <label class="fb-num-field"><span>Pre-match / General Base URL</span>
@@ -907,8 +906,8 @@
                   <label class="fb-toggle-card"><input type="checkbox" data-fb-region="colombia" checked /> <span>Colombia</span></label>
                 </div>
                 <div class="fb-field-row" style="margin-top:8px;">
-                  <label for="fb-cfg-allowed-league-ids">Allowed API-Football League IDs (CSV, validated against /leagues)</label>
-                  <input id="fb-cfg-allowed-league-ids" type="text" class="apple-input mono" placeholder="e.g. 39, 140, 135, 78, 61, 2, 307, 542, 71, 253, 239" />
+                  <label for="fb-cfg-allowed-league-ids">Pinned API-Football League IDs (optional filter — 140 La Liga, 542 Iraq included)</label>
+                  <input id="fb-cfg-allowed-league-ids" type="text" class="apple-input mono" placeholder="140, 542, 39, 135, 78, 61, 2, 307, 71, 253, 239" />
                 </div>
                 <div class="muted-small" style="margin-top:6px;line-height:1.45;">
                   Note: Smaller leagues may have fixtures and live scores without live odds depending on API-Football <code>coverage</code>.
@@ -994,50 +993,6 @@
                 </div>
               </div>
 
-              <!-- ADMIN PRO: OddsRelay v2 Global Football Coverage & Audit Dashboard -->
-              <div class="fb-ctrl-section" id="or-coverage-card" style="margin-top:12px;">
-                <div class="sb-admin-card-head">
-                  <div>
-                    <h3 class="section-subtitle" style="margin:0;">OddsRelay Global Football Coverage &amp; Audit</h3>
-                    <small class="sb-admin-card-sub">Discovers countries, competitions, markets, regions &amp; bookmakers from your server-side ODDSRELAY_KEY (never exposed to browsers)</small>
-                  </div>
-                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                    <button type="button" id="btn-or-health" class="mini-action-btn blue">Health</button>
-                    <button type="button" id="btn-or-usage" class="mini-action-btn">Usage</button>
-                    <button type="button" id="btn-or-pricing" class="mini-action-btn">Pricing</button>
-                    <button type="button" id="btn-or-quote" class="mini-action-btn">Quote Cost</button>
-                    <button type="button" id="btn-or-discover" class="mini-action-btn emerald">Run Discovery Audit</button>
-                  </div>
-                </div>
-                <div class="or-bb-lock-note" id="or-bb-safety-note">Real-money Bet Builder is disabled until a correlated pricing engine is integrated. Use Demo Mode to test Bet Builder combinations.</div>
-                <div id="or-cov-status" class="promo-feedback hidden" style="margin-bottom:8px;"></div>
-                <div id="or-cov-kpis" class="sb-lgmgr-kpis">
-                  <div class="sb-mini-kpi"><small>Countries</small><strong class="mono">—</strong></div>
-                  <div class="sb-mini-kpi"><small>Competitions</small><strong class="mono">—</strong></div>
-                  <div class="sb-mini-kpi ok"><small>Live Events</small><strong class="mono">—</strong></div>
-                  <div class="sb-mini-kpi"><small>Upcoming</small><strong class="mono">—</strong></div>
-                  <div class="sb-mini-kpi"><small>Regions</small><strong class="mono">—</strong></div>
-                  <div class="sb-mini-kpi"><small>Bookmakers</small><strong class="mono">—</strong></div>
-                </div>
-                <div id="or-cov-badges" class="or-cov-badges"></div>
-                <div class="sb-lgmgr-controls" style="margin-bottom:8px;">
-                  <input id="or-cov-search" type="search" autocomplete="off" class="apple-input" placeholder="Search country, league, or key..." />
-                  <select id="or-cov-filter" class="apple-input" aria-label="Filter OddsRelay coverage">
-                    <option value="priority">Priority Coverage Report</option>
-                    <option value="available_with_events">Available (With Events)</option>
-                    <option value="available_no_events">Available (No Events Today)</option>
-                    <option value="unavailable">Unavailable</option>
-                    <option value="permission_restricted">Permission Restricted (401/403)</option>
-                    <option value="api_error">API Error</option>
-                    <option value="all_comps">All Discovered Competitions</option>
-                    <option value="markets">Discovered Market Keys</option>
-                    <option value="regions">Regions &amp; Bookmakers</option>
-                  </select>
-                </div>
-                <div id="or-cov-list" class="or-cov-table-wrap">
-                  <div class="muted-small" style="padding:12px;text-align:center;">Ensure <code>ODDSRELAY_KEY</code> is set in Supabase Edge Function Secrets and <code>sportsbook-proxy</code> (with &ldquo;s&rdquo;) is deployed, then tap &ldquo;Run Discovery Audit&rdquo;.</div>
-                </div>
-              </div>
             </div>
             </div> <!-- /#sb-desktop-main -->
 
@@ -3360,6 +3315,6 @@
     </section>
   </div>
 
-  <script type="module" src="./app.js?v=62"></script>
+  <script type="module" src="./app.js?v=63"></script>
 </body>
 </html>

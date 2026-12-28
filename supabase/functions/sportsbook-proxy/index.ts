@@ -27,7 +27,7 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
-const PROXY_VERSION = '2026-12-28-af-v3.1';
+const PROXY_VERSION = '2026-12-28-af-only-v4';
 const API_FOOTBALL_BASE = 'https://v3.football.api-sports.io';
 const BOOTSTRAP_PRO_EMAIL = 'rayanitawfiq@gmail.com';
 const ALLOWED_ORIGINS = new Set(['https://novvabet.com', 'https://www.novvabet.com']);
@@ -44,18 +44,18 @@ const API_FOOTBALL_ENDPOINTS = {
   live_odds_by_fixture: `${API_FOOTBALL_BASE}/odds/live?fixture={fixtureId}`
 };
 
-// Server-side cache TTLs (ms) to protect API-Football daily quota
+// Server-side cache TTLs (ms) tuned to protect API-Football Free plan (100 req/day)
 const CACHE_TTL = {
-  config: 30_000,
-  health: 60_000,
-  leagues: 6 * 60 * 60_000,      // 6 hours
-  fixtures: 60_000,              // 60 seconds
-  live: 20_000,                  // 20 seconds
-  odds: 90_000,                  // 90 seconds
-  liveOdds: 15_000,              // 15 seconds
-  summaryLive: 20_000,           // 20 seconds
-  summaryDone: 5 * 60_000,       // 5 minutes
-  standings: 10 * 60_000         // 10 minutes
+  config: 60_000,                // 1 minute
+  health: 5 * 60_000,            // 5 minutes
+  leagues: 24 * 60 * 60_000,     // 24 hours
+  fixtures: 5 * 60_000,          // 5 minutes
+  live: 60_000,                  // 60 seconds
+  odds: 5 * 60_000,              // 5 minutes
+  liveOdds: 60_000,              // 60 seconds
+  summaryLive: 60_000,           // 60 seconds
+  summaryDone: 30 * 60_000,      // 30 minutes
+  standings: 6 * 60 * 60_000     // 6 hours
 };
 
 const DEFAULT_ACTIVE_REGIONS = ['middle_east', 'asia', 'europe', 'england', 'brazil', 'usa', 'colombia'];
@@ -167,10 +167,10 @@ function cleanSecret(raw: unknown): string {
 }
 
 function getApiFootballKey(): { key: string; source: string } {
-  const k1 = cleanSecret(Deno.env.get('APIFOOTBALL_KEY'));
-  if (k1.length >= 8) return { key: k1, source: 'env:APIFOOTBALL_KEY' };
-  const k2 = cleanSecret(Deno.env.get('API_FOOTBALL_KEY'));
-  if (k2.length >= 8) return { key: k2, source: 'env:API_FOOTBALL_KEY' };
+  const k1 = cleanSecret(Deno.env.get('API_FOOTBALL_KEY'));
+  if (k1.length >= 8) return { key: k1, source: 'env:API_FOOTBALL_KEY' };
+  const k2 = cleanSecret(Deno.env.get('APIFOOTBALL_KEY'));
+  if (k2.length >= 8) return { key: k2, source: 'env:APIFOOTBALL_KEY' };
   const k3 = cleanSecret(Deno.env.get('APISPORTS_KEY'));
   if (k3.length >= 8) return { key: k3, source: 'env:APISPORTS_KEY' };
   return { key: '', source: 'none' };
@@ -694,8 +694,9 @@ function validateLeagueSelection(
   rawLeague: string,
   rawLeagueIds: number[],
   byId: Map<number, ValidatedLeague>
-): { ok: boolean; filterIds: Set<number>; invalidIds: number[]; error?: string } {
+): { ok: boolean; filterIds: Set<number>; ignoredIds: number[]; warning: string } {
   const reqIds = new Set<number>(rawLeagueIds);
+  const ignoredTokens: string[] = [];
   const lg = String(rawLeague || '').trim().toLowerCase();
   if (lg && lg !== 'all' && lg !== 'all_top' && lg !== 'live') {
     if (/^\d+$/.test(lg)) {
@@ -705,24 +706,28 @@ function validateLeagueSelection(
     } else if (SLUG_ID_HINTS[lg]) {
       reqIds.add(SLUG_ID_HINTS[lg]);
     } else {
-      return { ok: false, filterIds: new Set(), invalidIds: [], error: `INVALID_LEAGUE: Unknown league identifier "${lg}".` };
+      ignoredTokens.push(lg);
     }
   }
-  if (!reqIds.size) return { ok: true, filterIds: new Set(), invalidIds: [] };
-
-  const invalidIds: number[] = [];
+  const validIds = new Set<number>();
+  const ignoredIds: number[] = [];
   for (const id of reqIds) {
-    if (byId.size > 0 && !byId.has(id)) invalidIds.push(id);
+    if (!Number.isFinite(id) || id <= 0) continue;
+    if (byId.size > 0 && !byId.has(id)) {
+      ignoredIds.push(id);
+    } else {
+      validIds.add(id);
+    }
   }
-  if (invalidIds.length) {
-    return {
-      ok: false,
-      filterIds: new Set(),
-      invalidIds,
-      error: `INVALID_LEAGUE: League ID(s) [${invalidIds.join(', ')}] not found in API-Football /leagues catalog.`
-    };
-  }
-  return { ok: true, filterIds: reqIds, invalidIds: [] };
+  const parts: string[] = [];
+  if (ignoredIds.length) parts.push(`ignored invalid league ID(s): ${ignoredIds.join(', ')}`);
+  if (ignoredTokens.length) parts.push(`ignored unknown league filter: ${ignoredTokens.join(', ')}`);
+  return {
+    ok: true,
+    filterIds: validIds,
+    ignoredIds,
+    warning: parts.length ? `Sanitized league filter (${parts.join('; ')}) — showing unfiltered API-Football fixtures.` : ''
+  };
 }
 
 Deno.serve(async (req) => {
@@ -896,8 +901,8 @@ Deno.serve(async (req) => {
       live_key_configured: keyConfigured,
       live_key_set: keyConfigured,
       api_football_ready: keyConfigured,
-      warnings: body?.sports_api_key || body?.live_api_key
-        ? ['Browser-submitted API keys are ignored by policy. Manage APIFOOTBALL_KEY / API_FOOTBALL_KEY / APISPORTS_KEY strictly in Supabase Edge Function Secrets.']
+      warnings: Object.keys(body || {}).some((k) => /key|token|secret/i.test(k))
+        ? ['Browser-submitted keys are ignored by policy. Manage API_FOOTBALL_KEY (or APIFOOTBALL_KEY / APISPORTS_KEY) strictly in Supabase Edge Function Secrets.']
         : []
     }, 200);
   }
@@ -1077,22 +1082,10 @@ Deno.serve(async (req) => {
     const warnings: string[] = [];
     let fallbackUsed = false;
 
-    let validation = validateLeagueSelection(reqLeague, reqLeagueIds, cat.byId);
-    if (!validation.ok) {
-      if (isLiveOnly || includeAll || reqLeague === '' || reqLeague === 'all_top' || reqLeague === 'all') {
-        // Graceful fallback: never show a blank INVALID_LEAGUE error box on Live / All boards
-        fallbackUsed = true;
-        warnings.push(`Showing all live matches worldwide (fallback from "${reqLeague || reqLeagueIds.join(',') || 'empty'}" -> /fixtures?live=all).`);
-        validation = { ok: true, filterIds: new Set<number>(), invalidIds: validation.invalidIds };
-      } else {
-        return jsonRes(req, {
-          ok: false,
-          provider: 'api_football',
-          error: validation.error || 'INVALID_LEAGUE',
-          invalid_league_ids: validation.invalidIds,
-          hint: 'Use action=leagues to fetch valid league IDs or action=live for all live matches.'
-        }, 200);
-      }
+    const validation = validateLeagueSelection(reqLeague, reqLeagueIds, cat.byId);
+    if (validation.warning) {
+      fallbackUsed = true;
+      warnings.push(validation.warning);
     }
 
     const dateIso = toIsoDate(param('date'));
@@ -1325,10 +1318,15 @@ Deno.serve(async (req) => {
   // --- ACTION: standings ---
   if (rawAction === 'standings') {
     const cat = await loadValidatedLeaguesCatalog(afKey, false);
-    if (!cat.ok) return jsonRes(req, { ok: false, provider: 'api_football', error: cat.error }, 200);
     const val = validateLeagueSelection(param('league'), parseLeagueIdList(param('leagueId')), cat.byId);
-    if (!val.ok || !val.filterIds.size) {
-      return jsonRes(req, { ok: false, provider: 'api_football', error: val.error || 'INVALID_LEAGUE' }, 200);
+    if (!val.filterIds.size) {
+      return jsonRes(req, {
+        ok: true,
+        provider: 'api_football',
+        cached: false,
+        warnings: val.warning ? [val.warning] : ['No valid league ID provided for standings.'],
+        data: { response: [] }
+      }, 200, 60);
     }
     const leagueId = [...val.filterIds][0];
     const season = Number(param('season')) || cat.byId.get(leagueId)?.season || new Date().getUTCFullYear();

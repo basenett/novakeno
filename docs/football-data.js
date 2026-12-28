@@ -1,22 +1,21 @@
 // ============================================================================
-// NovaKeno — Private Admin Pro Football Sports Data Module
+// NovaKeno — Sportsbook Data Module (API-Football / API-SPORTS v3 Only)
 // ============================================================================
-// Uses ONLY the genuinely free, zero-API-key, public CORS JSON feed from ESPN
-// (`https://site.api.espn.com/apis/site/v2/sports/soccer/...`).
+// Strictly calls the server-side Supabase Edge Function `sportsbook-proxy`,
+// which reads API_FOOTBALL_KEY (fallback APIFOOTBALL_KEY / APISPORTS_KEY)
+// from Supabase Secrets and queries https://v3.football.api-sports.io.
 //
-// ZERO fake/leaked API keys. ZERO invented odds. ZERO invented statistics.
-// Features unavailable from zero-key public feeds (e.g., player scoring betting
-// odds lines, corners/cards/offsides odds lines) are explicitly marked unavailable.
-// Simulated bets use an isolated local vIQD sandbox balance ONLY.
+// ZERO frontend API keys. ZERO legacy providers. ZERO invented odds.
+// Cache TTLs are tuned to protect the API-Football Free plan (100 req/day).
 // ============================================================================
 
-const ESPN_SOCCER_BASE = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
-const ESPN_STANDINGS_BASE = 'https://site.api.espn.com/apis/v2/sports/soccer';
+const API_FOOTBALL_HOST = 'https://v3.football.api-sports.io';
 const REQUEST_TIMEOUT_MS = 12000;
-const SCOREBOARD_CACHE_TTL_MS = 30000;
-const SUMMARY_LIVE_TTL_MS = 12000;
-const SUMMARY_DONE_TTL_MS = 5 * 60 * 1000;
-const STANDINGS_TTL_MS = 10 * 60 * 1000;
+const SCOREBOARD_CACHE_TTL_MS = 3 * 60 * 1000;
+const LIVE_BOARD_CACHE_TTL_MS = 45 * 1000;
+const SUMMARY_LIVE_TTL_MS = 45 * 1000;
+const SUMMARY_DONE_TTL_MS = 30 * 60 * 1000;
+const STANDINGS_TTL_MS = 6 * 60 * 60 * 1000;
 const DEFAULT_VIRTUAL_BALANCE_VIQD = 1000000;
 
 export const DEFAULT_SPORTSBOOK_SETTINGS = {
@@ -50,7 +49,7 @@ export const DEFAULT_SPORTSBOOK_SETTINGS = {
   disabled_matches: [],
   disabled_markets: [],
   active_regions: ['middle_east', 'asia', 'europe', 'england', 'brazil', 'usa', 'colombia'],
-  allowed_league_ids: [39, 40, 41, 42, 45, 140, 141, 135, 136, 78, 79, 61, 62, 2, 3, 848, 88, 94, 179, 144, 203, 542, 307, 305, 301, 233, 200, 98, 292, 169, 17, 71, 72, 253, 239]
+  allowed_league_ids: [140, 542, 39, 40, 41, 42, 45, 141, 135, 136, 78, 79, 61, 62, 2, 3, 848, 88, 94, 179, 144, 203, 307, 305, 301, 233, 200, 98, 292, 169, 17, 71, 72, 253, 239]
 };
 
 export const FOOTBALL_LEAGUES = [
@@ -145,57 +144,20 @@ export function getCountryFlag(country, fallback = '⚽') {
 
 export const FOOTBALL_API_STATUS = {
   connectedSource: {
-    name: 'ESPN Public Soccer Site API',
-    baseUrl: ESPN_SOCCER_BASE,
-    authRequired: false,
+    name: 'API-Football (API-SPORTS v3)',
+    baseUrl: API_FOOTBALL_HOST,
+    authRequired: true,
     cors: true,
-    note: 'Free zero-key public read feed. Polled politely (10–12s inside live match view, 30s board cache, 10m standings cache) to avoid rate limits.'
+    note: 'Sole sportsbook provider via Supabase Edge Function `sportsbook-proxy` (server-side secret `API_FOOTBALL_KEY` / fallback `APISPORTS_KEY`). Cached to protect Free plan quota (100 req/day).'
   },
   features: [
-    { key: 'leagues', status: 'live', detail: '42 verified global leagues & cups + league standings tables' },
-    { key: 'live_prematch', status: 'live', detail: 'Live scores, clock, prematch fixtures & results by date' },
-    { key: 'match_tracker', status: 'live', detail: 'Live SVG pitch tracker driven by real ESPN play-by-play commentary (100+ events)' },
-    { key: 'lineups', status: 'live', detail: 'Real formations, starting XIs, substitutes & jersey numbers when posted' },
-    { key: 'match_odds', status: 'live', detail: 'Real PROVIDER_ODDS (1X2, Total O/U, Spread) when ESPN/DraftKings posts lines' },
-    { key: 'corners_total', status: 'live', detail: 'Full-match corners (wonCorners) from live/final boxscore' },
-    { key: 'corners_halves', status: 'live', detail: '1H & 2H corners derived strictly from verified play-by-play commentary' },
-    { key: 'shots', status: 'live', detail: 'Total shots, shots on target & blocked shots from boxscore' },
-    { key: 'offsides', status: 'live', detail: 'Offsides count per team from boxscore' },
-    { key: 'cards', status: 'live', detail: 'Yellow & red cards count + minute-by-minute events' },
-    { key: 'player_stats', status: 'live', detail: 'Real scorers, assists, shots on target & cards per player' },
-    { key: 'props_odds', status: 'model', detail: 'Corners / Shots / Offsides / Cards / BTTS / Bet Builder priced with house-margin MODEL_ESTIMATE (clearly labeled; NOT bookmaker feed)' },
-    { key: 'scorer_odds', status: 'unavailable', detail: 'Bookmaker Anytime/First/Last Scorer odds & sub-second official feed require paid commercial sportsbook API' }
+    { key: 'leagues', status: 'live', detail: 'Validated /leagues catalog across Middle East, Asia, Europe, England, Brazil, USA & Colombia (pinned: 140 La Liga, 542 Iraq)' },
+    { key: 'live_prematch', status: 'live', detail: 'Live fixtures (/fixtures?live=all) and scheduled fixtures (/fixtures?date=YYYY-MM-DD)' },
+    { key: 'match_odds', status: 'live', detail: 'Pre-match odds (/odds?fixture=id) and live in-play odds (/odds/live) when supported by coverage' },
+    { key: 'standings', status: 'live', detail: 'League tables via /standings?league=id&season=year (cached 6h)' },
+    { key: 'coverage_note', status: 'model', detail: 'Smaller leagues display fixtures/scores even when live odds, corners, or cards markets are unavailable.' }
   ],
-  keyedAlternatives: [
-    {
-      name: 'API-Football / Highlightly',
-      freeQuota: '~100 requests/day free tier',
-      registration: 'Free account signup required (backend secret: API_FOOTBALL_KEY)',
-      adds: '1,000+ leagues, fixtures, standings & limited bookmaker odds',
-      connected: false
-    },
-    {
-      name: 'The Odds API (the-odds-api.com)',
-      freeQuota: '500 credits/month',
-      registration: 'Free registration required (backend secret: THE_ODDS_API_KEY)',
-      adds: 'Multi-bookmaker live & prematch odds + selected player props',
-      connected: false
-    },
-    {
-      name: 'football-data.org',
-      freeQuota: '60 req/hr (12 major competitions)',
-      registration: 'Free account signup required',
-      adds: 'Official REST fixtures, results & standings tables',
-      connected: false
-    },
-    {
-      name: 'Commercial Feeds (Betradar / Sportradar / Opta)',
-      freeQuota: 'Paid enterprise contract only',
-      registration: 'Commercial license required for true real-money sub-second odds trading',
-      adds: 'Low-latency odds trading, VAR trading lock feed, full player props & settlement guarantees',
-      connected: false
-    }
-  ]
+  keyedAlternatives: []
 };
 
 const _cache = new Map();
@@ -362,13 +324,8 @@ function normalizeMatch(ev, leagueSlug) {
   const homeScore = home.score !== undefined && home.score !== '' ? Number(home.score) : null;
   const awayScore = away.score !== undefined && away.score !== '' ? Number(away.score) : null;
 
-  const normProvider = ev._provider || 'espn_public';
+  const normProvider = ev._provider || 'api_football';
   const normOdds = extractOdds(comp.odds);
-  // CRITICAL: ESPN public soccer feeds NEVER carry true live in-play odds!
-  if (normOdds && normProvider === 'espn_public') {
-    normOdds.isLive = false;
-    if (state === 'in') normOdds.provider = `${normOdds.provider} (Pre-Match Only)`;
-  }
 
   const sportKey = String(ev._sport || 'football').toLowerCase();
   const sportIcons = { football: '⚽', tennis: '🎾', basketball: '🏀', hockey: '🏒', american_football: '🏈', volleyball: '🏐', cricket: '🏏', table_tennis: '🏓' };
@@ -413,55 +370,32 @@ function normalizeMatch(ev, leagueSlug) {
   };
 }
 
-async function fetchEspnPayload({ action, leagueSlug, dateParam = '', eventId = '', forceFresh = false, fallbackUrl }) {
-  if (_sportsbookProxyFn && !_proxyDisabledAfterMissing) {
-    try {
-      const proxyRes = await _sportsbookProxyFn({
-        action,
-        league: leagueSlug,
-        date: dateParam && dateParam !== 'active' ? dateParam : '',
-        eventId,
-        forceFresh
-      });
-      if (proxyRes && typeof proxyRes === 'object' && 'data' in proxyRes && proxyRes.ok !== false) {
-        return proxyRes.data;
-      }
-      return proxyRes;
-    } catch (err) {
-      // NEVER fall back if the backend explicitly rejected authorization (401/403)
-      // or returned an explicit API-Football configuration/upstream error!
-      const errCode = String(err?.code || '');
-      const errMsg = String(err?.message || '');
-      if (
-        errCode.startsWith('FORBIDDEN') ||
-        errCode === 'UNAUTHORIZED' ||
-        err?.status === 401 ||
-        err?.status === 403 ||
-        /FORBIDDEN|UNAUTHORIZED|API_FOOTBALL/i.test(errMsg)
-      ) {
-        throw err;
-      }
-      // Edge function not yet deployed: remember briefly & fall back to public read feed
-      if (errCode === 'PROXY_UNAVAILABLE') {
-        _proxyDisabledAfterMissing = true;
-      }
-    }
+async function fetchProxyPayload({ action, leagueSlug = '', dateParam = '', eventId = '', forceFresh = false }) {
+  if (!_sportsbookProxyFn) {
+    throw new Error('sportsbook-proxy client is not initialized.');
   }
-  return await fetchJsonWithTimeout(fallbackUrl);
+  const proxyRes = await _sportsbookProxyFn({
+    action,
+    league: leagueSlug,
+    date: dateParam && dateParam !== 'active' ? dateParam : '',
+    eventId,
+    forceFresh
+  });
+  if (proxyRes && typeof proxyRes === 'object' && 'data' in proxyRes && proxyRes.ok !== false) {
+    return proxyRes.data;
+  }
+  return proxyRes;
 }
 
 export async function fetchLeagueMatches(leagueSlug, isoDate = '', forceFresh = false) {
   const hasExplicitDate = Boolean(String(isoDate || '').trim());
-  const dateParam = hasExplicitDate ? formatEspnDateParam(isoDate) : 'active';
+  const dateParam = hasExplicitDate ? String(isoDate).trim().slice(0, 10) : 'active';
   const cacheKey = `sb:${leagueSlug}:${dateParam}`;
   if (!forceFresh) {
     const cached = getCached(cacheKey);
     if (cached) return cached;
   }
-  const url = hasExplicitDate
-    ? `${ESPN_SOCCER_BASE}/${encodeURIComponent(leagueSlug)}/scoreboard?dates=${dateParam}`
-    : `${ESPN_SOCCER_BASE}/${encodeURIComponent(leagueSlug)}/scoreboard`;
-  const json = await fetchEspnPayload({ action: 'scoreboard', leagueSlug, dateParam, forceFresh, fallbackUrl: url });
+  const json = await fetchProxyPayload({ action: 'fixtures', leagueSlug, dateParam, forceFresh });
   const events = Array.isArray(json?.events) ? json.events : [];
   const matches = events.map((ev) => normalizeMatch(ev, leagueSlug)).filter(Boolean);
   setCached(cacheKey, matches, SCOREBOARD_CACHE_TTL_MS);
@@ -534,7 +468,7 @@ export async function fetchFootballScoreboard({ league = 'all_top', country = ''
       const proxyRes = await _sportsbookProxyFn(reqPayload);
       if (proxyRes && proxyRes.ok !== false && Array.isArray(proxyRes.data?.events || proxyRes.fixtures)) {
         const out = buildOut(proxyRes);
-        setCached(bulkCacheKey, out, liveOnly ? 15_000 : SCOREBOARD_CACHE_TTL_MS);
+        setCached(bulkCacheKey, out, liveOnly ? LIVE_BOARD_CACHE_TTL_MS : SCOREBOARD_CACHE_TTL_MS);
         return out;
       }
       // Graceful fallback on INVALID_LEAGUE or empty bulk result in live mode
@@ -542,7 +476,7 @@ export async function fetchFootballScoreboard({ league = 'all_top', country = ''
         const liveRes = await _sportsbookProxyFn({ action: 'live', live: 'all', all: true, forceFresh });
         if (liveRes && liveRes.ok !== false && Array.isArray(liveRes.data?.events || liveRes.fixtures)) {
           const out = buildOut(liveRes, 'League filter unavailable — showing all live matches (/fixtures?live=all).');
-          setCached(bulkCacheKey, out, 15_000);
+          setCached(bulkCacheKey, out, LIVE_BOARD_CACHE_TTL_MS);
           return out;
         }
       }
@@ -555,7 +489,7 @@ export async function fetchFootballScoreboard({ league = 'all_top', country = ''
           const liveFallback = await _sportsbookProxyFn({ action: 'live', live: 'all', all: true, forceFresh });
           if (liveFallback && liveFallback.ok !== false && Array.isArray(liveFallback.data?.events || liveFallback.fixtures)) {
             const out = buildOut(liveFallback, 'Showing all live matches worldwide (/fixtures?live=all fallback).');
-            setCached(bulkCacheKey, out, 15_000);
+            setCached(bulkCacheKey, out, LIVE_BOARD_CACHE_TTL_MS);
             return out;
           }
         } catch (_) {
@@ -625,7 +559,7 @@ export async function fetchFootballScoreboard({ league = 'all_top', country = ''
     failedLeagues,
     viaBackendProxy: Boolean(_sportsbookProxyFn && !_proxyDisabledAfterMissing),
     fetchedAt: new Date().toISOString(),
-    source: matches[0]?.provider === 'api_football' ? 'API-Football v3' : ESPN_SOCCER_BASE
+    source: 'API-Football v3'
   };
 }
 
@@ -740,8 +674,7 @@ export async function fetchMatchDetail(leagueSlug, eventId, forceFresh = false) 
     const cached = getCached(cacheKey);
     if (cached) return cached;
   }
-  const url = `${ESPN_SOCCER_BASE}/${encodeURIComponent(leagueSlug)}/summary?event=${encodeURIComponent(eventId)}`;
-  const json = await fetchEspnPayload({ action: 'summary', leagueSlug, eventId, forceFresh, fallbackUrl: url });
+  const json = await fetchProxyPayload({ action: 'summary', leagueSlug, eventId, forceFresh });
 
   const comp = json?.header?.competitions?.[0];
   const competitors = Array.isArray(comp?.competitors) ? comp.competitors : [];
@@ -812,13 +745,8 @@ export async function fetchMatchDetail(leagueSlug, eventId, forceFresh = false) 
     .sort((a, b) => (b.goals - a.goals) || (b.shotsOnTarget - a.shotsOnTarget) || (b.assists - a.assists))
     .slice(0, 8);
 
-  const detailProvider = json?._provider || 'espn_public';
+  const detailProvider = json?._provider || 'api_football';
   const odds = extractOdds(comp?.odds) || extractOdds(json?.odds);
-  // CRITICAL: ESPN public summary ONLY has pre-match/opening lines, NEVER live in-play odds!
-  if (odds && detailProvider === 'espn_public') {
-    odds.isLive = false;
-    if (state === 'in') odds.provider = `${odds.provider} (Pre-Match Only)`;
-  }
 
   // Detect live suspension trigger from the latest real commentary events (strict VAR regex!)
   const latestSuspEvent = state === 'in'
@@ -869,7 +797,7 @@ export async function fetchMatchDetail(leagueSlug, eventId, forceFresh = false) 
 }
 
 // ----------------------------------------------------------------------------
-// REAL ESPN LEAGUE STANDINGS (CORS-enabled free public endpoint)
+// API-FOOTBALL v3 LEAGUE STANDINGS (via sportsbook-proxy, cached 6h)
 // ----------------------------------------------------------------------------
 export async function fetchLeagueStandings(leagueSlug, forceFresh = false) {
   const cacheKey = `std:${leagueSlug}`;
@@ -877,33 +805,28 @@ export async function fetchLeagueStandings(leagueSlug, forceFresh = false) {
     const cached = getCached(cacheKey);
     if (cached) return cached;
   }
-  const url = `${ESPN_STANDINGS_BASE}/${encodeURIComponent(leagueSlug)}/standings`;
-  const json = await fetchEspnPayload({ action: 'standings', leagueSlug, forceFresh, fallbackUrl: url });
-  const children = Array.isArray(json?.children) ? json.children : [];
-  const rawEntries = children[0]?.standings?.entries || json?.standings?.entries || [];
-  const table = rawEntries.map((entry, idx) => {
-    const sMap = new Map((entry?.stats || []).map((st) => [st.name, st.displayValue ?? st.value]));
-    const team = entry?.team || {};
-    return {
-      rank: Number(sMap.get('rank') || idx + 1),
-      teamId: String(team.id || ''),
-      team: team.displayName || team.name || 'Team',
-      shortName: team.shortDisplayName || team.abbreviation || '',
-      logo: team.logos?.[0]?.href || team.logo || '',
-      played: Number(sMap.get('gamesPlayed') || 0),
-      won: Number(sMap.get('wins') || 0),
-      drawn: Number(sMap.get('ties') || 0),
-      lost: Number(sMap.get('losses') || 0),
-      gf: Number(sMap.get('pointsFor') || 0),
-      ga: Number(sMap.get('pointsAgainst') || 0),
-      gd: String(sMap.get('pointDifferential') ?? (Number(sMap.get('pointsFor') || 0) - Number(sMap.get('pointsAgainst') || 0))),
-      points: Number(sMap.get('points') || 0)
-    };
-  }).sort((a, b) => a.rank - b.rank);
+  const json = await fetchProxyPayload({ action: 'standings', leagueSlug, forceFresh });
+  const afGroups = json?.response?.[0]?.league?.standings;
+  const rawAfRows = Array.isArray(afGroups?.[0]) ? afGroups[0] : (Array.isArray(afGroups) ? afGroups : []);
+  const table = rawAfRows.map((entry, idx) => ({
+    rank: Number(entry?.rank || idx + 1),
+    teamId: String(entry?.team?.id || ''),
+    team: entry?.team?.name || 'Team',
+    shortName: String(entry?.team?.name || '').slice(0, 12),
+    logo: entry?.team?.logo || '',
+    played: Number(entry?.all?.played || 0),
+    won: Number(entry?.all?.win || 0),
+    drawn: Number(entry?.all?.draw || 0),
+    lost: Number(entry?.all?.lose || 0),
+    gf: Number(entry?.all?.goals?.for || 0),
+    ga: Number(entry?.all?.goals?.against || 0),
+    gd: String(entry?.goalsDiff ?? ((Number(entry?.all?.goals?.for || 0)) - (Number(entry?.all?.goals?.against || 0)))),
+    points: Number(entry?.points || 0)
+  })).sort((a, b) => a.rank - b.rank);
 
   const result = {
     leagueSlug,
-    season: json?.children?.[0]?.standings?.seasonDisplayName || json?.season?.displayName || '',
+    season: String(json?.response?.[0]?.league?.season || ''),
     table,
     fetchedAt: new Date().toISOString()
   };
@@ -1219,9 +1142,9 @@ export function buildSportsbookMarkets(match, detail = null, settings = DEFAULT_
   const isDemoMode = Boolean(match.isDemoSample) && cfg.provider_mode === 'demo';
   if (match.isDemoSample && !isDemoMode) return [];
   const realOdds = detail?.odds || match.odds || null;
-  const effectiveProvider = isDemoMode ? 'demo' : (detail?.provider || match.provider || 'espn_public');
+  const effectiveProvider = isDemoMode ? 'demo' : (detail?.provider || match.provider || 'api_football');
   const isMatchLive = state === 'in' && !isPost;
-  const oddsIsTrueLive = isDemoMode ? isMatchLive : (Boolean(realOdds?.isLive) && !String(effectiveProvider).toLowerCase().startsWith('espn'));
+  const oddsIsTrueLive = isDemoMode ? isMatchLive : Boolean(realOdds?.isLive);
   const oddsUpdatedMs = realOdds?.updatedAt ? Date.parse(String(realOdds.updatedAt)) : NaN;
   const oddsAgeSec = Number.isFinite(oddsUpdatedMs) ? Math.max(0, Math.round((Date.now() - oddsUpdatedMs) / 1000)) : null;
   const maxLiveAgeSec = Math.max(120, Number(cfg.stale_feed_seconds || 90) * 2);
