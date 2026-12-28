@@ -87,7 +87,7 @@ import {
   normalizeHttpsBaseUrl,
   newRequestId,
   saveSupportChannelRow
-} from './supabase-data.js?v=18';
+} from './supabase-data.js?v=19';
 import { KenoStudioRenderer } from './keno-studio.js?v=13';
 import { KenoAudioEngine } from './audio.js?v=7';
 import { AUTH_I18N } from './auth-i18n.js?v=2';
@@ -14481,10 +14481,11 @@ async function loadProviderKeyStatus(runKeyProbe = true) {
     if (res.provider_type === 'oddsrelay') {
       if (res.oddsrelay_ready || sportsSet || liveSet) {
         setProviderStatusBadge('ODDSRELAY READY', 'ok');
-        if (runKeyProbe) showProviderFeedback('OddsRelay key detected server-side. Open Monitoring → OddsRelay Global Football Coverage & Audit to run discovery.', 'ok');
+        const ver = res.proxy_version ? ` (${res.proxy_version})` : '';
+        if (runKeyProbe) showProviderFeedback(`OddsRelay v2 key ready server-side${ver}. Tap "Load API Leagues" or open Sportsbook to view live odds.`, 'ok');
       } else {
         setProviderStatusBadge('ODDSRELAY KEY UNSET', 'warn');
-        if (runKeyProbe) showProviderFeedback('Set ODDSRELAY_KEY in Supabase Edge Function Secrets (never exposed to browsers).', 'warn');
+        if (runKeyProbe) showProviderFeedback('Paste your OddsRelay key (or_live_...) in "Sports / Odds API Key" above and tap Save, or set ODDSRELAY_KEY in Supabase Secrets.', 'warn');
       }
     } else if (res.provider_type === 'api_football' && (res.api_football_ready || sportsSet || liveSet)) {
       if (runKeyProbe) {
@@ -14524,8 +14525,12 @@ async function saveProviderKeys() {
   const liveUrlInput = document.getElementById('fb-cfg-live-url');
   const providerType = String(document.getElementById('fb-cfg-provider-type')?.value || 'espn_public');
   const providerMode = String(document.getElementById('fb-cfg-provider-mode')?.value || 'live');
-  const normSportsUrl = normalizeUrlInputEl(sportsUrlInput);
-  const normLiveUrl = normalizeUrlInputEl(liveUrlInput);
+  let normSportsUrl = normalizeUrlInputEl(sportsUrlInput);
+  let normLiveUrl = normalizeUrlInputEl(liveUrlInput);
+  if (providerType === 'oddsrelay') {
+    if (!normSportsUrl || /api-sports\.io/i.test(normSportsUrl)) normSportsUrl = 'https://api.oddsrelay.io';
+    if (!normLiveUrl || /api-sports\.io/i.test(normLiveUrl)) normLiveUrl = 'https://api.oddsrelay.io';
+  }
   const payload = {
     action: 'save_keys',
     provider_type: providerType,
@@ -14533,14 +14538,8 @@ async function saveProviderKeys() {
     sports_base_url: normSportsUrl,
     live_base_url: normLiveUrl
   };
-  if (providerType === 'oddsrelay') {
-    // ODDSRELAY_KEY lives strictly in Supabase Edge Function Secrets — never persist it in DB.
-    delete payload.sports_api_key;
-    delete payload.live_api_key;
-  } else {
-    if (sportsKeyInput?.value?.trim()) payload.sports_api_key = sportsKeyInput.value.trim();
-    if (liveKeyInput?.value?.trim()) payload.live_api_key = liveKeyInput.value.trim();
-  }
+  if (sportsKeyInput?.value?.trim()) payload.sports_api_key = sportsKeyInput.value.trim();
+  if (liveKeyInput?.value?.trim()) payload.live_api_key = liveKeyInput.value.trim();
   // Always clear masked key fields right after staging payload in memory so keys never stay in DOM
   if (sportsKeyInput) sportsKeyInput.value = '';
   if (liveKeyInput) liveKeyInput.value = '';
@@ -14567,7 +14566,13 @@ async function saveProviderKeys() {
     setProviderStatusBadge('SAVED', 'ok');
     const warnSuffix = Array.isArray(res?.warnings) && res.warnings.length ? ` • Note: ${res.warnings.join('; ')}` : '';
     if (res.provider_type === 'oddsrelay') {
-      showProviderFeedback(`Saved provider as OddsRelay v2. ODDSRELAY_KEY is read strictly from Supabase Edge Function Secrets (${res.oddsrelay_ready ? 'SET' : 'NOT SET'}). Use Monitoring → OddsRelay Health / Discovery Audit.${warnSuffix}`, res.oddsrelay_ready ? 'ok' : 'warn');
+      const ready = Boolean(res.oddsrelay_ready || sportsSet || liveSet);
+      showProviderFeedback(
+        ready
+          ? `Saved OddsRelay v2 server-side (Key: SET). Loading live sportsbook & leagues now...${warnSuffix}`
+          : `Saved provider as OddsRelay v2, but API key is NOT SET yet. Paste your or_live_... key above and tap Save, or set ODDSRELAY_KEY in Supabase Secrets.${warnSuffix}`,
+        ready ? 'ok' : 'warn'
+      );
     } else {
       showProviderFeedback(`Saved server-side (${res.provider_type}). Sports key: ${sportsSet ? 'SET' : 'not set'}, Live key: ${liveSet ? 'SET' : 'not set'}. Tap "Check Key Status" to verify /status.${warnSuffix}`, 'ok');
     }
@@ -14851,7 +14856,7 @@ async function loadAdminApiLeagues(forceFresh = false) {
     let readable = (typeof err?.message === 'string' && err.message.trim() && err.message.trim() !== '[object Object]')
       ? err.message.trim()
       : '';
-    if (!readable || readable.includes('"[object Object]"')) {
+    if (!readable || readable === '[object Object]') {
       const rawErr = det?.error;
       const errStr = (typeof rawErr === 'string' && rawErr !== '[object Object]')
         ? rawErr
@@ -14860,8 +14865,10 @@ async function loadAdminApiLeagues(forceFresh = false) {
     }
     if (err?.code === 'PROXY_UNAVAILABLE' || err?.status === 404) {
       showLgMgrFeedback('Edge Function "sportsbook-proxy" returned 404 (NOT_FOUND). Deploy under exact slug "sportsbook-proxy" (with "s") first.', false);
+    } else if (err?.code === 'OLD_PROXY_DEPLOYED') {
+      showLgMgrFeedback('Old Edge Function deployed on Supabase. Replace index.ts in Supabase Dashboard -> Edge Functions -> sportsbook-proxy and click Deploy.', false);
     } else if (/ODDSRELAY_KEY_NOT_CONFIGURED/i.test(String(err?.code || readable))) {
-      showLgMgrFeedback('ODDSRELAY_KEY is not configured in Supabase Edge Function Secrets yet.', false);
+      showLgMgrFeedback('OddsRelay key not set yet. Paste your or_live_... key in "Sports / Odds API Key" above and tap Save Keys Server-Side (or set ODDSRELAY_KEY in Supabase Secrets).', false);
     } else if (/API_FOOTBALL/i.test(readable)) {
       showLgMgrFeedback(`API-Football key required for /leagues (${readable}). For OddsRelay competitions, switch provider to OddsRelay v2 above.`, false);
     } else {
@@ -15616,6 +15623,15 @@ document.getElementById('btn-sb-fallback-espn')?.addEventListener('click', async
 });
 document.getElementById('fb-cfg-sports-url')?.addEventListener('blur', (e) => normalizeUrlInputEl(e.target));
 document.getElementById('fb-cfg-live-url')?.addEventListener('blur', (e) => normalizeUrlInputEl(e.target));
+document.getElementById('fb-cfg-provider-type')?.addEventListener('change', (e) => {
+  const val = String(e.target?.value || '');
+  const su = document.getElementById('fb-cfg-sports-url');
+  const lu = document.getElementById('fb-cfg-live-url');
+  if (val === 'oddsrelay') {
+    if (su && (!su.value.trim() || /api-sports\.io/i.test(su.value))) su.value = 'https://api.oddsrelay.io';
+    if (lu && (!lu.value.trim() || /api-sports\.io/i.test(lu.value))) lu.value = 'https://api.oddsrelay.io';
+  }
+});
 document.getElementById('fb-cfg-provider-mode')?.addEventListener('change', (e) => {
   if (!state.isProAdmin) return;
   fbState.settings.provider_mode = e.target.value === 'demo' ? 'demo' : 'live';

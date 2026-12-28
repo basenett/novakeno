@@ -2408,9 +2408,9 @@ export async function invokeSportsbookProxy(payload = {}) {
   }
   if (data && data.ok === false) {
     const rawErr = data.error;
-    const isOldProxy = rawErr === '[object Object]' || (act === 'oddsrelay_discover' && !data.endpoint_status && !data.proxy_version);
+    const isOldProxy = rawErr === '[object Object]';
     const errText = isOldProxy
-      ? 'OLD_PROXY_DEPLOYED: Supabase Edge Function "sportsbook-proxy" is still running the old code (missing endpoint_status / returned "[object Object]"). Open Supabase Dashboard -> Edge Functions -> sportsbook-proxy -> paste the new index.ts -> click Deploy.'
+      ? 'Old sportsbook-proxy code is still deployed on Supabase. Open Supabase Dashboard -> Edge Functions -> sportsbook-proxy -> replace index.ts with the new code -> click Deploy.'
       : formatProxyError(rawErr, 'Sportsbook proxy denied');
     const hintText = data.hint && typeof data.hint === 'string' ? ` — ${data.hint}` : '';
     const epSummary = data.endpoint_status && typeof data.endpoint_status === 'object'
@@ -2419,12 +2419,14 @@ export async function invokeSportsbookProxy(payload = {}) {
           .map(([k, v]) => `${k}:HTTP_${v.status || '?'}${v.error ? `(${formatProxyError(v.error, '')})` : ''}`)
           .join(', ')
       : '';
-    const verTag = data.proxy_version ? ` [v:${data.proxy_version}]` : '';
+    const verTag = data.proxy_version ? ` [${data.proxy_version}]` : '';
     const fullMsg = `${errText}${verTag}${epSummary ? ` [${epSummary}]` : ''}${hintText}`;
     const outErr = new Error(fullMsg);
     outErr.code = isOldProxy
       ? 'OLD_PROXY_DEPLOYED'
-      : (/FORBIDDEN/i.test(errText) ? 'FORBIDDEN_PRO_ADMIN_ONLY' : errText.slice(0, 64));
+      : (/ODDSRELAY_KEY_NOT_CONFIGURED/i.test(errText)
+        ? 'ODDSRELAY_KEY_NOT_CONFIGURED'
+        : (/FORBIDDEN/i.test(errText) ? 'FORBIDDEN_PRO_ADMIN_ONLY' : errText.slice(0, 64)));
     outErr.status = outErr.code === 'FORBIDDEN_PRO_ADMIN_ONLY' ? 403 : 400;
     outErr.details = data;
     throw outErr;
