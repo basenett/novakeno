@@ -3,11 +3,10 @@
 //
 // Deploy CLI:       supabase functions deploy sportsbook-proxy --no-verify-jwt
 // Deploy Dashboard: Paste this ENTIRE single file into Edge Function "sportsbook-proxy" -> Deploy
-// Required Secret:  supabase secrets set API_FOOTBALL_KEY="YOUR_API_SPORTS_KEY"
-// Fallback Secret:  APISPORTS_KEY
+// Required Secret:  APIFOOTBALL_KEY (also accepts API_FOOTBALL_KEY or APISPORTS_KEY)
 //
 // Security Guarantees:
-// - API key is read strictly on the server from Supabase Secrets (API_FOOTBALL_KEY / APISPORTS_KEY).
+// - API key is read strictly on the server from Supabase Secrets (APIFOOTBALL_KEY / API_FOOTBALL_KEY / APISPORTS_KEY).
 // - Key is sent ONLY in the `x-apisports-key` request header to https://v3.football.api-sports.io.
 // - Key is NEVER read from browser input, NEVER saved in database tables, NEVER returned or logged.
 //
@@ -168,10 +167,12 @@ function cleanSecret(raw: unknown): string {
 }
 
 function getApiFootballKey(): { key: string; source: string } {
-  const k1 = cleanSecret(Deno.env.get('API_FOOTBALL_KEY'));
-  if (k1.length >= 8) return { key: k1, source: 'env:API_FOOTBALL_KEY' };
-  const k2 = cleanSecret(Deno.env.get('APISPORTS_KEY'));
-  if (k2.length >= 8) return { key: k2, source: 'env:APISPORTS_KEY' };
+  const k1 = cleanSecret(Deno.env.get('APIFOOTBALL_KEY'));
+  if (k1.length >= 8) return { key: k1, source: 'env:APIFOOTBALL_KEY' };
+  const k2 = cleanSecret(Deno.env.get('API_FOOTBALL_KEY'));
+  if (k2.length >= 8) return { key: k2, source: 'env:API_FOOTBALL_KEY' };
+  const k3 = cleanSecret(Deno.env.get('APISPORTS_KEY'));
+  if (k3.length >= 8) return { key: k3, source: 'env:APISPORTS_KEY' };
   return { key: '', source: 'none' };
 }
 
@@ -896,7 +897,7 @@ Deno.serve(async (req) => {
       live_key_set: keyConfigured,
       api_football_ready: keyConfigured,
       warnings: body?.sports_api_key || body?.live_api_key
-        ? ['Browser-submitted API keys are ignored by policy. Manage API_FOOTBALL_KEY (or APISPORTS_KEY) strictly in Supabase Edge Function Secrets.']
+        ? ['Browser-submitted API keys are ignored by policy. Manage APIFOOTBALL_KEY / API_FOOTBALL_KEY / APISPORTS_KEY strictly in Supabase Edge Function Secrets.']
         : []
     }, 200);
   }
@@ -946,17 +947,17 @@ Deno.serve(async (req) => {
       subscription: afStatus?.subscription ?? null,
       requests: afStatus?.requests ?? null,
       error: keyConfigured ? (afStatus?.error || null) : 'API_FOOTBALL_KEY_NOT_CONFIGURED',
-      hint: keyConfigured ? null : 'Set API_FOOTBALL_KEY (or fallback APISPORTS_KEY) in Supabase Edge Function Secrets.'
+      hint: keyConfigured ? null : 'Set APIFOOTBALL_KEY (or API_FOOTBALL_KEY / APISPORTS_KEY) in Supabase Edge Function Secrets.'
     }, 200, 15);
   }
 
-  // All data endpoints require API_FOOTBALL_KEY / APISPORTS_KEY in Supabase Secrets
+  // All data endpoints require APIFOOTBALL_KEY / API_FOOTBALL_KEY / APISPORTS_KEY in Supabase Secrets
   if (!keyConfigured) {
     return jsonRes(req, {
       ok: false,
       provider: 'api_football',
       error: 'API_FOOTBALL_KEY_NOT_CONFIGURED',
-      hint: 'Set API_FOOTBALL_KEY (or fallback APISPORTS_KEY) in Supabase Edge Function Secrets. Never enter keys in browser code.'
+      hint: 'Set APIFOOTBALL_KEY (or API_FOOTBALL_KEY / APISPORTS_KEY) in Supabase Edge Function Secrets. Never enter keys in browser code.'
     }, 200);
   }
 
