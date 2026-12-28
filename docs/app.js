@@ -87,7 +87,7 @@ import {
   normalizeHttpsBaseUrl,
   newRequestId,
   saveSupportChannelRow
-} from './supabase-data.js?v=17';
+} from './supabase-data.js?v=18';
 import { KenoStudioRenderer } from './keno-studio.js?v=13';
 import { KenoAudioEngine } from './audio.js?v=7';
 import { AUTH_I18N } from './auth-i18n.js?v=2';
@@ -2350,6 +2350,33 @@ async function saveMaintenanceSettings({ maintenanceMode, depositMaintenance, wi
     if (btn) btn.disabled = false;
   }
 }
+
+// --- APP-WIDE CONFIGURABLE SUPPORT BUTTON CONSTANTS (hoisted before subscribeConfigOnce to avoid TDZ) ---
+const SUPPORT_CHANNEL_LS_KEY = 'novakeno_support_channel_v1';
+
+const SUPPORT_PRESET_SVGS = {
+  telegram: '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/></svg>',
+  whatsapp: '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2 22l5.25-1.38c1.45.79 3.08 1.21 4.79 1.21 5.46 0 9.91-4.45 9.91-9.91C21.95 6.45 17.5 2 12.04 2zm5.79 14.12c-.24.68-1.42 1.3-1.95 1.38-.5.08-1.13.11-1.82-.11-.42-.13-.96-.31-1.65-.61-2.9-1.25-4.79-4.18-4.94-4.37-.14-.19-1.18-1.57-1.18-2.99 0-1.42.75-2.12 1.01-2.41.27-.29.58-.36.77-.36.19 0 .39 0 .56.01.18.01.42-.07.66.5.24.58.82 2 .89 2.14.07.14.12.31.02.5-.1.19-.15.31-.29.48-.15.17-.31.38-.44.51-.15.14-.3.3-.13.59.17.29.75 1.24 1.61 2.01 1.11.99 2.04 1.29 2.33 1.44.29.14.46.12.63-.07.17-.19.72-.84.91-1.13.19-.29.39-.24.65-.14.27.1 1.69.8 1.98.94.29.14.48.22.55.34.08.12.08.7-.16 1.38z"/></svg>',
+  instagram: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg>',
+  facebook: '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path d="M24 12.073C24 5.405 18.627 0 12 0S0 5.405 0 12.073C0 18.1 4.388 23.094 10.125 24v-8.437H7.078v-3.49h3.047V9.413c0-3.025 1.792-4.697 4.533-4.697 1.312 0 2.686.235 2.686.235v2.97h-1.513c-1.491 0-1.956.93-1.956 1.886v2.266h3.328l-.532 3.49h-2.796V24C19.612 23.094 24 18.1 24 12.073z"/></svg>',
+  messenger: '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path d="M12 2C6.48 2 2 6.14 2 11.24c0 2.91 1.44 5.5 3.7 7.19V22l3.38-1.86c.92.25 1.9.39 2.92.39 5.52 0 10-4.14 10-9.24S17.52 2 12 2zm1.07 12.44l-2.55-2.72-4.97 2.72 5.47-5.81 2.61 2.72 4.91-2.72-5.47 5.81z"/></svg>',
+  viber: '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path d="M18.9 5.2C17.1 3.5 14.6 2.8 11.9 2.8c-5.4 0-9 3.6-9 8.7 0 2.5.9 4.7 2.6 6.2V21l3.2-1.8c1 .3 2.1.4 3.2.4 5.4 0 9-3.5 9-8.5 0-2.3-.8-4.4-2-5.9zm-3.2 10.6c-.4.4-1.2.6-1.8.3-2.5-1.1-4.5-3.1-5.6-5.6-.3-.6-.1-1.4.3-1.8l.9-.8c.3-.3.7-.2.9.1l1.1 1.6c.2.3.1.7-.2.9l-.6.5c.6 1.2 1.6 2.2 2.8 2.8l.5-.6c.2-.3.6-.4.9-.2l1.6 1.1c.3.2.4.6.1.9l-.9.8z"/></svg>',
+  phone: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>',
+  headset: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>',
+  custom: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>'
+};
+
+const SUPPORT_PRESET_LABELS = {
+  telegram:  { en: 'Telegram Support',  kmr: 'پشتەڤانیا تیلیگرام',  ckb: 'پشتگیری تێلێگرام',  ar: 'دعم تيليجرام' },
+  whatsapp:  { en: 'WhatsApp Support',  kmr: 'پشتەڤانیا واتسئاپ',   ckb: 'پشتگیری واتسئاپ',   ar: 'دعم واتساب' },
+  instagram: { en: 'Instagram Support', kmr: 'پشتەڤانیا ئینستاگرام', ckb: 'پشتگیری ئینستاگرام', ar: 'دعم إنستغرام' },
+  facebook:  { en: 'Facebook Support',  kmr: 'پشتەڤانیا فەیسبووک',  ckb: 'پشتگیری فەیسبووک',  ar: 'دعم فيسبوك' },
+  messenger: { en: 'Messenger Support', kmr: 'پشتەڤانیا مەسنجەر',   ckb: 'پشتگیری مەسنجەر',   ar: 'دعم ماسنجر' },
+  viber:     { en: 'Viber Support',     kmr: 'پشتەڤانیا ڤایبەر',    ckb: 'پشتگیری ڤایبەر',    ar: 'دعم فايبر' },
+  phone:     { en: 'Call Support',      kmr: 'پەیوەندیا پشتەڤانیێ', ckb: 'پەیوەندی پشتگیری',  ar: 'اتصل بالدعم' },
+  headset:   { en: 'Live Support',      kmr: 'پشتەڤانیا ڕاستەوخۆ',  ckb: 'پشتگیری ڕاستەوخۆ',  ar: 'الدعم المباشر' },
+  custom:    { en: 'Support',           kmr: 'پشتەڤانی',            ckb: 'پشتگیری',           ar: 'الدعم' }
+};
 
 // Single shared real-time maintenance/config listener (cached in memory, runs even when signed out!)
 try {
@@ -7184,31 +7211,7 @@ function renderAdminTelegramForm() {
 }
 
 // --- APP-WIDE CONFIGURABLE SUPPORT BUTTON (Telegram / WhatsApp / Custom Logo / ON-OFF) ---
-const SUPPORT_CHANNEL_LS_KEY = 'novakeno_support_channel_v1';
-
-const SUPPORT_PRESET_SVGS = {
-  telegram: '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/></svg>',
-  whatsapp: '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2 22l5.25-1.38c1.45.79 3.08 1.21 4.79 1.21 5.46 0 9.91-4.45 9.91-9.91C21.95 6.45 17.5 2 12.04 2zm5.79 14.12c-.24.68-1.42 1.3-1.95 1.38-.5.08-1.13.11-1.82-.11-.42-.13-.96-.31-1.65-.61-2.9-1.25-4.79-4.18-4.94-4.37-.14-.19-1.18-1.57-1.18-2.99 0-1.42.75-2.12 1.01-2.41.27-.29.58-.36.77-.36.19 0 .39 0 .56.01.18.01.42-.07.66.5.24.58.82 2 .89 2.14.07.14.12.31.02.5-.1.19-.15.31-.29.48-.15.17-.31.38-.44.51-.15.14-.3.3-.13.59.17.29.75 1.24 1.61 2.01 1.11.99 2.04 1.29 2.33 1.44.29.14.46.12.63-.07.17-.19.72-.84.91-1.13.19-.29.39-.24.65-.14.27.1 1.69.8 1.98.94.29.14.48.22.55.34.08.12.08.7-.16 1.38z"/></svg>',
-  instagram: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg>',
-  facebook: '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path d="M24 12.073C24 5.405 18.627 0 12 0S0 5.405 0 12.073C0 18.1 4.388 23.094 10.125 24v-8.437H7.078v-3.49h3.047V9.413c0-3.025 1.792-4.697 4.533-4.697 1.312 0 2.686.235 2.686.235v2.97h-1.513c-1.491 0-1.956.93-1.956 1.886v2.266h3.328l-.532 3.49h-2.796V24C19.612 23.094 24 18.1 24 12.073z"/></svg>',
-  messenger: '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path d="M12 2C6.48 2 2 6.14 2 11.24c0 2.91 1.44 5.5 3.7 7.19V22l3.38-1.86c.92.25 1.9.39 2.92.39 5.52 0 10-4.14 10-9.24S17.52 2 12 2zm1.07 12.44l-2.55-2.72-4.97 2.72 5.47-5.81 2.61 2.72 4.91-2.72-5.47 5.81z"/></svg>',
-  viber: '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path d="M18.9 5.2C17.1 3.5 14.6 2.8 11.9 2.8c-5.4 0-9 3.6-9 8.7 0 2.5.9 4.7 2.6 6.2V21l3.2-1.8c1 .3 2.1.4 3.2.4 5.4 0 9-3.5 9-8.5 0-2.3-.8-4.4-2-5.9zm-3.2 10.6c-.4.4-1.2.6-1.8.3-2.5-1.1-4.5-3.1-5.6-5.6-.3-.6-.1-1.4.3-1.8l.9-.8c.3-.3.7-.2.9.1l1.1 1.6c.2.3.1.7-.2.9l-.6.5c.6 1.2 1.6 2.2 2.8 2.8l.5-.6c.2-.3.6-.4.9-.2l1.6 1.1c.3.2.4.6.1.9l-.9.8z"/></svg>',
-  phone: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>',
-  headset: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>',
-  custom: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>'
-};
-
-const SUPPORT_PRESET_LABELS = {
-  telegram:  { en: 'Telegram Support',  kmr: 'پشتەڤانیا تیلیگرام',  ckb: 'پشتگیری تێلێگرام',  ar: 'دعم تيليجرام' },
-  whatsapp:  { en: 'WhatsApp Support',  kmr: 'پشتەڤانیا واتسئاپ',   ckb: 'پشتگیری واتسئاپ',   ar: 'دعم واتساب' },
-  instagram: { en: 'Instagram Support', kmr: 'پشتەڤانیا ئینستاگرام', ckb: 'پشتگیری ئینستاگرام', ar: 'دعم إنستغرام' },
-  facebook:  { en: 'Facebook Support',  kmr: 'پشتەڤانیا فەیسبووک',  ckb: 'پشتگیری فەیسبووک',  ar: 'دعم فيسبوك' },
-  messenger: { en: 'Messenger Support', kmr: 'پشتەڤانیا مەسنجەر',   ckb: 'پشتگیری مەسنجەر',   ar: 'دعم ماسنجر' },
-  viber:     { en: 'Viber Support',     kmr: 'پشتەڤانیا ڤایبەر',    ckb: 'پشتگیری ڤایبەر',    ar: 'دعم فايبر' },
-  phone:     { en: 'Call Support',      kmr: 'پەیوەندیا پشتەڤانیێ', ckb: 'پەیوەندی پشتگیری',  ar: 'اتصل بالدعم' },
-  headset:   { en: 'Live Support',      kmr: 'پشتەڤانیا ڕاستەوخۆ',  ckb: 'پشتگیری ڕاستەوخۆ',  ar: 'الدعم المباشر' },
-  custom:    { en: 'Support',           kmr: 'پشتەڤانی',            ckb: 'پشتگیری',           ar: 'الدعم' }
-};
+// (Constants SUPPORT_CHANNEL_LS_KEY, SUPPORT_PRESET_SVGS, SUPPORT_PRESET_LABELS hoisted above subscribeConfigOnce)
 
 function readSupportChannelCache() {
   try {

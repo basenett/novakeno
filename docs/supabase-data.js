@@ -574,7 +574,17 @@ function persistPublicConfigCache(cfg) {
       minStake: cfg.minStake,
       maxStake: cfg.maxStake,
       ballRevealSeconds: cfg.ballRevealSeconds,
-      targetRtp: cfg.targetRtp
+      targetRtp: cfg.targetRtp,
+      ...(cfg.supportChannel ? {
+        supportChannel: {
+          enabled: cfg.supportChannel.enabled !== false,
+          preset: cfg.supportChannel.preset || 'telegram',
+          label: cfg.supportChannel.label || '',
+          handle: cfg.supportChannel.handle || '',
+          url: cfg.supportChannel.url || '',
+          logoUrl: (cfg.supportChannel.logoUrl && cfg.supportChannel.logoUrl.length <= 80000) ? cfg.supportChannel.logoUrl : ''
+        }
+      } : {})
     }));
   } catch (_) {}
 }
