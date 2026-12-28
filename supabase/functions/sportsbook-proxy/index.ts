@@ -25,9 +25,9 @@
 //    test_connection, ping, scoreboard, list_leagues, list_odds_preview, live_odds, odds_live,
 //    save_provider_config, save_keys)
 
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2?target=deno';
 
-const PROXY_VERSION = '2026-12-28-af-only-v4';
+const PROXY_VERSION = '2026-12-28-af-only-v4.1';
 const API_FOOTBALL_BASE = 'https://v3.football.api-sports.io';
 const BOOTSTRAP_PRO_EMAIL = 'rayanitawfiq@gmail.com';
 const ALLOWED_ORIGINS = new Set(['https://novvabet.com', 'https://www.novvabet.com']);
@@ -166,12 +166,46 @@ function cleanSecret(raw: unknown): string {
   return s;
 }
 
+function withTimeout<T>(task: PromiseLike<T> | (() => PromiseLike<T>), ms: number, label = 'TIMEOUT'): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(new Error(`${label}_${ms}MS`));
+    }, ms);
+    const finish = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      fn();
+    };
+    try {
+      const p = typeof task === 'function' ? task() : task;
+      Promise.resolve(p).then(
+        (v) => finish(() => resolve(v)),
+        (e) => finish(() => reject(e))
+      );
+    } catch (syncErr) {
+      finish(() => reject(syncErr));
+    }
+  });
+}
+
+function getEnvSafe(name: string): string {
+  try {
+    return String(Deno.env.get(name) ?? '');
+  } catch (_) {
+    return '';
+  }
+}
+
 function getApiFootballKey(): { key: string; source: string } {
-  const k1 = cleanSecret(Deno.env.get('API_FOOTBALL_KEY'));
+  const k1 = cleanSecret(getEnvSafe('API_FOOTBALL_KEY'));
   if (k1.length >= 8) return { key: k1, source: 'env:API_FOOTBALL_KEY' };
-  const k2 = cleanSecret(Deno.env.get('APIFOOTBALL_KEY'));
+  const k2 = cleanSecret(getEnvSafe('APIFOOTBALL_KEY'));
   if (k2.length >= 8) return { key: k2, source: 'env:APIFOOTBALL_KEY' };
-  const k3 = cleanSecret(Deno.env.get('APISPORTS_KEY'));
+  const k3 = cleanSecret(getEnvSafe('APISPORTS_KEY'));
   if (k3.length >= 8) return { key: k3, source: 'env:APISPORTS_KEY' };
   return { key: '', source: 'none' };
 }
@@ -185,7 +219,10 @@ function redactSecret(msg: string, secret: string): string {
 }
 
 function corsHeaders(req: Request): Record<string, string> {
-  const origin = (req.headers.get('origin') || '').trim();
+  let origin = '';
+  try {
+    origin = (req.headers.get('origin') || '').trim();
+  } catch (_) {}
   const allow = ALLOWED_ORIGINS.has(origin)
     || /^https:\/\/[a-z0-9-]+\.run\.app$/i.test(origin)
     || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)
@@ -200,7 +237,22 @@ function corsHeaders(req: Request): Record<string, string> {
 }
 
 function jsonRes(req: Request, body: Record<string, unknown>, status = 200, maxAge = 0) {
-  return new Response(JSON.stringify({ proxy_version: PROXY_VERSION, ...body }), {
+  let payload = '{}';
+  try {
+    payload = JSON.stringify({
+      proxy_version: PROXY_VERSION,
+      http_status: status,
+      ...body
+    });
+  } catch (_) {
+    payload = JSON.stringify({
+      proxy_version: PROXY_VERSION,
+      http_status: 200,
+      ok: false,
+      error: 'SERIALIZATION_ERROR'
+    });
+  }
+  return new Response(payload, {
     status,
     headers: {
       ...corsHeaders(req),
@@ -731,83 +783,151 @@ function validateLeagueSelection(
 }
 
 Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders(req) });
-  if (req.method !== 'POST' && req.method !== 'GET') {
-    return jsonRes(req, { ok: false, error: 'Method not allowed' }, 405);
-  }
+  try {
+    if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders(req) });
+    if (req.method !== 'POST' && req.method !== 'GET') {
+      return jsonRes(req, { ok: false, error: 'Method not allowed' }, 405);
+    }
 
-  const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
-  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
-  const anonKey = Deno.env.get('SUPABASE_ANON_KEY') || '';
-  if (!supabaseUrl || !serviceKey) return jsonRes(req, { ok: false, error: 'Server not configured' }, 500);
+    const supabaseUrl = getEnvSafe('SUPABASE_URL');
+    const serviceKey = getEnvSafe('SUPABASE_SERVICE_ROLE_KEY');
+    const anonKey = getEnvSafe('SUPABASE_ANON_KEY');
+    if (!supabaseUrl || !serviceKey) {
+      return jsonRes(req, {
+        ok: false,
+        error: 'SERVER_ENV_MISSING',
+        hint: 'SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY is missing in Edge Function runtime.'
+      }, 500);
+    }
 
-  const authHeader = req.headers.get('Authorization') || '';
-  if (!authHeader.startsWith('Bearer ')) {
-    return jsonRes(req, { ok: false, error: 'UNAUTHORIZED_AUTH_REQUIRED' }, 401);
-  }
+    const authHeader = (req.headers.get('Authorization') || req.headers.get('authorization') || '').trim();
+    if (!authHeader.toLowerCase().startsWith('bearer ')) {
+      return jsonRes(req, { ok: false, error: 'UNAUTHORIZED_AUTH_REQUIRED' }, 401);
+    }
 
-  const callerClient = createClient(supabaseUrl, anonKey || serviceKey, {
-    global: { headers: { Authorization: authHeader } },
-    auth: { persistSession: false, autoRefreshToken: false }
-  });
-  const { data: uData, error: uErr } = await callerClient.auth.getUser();
-  const caller = uData?.user;
-  if (uErr || !caller) {
-    return jsonRes(req, { ok: false, error: 'UNAUTHORIZED_INVALID_SESSION' }, 401);
-  }
+    let caller: any = null;
+    try {
+      const callerClient = createClient(supabaseUrl, anonKey || serviceKey, {
+        global: { headers: { Authorization: authHeader } },
+        auth: { persistSession: false, autoRefreshToken: false }
+      });
+      const authRes = await withTimeout(
+        () => callerClient.auth.getUser(),
+        5_000,
+        'AUTH_GET_USER_TIMEOUT'
+      );
+      if (authRes?.error || !authRes?.data?.user) {
+        return jsonRes(req, { ok: false, error: 'UNAUTHORIZED_INVALID_SESSION' }, 401);
+      }
+      caller = authRes.data.user;
+    } catch (authErr) {
+      const authMsg = redactSecret(String((authErr as Error)?.message || authErr), '');
+      return jsonRes(req, {
+        ok: false,
+        error: 'AUTH_SERVICE_TIMEOUT',
+        detail: authMsg,
+        hint: 'Temporary auth lookup timeout. Retry shortly.'
+      }, 503);
+    }
 
-  const admin = createClient(supabaseUrl, serviceKey, {
-    auth: { persistSession: false, autoRefreshToken: false }
-  });
-  let isPro = (caller.email || '').toLowerCase() === BOOTSTRAP_PRO_EMAIL && Boolean(caller.email_confirmed_at);
-  if (!isPro) {
-    const { data: rr } = await admin.from('user_roles').select('admin_tier, disabled').eq('user_id', caller.id).maybeSingle();
-    isPro = Boolean(rr) && !rr.disabled && rr.admin_tier === 'pro';
-  }
+    const admin = createClient(supabaseUrl, serviceKey, {
+      auth: { persistSession: false, autoRefreshToken: false }
+    });
 
-  // Merge GET query params & POST JSON body cleanly
-  const urlObj = new URL(req.url);
-  const body = req.method === 'POST' ? await req.json().catch(() => ({})) : {};
-  const param = (k: string, def = '') => String(body?.[k] ?? urlObj.searchParams.get(k) ?? def).trim();
+    let isPro = (caller.email || '').toLowerCase() === BOOTSTRAP_PRO_EMAIL && Boolean(caller.email_confirmed_at);
+    if (!isPro) {
+      try {
+        const roleRes = await withTimeout(
+          () => admin.from('user_roles').select('admin_tier, disabled').eq('user_id', caller.id).maybeSingle(),
+          4_000,
+          'ROLE_LOOKUP_TIMEOUT'
+        );
+        const rr = roleRes?.data;
+        isPro = Boolean(rr) && !rr.disabled && rr.admin_tier === 'pro';
+      } catch (roleErr) {
+        console.warn('[sportsbook-proxy] role lookup failed:', redactSecret(String((roleErr as Error)?.message || roleErr), ''));
+        isPro = false;
+      }
+    }
 
-  const rawAction = param('action', 'config').toLowerCase().replace(/_/g, '-');
-  const forceFresh = Boolean(body?.forceFresh === true || urlObj.searchParams.get('forceFresh') === 'true');
+    // Merge GET query params & POST JSON body cleanly (never crash on invalid URL/JSON)
+    let urlObj: URL;
+    try {
+      urlObj = new URL(req.url);
+    } catch (_) {
+      urlObj = new URL('https://gmwpcktgbmimtkhkllka.supabase.co/functions/v1/sportsbook-proxy');
+    }
+    let body: Record<string, any> = {};
+    if (req.method === 'POST') {
+      try {
+        const rawTxt = await withTimeout(() => req.text(), 4_000, 'BODY_READ_TIMEOUT');
+        if (rawTxt && rawTxt.trim()) {
+          const parsed = JSON.parse(rawTxt);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) body = parsed;
+        }
+      } catch (_) {
+        body = {};
+      }
+    }
+    const param = (k: string, def = '') => String(body?.[k] ?? urlObj.searchParams.get(k) ?? def).trim();
 
-  // Strictly read API-Football secret from Supabase Secrets ONLY (never DB, never body)
-  const { key: afKey, source: afKeySource } = getApiFootballKey();
-  const keyConfigured = Boolean(afKey);
+    const rawAction = param('action', 'config').toLowerCase().replace(/_/g, '-');
+    const forceFresh = Boolean(body?.forceFresh === true || urlObj.searchParams.get('forceFresh') === 'true');
 
-  // Read non-secret settings row cleanly (safe even if migration #19 hasn't been run yet)
-  let settingsRow: Record<string, any> | null = null;
-  const sAttempt = await admin
-    .from('sportsbook_settings')
-    .select('enabled, visible_to_users, maintenance_mode, provider_mode, provider_primary, disabled_leagues, allowed_league_ids, active_regions')
-    .eq('id', 'default')
-    .maybeSingle();
-  if (!sAttempt.error && sAttempt.data) {
-    settingsRow = sAttempt.data;
-  } else {
-    const fb = await admin
-      .from('sportsbook_settings')
-      .select('enabled, visible_to_users, maintenance_mode, provider_mode, provider_primary, disabled_leagues')
-      .eq('id', 'default')
-      .maybeSingle();
-    settingsRow = fb.data || null;
-  }
-  const effCfg = getEffectiveFilterConfig(settingsRow);
+    // Strictly read API-Football secret from Supabase Secrets ONLY (never DB, never body)
+    const { key: afKey, source: afKeySource } = getApiFootballKey();
+    const keyConfigured = Boolean(afKey);
 
-  const logReq = (ep: string, lg: string, code: number, ms: number, hit: boolean, liveCnt: number | null, err: string | null) => {
-    admin.from('sportsbook_provider_logs').insert({
-      provider: 'api_football',
-      endpoint_action: ep,
-      league_slug: lg || 'system',
-      status_code: code,
-      latency_ms: ms,
-      cache_hit: hit,
-      live_match_count: liveCnt,
-      error_msg: err ? redactSecret(err, afKey).slice(0, 290) : null
-    }).then(() => {}, () => {});
-  };
+    // Read non-secret settings row cleanly with timeout + safe fallback (never crashes into 502)
+    let settingsRow: Record<string, any> | null = null;
+    try {
+      const sAttempt = await withTimeout(
+        () => admin
+          .from('sportsbook_settings')
+          .select('enabled, visible_to_users, maintenance_mode, provider_mode, provider_primary, disabled_leagues, allowed_league_ids, active_regions')
+          .eq('id', 'default')
+          .maybeSingle(),
+        4_000,
+        'SETTINGS_READ_TIMEOUT'
+      );
+      if (!sAttempt?.error && sAttempt?.data) {
+        settingsRow = sAttempt.data;
+      } else {
+        const fb = await withTimeout(
+          () => admin
+            .from('sportsbook_settings')
+            .select('enabled, visible_to_users, maintenance_mode, provider_mode, provider_primary, disabled_leagues')
+            .eq('id', 'default')
+            .maybeSingle(),
+          3_000,
+          'SETTINGS_FB_TIMEOUT'
+        );
+        settingsRow = fb?.data || null;
+      }
+    } catch (cfgDbErr) {
+      console.warn('[sportsbook-proxy] settings lookup skipped:', redactSecret(String((cfgDbErr as Error)?.message || cfgDbErr), afKey));
+      settingsRow = null;
+    }
+    const effCfg = getEffectiveFilterConfig(settingsRow);
+
+    const logReq = (ep: string, lg: string, code: number, ms: number, hit: boolean, liveCnt: number | null, err: string | null) => {
+      try {
+        void withTimeout(
+          () => admin.from('sportsbook_provider_logs').insert({
+            provider: 'api_football',
+            endpoint_action: ep,
+            league_slug: lg || 'system',
+            status_code: code,
+            latency_ms: ms,
+            cache_hit: hit,
+            live_match_count: liveCnt,
+            error_msg: err ? redactSecret(err, afKey).slice(0, 290) : null
+          }),
+          1_500,
+          'LOG_INSERT_TIMEOUT'
+        ).catch(() => {});
+      } catch (_) {}
+    };
 
   // Non-Pro users are only allowed when Sportsbook is explicitly enabled & visible to users
   const adminOnlyActions = new Set([
@@ -879,12 +999,29 @@ Deno.serve(async (req) => {
     if (nextRegions && nextRegions.length) patch.active_regions = nextRegions;
     if (nextLeagueIds) patch.allowed_league_ids = nextLeagueIds;
 
-    let { error: upErr } = await admin.from('sportsbook_settings').update(patch).eq('id', 'default');
-    if (upErr && /allowed_league_ids|active_regions/i.test(upErr.message || '')) {
-      const retry = await admin.from('sportsbook_settings').update({ provider_mode: pMode, provider_primary: 'api_football' }).eq('id', 'default');
-      upErr = retry.error;
+    let upErr: any = null;
+    try {
+      const upRes = await withTimeout(
+        () => admin.from('sportsbook_settings').update(patch).eq('id', 'default'),
+        5_000,
+        'SETTINGS_UPDATE_TIMEOUT'
+      );
+      upErr = upRes?.error || null;
+      if (upErr && /allowed_league_ids|active_regions/i.test(upErr.message || '')) {
+        const retry = await withTimeout(
+          () => admin.from('sportsbook_settings').update({ provider_mode: pMode, provider_primary: 'api_football' }).eq('id', 'default'),
+          4_000,
+          'SETTINGS_UPDATE_FB_TIMEOUT'
+        );
+        upErr = retry?.error || null;
+      }
+    } catch (saveErr) {
+      return jsonRes(req, {
+        ok: false,
+        error: redactSecret(String((saveErr as Error)?.message || saveErr), afKey)
+      }, 200);
     }
-    if (upErr) return jsonRes(req, { ok: false, error: upErr.message }, 400);
+    if (upErr) return jsonRes(req, { ok: false, error: redactSecret(upErr.message || 'UPDATE_FAILED', afKey) }, 400);
     memCache.clear();
     return jsonRes(req, {
       ok: true,
@@ -947,7 +1084,8 @@ Deno.serve(async (req) => {
       cache_entries: memCache.size,
       cached,
       status: keyConfigured ? (afStatus?.ok ? 'READY' : 'KEY_ERROR') : 'KEY_NOT_CONFIGURED',
-      http_status: afStatus?.http_status ?? null,
+      http_status: 200,
+      upstream_http_status: afStatus?.http_status ?? null,
       latency_ms: afStatus?.latency_ms ?? latencyMs,
       subscription: afStatus?.subscription ?? null,
       requests: afStatus?.requests ?? null,
@@ -1341,9 +1479,21 @@ Deno.serve(async (req) => {
     return jsonRes(req, { ok: true, provider: 'api_football', cached: false, data: res.json }, 200, 120);
   }
 
-  return jsonRes(req, {
-    ok: false,
-    proxy_version: PROXY_VERSION,
-    error: `INVALID_ACTION: "${rawAction}". Supported actions: config, check_config, endpoints, health, quota, check_quota, usage, leagues, fixtures, live, odds, live-odds, summary, standings.`
-  }, 400);
+    return jsonRes(req, {
+      ok: false,
+      proxy_version: PROXY_VERSION,
+      error: `INVALID_ACTION: "${rawAction}". Supported actions: config, check_config, endpoints, health, quota, check_quota, usage, leagues, fixtures, live, odds, live-odds, summary, standings.`
+    }, 400);
+  } catch (fatalErr) {
+    const { key: afKeySafe } = getApiFootballKey();
+    const detail = redactSecret(String((fatalErr as Error)?.message || fatalErr), afKeySafe);
+    console.error('[sportsbook-proxy] unhandled safe catch:', detail);
+    return jsonRes(req, {
+      ok: false,
+      proxy_version: PROXY_VERSION,
+      error: 'INTERNAL_SAFE_ERROR',
+      detail,
+      hint: 'Check Supabase Edge Functions -> sportsbook-proxy -> Logs for details.'
+    }, 200);
+  }
 });

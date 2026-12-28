@@ -480,48 +480,41 @@ export async function fetchFootballScoreboard({ league = 'all_top', country = ''
           return out;
         }
       }
+      // Otherwise return a clean single-request fallback error — NEVER fan out to 12 parallel POSTs.
+      const emptyWarn = proxyRes?.error
+        ? `Sportsbook feed unavailable (${String(proxyRes.error)}).`
+        : 'Sportsbook feed temporarily unavailable.';
+      return {
+        matches: [],
+        failedLeagues: [],
+        viaBackendProxy: true,
+        provider: 'api_football',
+        warnings: [emptyWarn],
+        fallbackUsed: true,
+        fetchedAt: new Date().toISOString(),
+        source: 'API-Football v3'
+      };
     } catch (err) {
       const errCode = String(err?.code || '');
       const errMsg = String(err?.message || '');
-      // On INVALID_LEAGUE (e.g. legacy filter / older proxy), fall back gracefully to /fixtures?live=all
+      // On INVALID_LEAGUE (e.g. legacy filter / older proxy), fall back gracefully ONCE to /fixtures?live=all
       if (errCode === 'INVALID_LEAGUE' || /INVALID_LEAGUE/i.test(errMsg)) {
         try {
-          const liveFallback = await _sportsbookProxyFn({ action: 'live', live: 'all', all: true, forceFresh });
+          const liveFallback = await _sportsbookProxyFn({ action: 'live', live: 'all', all: true, forceFresh: false });
           if (liveFallback && liveFallback.ok !== false && Array.isArray(liveFallback.data?.events || liveFallback.fixtures)) {
             const out = buildOut(liveFallback, 'Showing all live matches worldwide (/fixtures?live=all fallback).');
             setCached(bulkCacheKey, out, LIVE_BOARD_CACHE_TTL_MS);
             return out;
           }
-        } catch (_) {
-          // If live fallback also failed, return clean empty live result instead of crashing UI
-          if (liveOnly) {
-            return {
-              matches: [],
-              failedLeagues: [],
-              viaBackendProxy: true,
-              provider: 'api_football',
-              warnings: ['Live feed temporarily unavailable. Please retry in a few seconds.'],
-              fallbackUsed: true,
-              fetchedAt: new Date().toISOString(),
-              source: 'API-Football v3'
-            };
-          }
+        } catch (fbErr) {
+          throw fbErr;
         }
       }
-      if (
-        errCode.startsWith('FORBIDDEN') ||
-        errCode === 'UNAUTHORIZED' ||
-        errCode === 'API_FOOTBALL_KEY_NOT_CONFIGURED' ||
-        err?.status === 401 ||
-        err?.status === 403 ||
-        /FORBIDDEN|UNAUTHORIZED|API_FOOTBALL/i.test(errMsg)
-      ) {
-        throw err;
-      }
-      if (errCode === 'PROXY_UNAVAILABLE') {
+      if (errCode === 'PROXY_UNAVAILABLE' && err?.status === 404) {
         _proxyDisabledAfterMissing = true;
       }
-      // Otherwise fall through to per-league loop
+      // NEVER amplify a single failed bulk request into a multi-league Promise.allSettled storm!
+      throw err;
     }
   }
 
@@ -530,9 +523,10 @@ export async function fetchFootballScoreboard({ league = 'all_top', country = ''
     slugs = [league];
   } else if (country) {
     slugs = FOOTBALL_LEAGUES.filter((l) => l.country === country).map((l) => l.slug);
-    if (!slugs.length) slugs = FLAGSHIP_SLUGS;
+    if (!slugs.length) slugs = [FLAGSHIP_SLUGS[0]];
   } else {
-    slugs = FLAGSHIP_SLUGS;
+    // Safety guard: never fire a parallel multi-league burst if proxy is disabled/unavailable.
+    throw new Error('Sportsbook proxy is temporarily unavailable. Please retry after cooldown.');
   }
   const results = await Promise.allSettled(
     slugs.map((slug) => fetchLeagueMatches(slug, isoDate, forceFresh))
@@ -545,7 +539,19 @@ export async function fetchFootballScoreboard({ league = 'all_top', country = ''
       matches.push(...r.value);
     } else {
       const err = r.reason;
-      if (err?.code === 'FORBIDDEN' || /FORBIDDEN|UNAUTHORIZED|API_FOOTBALL/i.test(String(err?.message || ''))) {
+      const eCode = String(err?.code || '');
+      if (
+        eCode.startsWith('FORBIDDEN') ||
+        eCode === 'UNAUTHORIZED' ||
+        eCode === 'PROXY_AUTH_PAUSED' ||
+        eCode === 'PROXY_CIRCUIT_OPEN' ||
+        eCode === 'PROXY_BAD_GATEWAY' ||
+        eCode === 'INTERNAL_SAFE_ERROR' ||
+        err?.status >= 500 ||
+        err?.status === 401 ||
+        err?.status === 403 ||
+        /FORBIDDEN|UNAUTHORIZED|API_FOOTBALL|502|cooling down/i.test(String(err?.message || ''))
+      ) {
         fatalErr = err;
       } else {
         failedLeagues.push(slugs[idx]);

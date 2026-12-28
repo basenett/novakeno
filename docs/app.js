@@ -83,8 +83,10 @@ import {
   loadSportsbookBookingCodeRpc,
   normalizeHttpsBaseUrl,
   newRequestId,
-  saveSupportChannelRow
-} from './supabase-data.js?v=22';
+  saveSupportChannelRow,
+  getSportsbookProxyCircuitState,
+  resetSportsbookProxyCircuit
+} from './supabase-data.js?v=23';
 import { KenoStudioRenderer } from './keno-studio.js?v=13';
 import { KenoAudioEngine } from './audio.js?v=7';
 import { AUTH_I18N } from './auth-i18n.js?v=2';
@@ -124,7 +126,7 @@ import {
   resetFootballSimBalance,
   evaluateSimulatedBet,
   createVirtualBetId
-} from './football-data.js?v=14';
+} from './football-data.js?v=15';
 import {
   SPORTSBOOK_SPORTS,
   getDemoAdapterMatches,
@@ -12145,13 +12147,13 @@ function stopFootballLiveModalPolling() {
 
 function startFootballAutoRefresh() {
   stopFootballAutoRefresh();
-  if (!state.isProAdmin || state.activeNavTab !== 'sportsbook') return;
-  const cfgSec = Number(fbState?.settings?.refresh_interval_seconds || 20);
-  const clampedMs = Math.max(5, Math.min(300, Number.isFinite(cfgSec) ? cfgSec : 20)) * 1000;
+  if (!state.user || !state.isProAdmin || state.activeNavTab !== 'sportsbook') return;
+  const cfgSec = Number(fbState?.settings?.refresh_interval_seconds || 45);
+  const clampedMs = Math.max(45, Math.min(300, Number.isFinite(cfgSec) ? cfgSec : 45)) * 1000;
   const hasLive = Array.isArray(fbState?.matches) && fbState.matches.some((m) => m.state === 'in');
-  const intervalMs = hasLive ? Math.min(clampedMs, 20000) : Math.max(clampedMs, 45000);
+  const intervalMs = hasLive ? clampedMs : Math.max(clampedMs, 90_000);
   fbState.refreshTimer = setInterval(() => {
-    if (!state.isProAdmin || state.activeNavTab !== 'sportsbook') {
+    if (!state.user || !state.isProAdmin || state.activeNavTab !== 'sportsbook') {
       stopFootballAutoRefresh();
       return;
     }
@@ -12160,9 +12162,12 @@ function startFootballAutoRefresh() {
       updateFootballOfflineBanner();
       return;
     }
+    const cb = getSportsbookProxyCircuitState();
+    if (cb.authPaused || cb.circuitOpen) return;
     updateStaleFeedBanner();
     if (!fbState.loading && fbState.tab === 'matches') {
-      loadFootballBoard(true);
+      // Never forceFresh on routine ticks — respect client & server caches (100 req/day quota).
+      loadFootballBoard(false);
     }
   }, intervalMs);
 }
@@ -12170,16 +12175,18 @@ function startFootballAutoRefresh() {
 function startFootballLiveModalPolling() {
   stopFootballLiveModalPolling();
   const modal = document.getElementById('fb-match-detail-modal');
-  if (!modal || modal.classList.contains('hidden') || !fbState.activeMatch) return;
+  if (!modal || modal.classList.contains('hidden') || !fbState.activeMatch || !state.user) return;
   fbState.liveTimer = setInterval(async () => {
-    if (!fbState.activeMatch || modal.classList.contains('hidden')) {
+    if (!state.user || !fbState.activeMatch || modal.classList.contains('hidden')) {
       stopFootballLiveModalPolling();
       return;
     }
     if (document.hidden || (navigator && navigator.onLine === false)) return;
     if (fbState.activeMatch.state === 'post') return;
+    const cb = getSportsbookProxyCircuitState();
+    if (cb.authPaused || cb.circuitOpen) return;
     try {
-      const fresh = await sbAdapter.fetchMatchDetail(fbState.activeMatch.leagueSlug, fbState.activeMatch.id, true);
+      const fresh = await sbAdapter.fetchMatchDetail(fbState.activeMatch.leagueSlug, fbState.activeMatch.id, false);
       fbState.activeDetail = fresh;
       if (fresh.home?.score !== null) fbState.activeMatch.home.score = fresh.home.score;
       if (fresh.away?.score !== null) fbState.activeMatch.away.score = fresh.away.score;
@@ -12188,7 +12195,7 @@ function startFootballLiveModalPolling() {
       fbState.activeMatch.completed = fresh.completed;
       renderFootballLiveModal();
     } catch (_) {}
-  }, 8000);
+  }, 45_000);
 }
 
 function updateFootballOfflineBanner() {
@@ -14467,31 +14474,37 @@ function renderApiFootballEndpointsBox(res) {
 async function checkApiFootballKeyNonBlocking() {
   try {
     const st = await invokeSportsbookProxy({ action: 'health', forceFresh: true });
+    const httpTag = `HTTP ${Number(st?.http_status || 200)}`;
+    const verTag = st?.proxy_version || 'unknown';
     if (!st?.key_configured) {
-      setProviderStatusBadge('SECRET UNSET', 'warn');
-      showProviderFeedback('Set API_FOOTBALL_KEY (or fallback APISPORTS_KEY) in Supabase Edge Function Secrets. Never enter keys in the browser.', 'warn');
+      setProviderStatusBadge(`SECRET UNSET (${httpTag})`, 'warn');
+      showProviderFeedback(`${httpTag} • Proxy ${verTag} • Set APIFOOTBALL_KEY (or API_FOOTBALL_KEY / APISPORTS_KEY) in Supabase Edge Function Secrets. Never enter keys in the browser.`, 'warn');
       return { ok: false };
     }
     const plan = st?.subscription?.plan || 'API-Football v3';
     const used = Number(st?.requests?.current ?? 0);
     const limit = Number(st?.requests?.limit_day ?? 0);
     const active = st?.subscription?.active !== false;
-    setProviderStatusBadge(st?.ok && active ? 'READY' : 'WARNING', st?.ok && active ? 'ok' : 'warn');
+    const upTag = st?.upstream_http_status ? ` (API ${st.upstream_http_status})` : '';
+    setProviderStatusBadge(st?.ok && active ? `READY (${httpTag})` : `WARNING (${httpTag})`, st?.ok && active ? 'ok' : 'warn');
     showProviderFeedback(
-      `API-Football v3 ${active ? 'Active' : 'Inactive'} • Plan: ${plan} • Quota today: ${used}${limit ? `/${limit}` : ''} • ${st.latency_ms || 0}ms${st.cached ? ' (cached)' : ''} • Secret: ${st.key_source || 'env'}`,
+      `${httpTag}${upTag} • Proxy ${verTag} • API-Football v3 ${active ? 'Active' : 'Inactive'} • Plan: ${plan} • Quota today: ${used}${limit ? `/${limit}` : ''} • ${st.latency_ms || 0}ms${st.cached ? ' (cached)' : ''} • Secret: ${st.key_source || 'env'}`,
       st?.ok && active ? 'ok' : 'warn'
     );
     return { ok: Boolean(st?.ok) };
   } catch (err) {
+    const status = Number(err?.status || 0);
+    const httpTag = status ? `HTTP ${status}` : 'NET ERR';
     const msg = String(err?.message || err);
-    setProviderStatusBadge('WARNING', 'warn');
-    showProviderFeedback(`API-Football health check error: ${msg}`, 'warn');
+    setProviderStatusBadge(err?.code === 'PROXY_CIRCUIT_OPEN' ? 'COOLDOWN' : httpTag, status >= 500 ? 'err' : 'warn');
+    showProviderFeedback(`${httpTag} • API-Football health check error: ${msg}`, status >= 500 ? 'err' : 'warn');
     return { ok: false, error: msg };
   }
 }
 
 async function loadProviderKeyStatus(runKeyProbe = true) {
-  if (!state.isProAdmin) return;
+  if (!state.user || !state.isProAdmin) return;
+  if (runKeyProbe) resetSportsbookProxyCircuit();
   try {
     let res;
     try {
@@ -14524,30 +14537,37 @@ async function loadProviderKeyStatus(runKeyProbe = true) {
     const sel = document.getElementById('fb-cfg-provider-type');
     if (sel) sel.value = res.provider_type || 'api_football';
     const { sportsSet } = updateMaskedKeyHints(res);
+    const httpTag = `HTTP ${Number(res?.http_status || 200)}`;
+    const verTag = res.proxy_version ? ` (${res.proxy_version})` : '';
     if (sportsSet) {
       if (runKeyProbe) await checkApiFootballKeyNonBlocking();
-      else setProviderStatusBadge(res.proxy_version ? `READY (${res.proxy_version})` : 'API-FOOTBALL READY', 'ok');
+      else setProviderStatusBadge(`${httpTag}${verTag}`, 'ok');
     } else {
-      setProviderStatusBadge('SECRET UNSET', 'warn');
-      if (runKeyProbe) showProviderFeedback('Set API_FOOTBALL_KEY (or fallback APISPORTS_KEY) in Supabase Edge Function Secrets.', 'warn');
+      setProviderStatusBadge(`SECRET UNSET (${httpTag})`, 'warn');
+      if (runKeyProbe) showProviderFeedback(`${httpTag}${verTag} • Set APIFOOTBALL_KEY (or API_FOOTBALL_KEY / APISPORTS_KEY) in Supabase Edge Function Secrets.`, 'warn');
     }
   } catch (err) {
+    const status = Number(err?.status || 0);
+    const httpTag = status ? `HTTP ${status}` : 'OFFLINE';
     const sHint = document.getElementById('sb-key-sports-status');
     const lHint = document.getElementById('sb-key-live-status');
-    if (sHint) { sHint.textContent = 'Server check unavailable'; sHint.classList.add('unset'); }
-    if (lHint) { lHint.textContent = 'Server check unavailable'; lHint.classList.add('unset'); }
-    if (err?.code === 'PROXY_UNAVAILABLE' || err?.status === 404) {
-      setProviderStatusBadge('404 NOT DEPLOYED', 'err');
-      showProviderFeedback('Edge Function "sportsbook-proxy" returned 404 (NOT_FOUND). Deploy under exact slug "sportsbook-proxy" on gmwpcktgbmimtkhkllka.', 'err');
+    if (sHint) { sHint.textContent = `Server check paused (${httpTag})`; sHint.classList.add('unset'); }
+    if (lHint) { lHint.textContent = `Server check paused (${httpTag})`; lHint.classList.add('unset'); }
+    if (err?.code === 'PROXY_UNAVAILABLE' || status === 404) {
+      setProviderStatusBadge('HTTP 404', 'err');
+      showProviderFeedback('HTTP 404 • Edge Function "sportsbook-proxy" was not found. Deploy under exact slug "sportsbook-proxy" on gmwpcktgbmimtkhkllka.', 'err');
     } else if (err?.code === 'INVALID_ACTION' || /INVALID_ACTION/i.test(String(err?.message || ''))) {
       setProviderStatusBadge('OLD PROXY', 'warn');
-      showProviderFeedback('Redeploy updated supabase/functions/sportsbook-proxy/index.ts to Supabase to enable config, quota, endpoints & live fallback.', 'warn');
-    } else if (err?.code === 'FORBIDDEN_PRO_ADMIN_ONLY' || err?.status === 401 || err?.status === 403) {
-      setProviderStatusBadge('AUTH REQUIRED', 'err');
-      showProviderFeedback(`Admin Pro session check failed (${err?.message || err}). Sign in again as Admin Pro.`, 'err');
+      showProviderFeedback(`${httpTag} • Redeploy updated supabase/functions/sportsbook-proxy/index.ts to Supabase to enable config, quota, endpoints & live fallback.`, 'warn');
+    } else if (err?.code === 'PROXY_AUTH_PAUSED' || err?.code === 'FORBIDDEN_PRO_ADMIN_ONLY' || status === 401 || status === 403) {
+      setProviderStatusBadge(`AUTH (${httpTag})`, 'err');
+      showProviderFeedback(`${httpTag} • Admin Pro session expired or denied (${err?.message || err}). Sign in again as Admin Pro.`, 'err');
+    } else if (err?.code === 'PROXY_CIRCUIT_OPEN') {
+      setProviderStatusBadge('COOLDOWN', 'warn');
+      showProviderFeedback(`${httpTag} • ${err?.message || err}`, 'warn');
     } else {
-      setProviderStatusBadge('OFFLINE', 'err');
-      showProviderFeedback(`Proxy config error: ${err?.message || err}`, 'err');
+      setProviderStatusBadge(httpTag, 'err');
+      showProviderFeedback(`${httpTag} • Proxy config error: ${err?.message || err}`, 'err');
     }
   }
 }
@@ -14913,21 +14933,43 @@ async function checkSportsbookProxyHealth() {
   box.classList.remove('hidden');
   box.innerHTML = `<div class="muted-small">Pinging sportsbook-proxy (API-Football v3)...</div>`;
   try {
+    resetSportsbookProxyCircuit();
     const h = await invokeSportsbookProxy({ action: 'health', forceFresh: true });
     const quota = h?.requests ? `${Number(h.requests.current ?? 0)} / ${Number(h.requests.limit_day ?? 0)}` : '—';
     const keyOk = Boolean(h?.key_configured);
+    const httpTag = `HTTP ${Number(h?.http_status || 200)}`;
+    const upTag = h?.upstream_http_status ? ` • API ${Number(h.upstream_http_status)}` : '';
     box.innerHTML = `
-      <div class="fb-matrix-row"><span><strong>Proxy Status:</strong> Online (${escapeHtml(h.proxy_version || 'v3')}) • ${Number(h.allowed_leagues_count || 0)} league IDs • Cache: ${Number(h.cache_entries || 0)}</span><span class="fb-status-chip ${h.ok ? 'live' : 'unavail'}">${h.ok ? 'OK' : 'WARN'}</span></div>
+      <div class="fb-matrix-row"><span><strong>Proxy Status:</strong> Online • <strong>${escapeHtml(httpTag)}</strong>${escapeHtml(upTag)} • ${escapeHtml(h.proxy_version || 'v4.1')} • ${Number(h.allowed_leagues_count || 0)} league IDs • Cache: ${Number(h.cache_entries || 0)}</span><span class="fb-status-chip ${h.ok ? 'live' : 'unavail'}">${h.ok ? escapeHtml(httpTag) : 'WARN'}</span></div>
       <div class="fb-matrix-row"><span><strong>API-Football v3:</strong> ${escapeHtml(h.api_football_base || 'https://v3.football.api-sports.io')} • Secret: ${keyOk ? `SET (${escapeHtml(h.key_source || 'env')})` : 'NOT SET'} • Quota: ${escapeHtml(quota)}</span><span class="fb-status-chip ${keyOk ? 'live' : 'model'}">${escapeHtml(h.status || 'CHECK')}</span></div>
     `;
   } catch (err) {
-    box.innerHTML = `<div class="fb-unavail-box">${escapeHtml(err?.message || err)} — Target URL: <code>https://gmwpcktgbmimtkhkllka.supabase.co/functions/v1/sportsbook-proxy</code></div>`;
+    const status = Number(err?.status || 0);
+    const httpTag = status ? `HTTP ${status}` : 'ERROR';
+    box.innerHTML = `<div class="fb-unavail-box"><strong>${escapeHtml(httpTag)}:</strong> ${escapeHtml(err?.message || err)} — Target URL: <code>https://gmwpcktgbmimtkhkllka.supabase.co/functions/v1/sportsbook-proxy</code></div>`;
   }
 }
 
 async function loadFootballBoard(forceFresh = false, opts = {}) {
-  if (!state.isAdmin || !state.isProAdmin) {
+  if (!state.user || !state.isAdmin || !state.isProAdmin) {
+    stopFootballAutoRefresh();
+    if (!state.user) {
+      fbState.loading = false;
+      fbState.error = 'Please sign in again to load live Sportsbook fixtures.';
+      renderFootballMatches();
+      return;
+    }
     resetFootballHubRuntimeState();
+    return;
+  }
+  const cb = getSportsbookProxyCircuitState();
+  if (!forceFresh && (cb.authPaused || cb.circuitOpen)) {
+    const waitSec = Math.max(1, Math.ceil((cb.authPaused ? cb.authRemainingMs : cb.circuitRemainingMs) / 1000));
+    fbState.loading = false;
+    fbState.error = cb.authPaused
+      ? `Session paused (${waitSec}s cooldown) after HTTP ${cb.lastStatus || 401}. Please sign in again.`
+      : `Sportsbook proxy cooling down (${waitSec}s left) after HTTP ${cb.lastStatus || 502}. Tap Retry shortly.`;
+    renderFootballMatches();
     return;
   }
   updateFootballOfflineBanner();
@@ -14954,13 +14996,21 @@ async function loadFootballBoard(forceFresh = false, opts = {}) {
     startFootballAutoRefresh();
   } catch (err) {
     const errCode = String(err?.code || '');
-    if (errCode.startsWith('FORBIDDEN') || errCode === 'UNAUTHORIZED' || err?.status === 401 || err?.status === 403 || /FORBIDDEN|UNAUTHORIZED/i.test(String(err?.message || ''))) {
+    if (errCode === 'PROXY_AUTH_PAUSED' || err?.status === 401) {
+      stopFootballAutoRefresh();
+      fbState.error = String(err?.message || 'Session expired — please sign in again.');
+      fbState.matches = [];
+      return;
+    }
+    if (errCode.startsWith('FORBIDDEN') || errCode === 'UNAUTHORIZED' || err?.status === 403) {
+      stopFootballAutoRefresh();
       resetFootballHubRuntimeState();
       clearSportsbookUrlParam();
       switchNavTab('arena');
       return;
     }
-    fbState.error = String(err?.message || err || 'Network error');
+    const statusTag = err?.status ? `HTTP ${err.status}: ` : '';
+    fbState.error = `${statusTag}${String(err?.message || err || 'Network error')}`;
     fbState.matches = [];
   } finally {
     fbState.loading = false;

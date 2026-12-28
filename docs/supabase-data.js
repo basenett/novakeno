@@ -2350,6 +2350,17 @@ function formatProxyError(raw, fallback = 'Sportsbook proxy error', depth = 0) {
 }
 
 const _sbProxyCache = new Map();
+const _sbProxyInFlight = new Map();
+const _SB_BACKOFF_MS = [5_000, 15_000, 35_000, 60_000];
+const _SB_AUTH_PAUSE_MS = 30_000;
+const _sbCircuit = {
+  failCount: 0,
+  openUntil: 0,
+  authBlockedUntil: 0,
+  lastStatus: 0,
+  lastError: '',
+  lastTokenHash: ''
+};
 const _sbProxyCacheTtls = {
   config: 60_000,
   'get-provider-status': 60_000,
@@ -2377,24 +2388,84 @@ const _sbProxyCacheTtls = {
   standings: 6 * 60 * 60_000
 };
 
+function _hashTokenTail(token) {
+  const s = String(token || '');
+  return s ? `${s.length}:${s.slice(-12)}` : '';
+}
+
+function _recordCircuitFailure(status, message, isAuth = false) {
+  _sbCircuit.lastStatus = Number(status || 0);
+  _sbCircuit.lastError = String(message || '').slice(0, 220);
+  if (isAuth) {
+    _sbCircuit.authBlockedUntil = Date.now() + _SB_AUTH_PAUSE_MS;
+    return;
+  }
+  const idx = Math.min(_sbCircuit.failCount, _SB_BACKOFF_MS.length - 1);
+  _sbCircuit.failCount = Math.min(_sbCircuit.failCount + 1, _SB_BACKOFF_MS.length);
+  _sbCircuit.openUntil = Date.now() + _SB_BACKOFF_MS[idx];
+}
+
+function _recordCircuitSuccess(status = 200) {
+  _sbCircuit.failCount = 0;
+  _sbCircuit.openUntil = 0;
+  _sbCircuit.authBlockedUntil = 0;
+  _sbCircuit.lastStatus = Number(status || 200);
+  _sbCircuit.lastError = '';
+}
+
+export function getSportsbookProxyCircuitState() {
+  const now = Date.now();
+  const circuitRemainingMs = Math.max(0, _sbCircuit.openUntil - now);
+  const authRemainingMs = Math.max(0, _sbCircuit.authBlockedUntil - now);
+  return {
+    circuitOpen: circuitRemainingMs > 0,
+    circuitRemainingMs,
+    authPaused: authRemainingMs > 0,
+    authRemainingMs,
+    failCount: _sbCircuit.failCount,
+    lastStatus: _sbCircuit.lastStatus,
+    lastError: _sbCircuit.lastError,
+    inFlightCount: _sbProxyInFlight.size
+  };
+}
+
+export function resetSportsbookProxyCircuit() {
+  _sbCircuit.failCount = 0;
+  _sbCircuit.openUntil = 0;
+  _sbCircuit.authBlockedUntil = 0;
+  _sbCircuit.lastStatus = 0;
+  _sbCircuit.lastError = '';
+}
+
 export function clearSportsbookProxyCache() {
   _sbProxyCache.clear();
+  _sbProxyInFlight.clear();
+  resetSportsbookProxyCircuit();
 }
 
 export async function invokeSportsbookProxy(payload = {}) {
   if (!supabase) {
     const err = new Error('Supabase client is not configured.');
     err.code = 'PROXY_UNAVAILABLE';
+    err.status = 503;
     throw err;
   }
   const { data: sessionRes } = await supabase.auth.getSession();
   const accessToken = sessionRes?.session?.access_token;
   if (!accessToken) {
-    const err = new Error('Authentication required for Sportsbook.');
+    _recordCircuitFailure(401, 'Authentication required for Sportsbook.', true);
+    const err = new Error('Authentication required for Sportsbook. Please sign in again.');
     err.status = 401;
-    err.code = 'UNAUTHORIZED';
+    err.code = 'PROXY_AUTH_PAUSED';
     throw err;
   }
+  const tokHash = _hashTokenTail(accessToken);
+  if (_sbCircuit.lastTokenHash && tokHash !== _sbCircuit.lastTokenHash) {
+    // User refreshed or re-authenticated with a new JWT — lift auth pause automatically.
+    _sbCircuit.authBlockedUntil = 0;
+  }
+  _sbCircuit.lastTokenHash = tokHash;
+
   // Never mutate caller object, never send any API key/secret from the browser.
   const body = { ...(payload || {}) };
   for (const k of Object.keys(body)) {
@@ -2402,84 +2473,144 @@ export async function invokeSportsbookProxy(payload = {}) {
   }
   const act = String(body.action || '').toLowerCase().replace(/_/g, '-');
   const forceFresh = Boolean(body.forceFresh);
+  const manualProbeAllowed = forceFresh && (
+    act === 'config' || act === 'check-config' || act === 'get-provider-status' ||
+    act === 'health' || act === 'quota' || act === 'check-quota' || act === 'status'
+  );
+
+  // Respect auth pause & exponential backoff circuit breaker to prevent request storms
+  const now = Date.now();
+  if (!manualProbeAllowed && _sbCircuit.authBlockedUntil > now) {
+    const waitSec = Math.max(1, Math.ceil((_sbCircuit.authBlockedUntil - now) / 1000));
+    const err = new Error(`Session check paused (${waitSec}s cooldown) after HTTP ${_sbCircuit.lastStatus || 401}. Please sign in again.`);
+    err.code = 'PROXY_AUTH_PAUSED';
+    err.status = _sbCircuit.lastStatus || 401;
+    throw err;
+  }
+  if (!manualProbeAllowed && _sbCircuit.openUntil > now) {
+    const waitSec = Math.max(1, Math.ceil((_sbCircuit.openUntil - now) / 1000));
+    const err = new Error(`Sportsbook proxy cooling down (${waitSec}s left) after HTTP ${_sbCircuit.lastStatus || 502}.`);
+    err.code = 'PROXY_CIRCUIT_OPEN';
+    err.status = _sbCircuit.lastStatus || 502;
+    throw err;
+  }
+
   const ttlMs = _sbProxyCacheTtls[act] || 0;
-  const cacheKey = ttlMs > 0
-    ? `${act}:${String(body.date || '')}:${String(body.region || '')}:${String(body.league || '')}:${String(body.leagueIds || body.league_ids || '')}:${String(body.fixtureId || body.fixture || body.eventId || '')}:${String(body.search || '')}:${body.live ? '1' : '0'}:${body.all ? '1' : '0'}:${body.includeLive ? '1' : '0'}`
-    : '';
+  const reqKey = `${act}:${String(body.date || '')}:${String(body.region || '')}:${String(body.league || '')}:${String(body.leagueIds || body.league_ids || '')}:${String(body.fixtureId || body.fixture || body.eventId || '')}:${String(body.search || '')}:${body.live ? '1' : '0'}:${body.all ? '1' : '0'}:${body.includeLive ? '1' : '0'}`;
+  const cacheKey = ttlMs > 0 ? reqKey : '';
 
   if (cacheKey && !forceFresh) {
     const hit = _sbProxyCache.get(cacheKey);
     if (hit && Date.now() < hit.exp) return hit.data;
   }
 
-  const { data, error } = await supabase.functions.invoke('sportsbook-proxy', {
-    body,
-    headers: { Authorization: `Bearer ${accessToken}` }
-  });
-  if (error) {
-    const status = Number(error?.context?.status || error?.status || 0);
-    let bodyErr = '';
-    let bodyJson = null;
-    try {
-      if (error?.context && typeof error.context.json === 'function') {
-        bodyJson = await error.context.json();
-        bodyErr = formatProxyError(bodyJson?.error ?? bodyJson?.message ?? bodyJson, '');
+  // Deduplicate concurrent in-flight requests for the exact same query key
+  if (_sbProxyInFlight.has(reqKey)) {
+    return _sbProxyInFlight.get(reqKey);
+  }
+
+  const workPromise = (async () => {
+    const { data, error } = await supabase.functions.invoke('sportsbook-proxy', {
+      body,
+      headers: { Authorization: `Bearer ${accessToken}` }
+    });
+    if (error) {
+      const status = Number(error?.context?.status || error?.status || 0);
+      let bodyErr = '';
+      let bodyJson = null;
+      try {
+        if (error?.context && typeof error.context.json === 'function') {
+          bodyJson = await error.context.json();
+          bodyErr = formatProxyError(bodyJson?.error ?? bodyJson?.message ?? bodyJson, '');
+        }
+      } catch (_) {}
+      const outErr = new Error(bodyErr || formatProxyError(error.message, 'Sportsbook proxy error'));
+      if (status) outErr.status = status;
+      if (bodyJson && typeof bodyJson === 'object') outErr.details = bodyJson;
+      if (status === 401 || status === 403 || /FORBIDDEN|UNAUTHORIZED/i.test(bodyErr)) {
+        outErr.code = status === 401 ? 'PROXY_AUTH_PAUSED' : 'FORBIDDEN_PRO_ADMIN_ONLY';
+        _recordCircuitFailure(status || 401, outErr.message, true);
+      } else if (status >= 500 || /502|503|504|Bad Gateway|FunctionsFetchError|Failed to send a request|network|timeout/i.test(`${bodyErr} ${error.message || ''}`)) {
+        outErr.status = status || 502;
+        outErr.code = status === 404 ? 'PROXY_UNAVAILABLE' : 'PROXY_BAD_GATEWAY';
+        outErr.message = `HTTP ${outErr.status} from sportsbook-proxy (${outErr.message || 'Bad Gateway / unreachable'}). Backing off automatically.`;
+        _recordCircuitFailure(outErr.status, outErr.message, false);
+      } else if (
+        status === 404 ||
+        /NOT_FOUND|Requested function was not found|not found/i.test(
+          `${bodyErr} ${bodyJson?.code || ''} ${error.message || ''}`
+        )
+      ) {
+        outErr.code = 'PROXY_UNAVAILABLE';
+        if (!outErr.status) outErr.status = 404;
+        outErr.message =
+          'Edge Function "sportsbook-proxy" returned 404 (NOT_FOUND). Confirm it is deployed under exact slug "sportsbook-proxy" (with "s") on gmwpcktgbmimtkhkllka.';
+        _recordCircuitFailure(404, outErr.message, false);
+      } else if (bodyErr) {
+        outErr.code = bodyErr.slice(0, 64);
       }
-    } catch (_) {}
-    const outErr = new Error(bodyErr || formatProxyError(error.message, 'Sportsbook proxy error'));
-    if (status) outErr.status = status;
-    if (bodyJson && typeof bodyJson === 'object') outErr.details = bodyJson;
-    if (status === 401 || status === 403 || /FORBIDDEN/i.test(bodyErr)) {
-      outErr.code = 'FORBIDDEN_PRO_ADMIN_ONLY';
-    } else if (
-      status === 404 ||
-      /NOT_FOUND|Requested function was not found|Failed to send a request|FunctionsFetchError|not found/i.test(
-        `${bodyErr} ${bodyJson?.code || ''} ${error.message || ''}`
-      )
-    ) {
-      outErr.code = 'PROXY_UNAVAILABLE';
-      if (!outErr.status) outErr.status = 404;
-      outErr.message =
-        'Edge Function "sportsbook-proxy" returned 404 (NOT_FOUND). Confirm it is deployed under exact slug "sportsbook-proxy" (with "s") on gmwpcktgbmimtkhkllka.';
-    } else if (bodyErr) {
-      outErr.code = bodyErr.slice(0, 64);
+      throw outErr;
     }
-    throw outErr;
-  }
-  if (data && data.ok === false) {
-    const rawErr = data.error;
-    const isOldProxy = rawErr === '[object Object]';
-    const errText = isOldProxy
-      ? 'Old sportsbook-proxy code is still deployed on Supabase. Open Supabase Dashboard -> Edge Functions -> sportsbook-proxy -> replace index.ts with the new code -> click Deploy.'
-      : formatProxyError(rawErr, 'Sportsbook proxy denied');
-    const hintText = data.hint && typeof data.hint === 'string' ? ` — ${data.hint}` : '';
-    const verTag = data.proxy_version ? ` [${data.proxy_version}]` : '';
-    const fullMsg = `${errText}${verTag}${hintText}`;
-    const outErr = new Error(fullMsg);
-    outErr.code = isOldProxy
-      ? 'OLD_PROXY_DEPLOYED'
-      : (/INVALID_ACTION/i.test(errText)
-        ? 'INVALID_ACTION'
-        : (/INVALID_LEAGUE/i.test(errText)
-          ? 'INVALID_LEAGUE'
-          : (/API_FOOTBALL_KEY_NOT_CONFIGURED/i.test(errText)
-            ? 'API_FOOTBALL_KEY_NOT_CONFIGURED'
-            : (/FORBIDDEN/i.test(errText) ? 'FORBIDDEN_PRO_ADMIN_ONLY' : errText.slice(0, 64)))));
-    outErr.status = outErr.code === 'FORBIDDEN_PRO_ADMIN_ONLY' ? 403 : 400;
-    outErr.details = data;
-    throw outErr;
-  }
-  if (cacheKey && ttlMs > 0 && data && data.ok !== false) {
-    if (_sbProxyCache.size > 120) {
-      const oldest = _sbProxyCache.keys().next().value;
-      if (oldest) _sbProxyCache.delete(oldest);
+
+    if (data && data.ok === false) {
+      const rawErr = data.error;
+      const isOldProxy = rawErr === '[object Object]';
+      const errText = isOldProxy
+        ? 'Old sportsbook-proxy code is still deployed on Supabase. Open Supabase Dashboard -> Edge Functions -> sportsbook-proxy -> replace index.ts with the new code -> click Deploy.'
+        : formatProxyError(rawErr, 'Sportsbook proxy denied');
+      const hintText = data.hint && typeof data.hint === 'string' ? ` — ${data.hint}` : '';
+      const verTag = data.proxy_version ? ` [${data.proxy_version}]` : '';
+      const fullMsg = `${errText}${verTag}${hintText}`;
+      const outErr = new Error(fullMsg);
+      const safeStatus = Number(data.http_status || 200);
+      outErr.code = isOldProxy
+        ? 'OLD_PROXY_DEPLOYED'
+        : (/INTERNAL_SAFE_ERROR/i.test(errText)
+          ? 'INTERNAL_SAFE_ERROR'
+          : (/INVALID_ACTION/i.test(errText)
+            ? 'INVALID_ACTION'
+            : (/INVALID_LEAGUE/i.test(errText)
+              ? 'INVALID_LEAGUE'
+              : (/API_FOOTBALL_KEY_NOT_CONFIGURED/i.test(errText)
+                ? 'API_FOOTBALL_KEY_NOT_CONFIGURED'
+                : (/FORBIDDEN/i.test(errText) ? 'FORBIDDEN_PRO_ADMIN_ONLY' : errText.slice(0, 64))))));
+      outErr.status = outErr.code === 'FORBIDDEN_PRO_ADMIN_ONLY' ? 403 : (outErr.code === 'INTERNAL_SAFE_ERROR' ? 500 : safeStatus);
+      outErr.details = data;
+      if (outErr.code === 'INTERNAL_SAFE_ERROR') {
+        _recordCircuitFailure(500, fullMsg, false);
+      } else if (outErr.code === 'FORBIDDEN_PRO_ADMIN_ONLY') {
+        _recordCircuitFailure(403, fullMsg, true);
+      }
+      throw outErr;
     }
-    _sbProxyCache.set(cacheKey, { data, exp: Date.now() + ttlMs });
+
+    const okStatus = Number(data?.http_status || 200);
+    _recordCircuitSuccess(okStatus);
+    if (data && typeof data === 'object' && !('http_status' in data)) {
+      data.http_status = okStatus;
+    }
+    if (cacheKey && ttlMs > 0 && data && data.ok !== false) {
+      if (_sbProxyCache.size > 120) {
+        const oldest = _sbProxyCache.keys().next().value;
+        if (oldest) _sbProxyCache.delete(oldest);
+      }
+      _sbProxyCache.set(cacheKey, { data, exp: Date.now() + ttlMs });
+    }
+    if (act === 'save-provider-config' || act === 'save-keys') {
+      _sbProxyCache.clear();
+      resetSportsbookProxyCircuit();
+    }
+    return data;
+  })();
+
+  _sbProxyInFlight.set(reqKey, workPromise);
+  try {
+    return await workPromise;
+  } finally {
+    if (_sbProxyInFlight.get(reqKey) === workPromise) {
+      _sbProxyInFlight.delete(reqKey);
+    }
   }
-  if (act === 'save-provider-config' || act === 'save-keys') {
-    _sbProxyCache.clear();
-  }
-  return data;
 }
 
 // --- API-FOOTBALL v3 CONVENIENCE HELPERS (via sportsbook-proxy, server secret only) ---
