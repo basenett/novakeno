@@ -13120,6 +13120,117 @@ body.light-mode .drawer-item.drawer-telegram-item {
   background: linear-gradient(135deg, rgba(42, 171, 238, 0.12) 0%, rgba(255, 255, 255, 0.9) 100%);
   border-color: rgba(34, 158, 217, 0.34);
 }
+/* Dynamic Support Channel presets (Telegram / WhatsApp / Instagram / Facebook / Messenger / Viber / Phone / Headset / Custom) */
+.sc-custom-logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 999px;
+  display: block;
+}
+.tg-logo-badge.has-img,
+.drawer-item-icon.tg-drawer-icon.has-img,
+.dash-social-btn.telegram.has-img {
+  padding: 0 !important;
+  overflow: hidden;
+  background: #0f172a !important;
+}
+[data-sc-preset="whatsapp"] .tg-logo-badge:not(.has-img),
+[data-sc-preset="whatsapp"] .tg-drawer-icon:not(.has-img),
+.dash-social-btn[data-sc-preset="whatsapp"]:not(.has-img) {
+  background: linear-gradient(180deg, #25D366 0%, #128C7E 100%) !important;
+  box-shadow: 0 3px 10px rgba(37, 211, 102, 0.38);
+}
+.tg-support-pill[data-sc-preset="whatsapp"] {
+  background: rgba(37, 211, 102, 0.15);
+  border-color: rgba(37, 211, 102, 0.45);
+  color: #dcfce7;
+}
+.tg-support-card[data-sc-preset="whatsapp"] {
+  background: linear-gradient(135deg, rgba(37, 211, 102, 0.2) 0%, rgba(15, 23, 42, 0.65) 100%);
+  border-color: rgba(37, 211, 102, 0.45);
+}
+.tg-support-card[data-sc-preset="whatsapp"] .tg-support-card-cta {
+  background: rgba(37, 211, 102, 0.22);
+  color: #86efac;
+}
+.drawer-telegram-item[data-sc-preset="whatsapp"] {
+  border-color: rgba(37, 211, 102, 0.36);
+  background: linear-gradient(135deg, rgba(37, 211, 102, 0.14) 0%, rgba(15, 23, 42, 0.28) 100%);
+}
+.drawer-telegram-item[data-sc-preset="whatsapp"] .drawer-tg-handle { color: #86efac; }
+body.light-mode .tg-support-pill[data-sc-preset="whatsapp"],
+body.light-mode .tg-support-card[data-sc-preset="whatsapp"] {
+  background: linear-gradient(135deg, rgba(37, 211, 102, 0.14) 0%, rgba(255, 255, 255, 0.94) 100%);
+  border-color: rgba(22, 163, 74, 0.38);
+  color: #14532d;
+}
+body.light-mode .tg-support-card[data-sc-preset="whatsapp"] .tg-support-card-text strong { color: #14532d; }
+body.light-mode .tg-support-card[data-sc-preset="whatsapp"] .tg-support-card-text small { color: #15803d; }
+body.light-mode .tg-support-card[data-sc-preset="whatsapp"] .tg-support-card-cta { background: rgba(22, 163, 74, 0.18); color: #15803d; }
+
+[data-sc-preset="instagram"] .tg-logo-badge:not(.has-img),
+[data-sc-preset="instagram"] .tg-drawer-icon:not(.has-img),
+.dash-social-btn[data-sc-preset="instagram"]:not(.has-img) {
+  background: linear-gradient(135deg, #833AB4 0%, #E1306C 52%, #F77737 100%) !important;
+}
+[data-sc-preset="facebook"] .tg-logo-badge:not(.has-img),
+[data-sc-preset="facebook"] .tg-drawer-icon:not(.has-img),
+.dash-social-btn[data-sc-preset="facebook"]:not(.has-img) {
+  background: linear-gradient(180deg, #1877F2 0%, #0E5AC9 100%) !important;
+}
+[data-sc-preset="messenger"] .tg-logo-badge:not(.has-img),
+[data-sc-preset="messenger"] .tg-drawer-icon:not(.has-img),
+.dash-social-btn[data-sc-preset="messenger"]:not(.has-img) {
+  background: linear-gradient(135deg, #00B2FF 0%, #006AFF 60%, #A033FF 100%) !important;
+}
+[data-sc-preset="viber"] .tg-logo-badge:not(.has-img),
+[data-sc-preset="viber"] .tg-drawer-icon:not(.has-img),
+.dash-social-btn[data-sc-preset="viber"]:not(.has-img) {
+  background: linear-gradient(180deg, #7C66F5 0%, #59267C 100%) !important;
+}
+[data-sc-preset="phone"] .tg-logo-badge:not(.has-img),
+[data-sc-preset="phone"] .tg-drawer-icon:not(.has-img),
+.dash-social-btn[data-sc-preset="phone"]:not(.has-img) {
+  background: linear-gradient(180deg, #10B981 0%, #047857 100%) !important;
+}
+[data-sc-preset="headset"] .tg-logo-badge:not(.has-img),
+[data-sc-preset="headset"] .tg-drawer-icon:not(.has-img),
+.dash-social-btn[data-sc-preset="headset"]:not(.has-img) {
+  background: linear-gradient(180deg, #F59E0B 0%, #D97706 100%) !important;
+}
+[data-sc-preset="custom"] .tg-logo-badge:not(.has-img),
+[data-sc-preset="custom"] .tg-drawer-icon:not(.has-img),
+.dash-social-btn[data-sc-preset="custom"]:not(.has-img) {
+  background: linear-gradient(180deg, #6366F1 0%, #4338CA 100%) !important;
+}
+.tg-logo-badge svg,
+.drawer-item-icon.tg-drawer-icon svg {
+  transform: none;
+}
+[data-sc-preset="telegram"] .tg-logo-badge svg,
+[data-sc-preset="telegram"] .drawer-item-icon.tg-drawer-icon svg {
+  transform: translate(-1px, 0.5px);
+}
+.sc-admin-preview-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 60px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px dashed rgba(148, 163, 184, 0.45);
+  background: rgba(15, 23, 42, 0.35);
+}
+body.light-mode .sc-admin-preview-wrap {
+  background: rgba(241, 245, 249, 0.9);
+  border-color: rgba(100, 116, 139, 0.35);
+}
+.sc-admin-off-badge {
+  font-size: 12px;
+  font-weight: 700;
+  color: #f87171;
+}
 body.light-mode .drawer-tg-handle {
   color: #0284c7;
 }

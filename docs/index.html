@@ -21,7 +21,7 @@
   <link rel="preload" as="image" href="./assets/studio_bg.jpg" />
   <link rel="preload" as="audio" href="./assets/keno_music.mp3?v=5" />
   <link rel="preload" as="audio" href="./assets/keno_voices_en.mp3?v=1" />
-  <link rel="stylesheet" href="./styles.css?v=34" />
+  <link rel="stylesheet" href="./styles.css?v=35" />
 </head>
 <body class="auth-active">
   <div id="app-root">
@@ -1161,7 +1161,7 @@
 
           <!-- Official Social Media Links (compact icons at very bottom of Dashboard) -->
           <div class="dash-social-bar" aria-label="NovvaBet social media">
-            <a href="https://t.me/Novvabetsupport" target="_blank" rel="noopener noreferrer" class="dash-social-btn telegram" aria-label="Telegram Support">
+            <a id="dash-social-support-btn" href="https://t.me/Novvabetsupport" target="_blank" rel="noopener noreferrer" class="dash-social-btn telegram" aria-label="Telegram Support">
               <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
                 <path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/>
               </svg>
@@ -1558,8 +1558,8 @@
               <span id="badge-admin-telegram" class="admin-badge-pill status-off">OFF</span>
             </div>
             <div class="admin-bento-text">
-              <strong id="tile-title-telegram">Telegram Bot</strong>
-              <small id="sub-admin-telegram">Instant alerts</small>
+              <strong id="tile-title-telegram">Support &amp; Bot</strong>
+              <small id="sub-admin-telegram">Link, logo &amp; alerts</small>
             </div>
           </button>
 
@@ -2038,8 +2038,70 @@
           </div>
         </section>
 
-        <!-- SUBPAGE: TELEGRAM BOT ALERTS -->
+        <!-- SUBPAGE: SUPPORT BUTTON & TELEGRAM BOT ALERTS -->
         <section id="admin-page-telegram" class="admin-subpage hidden">
+          <div class="glass-card" style="margin-bottom:12px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
+              <h3 id="admin-sc-title" class="section-title" style="margin:0;">Support Button &amp; Logo</h3>
+              <span id="badge-admin-sc" class="admin-badge-pill status-on">ON</span>
+            </div>
+            <p id="admin-sc-copy" class="panel-copy" style="margin-bottom:12px;">Edit or hide the support button across the entire app (Home, Sign-In, Dashboard, Deposit, Withdraw, Social bar &amp; Menu). Switch to Telegram, WhatsApp, Instagram, or upload your own logo.</p>
+            <div class="admin-form">
+              <label class="check-pill" style="justify-content:space-between;width:100%;">
+                <span id="admin-sc-enabled-lbl" style="font-weight:700;">Show Support Button on App</span>
+                <input id="admin-sc-enabled" type="checkbox" checked />
+              </label>
+
+              <label class="field-label">
+                <span id="admin-sc-preset-lbl">Platform / Icon Preset</span>
+                <select id="admin-sc-preset" class="keno-select">
+                  <option value="telegram">Telegram</option>
+                  <option value="whatsapp">WhatsApp</option>
+                  <option value="instagram">Instagram</option>
+                  <option value="facebook">Facebook</option>
+                  <option value="messenger">Messenger</option>
+                  <option value="viber">Viber</option>
+                  <option value="phone">Phone Call</option>
+                  <option value="headset">Live Support Headset</option>
+                  <option value="custom">Custom Logo</option>
+                </select>
+              </label>
+
+              <label class="field-label">
+                <span id="admin-sc-url-lbl">Support Link / URL</span>
+                <input id="admin-sc-url" type="url" maxlength="300" placeholder="https://t.me/Novvabetsupport or https://wa.me/9647..." class="apple-input mono notranslate" translate="no" dir="ltr" />
+              </label>
+
+              <div class="two-col-grid">
+                <label class="field-label">
+                  <span id="admin-sc-label-lbl">Button Title (Optional)</span>
+                  <input id="admin-sc-label" type="text" maxlength="60" placeholder="e.g. WhatsApp Support" class="apple-input" />
+                </label>
+                <label class="field-label">
+                  <span id="admin-sc-handle-lbl">Subtitle / Handle</span>
+                  <input id="admin-sc-handle" type="text" maxlength="80" placeholder="e.g. @Novvabetsupport or +964..." class="apple-input mono notranslate" translate="no" dir="ltr" />
+                </label>
+              </div>
+
+              <label class="field-label">
+                <span id="admin-sc-logo-lbl">Custom Logo Image (Optional)</span>
+                <input id="admin-sc-logo-url" type="url" maxlength="300" placeholder="https://... image URL (or upload below)" class="apple-input mono notranslate" translate="no" dir="ltr" />
+              </label>
+
+              <div class="two-col-grid" style="align-items:center;">
+                <label class="apple-pill-btn secondary" style="text-align:center;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;">
+                  <span id="admin-sc-upload-lbl">Upload Logo</span>
+                  <input id="admin-sc-logo-file" type="file" accept="image/*" class="hidden" />
+                </label>
+                <button id="btn-admin-sc-clear-logo" class="apple-pill-btn secondary" type="button" style="min-height:44px;">Use Default Icon</button>
+              </div>
+
+              <div id="admin-sc-preview" class="sc-admin-preview-wrap" aria-live="polite"></div>
+              <div id="admin-sc-feedback" class="promo-feedback hidden"></div>
+              <button id="btn-admin-sc-save" class="apple-pill-btn emerald" type="button" style="min-height:48px;">Save Support Button</button>
+            </div>
+          </div>
+
           <div class="glass-card">
             <h3 id="admin-tg-title" class="section-title" style="margin-bottom:6px;">Telegram Bot Alerts</h3>
             <p id="admin-tg-copy" class="panel-copy" style="margin-bottom:12px;">Receive instant notifications in your Telegram bot whenever a player submits a Deposit or Withdraw request.</p>
@@ -3280,6 +3342,6 @@
     </section>
   </div>
 
-  <script type="module" src="./app.js?v=57"></script>
+  <script type="module" src="./app.js?v=58"></script>
 </body>
 </html>

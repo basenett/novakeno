@@ -29,6 +29,14 @@ export const DEFAULT_GAME_CONFIG = {
   withdrawProcessingTime: '15–60 minutes',
   contactEmail: 'support@novvabet.com',
   termsUpdatedDate: '2026-12-22',
+  supportChannel: {
+    enabled: true,
+    preset: 'telegram',
+    label: 'Telegram Support',
+    handle: '@Novvabetsupport',
+    url: 'https://t.me/Novvabetsupport',
+    logoUrl: ''
+  },
   // Calibrated 75% RTP Payout Table (every pick count row 1..10 is strictly within 74%-76% RTP)
   payoutTable: {
     1: { 1: 3 },
@@ -126,10 +134,65 @@ export function normalizeGameConfig(raw = {}) {
     withdrawProcessingTime: String(raw.withdrawProcessingTime || d.withdrawProcessingTime),
     contactEmail: String(raw.contactEmail || d.contactEmail).trim(),
     termsUpdatedDate: String(raw.termsUpdatedDate || d.termsUpdatedDate).trim(),
+    supportChannel: normalizeSupportChannel(raw.supportChannel ?? raw.support_channel ?? d.supportChannel),
     payoutTable: clonePayoutTable(raw.payoutTable),
     allInOdds: cloneOddsMap(raw.allInOdds, d.allInOdds),
     noneInOdds: cloneOddsMap(raw.noneInOdds, d.noneInOdds)
   };
+}
+
+export const DEFAULT_SUPPORT_CHANNEL = {
+  enabled: true,
+  preset: 'telegram',
+  label: 'Telegram Support',
+  handle: '@Novvabetsupport',
+  url: 'https://t.me/Novvabetsupport',
+  logoUrl: ''
+};
+
+const ALLOWED_SUPPORT_PRESETS = new Set([
+  'telegram', 'whatsapp', 'instagram', 'facebook', 'messenger', 'viber', 'phone', 'headset', 'custom'
+]);
+
+export function sanitizeSupportUrl(raw, fallback = '') {
+  const s = String(raw ?? '').trim();
+  if (!s) return fallback;
+  if (/^@(?:[a-zA-Z0-9_]{3,64})$/.test(s)) return `https://t.me/${s.slice(1)}`;
+  if (/^\+?\d[\d\s-]{6,20}$/.test(s)) return `https://wa.me/${s.replace(/[^\d]/g, '')}`;
+  try {
+    const u = new URL(s);
+    if (u.protocol === 'https:' || u.protocol === 'http:' || u.protocol === 'mailto:' || u.protocol === 'tel:') {
+      return u.toString();
+    }
+  } catch (_) {}
+  if (/^[a-z0-9.-]+\.[a-z]{2,}(\/[^\s]*)?$/i.test(s)) {
+    return `https://${s}`;
+  }
+  return fallback;
+}
+
+export function sanitizeSupportLogoUrl(raw) {
+  const s = String(raw ?? '').trim();
+  if (!s || s.length > 260000) return '';
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(s)) return s;
+  try {
+    const u = new URL(s);
+    if (u.protocol === 'https:' || u.protocol === 'http:') return u.toString();
+  } catch (_) {}
+  return '';
+}
+
+export function normalizeSupportChannel(raw = {}) {
+  const src = (raw && typeof raw === 'object') ? raw : {};
+  const presetRaw = String(src.preset || 'telegram').trim().toLowerCase();
+  const preset = ALLOWED_SUPPORT_PRESETS.has(presetRaw) ? presetRaw : 'telegram';
+  const enabled = src.enabled !== false;
+  const label = String(src.label ?? '').trim().slice(0, 60);
+  const handle = String(src.handle ?? '').trim().slice(0, 80);
+  const urlRaw = String(src.url ?? '').trim();
+  const url = sanitizeSupportUrl(urlRaw, enabled && !urlRaw ? DEFAULT_SUPPORT_CHANNEL.url : '');
+  const logoUrl = sanitizeSupportLogoUrl(src.logoUrl ?? src.logo_url ?? '');
+  return { enabled, preset, label, handle, url, logoUrl };
 }
 
 export function formatIqdConfig(n) {

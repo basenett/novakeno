@@ -489,7 +489,7 @@ Deno.serve(async (req) => {
     if (!isPro) return json(req, { ok: false, error: 'FORBIDDEN_PRO_ADMIN_ONLY' }, 403);
     const activeS = rawS || envOr || envOdds || envAf, activeL = rawL || rawS || envOr || envAf || envFd;
     const defUrl = providerType === 'oddsrelay' ? DEFAULT_OR_BASE : (providerType === 'api_football' ? DEFAULT_AF_BASE : '');
-    return json(req, { ok: true, provider_type: providerType, provider_mode: settingsRow?.provider_mode || 'live', sports_base_url: normalizeHttpsBaseUrl(secretsRow?.sports_base_url) || defUrl, live_base_url: normalizeHttpsBaseUrl(secretsRow?.live_base_url) || defUrl, sports_key_configured: isSet(activeS), sports_key_set: isSet(activeS), sports_key_hint: hint4(activeS), live_key_configured: isSet(activeL), live_key_set: isSet(activeL), live_key_hint: hint4(activeL), oddsrelay_ready: isSet(orKey), api_football_ready: isSet(afKey), env_keys: { oddsrelay: isSet(envOr), api_football: isSet(envAf), the_odds_api: isSet(envOdds), football_data_org: isSet(envFd) } }, 200);
+    return json(req, { ok: true, proxy_version: '2026-12-28-v2', provider_type: providerType, provider_mode: settingsRow?.provider_mode || 'live', sports_base_url: normalizeHttpsBaseUrl(secretsRow?.sports_base_url) || defUrl, live_base_url: normalizeHttpsBaseUrl(secretsRow?.live_base_url) || defUrl, sports_key_configured: isSet(activeS), sports_key_set: isSet(activeS), sports_key_hint: hint4(activeS), live_key_configured: isSet(activeL), live_key_set: isSet(activeL), live_key_hint: hint4(activeL), oddsrelay_ready: isSet(orKey), api_football_ready: isSet(afKey), env_keys: { oddsrelay: isSet(envOr), api_football: isSet(envAf), the_odds_api: isSet(envOdds), football_data_org: isSet(envFd) } }, 200);
   }
 
   if (action === 'oddsrelay_health' || action === 'oddsrelay_usage' || action === 'oddsrelay_pricing') {
@@ -549,6 +549,7 @@ Deno.serve(async (req) => {
     log('oddsrelay', 'discover', sports, primaryStatus, 0, false, totalLive, primaryErr);
     return json(req, {
       ok: anyOk,
+      proxy_version: '2026-12-28-v2',
       provider: 'oddsrelay',
       provider_status: spRes.ok ? 'healthy' : (anyOk ? 'partial' : 'api_error'),
       key_source: envOr ? 'env:ODDSRELAY_KEY' : 'db:sportsbook_provider_secrets',
@@ -601,7 +602,7 @@ Deno.serve(async (req) => {
 
   if (action === 'health') {
     return json(req, {
-      ok: true, server_time: new Date().toISOString(), provider_primary: providerType, provider_mode: settingsRow?.provider_mode || 'live',
+      ok: true, proxy_version: '2026-12-28-v2', server_time: new Date().toISOString(), provider_primary: providerType, provider_mode: settingsRow?.provider_mode || 'live',
       oddsrelay_default_region: DEFAULT_OR_REGION, oddsrelay_default_sports: DEFAULT_OR_SPORTS, cache_entries: memCache.size, allowed_leagues_count: ALLOWED_LEAGUES.size,
       optional_keys_configured: { oddsrelay: isSet(orKey), api_football: isSet(afKey), the_odds_api: isSet(envOdds), football_data_org: isSet(envFd) }
     }, 200);

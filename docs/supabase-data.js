@@ -14,7 +14,7 @@ import {
   USERNAME_SYNTHETIC_DOMAIN,
   isSupabaseConfigured
 } from './supabase-config.js?v=2';
-import { DEFAULT_GAME_CONFIG, normalizeGameConfig } from './keno-config.js?v=18';
+import { DEFAULT_GAME_CONFIG, normalizeGameConfig, normalizeSupportChannel } from './keno-config.js?v=19';
 
 export { SUPABASE_URL, BOOTSTRAP_ADMIN_EMAIL, USERNAME_SYNTHETIC_DOMAIN, isSupabaseConfigured };
 
@@ -335,6 +335,7 @@ export function mapConfigRow(row) {
     withdrawProcessingTime: row.withdraw_processing_time,
     contactEmail: row.contact_email,
     termsUpdatedDate: row.terms_updated_date,
+    supportChannel: row.support_channel ? normalizeSupportChannel(row.support_channel) : DEFAULT_GAME_CONFIG.supportChannel,
     payoutTable: row.payout_table,
     allInOdds: row.all_in_odds,
     noneInOdds: row.none_in_odds
@@ -1515,6 +1516,16 @@ export async function saveGameConfigRow(cfg, updatedByUid) {
     max_wallet_iqd: cfg.maxWalletIqd,
     contact_email: cfg.contactEmail,
     terms_updated_date: cfg.termsUpdatedDate || new Date().toISOString().slice(0, 10),
+    ...(cfg.supportChannel ? {
+      support_channel: {
+        enabled: cfg.supportChannel.enabled !== false,
+        preset: cfg.supportChannel.preset || 'telegram',
+        label: cfg.supportChannel.label || '',
+        handle: cfg.supportChannel.handle || '',
+        url: cfg.supportChannel.url || '',
+        logo_url: cfg.supportChannel.logoUrl || ''
+      }
+    } : {}),
     payout_table: cfg.payoutTable,
     all_in_odds: cfg.allInOdds,
     none_in_odds: cfg.noneInOdds,
@@ -1528,8 +1539,10 @@ export async function saveGameConfigRow(cfg, updatedByUid) {
     .update(updatePayload)
     .eq('id', 'live_settings')
     .select('*');
-  if (error && /keno_maintenance/i.test(String(error.message || ''))) {
-    const { keno_maintenance: _skip, ...legacyPayload } = updatePayload;
+  if (error && /keno_maintenance|support_channel/i.test(String(error.message || ''))) {
+    const legacyPayload = { ...updatePayload };
+    if (/keno_maintenance/i.test(String(error.message || ''))) delete legacyPayload.keno_maintenance;
+    if (/support_channel/i.test(String(error.message || ''))) delete legacyPayload.support_channel;
     ({ data: updatedRows, error } = await supabase
       .from('config')
       .update(legacyPayload)
@@ -1544,6 +1557,53 @@ export async function saveGameConfigRow(cfg, updatedByUid) {
   }
   persistPublicConfigCache(cachedConfig);
   configListeners.forEach((fn) => { try { fn(cachedConfig); } catch (_) {} });
+}
+
+export async function saveSupportChannelRow(channel, updatedByUid) {
+  const norm = normalizeSupportChannel(channel);
+  let uploadedLogo = norm.logoUrl || '';
+  if (supabase && uploadedLogo.startsWith('data:image/')) {
+    try {
+      const url = await uploadImageToStorageBucket('payment-assets', 'support', uploadedLogo);
+      if (url) uploadedLogo = url;
+    } catch (_) {
+      // Keep compressed data URL fallback if Storage upload fails
+    }
+  }
+  const finalChannel = normalizeSupportChannel({ ...norm, logoUrl: uploadedLogo });
+  const dbPayload = {
+    enabled: finalChannel.enabled,
+    preset: finalChannel.preset,
+    label: finalChannel.label,
+    handle: finalChannel.handle,
+    url: finalChannel.url,
+    logo_url: finalChannel.logoUrl
+  };
+  let savedToDb = false;
+  if (supabase) {
+    const { data: updatedRows, error } = await supabase
+      .from('config')
+      .update({
+        support_channel: dbPayload,
+        updated_by: updatedByUid || null,
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', 'live_settings')
+      .select('*');
+    if (error) {
+      if (/support_channel|column .* does not exist|schema cache/i.test(String(error.message || ''))) {
+        savedToDb = false;
+      } else {
+        throw error;
+      }
+    } else if (Array.isArray(updatedRows) && updatedRows[0]) {
+      savedToDb = true;
+      cachedConfig = mapConfigRow(updatedRows[0]);
+      persistPublicConfigCache(cachedConfig);
+      configListeners.forEach((fn) => { try { fn(cachedConfig); } catch (_) {} });
+    }
+  }
+  return { savedToDb, supportChannel: finalChannel };
 }
 
 export async function savePaymentMethodRow(pm, updatedByUid) {
@@ -2337,7 +2397,11 @@ export async function invokeSportsbookProxy(payload = {}) {
     throw outErr;
   }
   if (data && data.ok === false) {
-    const errText = formatProxyError(data.error, 'Sportsbook proxy denied');
+    const rawErr = data.error;
+    const isOldProxy = rawErr === '[object Object]' || (act === 'oddsrelay_discover' && !data.endpoint_status && !data.proxy_version);
+    const errText = isOldProxy
+      ? 'OLD_PROXY_DEPLOYED: Supabase Edge Function "sportsbook-proxy" is still running the old code (missing endpoint_status / returned "[object Object]"). Open Supabase Dashboard -> Edge Functions -> sportsbook-proxy -> paste the new index.ts -> click Deploy.'
+      : formatProxyError(rawErr, 'Sportsbook proxy denied');
     const hintText = data.hint && typeof data.hint === 'string' ? ` — ${data.hint}` : '';
     const epSummary = data.endpoint_status && typeof data.endpoint_status === 'object'
       ? Object.entries(data.endpoint_status)
@@ -2345,9 +2409,12 @@ export async function invokeSportsbookProxy(payload = {}) {
           .map(([k, v]) => `${k}:HTTP_${v.status || '?'}${v.error ? `(${formatProxyError(v.error, '')})` : ''}`)
           .join(', ')
       : '';
-    const fullMsg = `${errText}${epSummary ? ` [${epSummary}]` : ''}${hintText}`;
+    const verTag = data.proxy_version ? ` [v:${data.proxy_version}]` : '';
+    const fullMsg = `${errText}${verTag}${epSummary ? ` [${epSummary}]` : ''}${hintText}`;
     const outErr = new Error(fullMsg);
-    outErr.code = /FORBIDDEN/i.test(errText) ? 'FORBIDDEN_PRO_ADMIN_ONLY' : errText.slice(0, 64);
+    outErr.code = isOldProxy
+      ? 'OLD_PROXY_DEPLOYED'
+      : (/FORBIDDEN/i.test(errText) ? 'FORBIDDEN_PRO_ADMIN_ONLY' : errText.slice(0, 64));
     outErr.status = outErr.code === 'FORBIDDEN_PRO_ADMIN_ONLY' ? 403 : 400;
     outErr.details = data;
     throw outErr;

@@ -85,14 +85,17 @@ import {
   saveSportsbookBookingCodeRpc,
   loadSportsbookBookingCodeRpc,
   normalizeHttpsBaseUrl,
-  newRequestId
-} from './supabase-data.js?v=16';
+  newRequestId,
+  saveSupportChannelRow
+} from './supabase-data.js?v=17';
 import { KenoStudioRenderer } from './keno-studio.js?v=13';
 import { KenoAudioEngine } from './audio.js?v=7';
 import { AUTH_I18N } from './auth-i18n.js?v=2';
 import {
   DEFAULT_GAME_CONFIG,
+  DEFAULT_SUPPORT_CHANNEL,
   normalizeGameConfig,
+  normalizeSupportChannel,
   formatIqdConfig,
   formatNumConfig,
   calculateAllRtps,
@@ -102,7 +105,7 @@ import {
   calcCappedMaxWin,
   validateBetPlacement,
   settleRoundPayouts
-} from './keno-config.js?v=18';
+} from './keno-config.js?v=19';
 import {
   FOOTBALL_LEAGUES,
   FOOTBALL_API_STATUS,
@@ -2354,10 +2357,14 @@ try {
     state.config = cfg;
     state.stake = Math.max(cfg.minStake, Math.min(cfg.maxStake, state.stake));
     renderMaintenanceUi();
+    if (typeof applySupportChannelUi === 'function') applySupportChannelUi(currentLang);
     if (state.user) {
       populateAdminConfigInputs();
       renderOutcomeSection();
       renderBetSlipControls();
+      if (state.adminPage === 'telegram' && typeof renderAdminSupportChannelForm === 'function') {
+        renderAdminSupportChannelForm();
+      }
     }
   });
 } catch (_) {}
@@ -6471,6 +6478,7 @@ function switchAdminPage(page = 'hub') {
     if (typeof renderAdminRtpAnalytics === 'function') renderAdminRtpAnalytics();
     if (typeof renderAdminRtpAuditLogs === 'function') renderAdminRtpAuditLogs();
   } else if (state.adminPage === 'telegram') {
+    if (typeof renderAdminSupportChannelForm === 'function') renderAdminSupportChannelForm();
     renderAdminTelegramForm();
   } else if (state.adminPage === 'balance') {
     renderAdminBalancePage();
@@ -7173,6 +7181,203 @@ function renderAdminTelegramForm() {
   if (enabledEl) enabledEl.checked = Boolean(cfg.enabled);
   if (depEl) depEl.checked = cfg.notifyDeposit !== false;
   if (wdEl) wdEl.checked = cfg.notifyWithdraw !== false;
+}
+
+// --- APP-WIDE CONFIGURABLE SUPPORT BUTTON (Telegram / WhatsApp / Custom Logo / ON-OFF) ---
+const SUPPORT_CHANNEL_LS_KEY = 'novakeno_support_channel_v1';
+
+const SUPPORT_PRESET_SVGS = {
+  telegram: '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/></svg>',
+  whatsapp: '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2 22l5.25-1.38c1.45.79 3.08 1.21 4.79 1.21 5.46 0 9.91-4.45 9.91-9.91C21.95 6.45 17.5 2 12.04 2zm5.79 14.12c-.24.68-1.42 1.3-1.95 1.38-.5.08-1.13.11-1.82-.11-.42-.13-.96-.31-1.65-.61-2.9-1.25-4.79-4.18-4.94-4.37-.14-.19-1.18-1.57-1.18-2.99 0-1.42.75-2.12 1.01-2.41.27-.29.58-.36.77-.36.19 0 .39 0 .56.01.18.01.42-.07.66.5.24.58.82 2 .89 2.14.07.14.12.31.02.5-.1.19-.15.31-.29.48-.15.17-.31.38-.44.51-.15.14-.3.3-.13.59.17.29.75 1.24 1.61 2.01 1.11.99 2.04 1.29 2.33 1.44.29.14.46.12.63-.07.17-.19.72-.84.91-1.13.19-.29.39-.24.65-.14.27.1 1.69.8 1.98.94.29.14.48.22.55.34.08.12.08.7-.16 1.38z"/></svg>',
+  instagram: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg>',
+  facebook: '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path d="M24 12.073C24 5.405 18.627 0 12 0S0 5.405 0 12.073C0 18.1 4.388 23.094 10.125 24v-8.437H7.078v-3.49h3.047V9.413c0-3.025 1.792-4.697 4.533-4.697 1.312 0 2.686.235 2.686.235v2.97h-1.513c-1.491 0-1.956.93-1.956 1.886v2.266h3.328l-.532 3.49h-2.796V24C19.612 23.094 24 18.1 24 12.073z"/></svg>',
+  messenger: '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path d="M12 2C6.48 2 2 6.14 2 11.24c0 2.91 1.44 5.5 3.7 7.19V22l3.38-1.86c.92.25 1.9.39 2.92.39 5.52 0 10-4.14 10-9.24S17.52 2 12 2zm1.07 12.44l-2.55-2.72-4.97 2.72 5.47-5.81 2.61 2.72 4.91-2.72-5.47 5.81z"/></svg>',
+  viber: '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path d="M18.9 5.2C17.1 3.5 14.6 2.8 11.9 2.8c-5.4 0-9 3.6-9 8.7 0 2.5.9 4.7 2.6 6.2V21l3.2-1.8c1 .3 2.1.4 3.2.4 5.4 0 9-3.5 9-8.5 0-2.3-.8-4.4-2-5.9zm-3.2 10.6c-.4.4-1.2.6-1.8.3-2.5-1.1-4.5-3.1-5.6-5.6-.3-.6-.1-1.4.3-1.8l.9-.8c.3-.3.7-.2.9.1l1.1 1.6c.2.3.1.7-.2.9l-.6.5c.6 1.2 1.6 2.2 2.8 2.8l.5-.6c.2-.3.6-.4.9-.2l1.6 1.1c.3.2.4.6.1.9l-.9.8z"/></svg>',
+  phone: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>',
+  headset: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>',
+  custom: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>'
+};
+
+const SUPPORT_PRESET_LABELS = {
+  telegram:  { en: 'Telegram Support',  kmr: 'پشتەڤانیا تیلیگرام',  ckb: 'پشتگیری تێلێگرام',  ar: 'دعم تيليجرام' },
+  whatsapp:  { en: 'WhatsApp Support',  kmr: 'پشتەڤانیا واتسئاپ',   ckb: 'پشتگیری واتسئاپ',   ar: 'دعم واتساب' },
+  instagram: { en: 'Instagram Support', kmr: 'پشتەڤانیا ئینستاگرام', ckb: 'پشتگیری ئینستاگرام', ar: 'دعم إنستغرام' },
+  facebook:  { en: 'Facebook Support',  kmr: 'پشتەڤانیا فەیسبووک',  ckb: 'پشتگیری فەیسبووک',  ar: 'دعم فيسبوك' },
+  messenger: { en: 'Messenger Support', kmr: 'پشتەڤانیا مەسنجەر',   ckb: 'پشتگیری مەسنجەر',   ar: 'دعم ماسنجر' },
+  viber:     { en: 'Viber Support',     kmr: 'پشتەڤانیا ڤایبەر',    ckb: 'پشتگیری ڤایبەر',    ar: 'دعم فايبر' },
+  phone:     { en: 'Call Support',      kmr: 'پەیوەندیا پشتەڤانیێ', ckb: 'پەیوەندی پشتگیری',  ar: 'اتصل بالدعم' },
+  headset:   { en: 'Live Support',      kmr: 'پشتەڤانیا ڕاستەوخۆ',  ckb: 'پشتگیری ڕاستەوخۆ',  ar: 'الدعم المباشر' },
+  custom:    { en: 'Support',           kmr: 'پشتەڤانی',            ckb: 'پشتگیری',           ar: 'الدعم' }
+};
+
+function readSupportChannelCache() {
+  try {
+    const raw = localStorage.getItem(SUPPORT_CHANNEL_LS_KEY);
+    return raw ? normalizeSupportChannel(JSON.parse(raw)) : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function getActiveSupportChannel() {
+  if (state.config?.supportChannel) {
+    return normalizeSupportChannel(state.config.supportChannel);
+  }
+  return readSupportChannelCache() || normalizeSupportChannel(DEFAULT_SUPPORT_CHANNEL);
+}
+
+function renderSupportBadgeInner(ch) {
+  if (ch.logoUrl) {
+    return `<img src="${escapeHtml(ch.logoUrl)}" alt="" class="sc-custom-logo-img" />`;
+  }
+  return SUPPORT_PRESET_SVGS[ch.preset] || SUPPORT_PRESET_SVGS.telegram;
+}
+
+function applySupportChannelUi(lang = currentLang) {
+  const ch = getActiveSupportChannel();
+  const visible = Boolean(ch.enabled && ch.url);
+  const presetNames = SUPPORT_PRESET_LABELS[ch.preset] || SUPPORT_PRESET_LABELS.telegram;
+  const label = ch.label || presetNames[lang] || presetNames.en;
+  const handle = ch.handle || '';
+  const depSubPrefix = { kmr: 'پێدڤی ب هاریکاریێیە بۆ دیپۆست؟', ckb: 'پێویستت بە هاوکارییە بۆ دیپۆست؟', ar: 'تحتاج مساعدة في الإيداع؟', en: 'Need help with your deposit?' }[lang] || 'Need help with your deposit?';
+  const wdSubPrefix = { kmr: 'پێدڤی ب هاریکاریێیە بۆ وێدراو؟', ckb: 'پێویستت بە هاوکارییە بۆ وێدراو؟', ar: 'تحتاج مساعدة في السحب؟', en: 'Need help with your withdrawal?' }[lang] || 'Need help with your withdrawal?';
+
+  const targets = [
+    'auth-telegram-support-btn',
+    'signin-telegram-support-btn',
+    'dash-telegram-support-btn',
+    'dash-social-support-btn',
+    'deposit-telegram-support-btn',
+    'withdraw-telegram-support-btn',
+    'drawer-item-telegram-support'
+  ];
+
+  targets.forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.classList.toggle('hidden', !visible);
+    if (!visible) return;
+    el.setAttribute('href', ch.url);
+    el.setAttribute('aria-label', label);
+    el.setAttribute('data-sc-preset', ch.preset);
+    if (id === 'dash-social-support-btn') {
+      el.classList.toggle('has-img', Boolean(ch.logoUrl));
+      el.innerHTML = renderSupportBadgeInner(ch);
+      return;
+    }
+    const badge = el.querySelector('.tg-logo-badge, .tg-drawer-icon');
+    if (badge) {
+      badge.classList.toggle('has-img', Boolean(ch.logoUrl));
+      badge.innerHTML = renderSupportBadgeInner(ch);
+    }
+  });
+
+  const setText = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+  setText('auth-telegram-support-label', label);
+  setText('signin-telegram-support-label', label);
+  setText('drawer-lbl-telegram-support', label);
+  setText('dash-telegram-support-title', label);
+  setText('dash-telegram-support-sub', handle || ch.url.replace(/^https?:\/\//i, '').slice(0, 40));
+  setText('deposit-telegram-support-label', label);
+  setText('deposit-telegram-support-sub', handle ? `${depSubPrefix} ${handle}` : depSubPrefix);
+  setText('withdraw-telegram-support-label', label);
+  setText('withdraw-telegram-support-sub', handle ? `${wdSubPrefix} ${handle}` : wdSubPrefix);
+  const drawerHandle = document.querySelector('#drawer-item-telegram-support .drawer-tg-handle');
+  if (drawerHandle) {
+    drawerHandle.textContent = handle;
+    drawerHandle.classList.toggle('hidden', !handle);
+  }
+}
+
+function readAdminSupportChannelDraft() {
+  const urlInput = (document.getElementById('admin-sc-logo-url')?.value || '').trim();
+  return normalizeSupportChannel({
+    enabled: Boolean(document.getElementById('admin-sc-enabled')?.checked),
+    preset: document.getElementById('admin-sc-preset')?.value || 'telegram',
+    url: (document.getElementById('admin-sc-url')?.value || '').trim(),
+    label: (document.getElementById('admin-sc-label')?.value || '').trim(),
+    handle: (document.getElementById('admin-sc-handle')?.value || '').trim(),
+    logoUrl: state.scLogoDataUrl || urlInput
+  });
+}
+
+function renderAdminSupportChannelPreview() {
+  const box = document.getElementById('admin-sc-preview');
+  const badge = document.getElementById('badge-admin-sc');
+  if (!box) return;
+  const ch = readAdminSupportChannelDraft();
+  if (badge) {
+    badge.textContent = ch.enabled ? 'ON' : 'OFF';
+    badge.classList.toggle('status-on', ch.enabled);
+    badge.classList.toggle('status-off', !ch.enabled);
+  }
+  if (!ch.enabled) {
+    box.innerHTML = `<span class="sc-admin-off-badge">OFF — Support button is hidden everywhere in the app</span>`;
+    return;
+  }
+  const presetNames = SUPPORT_PRESET_LABELS[ch.preset] || SUPPORT_PRESET_LABELS.telegram;
+  const label = ch.label || presetNames[currentLang] || presetNames.en;
+  box.innerHTML = `
+    <span class="tg-support-pill" data-sc-preset="${escapeHtml(ch.preset)}" style="margin:0;pointer-events:none;">
+      <span class="tg-logo-badge${ch.logoUrl ? ' has-img' : ''}" aria-hidden="true">${renderSupportBadgeInner(ch)}</span>
+      <span>${escapeHtml(label)}</span>
+    </span>
+  `;
+}
+
+function renderAdminSupportChannelForm() {
+  const ch = getActiveSupportChannel();
+  const enEl = document.getElementById('admin-sc-enabled');
+  const prEl = document.getElementById('admin-sc-preset');
+  const urlEl = document.getElementById('admin-sc-url');
+  const lblEl = document.getElementById('admin-sc-label');
+  const hndEl = document.getElementById('admin-sc-handle');
+  const logoEl = document.getElementById('admin-sc-logo-url');
+  if (enEl && document.activeElement !== enEl) enEl.checked = Boolean(ch.enabled);
+  if (prEl && document.activeElement !== prEl) prEl.value = ch.preset || 'telegram';
+  if (urlEl && document.activeElement !== urlEl) urlEl.value = ch.url || '';
+  if (lblEl && document.activeElement !== lblEl) lblEl.value = ch.label || '';
+  if (hndEl && document.activeElement !== hndEl) hndEl.value = ch.handle || '';
+  if (logoEl && document.activeElement !== logoEl) {
+    logoEl.value = ch.logoUrl && !ch.logoUrl.startsWith('data:image/') ? ch.logoUrl : '';
+  }
+  renderAdminSupportChannelPreview();
+}
+
+async function saveAdminSupportChannelSettings() {
+  if (!state.isAdmin || !state.user) return;
+  const fb = document.getElementById('admin-sc-feedback');
+  const showFb = (msg, ok) => {
+    if (!fb) return;
+    fb.textContent = msg;
+    fb.style.color = ok ? '#30d158' : '#ff453a';
+    fb.classList.remove('hidden');
+  };
+  const draft = readAdminSupportChannelDraft();
+  if (draft.enabled && !draft.url) {
+    showFb('Please enter a valid support link (e.g. https://t.me/... or https://wa.me/...) or turn it OFF.', false);
+    return;
+  }
+  const btn = document.getElementById('btn-admin-sc-save');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await saveSupportChannelRow(draft, state.user.uid);
+    const finalCh = res.supportChannel;
+    if (state.config) state.config.supportChannel = finalCh;
+    try { localStorage.setItem(SUPPORT_CHANNEL_LS_KEY, JSON.stringify(finalCh)); } catch (_) {}
+    state.scLogoDataUrl = finalCh.logoUrl?.startsWith('data:image/') ? finalCh.logoUrl : '';
+    applySupportChannelUi(currentLang);
+    renderAdminSupportChannelPreview();
+    if (res.savedToDb) {
+      showFb(finalCh.enabled ? 'Support button saved globally for all users!' : 'Support button turned OFF globally for all users!', true);
+    } else {
+      showFb('Saved locally! Run SQL migration 20261228000017_support_channel_config.sql in Supabase to sync to all users.', false);
+    }
+  } catch (err) {
+    showFb(formatFriendlyError(err, 'save'), false);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 async function saveAdminTelegramSettings() {
@@ -8459,6 +8664,41 @@ document.getElementById('btn-admin-create-user')?.addEventListener('click', crea
 document.getElementById('btn-admin-reset-all-balances')?.addEventListener('click', resetAllUsersBalanceToZero);
 document.getElementById('btn-admin-save-tg')?.addEventListener('click', saveAdminTelegramSettings);
 document.getElementById('btn-admin-test-tg')?.addEventListener('click', testAdminTelegramBot);
+['admin-sc-enabled', 'admin-sc-preset', 'admin-sc-url', 'admin-sc-label', 'admin-sc-handle', 'admin-sc-logo-url'].forEach((id) => {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const evt = (id === 'admin-sc-enabled' || id === 'admin-sc-preset') ? 'change' : 'input';
+  el.addEventListener(evt, () => {
+    if (id === 'admin-sc-logo-url') state.scLogoDataUrl = '';
+    renderAdminSupportChannelPreview();
+  });
+});
+document.getElementById('admin-sc-logo-file')?.addEventListener('change', async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  try {
+    state.scLogoDataUrl = await fileToCompressedDataUrl(file, 220, 72000);
+    const urlInput = document.getElementById('admin-sc-logo-url');
+    if (urlInput) urlInput.value = '';
+    renderAdminSupportChannelPreview();
+  } catch (err) {
+    const fb = document.getElementById('admin-sc-feedback');
+    if (fb) {
+      fb.textContent = formatFriendlyError(err, 'upload');
+      fb.style.color = '#ff453a';
+      fb.classList.remove('hidden');
+    }
+  }
+});
+document.getElementById('btn-admin-sc-clear-logo')?.addEventListener('click', () => {
+  state.scLogoDataUrl = '';
+  const urlInput = document.getElementById('admin-sc-logo-url');
+  const fileInput = document.getElementById('admin-sc-logo-file');
+  if (urlInput) urlInput.value = '';
+  if (fileInput) fileInput.value = '';
+  renderAdminSupportChannelPreview();
+});
+document.getElementById('btn-admin-sc-save')?.addEventListener('click', saveAdminSupportChannelSettings);
 document.getElementById('admin-notif-target')?.addEventListener('change', (e) => {
   const isUser = e.target.value === 'USER';
   document.getElementById('admin-notif-user-wrap')?.classList.toggle('hidden', !isUser);
@@ -9589,37 +9829,7 @@ function applyStage1Language(lang) {
   setText('drawer-lbl-transactions', c.transactions);
   setText('drawer-lbl-past-sets', c.pastSets);
   setText('drawer-lbl-support', c.support);
-  const tgCopyMap = {
-    kmr: {
-      lbl: 'پشتەڤانیا تیلیگرام',
-      dep: 'پێدڤی ب هاریکاریێیە بۆ دیپۆست؟ @Novvabetsupport',
-      wd: 'پێدڤی ب هاریکاریێیە بۆ وێدراو؟ @Novvabetsupport'
-    },
-    ckb: {
-      lbl: 'پشتگیری تێلێگرام',
-      dep: 'پێویستت بە هاوکارییە بۆ دیپۆست؟ @Novvabetsupport',
-      wd: 'پێویستت بە هاوکارییە بۆ وێدراو؟ @Novvabetsupport'
-    },
-    ar: {
-      lbl: 'دعم تيليجرام',
-      dep: 'تحتاج مساعدة في الإيداع؟ @Novvabetsupport',
-      wd: 'تحتاج مساعدة في السحب؟ @Novvabetsupport'
-    },
-    en: {
-      lbl: 'Telegram Support',
-      dep: 'Need help with your deposit? @Novvabetsupport',
-      wd: 'Need help with your withdrawal? @Novvabetsupport'
-    }
-  };
-  const tgC = tgCopyMap[lang] || tgCopyMap.en;
-  setText('auth-telegram-support-label', tgC.lbl);
-  setText('signin-telegram-support-label', tgC.lbl);
-  setText('drawer-lbl-telegram-support', tgC.lbl);
-  setText('dash-telegram-support-title', tgC.lbl);
-  setText('deposit-telegram-support-label', tgC.lbl);
-  setText('deposit-telegram-support-sub', tgC.dep);
-  setText('withdraw-telegram-support-label', tgC.lbl);
-  setText('withdraw-telegram-support-sub', tgC.wd);
+  applySupportChannelUi(lang);
   setText('drawer-lbl-language', c.language);
   setText('drawer-lbl-theme', c.appearance);
   setText('drawer-lbl-terms', c.terms);
