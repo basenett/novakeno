@@ -87,7 +87,7 @@ import {
   normalizeHttpsBaseUrl,
   newRequestId,
   saveSupportChannelRow
-} from './supabase-data.js?v=19';
+} from './supabase-data.js?v=20';
 import { KenoStudioRenderer } from './keno-studio.js?v=13';
 import { KenoAudioEngine } from './audio.js?v=7';
 import { AUTH_I18N } from './auth-i18n.js?v=2';
@@ -127,7 +127,7 @@ import {
   resetFootballSimBalance,
   evaluateSimulatedBet,
   createVirtualBetId
-} from './football-data.js?v=11';
+} from './football-data.js?v=12';
 import {
   SPORTSBOOK_SPORTS,
   getDemoAdapterMatches,
@@ -14357,6 +14357,15 @@ function fillControlPanelFromSettings() {
   document.querySelectorAll('[data-fb-dis-sport]').forEach((chk) => {
     chk.checked = disSports.has(chk.dataset.fbDisSport);
   });
+  const activeRegions = new Set(
+    Array.isArray(s.active_regions) && s.active_regions.length
+      ? s.active_regions.map((r) => String(r).toLowerCase())
+      : ['middle_east', 'asia', 'europe', 'england', 'brazil', 'usa', 'colombia']
+  );
+  document.querySelectorAll('[data-fb-region]').forEach((chk) => {
+    chk.checked = activeRegions.has(String(chk.dataset.fbRegion || '').toLowerCase());
+  });
+  setVal('fb-cfg-allowed-league-ids', (s.allowed_league_ids || DEFAULT_SPORTSBOOK_SETTINGS.allowed_league_ids || []).join(', '));
   setVal('fb-cfg-dis-countries', (s.disabled_countries || []).join(', '));
   setVal('fb-cfg-dis-leagues', (s.disabled_leagues || []).join(', '));
   setVal('fb-cfg-dis-matches', (s.disabled_matches || []).join(', '));
@@ -14413,47 +14422,67 @@ async function privatePasteIntoMaskedInput(inputId, label) {
 function updateMaskedKeyHints(res) {
   const sHint = document.getElementById('sb-key-sports-status');
   const lHint = document.getElementById('sb-key-live-status');
-  const sportsSet = Boolean(res?.sports_key_configured ?? res?.sports_key_set);
-  const liveSet = Boolean(res?.live_key_configured ?? res?.live_key_set);
+  const keySet = Boolean(res?.key_configured ?? res?.api_football_ready ?? res?.sports_key_configured ?? res?.sports_key_set);
+  const srcLabel = res?.key_source && res.key_source !== 'none' ? ` (${res.key_source})` : '';
   if (sHint) {
-    sHint.textContent = sportsSet ? `Configured (${res?.sports_key_hint || '••••'})` : 'Not set';
-    sHint.classList.toggle('unset', !sportsSet);
+    sHint.textContent = keySet ? `Configured in Secrets${srcLabel}` : 'Not set in Supabase Secrets';
+    sHint.classList.toggle('unset', !keySet);
   }
   if (lHint) {
-    lHint.textContent = liveSet ? `Configured (${res?.live_key_hint || '••••'})` : 'Not set';
-    lHint.classList.toggle('unset', !liveSet);
+    lHint.textContent = keySet ? 'x-apisports-key active' : 'Waiting for secret';
+    lHint.classList.toggle('unset', !keySet);
   }
-  return { sportsSet, liveSet };
+  const stInp = document.getElementById('fb-cfg-secret-status-display');
+  if (stInp) {
+    stInp.value = keySet
+      ? `API_FOOTBALL_KEY / APISPORTS_KEY: SET (${res?.key_source || 'server'})`
+      : 'NOT SET — Add API_FOOTBALL_KEY in Supabase Edge Function Secrets';
+  }
+  return { sportsSet: keySet, liveSet: keySet };
 }
 
-async function checkApiFootballKeyNonBlocking(baseUrl = '') {
+function renderApiFootballEndpointsBox(res) {
+  const ep = res?.endpoints || {};
+  const base = res?.base_url || res?.sports_base_url || 'https://v3.football.api-sports.io';
+  const su = document.getElementById('fb-cfg-sports-url');
+  const lu = document.getElementById('fb-cfg-live-url');
+  if (su) su.value = base;
+  if (lu) lu.value = ep.live_base_url || base;
+  const box = document.getElementById('sb-af-endpoints-box');
+  if (box) {
+    box.innerHTML = [
+      `Base: ${escapeHtml(base)}`,
+      `Live Fixtures: ${escapeHtml(ep.live_fixtures || `${base}/fixtures?live=all`)}`,
+      `Fixtures by Date: ${escapeHtml(ep.fixtures_by_date || `${base}/fixtures?date=YYYY-MM-DD`)}`,
+      `Leagues: ${escapeHtml(ep.leagues || `${base}/leagues`)}`,
+      `Pre-match Odds: ${escapeHtml(ep.prematch_odds || `${base}/odds?fixture={fixtureId}`)}`,
+      `Live Odds: ${escapeHtml(ep.live_odds || `${base}/odds/live`)}`
+    ].join('<br />');
+  }
+}
+
+async function checkApiFootballKeyNonBlocking() {
   try {
-    const payload = { action: 'check_key' };
-    const normBase = normalizeHttpsBaseUrl(baseUrl);
-    if (normBase) payload.base_url = normBase;
-    const st = await invokeSportsbookProxy(payload);
-    const plan = st?.subscription?.plan || 'Unknown';
+    const st = await invokeSportsbookProxy({ action: 'health', forceFresh: true });
+    if (!st?.key_configured) {
+      setProviderStatusBadge('SECRET UNSET', 'warn');
+      showProviderFeedback('Set API_FOOTBALL_KEY (or fallback APISPORTS_KEY) in Supabase Edge Function Secrets. Never enter keys in the browser.', 'warn');
+      return { ok: false };
+    }
+    const plan = st?.subscription?.plan || 'API-Football v3';
     const used = Number(st?.requests?.current ?? 0);
     const limit = Number(st?.requests?.limit_day ?? 0);
-    const active = st?.subscription?.active ? 'Active' : 'Inactive';
-    const warns = Array.isArray(st?.warnings) ? st.warnings.filter(Boolean) : [];
-    if (warns.length) {
-      setProviderStatusBadge('WARNING', 'warn');
-      showProviderFeedback(`API-Football ${active} • Plan: ${plan} • Quota: ${used}/${limit} • Warning: ${warns.join(' | ')}`, 'warn');
-    } else {
-      setProviderStatusBadge(active === 'Active' ? 'READY' : 'WARNING', active === 'Active' ? 'ok' : 'warn');
-      showProviderFeedback(`API-Football ${active} • Plan: ${plan} • Quota today: ${used}/${limit} • ${st.latency_ms || 0}ms`, active === 'Active' ? 'ok' : 'warn');
-    }
-    return { ok: true, warnings: warns };
+    const active = st?.subscription?.active !== false;
+    setProviderStatusBadge(st?.ok && active ? 'READY' : 'WARNING', st?.ok && active ? 'ok' : 'warn');
+    showProviderFeedback(
+      `API-Football v3 ${active ? 'Active' : 'Inactive'} • Plan: ${plan} • Quota today: ${used}${limit ? `/${limit}` : ''} • ${st.latency_ms || 0}ms${st.cached ? ' (cached)' : ''} • Secret: ${st.key_source || 'env'}`,
+      st?.ok && active ? 'ok' : 'warn'
+    );
+    return { ok: Boolean(st?.ok) };
   } catch (err) {
     const msg = String(err?.message || err);
-    if (/INVALID_LEAGUE/i.test(msg)) {
-      setProviderStatusBadge('REDEPLOY PROXY', 'warn');
-      showProviderFeedback('Your saved key is still stored safely. Redeploy the updated supabase/functions/sportsbook-proxy/index.ts to enable /status check (old proxy returned INVALID_LEAGUE).', 'warn');
-    } else {
-      setProviderStatusBadge('WARNING', 'warn');
-      showProviderFeedback(`Key check warning (saved settings untouched): ${msg}`, 'warn');
-    }
+    setProviderStatusBadge('WARNING', 'warn');
+    showProviderFeedback(`API-Football health check error: ${msg}`, 'warn');
     return { ok: false, error: msg };
   }
 }
@@ -14461,43 +14490,34 @@ async function checkApiFootballKeyNonBlocking(baseUrl = '') {
 async function loadProviderKeyStatus(runKeyProbe = true) {
   if (!state.isProAdmin) return;
   try {
-    const res = await invokeSportsbookProxy({ action: 'get_provider_status' });
+    const res = await invokeSportsbookProxy({ action: 'config', forceFresh: Boolean(runKeyProbe) });
     fbState.providerStatus = res;
-    if (res.provider_type) {
-      const sel = document.getElementById('fb-cfg-provider-type');
-      if (sel) sel.value = res.provider_type;
-    }
+    renderApiFootballEndpointsBox(res);
     if (res.provider_mode) {
       const msel = document.getElementById('fb-cfg-provider-mode');
       if (msel) msel.value = res.provider_mode;
       fbState.settings.provider_mode = res.provider_mode;
       updateAdminModeBadge();
     }
-    const su = document.getElementById('fb-cfg-sports-url');
-    if (su && res.sports_base_url) su.value = normalizeHttpsBaseUrl(res.sports_base_url) || res.sports_base_url;
-    const lu = document.getElementById('fb-cfg-live-url');
-    if (lu && res.live_base_url) lu.value = normalizeHttpsBaseUrl(res.live_base_url) || res.live_base_url;
-    const { sportsSet, liveSet } = updateMaskedKeyHints(res);
-    if (res.provider_type === 'oddsrelay') {
-      if (res.oddsrelay_ready || sportsSet || liveSet) {
-        setProviderStatusBadge('ODDSRELAY READY', 'ok');
-        const ver = res.proxy_version ? ` (${res.proxy_version})` : '';
-        if (runKeyProbe) showProviderFeedback(`OddsRelay v2 key ready server-side${ver}. Tap "Load API Leagues" or open Sportsbook to view live odds.`, 'ok');
-      } else {
-        setProviderStatusBadge('ODDSRELAY KEY UNSET', 'warn');
-        if (runKeyProbe) showProviderFeedback('Paste your OddsRelay key (or_live_...) in "Sports / Odds API Key" above and tap Save, or set ODDSRELAY_KEY in Supabase Secrets.', 'warn');
-      }
-    } else if (res.provider_type === 'api_football' && (res.api_football_ready || sportsSet || liveSet)) {
-      if (runKeyProbe) {
-        await checkApiFootballKeyNonBlocking(su?.value || lu?.value || '');
-      } else {
-        setProviderStatusBadge('SAVED', 'ok');
-      }
-    } else if (res.provider_type === 'espn_public') {
-      setProviderStatusBadge('ESPN READY', 'ok');
-      if (runKeyProbe) showProviderFeedback('Using zero-key ESPN Public feed. Switch provider above anytime.', 'ok');
+    if (Array.isArray(res.active_regions) && res.active_regions.length) {
+      const rSet = new Set(res.active_regions.map((r) => String(r).toLowerCase()));
+      document.querySelectorAll('[data-fb-region]').forEach((chk) => {
+        chk.checked = rSet.has(String(chk.dataset.fbRegion || '').toLowerCase());
+      });
+    }
+    const lgInp = document.getElementById('fb-cfg-allowed-league-ids');
+    if (lgInp && Array.isArray(res.allowed_league_ids) && res.allowed_league_ids.length) {
+      lgInp.value = res.allowed_league_ids.join(', ');
+    }
+    const sel = document.getElementById('fb-cfg-provider-type');
+    if (sel) sel.value = res.provider_type || 'api_football';
+    const { sportsSet } = updateMaskedKeyHints(res);
+    if (sportsSet) {
+      if (runKeyProbe) await checkApiFootballKeyNonBlocking();
+      else setProviderStatusBadge('API-FOOTBALL READY', 'ok');
     } else {
-      setProviderStatusBadge(sportsSet || liveSet ? 'CONFIGURED' : 'NOT SET', sportsSet || liveSet ? 'ok' : 'warn');
+      setProviderStatusBadge('SECRET UNSET', 'warn');
+      if (runKeyProbe) showProviderFeedback('Set API_FOOTBALL_KEY (or fallback APISPORTS_KEY) in Supabase Edge Function Secrets.', 'warn');
     }
   } catch (err) {
     const sHint = document.getElementById('sb-key-sports-status');
@@ -14506,88 +14526,51 @@ async function loadProviderKeyStatus(runKeyProbe = true) {
     if (lHint) { lHint.textContent = 'Server check unavailable'; lHint.classList.add('unset'); }
     if (err?.code === 'PROXY_UNAVAILABLE' || err?.status === 404) {
       setProviderStatusBadge('404 NOT DEPLOYED', 'err');
-      showProviderFeedback('Edge Function "sportsbook-proxy" returned 404 (NOT_FOUND). Deploy under exact slug "sportsbook-proxy" (with "s") on gmwpcktgbmimtkhkllka.', 'err');
+      showProviderFeedback('Edge Function "sportsbook-proxy" returned 404 (NOT_FOUND). Deploy under exact slug "sportsbook-proxy" on gmwpcktgbmimtkhkllka.', 'err');
     } else if (err?.code === 'FORBIDDEN_PRO_ADMIN_ONLY' || err?.status === 401 || err?.status === 403) {
       setProviderStatusBadge('AUTH REQUIRED', 'err');
       showProviderFeedback(`Admin Pro session check failed (${err?.message || err}). Sign in again as Admin Pro.`, 'err');
     } else {
       setProviderStatusBadge('OFFLINE', 'err');
-      showProviderFeedback(`Provider status error: ${err?.message || err}`, 'err');
+      showProviderFeedback(`Proxy config error: ${err?.message || err}`, 'err');
     }
   }
 }
 
 async function saveProviderKeys() {
   if (!state.isProAdmin) return;
-  const sportsKeyInput = document.getElementById('fb-cfg-sports-key');
-  const liveKeyInput = document.getElementById('fb-cfg-live-key');
-  const sportsUrlInput = document.getElementById('fb-cfg-sports-url');
-  const liveUrlInput = document.getElementById('fb-cfg-live-url');
-  const providerType = String(document.getElementById('fb-cfg-provider-type')?.value || 'espn_public');
   const providerMode = String(document.getElementById('fb-cfg-provider-mode')?.value || 'live');
-  let normSportsUrl = normalizeUrlInputEl(sportsUrlInput);
-  let normLiveUrl = normalizeUrlInputEl(liveUrlInput);
-  if (providerType === 'oddsrelay') {
-    if (!normSportsUrl || /api-sports\.io/i.test(normSportsUrl)) normSportsUrl = 'https://api.oddsrelay.io';
-    if (!normLiveUrl || /api-sports\.io/i.test(normLiveUrl)) normLiveUrl = 'https://api.oddsrelay.io';
-  }
+  const activeRegions = [...document.querySelectorAll('[data-fb-region]:checked')].map((el) => String(el.dataset.fbRegion || '').trim()).filter(Boolean);
+  const allowedLeagueIds = parseCsvList(document.getElementById('fb-cfg-allowed-league-ids')?.value)
+    .map((x) => Number(x))
+    .filter((n) => Number.isInteger(n) && n > 0);
   const payload = {
-    action: 'save_keys',
-    provider_type: providerType,
+    action: 'save_provider_config',
+    provider_type: 'api_football',
     provider_mode: providerMode,
-    sports_base_url: normSportsUrl,
-    live_base_url: normLiveUrl
+    active_regions: activeRegions,
+    allowed_league_ids: allowedLeagueIds
   };
-  if (sportsKeyInput?.value?.trim()) payload.sports_api_key = sportsKeyInput.value.trim();
-  if (liveKeyInput?.value?.trim()) payload.live_api_key = liveKeyInput.value.trim();
-  // Always clear masked key fields right after staging payload in memory so keys never stay in DOM
-  if (sportsKeyInput) sportsKeyInput.value = '';
-  if (liveKeyInput) liveKeyInput.value = '';
 
   const saveBtn = document.getElementById('btn-sb-save-keys');
   if (saveBtn) saveBtn.disabled = true;
   try {
-    let res;
-    try {
-      res = await invokeSportsbookProxy(payload);
-    } catch (firstErr) {
-      // Back-compat with older deployed Edge Function that only knows 'save_provider_config'
-      if (/INVALID_ACTION|INVALID_LEAGUE/i.test(String(firstErr?.message || ''))) {
-        res = await invokeSportsbookProxy({ ...payload, action: 'save_provider_config' });
-      } else {
-        throw firstErr;
-      }
-    }
-    if (res.sports_base_url && sportsUrlInput) sportsUrlInput.value = res.sports_base_url;
-    if (res.live_base_url && liveUrlInput) liveUrlInput.value = res.live_base_url;
+    const res = await invokeSportsbookProxy(payload);
+    renderApiFootballEndpointsBox(res);
     fbState.settings.provider_mode = providerMode;
+    fbState.settings.active_regions = activeRegions;
+    fbState.settings.allowed_league_ids = allowedLeagueIds;
     updateAdminModeBadge();
-    const { sportsSet, liveSet } = updateMaskedKeyHints(res);
-    setProviderStatusBadge('SAVED', 'ok');
-    const warnSuffix = Array.isArray(res?.warnings) && res.warnings.length ? ` • Note: ${res.warnings.join('; ')}` : '';
-    if (res.provider_type === 'oddsrelay') {
-      const ready = Boolean(res.oddsrelay_ready || sportsSet || liveSet);
-      showProviderFeedback(
-        ready
-          ? `Saved OddsRelay v2 server-side (Key: SET). Loading live sportsbook & leagues now...${warnSuffix}`
-          : `Saved provider as OddsRelay v2, but API key is NOT SET yet. Paste your or_live_... key above and tap Save, or set ODDSRELAY_KEY in Supabase Secrets.${warnSuffix}`,
-        ready ? 'ok' : 'warn'
-      );
-    } else {
-      showProviderFeedback(`Saved server-side (${res.provider_type}). Sports key: ${sportsSet ? 'SET' : 'not set'}, Live key: ${liveSet ? 'SET' : 'not set'}. Tap "Check Key Status" to verify /status.${warnSuffix}`, 'ok');
-    }
-    // Decoupled: never fail save because of a live league probe; refresh board in background without blocking!
+    updateMaskedKeyHints(res);
+    setProviderStatusBadge(res?.key_configured ? 'SAVED' : 'SECRET UNSET', res?.key_configured ? 'ok' : 'warn');
+    showProviderFeedback(
+      `Saved mode (${providerMode}), ${activeRegions.length} region(s), and ${allowedLeagueIds.length} league ID(s). API key remains strictly in Supabase Secrets.`,
+      res?.key_configured ? 'ok' : 'warn'
+    );
     loadFootballBoard(true).catch(() => {});
   } catch (err) {
-    const msg = String(err?.message || err);
     setProviderStatusBadge('SAVE ERROR', 'err');
-    if (err?.code === 'PROXY_UNAVAILABLE' || err?.status === 404) {
-      showProviderFeedback('Edge Function "sportsbook-proxy" returned 404 (NOT_FOUND). Deploy exact slug "sportsbook-proxy" (with "s") before saving.', 'err');
-    } else if (/check constraint|provider_type/i.test(msg)) {
-      showProviderFeedback(`Database constraint needs "'oddsrelay'" added to public.sportsbook_provider_secrets.provider_type (${msg}).`, 'err');
-    } else {
-      showProviderFeedback(`Could not save keys server-side: ${msg}`, 'err');
-    }
+    showProviderFeedback(`Could not save settings: ${err?.message || err}`, 'err');
   } finally {
     if (saveBtn) saveBtn.disabled = false;
   }
@@ -14636,7 +14619,11 @@ async function saveSportsbookMasterSettings() {
     disabled_countries: parseCsvList(document.getElementById('fb-cfg-dis-countries')?.value),
     disabled_leagues: parseCsvList(document.getElementById('fb-cfg-dis-leagues')?.value),
     disabled_matches: parseCsvList(document.getElementById('fb-cfg-dis-matches')?.value),
-    disabled_markets: parseCsvList(document.getElementById('fb-cfg-dis-markets')?.value).map((m) => m.toUpperCase())
+    disabled_markets: parseCsvList(document.getElementById('fb-cfg-dis-markets')?.value).map((m) => m.toUpperCase()),
+    active_regions: [...document.querySelectorAll('[data-fb-region]:checked')].map((el) => String(el.dataset.fbRegion || '').trim()).filter(Boolean),
+    allowed_league_ids: parseCsvList(document.getElementById('fb-cfg-allowed-league-ids')?.value)
+      .map((x) => Number(x))
+      .filter((n) => Number.isInteger(n) && n > 0)
   };
   try {
     const saved = await adminUpdateSportsbookSettingsRpc(patch);
@@ -14799,80 +14786,32 @@ async function toggleAdminLeagueEnabled(slug) {
 
 async function loadAdminApiLeagues(forceFresh = false) {
   if (!state.isProAdmin) return;
-  const activeProv = String(
-    document.getElementById('fb-cfg-provider-type')?.value ||
-    fbState.providerStatus?.provider_type ||
-    fbState.settings?.provider_primary ||
-    ''
-  ).toLowerCase();
   fbState.adminLeaguesLoading = true;
   renderAdminApiLeagues();
   try {
-    if (activeProv === 'oddsrelay') {
-      const res = await invokeSportsbookProxy({ action: 'oddsrelay_discover' });
-      fbState.orCoverage = res;
-      if (typeof renderOddsRelayCoverage === 'function') renderOddsRelayCoverage();
-      const comps = Array.isArray(res?.competitions) ? res.competitions : [];
-      fbState.adminLeagues = comps
-        .map((c) => {
-          const liveCnt = Number(c.live_event_count || 0);
-          const upCnt = Number(c.upcoming_event_count || 0);
-          return {
-            id: String(c.competition_key || ''),
-            slug: String(c.competition_key || ''),
-            name: String(c.title || c.competition_key || 'Competition'),
-            country: String(c.country || 'World'),
-            flag: getCountryFlag(c.country || '', '🌍'),
-            coverage_odds: c.availability_status === 'available_with_events' || (liveCnt + upCnt) > 0,
-            today_fixtures: liveCnt + upCnt,
-            live_events: liveCnt,
-            upcoming_events: upCnt
-          };
-        })
-        .sort((a, b) => (b.live_events - a.live_events) || (b.today_fixtures - a.today_fixtures) || a.country.localeCompare(b.country) || a.name.localeCompare(b.name));
-      showLgMgrFeedback(
-        `OddsRelay (0 tokens): ${res.total_competitions || comps.length} leagues across ${res.total_countries || 0} countries • ${Number(res.live_event_count || 0)} LIVE • ${Number(res.upcoming_event_count || 0)} Upcoming${res.truncated ? ' (partial)' : ''}.`,
-        true
-      );
-      return;
-    }
-    const res = await invokeSportsbookProxy({ action: 'list_leagues', date: fbState.date || undefined, forceFresh });
+    const res = await invokeSportsbookProxy({ action: 'leagues', current: true, forceFresh });
     if (!res?.ok) {
       fbState.adminLeagues = [];
-      showLgMgrFeedback(`Could not load API leagues: ${res?.error || 'Check API-Football key & deploy sportsbook-proxy'}`, false);
+      showLgMgrFeedback(`Could not load API-Football leagues: ${res?.error || 'Set API_FOOTBALL_KEY in Supabase Secrets & deploy sportsbook-proxy'}`, false);
     } else {
       fbState.adminLeagues = Array.isArray(res.leagues) ? res.leagues : [];
-      showLgMgrFeedback(`Loaded ${res.total || fbState.adminLeagues.length} leagues (${res.with_odds_coverage || 0} with odds coverage) from API key.`, true);
+      const covNote = res.coverage_note ? ` • ${res.coverage_note}` : '';
+      showLgMgrFeedback(
+        `Loaded ${res.total || fbState.adminLeagues.length} validated leagues (${res.with_odds_coverage || 0} with odds coverage)${res.cached ? ' [cached]' : ''}${covNote}`,
+        true
+      );
     }
   } catch (err) {
     fbState.adminLeagues = [];
-    const det = (err && typeof err.details === 'object') ? err.details : null;
-    const epErrs = det?.endpoint_status && typeof det.endpoint_status === 'object'
-      ? Object.entries(det.endpoint_status)
-          .filter(([, v]) => v && v.ok === false)
-          .map(([k, v]) => `${k}: HTTP ${v.status || '?'}${v.error && v.error !== '[object Object]' ? ` (${v.error})` : ''}`)
-          .join(' • ')
-      : '';
-    let readable = (typeof err?.message === 'string' && err.message.trim() && err.message.trim() !== '[object Object]')
-      ? err.message.trim()
-      : '';
-    if (!readable || readable === '[object Object]') {
-      const rawErr = det?.error;
-      const errStr = (typeof rawErr === 'string' && rawErr !== '[object Object]')
-        ? rawErr
-        : (rawErr && typeof rawErr === 'object' ? [rawErr.code, rawErr.message].filter(Boolean).join(': ') : '');
-      readable = [errStr, epErrs, det?.hint || ''].filter(Boolean).join(' — ') || String(err?.code || 'Unknown error');
-    }
+    const msg = String(err?.message || err || 'Unknown error');
     if (err?.code === 'PROXY_UNAVAILABLE' || err?.status === 404) {
-      showLgMgrFeedback('Edge Function "sportsbook-proxy" returned 404 (NOT_FOUND). Deploy under exact slug "sportsbook-proxy" (with "s") first.', false);
-    } else if (err?.code === 'OLD_PROXY_DEPLOYED') {
-      showLgMgrFeedback('Old Edge Function deployed on Supabase. Replace index.ts in Supabase Dashboard -> Edge Functions -> sportsbook-proxy and click Deploy.', false);
-    } else if (/ODDSRELAY_KEY_NOT_CONFIGURED/i.test(String(err?.code || readable))) {
-      showLgMgrFeedback('OddsRelay key not set yet. Paste your or_live_... key in "Sports / Odds API Key" above and tap Save Keys Server-Side (or set ODDSRELAY_KEY in Supabase Secrets).', false);
-    } else if (/API_FOOTBALL/i.test(readable)) {
-      showLgMgrFeedback(`API-Football key required for /leagues (${readable}). For OddsRelay competitions, switch provider to OddsRelay v2 above.`, false);
+      showLgMgrFeedback('Edge Function "sportsbook-proxy" returned 404 (NOT_FOUND). Deploy exact slug "sportsbook-proxy" first.', false);
+    } else if (err?.code === 'API_FOOTBALL_KEY_NOT_CONFIGURED') {
+      showLgMgrFeedback('Set API_FOOTBALL_KEY (or fallback APISPORTS_KEY) in Supabase Edge Function Secrets first.', false);
+    } else if (err?.code === 'INVALID_LEAGUE') {
+      showLgMgrFeedback(`INVALID_LEAGUE: ${msg}`, false);
     } else {
-      showLgMgrFeedback(`OddsRelay error: ${readable}`, false);
+      showLgMgrFeedback(`API-Football error: ${msg}`, false);
     }
   } finally {
     fbState.adminLeaguesLoading = false;
@@ -15203,15 +15142,14 @@ async function checkSportsbookProxyHealth() {
   const box = document.getElementById('fb-monitor-health-box');
   if (!box) return;
   box.classList.remove('hidden');
-  box.innerHTML = `<div class="muted-small">Pinging sportsbook-proxy Edge Function...</div>`;
+  box.innerHTML = `<div class="muted-small">Pinging sportsbook-proxy (API-Football v3)...</div>`;
   try {
-    const h = await invokeSportsbookProxy({ action: 'health' });
-    const k = h?.optional_keys_configured || {};
-    const afBase = h?.api_football_base ? ` • ${escapeHtml(h.api_football_base)}` : '';
-    const anyKey = Boolean(k.oddsrelay || k.api_football || k.the_odds_api);
+    const h = await invokeSportsbookProxy({ action: 'health', forceFresh: true });
+    const quota = h?.requests ? `${Number(h.requests.current ?? 0)} / ${Number(h.requests.limit_day ?? 0)}` : '—';
+    const keyOk = Boolean(h?.key_configured);
     box.innerHTML = `
-      <div class="fb-matrix-row"><span><strong>Proxy Status:</strong> Online • ${h.allowed_leagues_count} allowed leagues • Cache entries: ${h.cache_entries}${afBase}</span><span class="fb-status-chip live">OK</span></div>
-      <div class="fb-matrix-row"><span>Optional keys configured (booleans only): OddsRelay=${k.oddsrelay ? 'Yes' : 'No'}, API-Football=${k.api_football ? 'Yes' : 'No'}, The Odds API=${k.the_odds_api ? 'Yes' : 'No'}</span><span class="fb-status-chip ${anyKey ? 'live' : 'model'}">${escapeHtml(h.provider_primary || 'espn_public')}</span></div>
+      <div class="fb-matrix-row"><span><strong>Proxy Status:</strong> Online (${escapeHtml(h.proxy_version || 'v3')}) • ${Number(h.allowed_leagues_count || 0)} league IDs • Cache: ${Number(h.cache_entries || 0)}</span><span class="fb-status-chip ${h.ok ? 'live' : 'unavail'}">${h.ok ? 'OK' : 'WARN'}</span></div>
+      <div class="fb-matrix-row"><span><strong>API-Football v3:</strong> ${escapeHtml(h.api_football_base || 'https://v3.football.api-sports.io')} • Secret: ${keyOk ? `SET (${escapeHtml(h.key_source || 'env')})` : 'NOT SET'} • Quota: ${escapeHtml(quota)}</span><span class="fb-status-chip ${keyOk ? 'live' : 'model'}">${escapeHtml(h.status || 'CHECK')}</span></div>
     `;
   } catch (err) {
     box.innerHTML = `<div class="fb-unavail-box">${escapeHtml(err?.message || err)} — Target URL: <code>https://gmwpcktgbmimtkhkllka.supabase.co/functions/v1/sportsbook-proxy</code></div>`;
@@ -15614,24 +15552,7 @@ document.getElementById('btn-sb-bs-clear')?.addEventListener('click', () => {
 });
 document.getElementById('btn-sb-save-keys')?.addEventListener('click', () => saveProviderKeys());
 document.getElementById('btn-sb-check-keys')?.addEventListener('click', () => loadProviderKeyStatus(true));
-document.getElementById('btn-sb-paste-sports-key')?.addEventListener('click', () => privatePasteIntoMaskedInput('fb-cfg-sports-key', 'Sports / Odds API Key'));
-document.getElementById('btn-sb-paste-live-key')?.addEventListener('click', () => privatePasteIntoMaskedInput('fb-cfg-live-key', 'Live Matches API Key'));
-document.getElementById('btn-sb-fallback-espn')?.addEventListener('click', async () => {
-  const sel = document.getElementById('fb-cfg-provider-type');
-  if (sel) sel.value = 'espn_public';
-  await saveProviderKeys();
-});
-document.getElementById('fb-cfg-sports-url')?.addEventListener('blur', (e) => normalizeUrlInputEl(e.target));
-document.getElementById('fb-cfg-live-url')?.addEventListener('blur', (e) => normalizeUrlInputEl(e.target));
-document.getElementById('fb-cfg-provider-type')?.addEventListener('change', (e) => {
-  const val = String(e.target?.value || '');
-  const su = document.getElementById('fb-cfg-sports-url');
-  const lu = document.getElementById('fb-cfg-live-url');
-  if (val === 'oddsrelay') {
-    if (su && (!su.value.trim() || /api-sports\.io/i.test(su.value))) su.value = 'https://api.oddsrelay.io';
-    if (lu && (!lu.value.trim() || /api-sports\.io/i.test(lu.value))) lu.value = 'https://api.oddsrelay.io';
-  }
-});
+document.getElementById('btn-sb-fallback-espn')?.addEventListener('click', () => loadProviderKeyStatus(false));
 document.getElementById('fb-cfg-provider-mode')?.addEventListener('change', (e) => {
   if (!state.isProAdmin) return;
   fbState.settings.provider_mode = e.target.value === 'demo' ? 'demo' : 'live';

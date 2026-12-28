@@ -48,7 +48,9 @@ export const DEFAULT_SPORTSBOOK_SETTINGS = {
   disabled_countries: [],
   disabled_leagues: [],
   disabled_matches: [],
-  disabled_markets: []
+  disabled_markets: [],
+  active_regions: ['middle_east', 'asia', 'europe', 'england', 'brazil', 'usa', 'colombia'],
+  allowed_league_ids: [39, 40, 41, 42, 45, 140, 141, 135, 136, 78, 79, 61, 62, 2, 3, 848, 88, 94, 179, 144, 203, 542, 307, 305, 301, 233, 200, 98, 292, 169, 17, 71, 72, 253, 239]
 };
 
 export const FOOTBALL_LEAGUES = [
@@ -476,44 +478,40 @@ export async function fetchFootballScoreboard({ league = 'all_top', country = ''
     return list;
   };
 
-  // Quota-safe single bulk call when Edge Function uses API-Football
+  // Quota-safe single bulk call when Edge Function uses API-Football v3
   if (league === 'all_top' && !country && _sportsbookProxyFn && !_proxyDisabledAfterMissing) {
     const hasExplicitDate = Boolean(String(isoDate || '').trim());
-    const dateParam = hasExplicitDate ? formatEspnDateParam(isoDate) : '';
+    const dateParam = hasExplicitDate ? String(isoDate).trim().slice(0, 10) : '';
     const bulkCacheKey = `sb:bulk:${dateParam || 'active'}`;
     if (!forceFresh) {
       const cachedBulk = getCached(bulkCacheKey);
       if (cachedBulk) return cachedBulk;
     }
     try {
-      let tz = '';
-      try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (_) {}
       const proxyRes = await _sportsbookProxyFn({
-        action: 'scoreboard',
+        action: 'fixtures',
         league: 'all_top',
-        region: 'uk',
-        sports: 'soccer,tennis,basketball,ice_hockey,american_football,volleyball',
-        markets: 'h2h',
-        includeLinks: true,
-        date: dateParam,
-        timezone: tz,
+        date: dateParam || undefined,
         forceFresh
       });
-      if (proxyRes && proxyRes.ok !== false && (proxyRes.bulk || proxyRes.provider === 'oddsrelay') && Array.isArray(proxyRes.data?.events)) {
+      if (proxyRes && proxyRes.ok !== false && Array.isArray(proxyRes.data?.events || proxyRes.fixtures)) {
+        const rawEvs = Array.isArray(proxyRes.data?.events) ? proxyRes.data.events : proxyRes.fixtures;
         const bulkMatches = sortMatches(
-          proxyRes.data.events.map((ev) => normalizeMatch(ev, ev._leagueSlug || 'eng.1')).filter(Boolean)
+          rawEvs.map((ev) => normalizeMatch(ev, ev._leagueSlug || 'eng.1')).filter(Boolean)
         );
+        const warns = Array.isArray(proxyRes.warnings) ? [...proxyRes.warnings] : [];
+        if (proxyRes.coverage_note && !warns.length) warns.push(proxyRes.coverage_note);
         const out = {
           matches: bulkMatches,
           failedLeagues: [],
           viaBackendProxy: true,
           provider: proxyRes.provider || 'api_football',
-          warnings: Array.isArray(proxyRes.warnings) ? proxyRes.warnings : [],
+          warnings: warns,
           sportCounts: proxyRes.data?._sport_counts || null,
           totalAvailable: Number(proxyRes.data?._total_available || bulkMatches.length),
           withOddsCount: Number(proxyRes.data?._with_odds_count || 0),
           fetchedAt: proxyRes.fetched_at || new Date().toISOString(),
-          source: proxyRes.provider === 'oddsrelay' ? 'OddsRelay v2' : 'API-Football v3'
+          source: 'API-Football v3'
         };
         setCached(bulkCacheKey, out, SCOREBOARD_CACHE_TTL_MS);
         return out;
@@ -524,29 +522,18 @@ export async function fetchFootballScoreboard({ league = 'all_top', country = ''
       if (
         errCode.startsWith('FORBIDDEN') ||
         errCode === 'UNAUTHORIZED' ||
+        errCode === 'INVALID_LEAGUE' ||
+        errCode === 'API_FOOTBALL_KEY_NOT_CONFIGURED' ||
         err?.status === 401 ||
         err?.status === 403 ||
-        /FORBIDDEN|UNAUTHORIZED|API_FOOTBALL/i.test(errMsg)
+        /FORBIDDEN|UNAUTHORIZED|API_FOOTBALL|INVALID_LEAGUE/i.test(errMsg)
       ) {
         throw err;
       }
       if (errCode === 'PROXY_UNAVAILABLE') {
         _proxyDisabledAfterMissing = true;
       }
-      if (/ODDSRELAY/i.test(errCode) || /ODDSRELAY/i.test(errMsg) || err?.details?.provider === 'oddsrelay') {
-        return {
-          matches: [],
-          failedLeagues: [],
-          viaBackendProxy: true,
-          provider: 'oddsrelay',
-          warnings: [errMsg || errCode || 'OddsRelay feed unavailable on current plan'],
-          totalAvailable: 0,
-          withOddsCount: 0,
-          fetchedAt: new Date().toISOString(),
-          source: 'OddsRelay v2'
-        };
-      }
-      // Otherwise (e.g. espn_public returning INVALID_LEAGUE for all_top), fall through to per-league loop
+      // Otherwise fall through to per-league loop
     }
   }
 

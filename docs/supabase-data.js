@@ -2349,6 +2349,28 @@ function formatProxyError(raw, fallback = 'Sportsbook proxy error', depth = 0) {
   return (str && str !== '[object Object]') ? str : fallback;
 }
 
+const _sbProxyCache = new Map();
+const _sbProxyCacheTtls = {
+  config: 30_000,
+  'get-provider-status': 30_000,
+  health: 60_000,
+  status: 60_000,
+  'check-key': 60_000,
+  leagues: 10 * 60_000,
+  'list-leagues': 10 * 60_000,
+  fixtures: 45_000,
+  scoreboard: 45_000,
+  live: 18_000,
+  odds: 60_000,
+  'live-odds': 15_000,
+  'list-odds-preview': 20_000,
+  standings: 5 * 60_000
+};
+
+export function clearSportsbookProxyCache() {
+  _sbProxyCache.clear();
+}
+
 export async function invokeSportsbookProxy(payload = {}) {
   if (!supabase) {
     const err = new Error('Supabase client is not configured.');
@@ -2363,15 +2385,22 @@ export async function invokeSportsbookProxy(payload = {}) {
     err.code = 'UNAUTHORIZED';
     throw err;
   }
-  // Never mutate caller object or log keys; normalize base URLs cleanly before sending.
+  // Never mutate caller object, never send browser API keys in payload.
   const body = { ...(payload || {}) };
-  const act = String(body.action || '').toLowerCase();
-  if (act === 'save_provider_config' || act === 'save_keys') {
-    if (body.sports_base_url !== undefined) body.sports_base_url = normalizeHttpsBaseUrl(body.sports_base_url);
-    if (body.live_base_url !== undefined) body.live_base_url = normalizeHttpsBaseUrl(body.live_base_url);
-  } else if (body.base_url !== undefined) {
-    body.base_url = normalizeHttpsBaseUrl(body.base_url);
+  delete body.sports_api_key;
+  delete body.live_api_key;
+  const act = String(body.action || '').toLowerCase().replace(/_/g, '-');
+  const forceFresh = Boolean(body.forceFresh);
+  const ttlMs = _sbProxyCacheTtls[act] || 0;
+  const cacheKey = ttlMs > 0
+    ? `${act}:${String(body.date || '')}:${String(body.region || '')}:${String(body.league || '')}:${String(body.leagueIds || body.league_ids || '')}:${String(body.fixtureId || body.fixture || body.eventId || '')}:${String(body.search || '')}`
+    : '';
+
+  if (cacheKey && !forceFresh) {
+    const hit = _sbProxyCache.get(cacheKey);
+    if (hit && Date.now() < hit.exp) return hit.data;
   }
+
   const { data, error } = await supabase.functions.invoke('sportsbook-proxy', {
     body,
     headers: { Authorization: `Bearer ${accessToken}` }
@@ -2413,41 +2442,75 @@ export async function invokeSportsbookProxy(payload = {}) {
       ? 'Old sportsbook-proxy code is still deployed on Supabase. Open Supabase Dashboard -> Edge Functions -> sportsbook-proxy -> replace index.ts with the new code -> click Deploy.'
       : formatProxyError(rawErr, 'Sportsbook proxy denied');
     const hintText = data.hint && typeof data.hint === 'string' ? ` — ${data.hint}` : '';
-    const epSummary = data.endpoint_status && typeof data.endpoint_status === 'object'
-      ? Object.entries(data.endpoint_status)
-          .filter(([, v]) => v && v.ok === false)
-          .map(([k, v]) => `${k}:HTTP_${v.status || '?'}${v.error ? `(${formatProxyError(v.error, '')})` : ''}`)
-          .join(', ')
-      : '';
     const verTag = data.proxy_version ? ` [${data.proxy_version}]` : '';
-    const fullMsg = `${errText}${verTag}${epSummary ? ` [${epSummary}]` : ''}${hintText}`;
+    const fullMsg = `${errText}${verTag}${hintText}`;
     const outErr = new Error(fullMsg);
     outErr.code = isOldProxy
       ? 'OLD_PROXY_DEPLOYED'
-      : (/ODDSRELAY_KEY_NOT_CONFIGURED/i.test(errText)
-        ? 'ODDSRELAY_KEY_NOT_CONFIGURED'
-        : (/FORBIDDEN/i.test(errText) ? 'FORBIDDEN_PRO_ADMIN_ONLY' : errText.slice(0, 64)));
+      : (/INVALID_LEAGUE/i.test(errText)
+        ? 'INVALID_LEAGUE'
+        : (/API_FOOTBALL_KEY_NOT_CONFIGURED/i.test(errText)
+          ? 'API_FOOTBALL_KEY_NOT_CONFIGURED'
+          : (/FORBIDDEN/i.test(errText) ? 'FORBIDDEN_PRO_ADMIN_ONLY' : errText.slice(0, 64))));
     outErr.status = outErr.code === 'FORBIDDEN_PRO_ADMIN_ONLY' ? 403 : 400;
     outErr.details = data;
     throw outErr;
   }
+  if (cacheKey && ttlMs > 0 && data && data.ok !== false) {
+    if (_sbProxyCache.size > 120) {
+      const oldest = _sbProxyCache.keys().next().value;
+      if (oldest) _sbProxyCache.delete(oldest);
+    }
+    _sbProxyCache.set(cacheKey, { data, exp: Date.now() + ttlMs });
+  }
+  if (act === 'save-provider-config' || act === 'save-keys') {
+    _sbProxyCache.clear();
+  }
   return data;
 }
 
-// --- ODDSRELAY v2 CONVENIENCE HELPERS (Admin Pro / Authorized via sportsbook-proxy) ---
+// --- API-FOOTBALL v3 CONVENIENCE HELPERS (via sportsbook-proxy, server secret only) ---
+export async function fetchSportsbookProxyConfig(forceFresh = false) {
+  return await invokeSportsbookProxy({ action: 'config', forceFresh: Boolean(forceFresh) });
+}
+
+export async function fetchApiFootballHealth(forceFresh = false) {
+  return await invokeSportsbookProxy({ action: 'health', forceFresh: Boolean(forceFresh) });
+}
+
+export async function fetchApiFootballLeagues({ region = '', leagueIds = '', search = '', current = true, forceFresh = false } = {}) {
+  return await invokeSportsbookProxy({ action: 'leagues', region, leagueIds, search, current, forceFresh: Boolean(forceFresh) });
+}
+
+export async function fetchApiFootballFixtures({ date = '', region = '', league = '', leagueIds = '', forceFresh = false } = {}) {
+  return await invokeSportsbookProxy({ action: 'fixtures', date, region, league, leagueIds, forceFresh: Boolean(forceFresh) });
+}
+
+export async function fetchApiFootballLive({ region = '', league = '', leagueIds = '', forceFresh = false } = {}) {
+  return await invokeSportsbookProxy({ action: 'live', region, league, leagueIds, forceFresh: Boolean(forceFresh) });
+}
+
+export async function fetchApiFootballOdds(fixtureId, forceFresh = false) {
+  return await invokeSportsbookProxy({ action: 'odds', fixtureId: String(fixtureId || '').trim(), forceFresh: Boolean(forceFresh) });
+}
+
+export async function fetchApiFootballLiveOdds(fixtureId = '', forceFresh = false) {
+  const payload = { action: 'live-odds', forceFresh: Boolean(forceFresh) };
+  if (fixtureId) payload.fixtureId = String(fixtureId).trim();
+  return await invokeSportsbookProxy(payload);
+}
+
+// Legacy compatibility stubs (kept so older imports never break)
 export async function fetchOddsRelayUsage() {
-  return await invokeSportsbookProxy({ action: 'oddsrelay_usage' });
+  return await invokeSportsbookProxy({ action: 'health' });
 }
 
 export async function fetchOddsRelayPricing() {
-  return await invokeSportsbookProxy({ action: 'oddsrelay_pricing' });
+  return await invokeSportsbookProxy({ action: 'config' });
 }
 
-export async function fetchOddsRelayEventOdds(eventId, { region = '', markets = '', forceFresh = false } = {}) {
-  const payload = { action: 'oddsrelay_event_odds', eventId: String(eventId || '').trim(), forceFresh: Boolean(forceFresh) };
-  if (region) payload.region = String(region).trim();
-  if (markets) payload.markets = String(markets).trim();
-  return await invokeSportsbookProxy(payload);
+export async function fetchOddsRelayEventOdds(eventId, { forceFresh = false } = {}) {
+  return await fetchApiFootballOdds(eventId, forceFresh);
 }
 
 // --- SPORTSBOOK ENGINE RPCs (Migration #13 — Server-Authoritative) ---

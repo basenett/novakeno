@@ -759,56 +759,54 @@
 
             <!-- VIEW: ADMIN PRO SPORTSBOOK SETTINGS (PROVIDER KEYS SERVER-SIDE ONLY) -->
             <div id="fb-view-control" class="hidden" data-pro-only="true" style="padding:10px;">
-              <!-- Server-side API Keys & Demo/Live Switch (STRICTLY Admin Pro Only) -->
+              <!-- Server-side API-Football v3 Config (STRICTLY Supabase Secrets — NO browser API key input!) -->
               <div class="fb-ctrl-section sb-secret-section">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
-                  <h3 class="section-subtitle" style="margin:0;">Sports Data Provider &amp; API Keys</h3>
+                  <h3 class="section-subtitle" style="margin:0;">API-Football (API-SPORTS v3) — Server Proxy</h3>
                   <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
                     <span id="sb-provider-status-badge" class="fb-status-chip model">NOT CHECKED</span>
                     <span id="sb-admin-mode-badge" class="fb-status-chip live">LIVE MODE</span>
                   </div>
                 </div>
+                <div class="muted-small" style="margin-bottom:8px;line-height:1.45;">
+                  API key is read strictly on the server from Supabase Edge Function Secrets (<code>API_FOOTBALL_KEY</code>, fallback <code>APISPORTS_KEY</code>) and sent via <code>x-apisports-key</code>. Never stored in browser code or public database tables.
+                </div>
                 <div class="fb-num-grid">
                   <label class="fb-num-field"><span>Data Mode (Admin Only)</span>
                     <select id="fb-cfg-provider-mode" class="apple-input">
-                      <option value="live">Live Provider Feed</option>
+                      <option value="live">Live Provider Feed (API-Football v3)</option>
                       <option value="demo">Demo Sample Adapter</option>
                     </select>
                   </label>
                   <label class="fb-num-field"><span>Primary Provider</span>
                     <select id="fb-cfg-provider-type" class="apple-input">
-                      <option value="espn_public">Zero-Key ESPN Public (Football)</option>
-                      <option value="oddsrelay">OddsRelay v2 Multi-Sport UK (ODDSRELAY_KEY)</option>
-                      <option value="api_football">API-Football (v3.football.api-sports.io)</option>
-                      <option value="the_odds_api">The Odds API (the-odds-api.com)</option>
-                      <option value="football_data_org">football-data.org</option>
-                      <option value="custom">Custom HTTPS Provider</option>
+                      <option value="api_football">API-Football v3 (api-sports.io)</option>
+                      <option value="espn_public">Zero-Key ESPN Public Fallback</option>
                     </select>
                   </label>
-                  <label class="fb-num-field"><span>Sports / Odds API Key <small id="sb-key-sports-status" class="sb-key-hint">Not set</small></span>
-                    <div class="sb-key-input-row">
-                      <input id="fb-cfg-sports-key" type="password" autocomplete="new-password" spellcheck="false" class="apple-input mono" placeholder="Paste OddsRelay (or_live_...) or API key" />
-                      <button type="button" id="btn-sb-paste-sports-key" class="sb-paste-btn" aria-label="Private paste Sports API key">Paste</button>
-                    </div>
+                  <label class="fb-num-field"><span>Pre-match / General Base URL</span>
+                    <input id="fb-cfg-sports-url" type="text" readonly class="apple-input mono" value="https://v3.football.api-sports.io" />
                   </label>
-                  <label class="fb-num-field"><span>Live Matches API Key <small id="sb-key-live-status" class="sb-key-hint">Not set</small></span>
-                    <div class="sb-key-input-row">
-                      <input id="fb-cfg-live-key" type="password" autocomplete="new-password" spellcheck="false" class="apple-input mono" placeholder="Optional for API-Football (same key)" />
-                      <button type="button" id="btn-sb-paste-live-key" class="sb-paste-btn" aria-label="Private paste Live API key">Paste</button>
-                    </div>
+                  <label class="fb-num-field"><span>Live Base URL</span>
+                    <input id="fb-cfg-live-url" type="text" readonly class="apple-input mono" value="https://v3.football.api-sports.io" />
                   </label>
-                  <label class="fb-num-field"><span>Sports Base URL (HTTPS)</span>
-                    <input id="fb-cfg-sports-url" type="text" autocomplete="off" spellcheck="false" class="apple-input mono" placeholder="https://v3.football.api-sports.io" />
+                  <label class="fb-num-field"><span>Server Secret Status <small id="sb-key-sports-status" class="sb-key-hint">Checking...</small></span>
+                    <input id="fb-cfg-secret-status-display" type="text" readonly class="apple-input mono" value="Managed in Supabase Secrets (API_FOOTBALL_KEY)" />
                   </label>
-                  <label class="fb-num-field"><span>Live Base URL (HTTPS)</span>
-                    <input id="fb-cfg-live-url" type="text" autocomplete="off" spellcheck="false" class="apple-input mono" placeholder="https://v3.football.api-sports.io" />
+                  <label class="fb-num-field"><span>Live Feed Secret <small id="sb-key-live-status" class="sb-key-hint">Checking...</small></span>
+                    <input id="fb-cfg-endpoints-summary" type="text" readonly class="apple-input mono" value="/fixtures?live=all • /odds/live • /odds?fixture={id}" />
                   </label>
+                </div>
+                <div id="sb-af-endpoints-box" class="muted-small mono" dir="ltr" style="margin-top:8px;padding:8px 10px;border-radius:10px;background:rgba(15,23,42,0.45);border:1px solid rgba(148,163,184,0.2);line-height:1.55;overflow-wrap:anywhere;">
+                  Base: https://v3.football.api-sports.io<br />
+                  Live Fixtures: /fixtures?live=all | Fixtures by Date: /fixtures?date=YYYY-MM-DD<br />
+                  Leagues: /leagues | Pre-match Odds: /odds?fixture={fixtureId} | Live Odds: /odds/live
                 </div>
                 <div id="sb-provider-feedback" class="promo-feedback hidden" style="margin-top:8px;"></div>
                 <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">
-                  <button type="button" id="btn-sb-save-keys" class="mini-action-btn emerald" style="padding:9px 14px;">Save Keys Server-Side</button>
-                  <button type="button" id="btn-sb-check-keys" class="mini-action-btn blue" style="padding:9px 14px;">Check Key Status</button>
-                  <button type="button" id="btn-sb-fallback-espn" class="mini-action-btn" style="padding:9px 14px;">Switch to ESPN Fallback</button>
+                  <button type="button" id="btn-sb-save-keys" class="mini-action-btn emerald" style="padding:9px 14px;">Save Mode &amp; Regions</button>
+                  <button type="button" id="btn-sb-check-keys" class="mini-action-btn blue" style="padding:9px 14px;">Check Config &amp; Quota</button>
+                  <button type="button" id="btn-sb-fallback-espn" class="mini-action-btn" style="padding:9px 14px;">Refresh Endpoints</button>
                 </div>
               </div>
 
@@ -897,11 +895,31 @@
                 </div>
               </div>
 
+              <div class="fb-ctrl-section">
+                <h3 class="section-subtitle" style="margin:0 0 8px;">Active Regions &amp; Allowed League IDs (API-Football v3)</h3>
+                <div class="fb-toggle-grid" id="fb-cfg-regions-grid">
+                  <label class="fb-toggle-card"><input type="checkbox" data-fb-region="middle_east" checked /> <span>Middle East</span></label>
+                  <label class="fb-toggle-card"><input type="checkbox" data-fb-region="asia" checked /> <span>Asia</span></label>
+                  <label class="fb-toggle-card"><input type="checkbox" data-fb-region="europe" checked /> <span>Europe</span></label>
+                  <label class="fb-toggle-card"><input type="checkbox" data-fb-region="england" checked /> <span>England</span></label>
+                  <label class="fb-toggle-card"><input type="checkbox" data-fb-region="brazil" checked /> <span>Brazil</span></label>
+                  <label class="fb-toggle-card"><input type="checkbox" data-fb-region="usa" checked /> <span>USA (MLS)</span></label>
+                  <label class="fb-toggle-card"><input type="checkbox" data-fb-region="colombia" checked /> <span>Colombia</span></label>
+                </div>
+                <div class="fb-field-row" style="margin-top:8px;">
+                  <label for="fb-cfg-allowed-league-ids">Allowed API-Football League IDs (CSV, validated against /leagues)</label>
+                  <input id="fb-cfg-allowed-league-ids" type="text" class="apple-input mono" placeholder="e.g. 39, 140, 135, 78, 61, 2, 307, 542, 71, 253, 239" />
+                </div>
+                <div class="muted-small" style="margin-top:6px;line-height:1.45;">
+                  Note: Smaller leagues may have fixtures and live scores without live odds depending on API-Football <code>coverage</code>.
+                </div>
+              </div>
+
               <div class="fb-ctrl-section sb-lgmgr-card">
                 <div class="sb-admin-card-head">
                   <div>
-                    <h3 class="section-subtitle" style="margin:0;">API Key Leagues Manager</h3>
-                    <small class="sb-admin-card-sub">View every league available in your API key &amp; enable/disable them directly</small>
+                    <h3 class="section-subtitle" style="margin:0;">API-Football Leagues &amp; Coverage Manager</h3>
+                    <small class="sb-admin-card-sub">Validated live against /leagues • smaller leagues may show fixtures without live odds</small>
                   </div>
                   <button type="button" id="btn-sb-load-leagues" class="mini-action-btn emerald">Load API Leagues</button>
                 </div>
@@ -3342,6 +3360,6 @@
     </section>
   </div>
 
-  <script type="module" src="./app.js?v=60"></script>
+  <script type="module" src="./app.js?v=61"></script>
 </body>
 </html>
