@@ -407,7 +407,9 @@ function normalizeMatch(ev, leagueSlug) {
       logo: away.team?.logo || '',
       score: Number.isFinite(awayScore) ? awayScore : null
     },
-    odds: normOdds
+    odds: normOdds,
+    hasLiveOdds: Boolean(ev._hasLiveOdds ?? (state === 'in' && normOdds?.isLive)),
+    oddsStatus: String(ev._oddsStatus || (normOdds ? (state === 'in' && normOdds.isLive ? 'live_odds' : 'pre_odds') : 'score_only'))
   };
 }
 
@@ -466,67 +468,119 @@ export async function fetchLeagueMatches(leagueSlug, isoDate = '', forceFresh = 
   return matches;
 }
 
-export async function fetchFootballScoreboard({ league = 'all_top', country = '', isoDate = '', forceFresh = false } = {}) {
+export async function fetchFootballScoreboard({ league = 'all_top', country = '', isoDate = '', liveOnly = false, forceFresh = false } = {}) {
   const sortMatches = (list) => {
     const order = { in: 0, pre: 1, post: 2 };
     list.sort((a, b) => {
       const oa = order[a.state] ?? 1;
       const ob = order[b.state] ?? 1;
       if (oa !== ob) return oa - ob;
+      const la = a.hasLiveOdds ? 0 : (a.odds?.moneyline ? 1 : 2);
+      const lb = b.hasLiveOdds ? 0 : (b.odds?.moneyline ? 1 : 2);
+      if (la !== lb) return la - lb;
       return String(a.date).localeCompare(String(b.date));
     });
     return list;
   };
 
-  // Quota-safe single bulk call when Edge Function uses API-Football v3
-  if (league === 'all_top' && !country && _sportsbookProxyFn && !_proxyDisabledAfterMissing) {
-    const hasExplicitDate = Boolean(String(isoDate || '').trim());
+  // Flashscore-style: liveOnly fetches ALL live fixtures from /fixtures?live=all
+  // Bulk board fetches today's fixtures merged with ALL active live matches worldwide.
+  if ((liveOnly || (league === 'all_top' && !country)) && _sportsbookProxyFn && !_proxyDisabledAfterMissing) {
+    const hasExplicitDate = !liveOnly && Boolean(String(isoDate || '').trim());
     const dateParam = hasExplicitDate ? String(isoDate).trim().slice(0, 10) : '';
-    const bulkCacheKey = `sb:bulk:${dateParam || 'active'}`;
+    const bulkCacheKey = liveOnly ? 'sb:live:all' : `sb:bulk:${dateParam || 'active'}`;
     if (!forceFresh) {
       const cachedBulk = getCached(bulkCacheKey);
       if (cachedBulk) return cachedBulk;
     }
+    const buildOut = (proxyRes, extraWarn = '') => {
+      const rawEvs = Array.isArray(proxyRes.data?.events) ? proxyRes.data.events : (Array.isArray(proxyRes.fixtures) ? proxyRes.fixtures : []);
+      const bulkMatches = sortMatches(
+        rawEvs.map((ev) => normalizeMatch(ev, ev._leagueSlug || 'eng.1')).filter(Boolean)
+      );
+      const warns = Array.isArray(proxyRes.warnings) ? [...proxyRes.warnings] : [];
+      if (extraWarn) warns.unshift(extraWarn);
+      if (proxyRes.coverage_note && !warns.length) warns.push(proxyRes.coverage_note);
+      const liveCnt = bulkMatches.filter((m) => m.state === 'in').length;
+      const liveWithOddsCnt = bulkMatches.filter((m) => m.state === 'in' && m.hasLiveOdds).length;
+      return {
+        matches: bulkMatches,
+        failedLeagues: [],
+        viaBackendProxy: true,
+        provider: proxyRes.provider || 'api_football',
+        warnings: warns,
+        fallbackUsed: Boolean(proxyRes.fallback_used || extraWarn),
+        sportCounts: proxyRes.data?._sport_counts || null,
+        totalAvailable: Number(proxyRes.data?._total_available || bulkMatches.length),
+        liveCount: Number(proxyRes.data?._live_count ?? liveCnt),
+        liveWithOddsCount: Number(proxyRes.data?._live_with_odds_count ?? liveWithOddsCnt),
+        liveScoreOnlyCount: Number(proxyRes.data?._live_score_only_count ?? Math.max(0, liveCnt - liveWithOddsCnt)),
+        withOddsCount: Number(proxyRes.data?._with_odds_count || bulkMatches.filter((m) => Boolean(m.odds?.moneyline)).length),
+        fetchedAt: proxyRes.fetched_at || new Date().toISOString(),
+        source: 'API-Football v3'
+      };
+    };
     try {
-      const proxyRes = await _sportsbookProxyFn({
-        action: 'fixtures',
-        league: 'all_top',
-        date: dateParam || undefined,
-        forceFresh
-      });
+      const reqPayload = liveOnly
+        ? { action: 'live', live: 'all', all: true, forceFresh }
+        : {
+            action: 'fixtures',
+            league: 'all_top',
+            date: dateParam || undefined,
+            includeLive: true,
+            all: true,
+            forceFresh
+          };
+      const proxyRes = await _sportsbookProxyFn(reqPayload);
       if (proxyRes && proxyRes.ok !== false && Array.isArray(proxyRes.data?.events || proxyRes.fixtures)) {
-        const rawEvs = Array.isArray(proxyRes.data?.events) ? proxyRes.data.events : proxyRes.fixtures;
-        const bulkMatches = sortMatches(
-          rawEvs.map((ev) => normalizeMatch(ev, ev._leagueSlug || 'eng.1')).filter(Boolean)
-        );
-        const warns = Array.isArray(proxyRes.warnings) ? [...proxyRes.warnings] : [];
-        if (proxyRes.coverage_note && !warns.length) warns.push(proxyRes.coverage_note);
-        const out = {
-          matches: bulkMatches,
-          failedLeagues: [],
-          viaBackendProxy: true,
-          provider: proxyRes.provider || 'api_football',
-          warnings: warns,
-          sportCounts: proxyRes.data?._sport_counts || null,
-          totalAvailable: Number(proxyRes.data?._total_available || bulkMatches.length),
-          withOddsCount: Number(proxyRes.data?._with_odds_count || 0),
-          fetchedAt: proxyRes.fetched_at || new Date().toISOString(),
-          source: 'API-Football v3'
-        };
-        setCached(bulkCacheKey, out, SCOREBOARD_CACHE_TTL_MS);
+        const out = buildOut(proxyRes);
+        setCached(bulkCacheKey, out, liveOnly ? 15_000 : SCOREBOARD_CACHE_TTL_MS);
         return out;
+      }
+      // Graceful fallback on INVALID_LEAGUE or empty bulk result in live mode
+      if (!liveOnly && /INVALID_LEAGUE/i.test(String(proxyRes?.error || ''))) {
+        const liveRes = await _sportsbookProxyFn({ action: 'live', live: 'all', all: true, forceFresh });
+        if (liveRes && liveRes.ok !== false && Array.isArray(liveRes.data?.events || liveRes.fixtures)) {
+          const out = buildOut(liveRes, 'League filter unavailable — showing all live matches (/fixtures?live=all).');
+          setCached(bulkCacheKey, out, 15_000);
+          return out;
+        }
       }
     } catch (err) {
       const errCode = String(err?.code || '');
       const errMsg = String(err?.message || '');
+      // On INVALID_LEAGUE (e.g. legacy filter / older proxy), fall back gracefully to /fixtures?live=all
+      if (errCode === 'INVALID_LEAGUE' || /INVALID_LEAGUE/i.test(errMsg)) {
+        try {
+          const liveFallback = await _sportsbookProxyFn({ action: 'live', live: 'all', all: true, forceFresh });
+          if (liveFallback && liveFallback.ok !== false && Array.isArray(liveFallback.data?.events || liveFallback.fixtures)) {
+            const out = buildOut(liveFallback, 'Showing all live matches worldwide (/fixtures?live=all fallback).');
+            setCached(bulkCacheKey, out, 15_000);
+            return out;
+          }
+        } catch (_) {
+          // If live fallback also failed, return clean empty live result instead of crashing UI
+          if (liveOnly) {
+            return {
+              matches: [],
+              failedLeagues: [],
+              viaBackendProxy: true,
+              provider: 'api_football',
+              warnings: ['Live feed temporarily unavailable. Please retry in a few seconds.'],
+              fallbackUsed: true,
+              fetchedAt: new Date().toISOString(),
+              source: 'API-Football v3'
+            };
+          }
+        }
+      }
       if (
         errCode.startsWith('FORBIDDEN') ||
         errCode === 'UNAUTHORIZED' ||
-        errCode === 'INVALID_LEAGUE' ||
         errCode === 'API_FOOTBALL_KEY_NOT_CONFIGURED' ||
         err?.status === 401 ||
         err?.status === 403 ||
-        /FORBIDDEN|UNAUTHORIZED|API_FOOTBALL|INVALID_LEAGUE/i.test(errMsg)
+        /FORBIDDEN|UNAUTHORIZED|API_FOOTBALL/i.test(errMsg)
       ) {
         throw err;
       }

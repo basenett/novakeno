@@ -15,18 +15,20 @@
 //   config     -> Non-secret base URLs, endpoint map, regions, league IDs & key_configured boolean
 //   health     -> API-Football /status quota check (cached 60s) + proxy cache stats
 //   leagues    -> Validated /leagues catalog with coverage flags & region mapping (cached 6h)
-//   fixtures   -> /fixtures?date=YYYY-MM-DD filtered by validated league IDs / region (cached 60s)
-//   live       -> /fixtures?live=all merged with cached /odds/live (cached 20s)
+//   fixtures   -> /fixtures?date=YYYY-MM-DD merged with all live fixtures (cached 60s)
+//   live       -> /fixtures?live=all merged with cached /odds/live — ALL live matches worldwide (cached 20s)
 //   odds       -> /odds?fixture={fixtureId} pre-match odds (cached 90s)
 //   live-odds  -> /odds/live or /odds/live?fixture={fixtureId} (cached 15s)
 //   summary    -> Fixture detail + stats/events/lineups + pre-match/live odds (cached 20s/5m)
 //   standings  -> /standings?league={id}&season={year} (cached 10m)
-//   (Back-compat aliases: get_provider_status, check_key, status, test_api_football,
-//    scoreboard, list_leagues, list_odds_preview, live_odds, odds_live, save_provider_config, save_keys)
+//   (Aliases: check_config, get_config, proxy_config, endpoints, list_endpoints, get_provider_status,
+//    provider_status, info, quota, check_quota, usage, check_key, status, test_api_football,
+//    test_connection, ping, scoreboard, list_leagues, list_odds_preview, live_odds, odds_live,
+//    save_provider_config, save_keys)
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
-const PROXY_VERSION = '2026-12-28-af-v3';
+const PROXY_VERSION = '2026-12-28-af-v3.1';
 const API_FOOTBALL_BASE = 'https://v3.football.api-sports.io';
 const BOOTSTRAP_PRO_EMAIL = 'rayanitawfiq@gmail.com';
 const ALLOWED_ORIGINS = new Set(['https://novvabet.com', 'https://www.novvabet.com']);
@@ -595,6 +597,8 @@ function mapFixtureToEvent(fx: any, validatedById: Map<number, ValidatedLeague>,
     _leagueFlag: getFlag(country),
     _leagueLogo: String(lg.logo || vMeta?.logo || ''),
     _coverageOdds: Boolean(vMeta?.coverage_odds || oddsEntry),
+    _hasLiveOdds: Boolean(state === 'in' && oddsEntry),
+    _oddsStatus: oddsEntry ? (state === 'in' ? 'live_odds' : 'pre_odds') : 'score_only',
     status: {
       displayClock: state === 'in' ? clock : '',
       type: {
@@ -801,7 +805,8 @@ Deno.serve(async (req) => {
 
   // Non-Pro users are only allowed when Sportsbook is explicitly enabled & visible to users
   const adminOnlyActions = new Set([
-    'save-provider-config', 'save-keys', 'check-key', 'status', 'test-api-football', 'list-odds-preview'
+    'save-provider-config', 'save-keys', 'check-key', 'status', 'test-api-football',
+    'list-odds-preview', 'quota', 'check-quota', 'usage', 'test-connection', 'ping'
   ]);
   if (adminOnlyActions.has(rawAction) && !isPro) {
     return jsonRes(req, { ok: false, error: 'FORBIDDEN_PRO_ADMIN_ONLY' }, 403);
@@ -811,10 +816,20 @@ Deno.serve(async (req) => {
     return jsonRes(req, { ok: false, error: 'FORBIDDEN_PRO_ADMIN_ONLY' }, 403);
   }
 
-  // --- ACTION: config / get-provider-status (Non-secret metadata & endpoint URLs) ---
-  if (rawAction === 'config' || rawAction === 'get-provider-status') {
+  const CONFIG_ACTIONS = new Set([
+    'config', 'check-config', 'get-config', 'proxy-config', 'endpoints',
+    'list-endpoints', 'get-provider-status', 'provider-status', 'info'
+  ]);
+  const HEALTH_ACTIONS = new Set([
+    'health', 'status', 'quota', 'check-quota', 'usage', 'check-key',
+    'test-api-football', 'test-connection', 'ping'
+  ]);
+
+  // --- ACTION: config / check_config / endpoints / get-provider-status (Non-secret metadata & endpoint URLs) ---
+  if (CONFIG_ACTIONS.has(rawAction)) {
     return jsonRes(req, {
       ok: true,
+      proxy_version: PROXY_VERSION,
       provider: 'api_football',
       provider_type: 'api_football',
       provider_mode: effCfg.providerMode,
@@ -886,8 +901,8 @@ Deno.serve(async (req) => {
     }, 200);
   }
 
-  // --- ACTION: health / status / check-key / test-api-football ---
-  if (rawAction === 'health' || rawAction === 'status' || rawAction === 'check-key' || rawAction === 'test-api-football') {
+  // --- ACTION: health / quota / check_quota / usage / status / check-key / test-api-football ---
+  if (HEALTH_ACTIONS.has(rawAction)) {
     const ck = 'af:health:status';
     let afStatus: any = !forceFresh ? getCache(ck) : null;
     let cached = Boolean(afStatus);
@@ -912,6 +927,7 @@ Deno.serve(async (req) => {
 
     return jsonRes(req, {
       ok: keyConfigured ? Boolean(afStatus?.ok) : true,
+      proxy_version: PROXY_VERSION,
       server_time: new Date().toISOString(),
       provider_primary: 'api_football',
       provider_mode: effCfg.providerMode,
@@ -1043,8 +1059,13 @@ Deno.serve(async (req) => {
 
   // --- ACTION: fixtures / live / scoreboard / list-odds-preview ---
   if (rawAction === 'fixtures' || rawAction === 'live' || rawAction === 'scoreboard' || rawAction === 'list-odds-preview') {
+    const isLiveOnly = rawAction === 'live' || param('live').toLowerCase() === 'all';
+    const includeAll = isLiveOnly || param('all').toLowerCase() === 'true' || param('includeAll').toLowerCase() === 'true';
+    const includeLive = isLiveOnly || includeAll || param('includeLive').toLowerCase() === 'true';
+
+    // Load validated leagues catalog (non-fatal fallback in live mode so live scores always work)
     const cat = await loadValidatedLeaguesCatalog(afKey, false);
-    if (!cat.ok) {
+    if (!cat.ok && !isLiveOnly) {
       logReq(rawAction, 'leagues-validate', cat.status, cat.latencyMs, false, null, cat.error);
       return jsonRes(req, { ok: false, provider: 'api_football', error: cat.error, status: cat.status }, 200);
     }
@@ -1052,18 +1073,27 @@ Deno.serve(async (req) => {
     const reqLeague = param('league');
     const reqLeagueIds = parseLeagueIdList(body?.leagueIds ?? body?.league_ids ?? urlObj.searchParams.get('leagueIds') ?? urlObj.searchParams.get('league_ids'));
     const reqRegion = param('region').toLowerCase();
-    const validation = validateLeagueSelection(reqLeague, reqLeagueIds, cat.byId);
+    const warnings: string[] = [];
+    let fallbackUsed = false;
+
+    let validation = validateLeagueSelection(reqLeague, reqLeagueIds, cat.byId);
     if (!validation.ok) {
-      return jsonRes(req, {
-        ok: false,
-        provider: 'api_football',
-        error: validation.error || 'INVALID_LEAGUE',
-        invalid_league_ids: validation.invalidIds,
-        hint: 'Use action=leagues to fetch valid league IDs for your API-Football plan.'
-      }, 200);
+      if (isLiveOnly || includeAll || reqLeague === '' || reqLeague === 'all_top' || reqLeague === 'all') {
+        // Graceful fallback: never show a blank INVALID_LEAGUE error box on Live / All boards
+        fallbackUsed = true;
+        warnings.push(`Showing all live matches worldwide (fallback from "${reqLeague || reqLeagueIds.join(',') || 'empty'}" -> /fixtures?live=all).`);
+        validation = { ok: true, filterIds: new Set<number>(), invalidIds: validation.invalidIds };
+      } else {
+        return jsonRes(req, {
+          ok: false,
+          provider: 'api_football',
+          error: validation.error || 'INVALID_LEAGUE',
+          invalid_league_ids: validation.invalidIds,
+          hint: 'Use action=leagues to fetch valid league IDs or action=live for all live matches.'
+        }, 200);
+      }
     }
 
-    const isLiveOnly = rawAction === 'live' || param('live').toLowerCase() === 'all';
     const dateIso = toIsoDate(param('date'));
     const fxPath = isLiveOnly ? '/fixtures?live=all' : `/fixtures?date=${encodeURIComponent(dateIso)}`;
     const fxCk = isLiveOnly ? 'af:fixtures:live' : `af:fixtures:date:${dateIso}`;
@@ -1086,9 +1116,31 @@ Deno.serve(async (req) => {
       setCache(fxCk, rawFixtures, fxTtl);
     }
 
-    // Best-effort merge of live odds (never fails fixtures response if live odds unavailable)
+    // Flashscore-style: merge ALL active live matches from /fixtures?live=all into the board
+    if (!isLiveOnly && includeLive) {
+      const liveCk = 'af:fixtures:live';
+      let liveRaw: any[] = !forceFresh ? (getCache<any[]>(liveCk) || []) : [];
+      if (!liveRaw.length) {
+        const lr = await fetchApiFootball('/fixtures?live=all', afKey, 12_000);
+        if (lr.ok && Array.isArray(lr.json?.response)) {
+          liveRaw = lr.json.response;
+          setCache(liveCk, liveRaw, CACHE_TTL.live);
+        }
+      }
+      if (liveRaw.length) {
+        const byId = new Map<number, any>();
+        for (const fx of rawFixtures) byId.set(Number(fx?.fixture?.id || 0), fx);
+        for (const lfx of liveRaw) byId.set(Number(lfx?.fixture?.id || 0), lfx);
+        rawFixtures = [...byId.values()];
+      }
+    }
+
+    // Best-effort merge of live odds (never fails fixtures/scores response if live odds unavailable)
     const liveOddsRes = await fetchLiveOddsCached(afKey, '', false);
     const liveOddsById = liveOddsRes.ok ? liveOddsRes.byFixtureId : new Map<string, any>();
+    if (!liveOddsRes.ok) {
+      warnings.push('Live scores loaded; live odds feed temporarily unavailable.');
+    }
 
     // Determine region & league filters
     const activeRegionSet = reqRegion && reqRegion !== 'all'
@@ -1102,28 +1154,44 @@ Deno.serve(async (req) => {
       const slug = (cat.byId.get(lgId)?.slug || ID_TO_SLUG.get(lgId) || `af.${lgId}`).toLowerCase();
       if (effCfg.disabledLeagues.has(slug) || effCfg.disabledLeagues.has(String(lgId))) return false;
       if (hasExplicitLeagueFilter) return validation.filterIds.has(lgId);
+      // In Flashscore-style live/all mode, show ALL fixtures available in the API key
+      // (unless caller explicitly narrowed by a specific region).
+      if (reqRegion && reqRegion !== 'all') {
+        const country = String(fx?.league?.country || cat.byId.get(lgId)?.country || 'World');
+        const name = String(fx?.league?.name || cat.byId.get(lgId)?.name || '');
+        const region = cat.byId.get(lgId)?.region || detectRegion(country, name);
+        return activeRegionSet.has(region);
+      }
+      if (includeAll || isLiveOnly) return true;
       const country = String(fx?.league?.country || cat.byId.get(lgId)?.country || 'World');
       const name = String(fx?.league?.name || cat.byId.get(lgId)?.name || '');
       const region = cat.byId.get(lgId)?.region || detectRegion(country, name);
-      if (reqRegion && reqRegion !== 'all') return activeRegionSet.has(region);
       return allowedSet.has(lgId) || activeRegionSet.has(region);
     });
 
-    // Prioritize configured allowed league IDs + live matches
+    // Prioritize live matches -> live odds available -> configured allowed leagues -> kickoff time
     const events = filtered
       .map((fx: any) => mapFixtureToEvent(fx, cat.byId, liveOddsById))
       .sort((a: any, b: any) => {
         const la = a.status.type.state === 'in' ? 0 : (a.status.type.state === 'pre' ? 1 : 2);
         const lb = b.status.type.state === 'in' ? 0 : (b.status.type.state === 'pre' ? 1 : 2);
         if (la !== lb) return la - lb;
+        const oa = a._hasLiveOdds ? 0 : (a.competitions[0]?.odds?.length ? 1 : 2);
+        const ob = b._hasLiveOdds ? 0 : (b.competitions[0]?.odds?.length ? 1 : 2);
+        if (oa !== ob) return oa - ob;
         const pa = allowedSet.has(a._leagueId) ? 0 : 1;
         const pb = allowedSet.has(b._leagueId) ? 0 : 1;
         if (pa !== pb) return pa - pb;
-        return String(a.date).localeCompare(String(b.date));
+        return String(a._leagueCountry).localeCompare(String(b._leagueCountry))
+          || String(a._leagueName).localeCompare(String(b._leagueName))
+          || String(a.date).localeCompare(String(b.date));
       });
 
-    const cappedEvents = events.slice(0, 200);
+    const cappedEvents = events.slice(0, isLiveOnly || includeAll ? 400 : 250);
     const liveCount = cappedEvents.filter((e: any) => e.status.type.state === 'in').length;
+    const withOddsCount = cappedEvents.filter((e: any) => e.competitions[0]?.odds?.length).length;
+    const liveWithOddsCount = cappedEvents.filter((e: any) => e._hasLiveOdds).length;
+    const scoreOnlyLiveCount = Math.max(0, liveCount - liveWithOddsCount);
     logReq(rawAction, isLiveOnly ? 'live' : dateIso, fxStatus, fxLatency, fxCached, liveCount, null);
 
     if (rawAction === 'list-odds-preview') {
@@ -1156,27 +1224,32 @@ Deno.serve(async (req) => {
         live_odds_count: items.length,
         prematch_odds_count: 0,
         total_with_odds: items.length,
-        coverage_note: 'Smaller leagues may have fixtures/scores without live odds depending on API-Football coverage.',
+        coverage_note: 'Smaller leagues show live scores even when live odds are unavailable from API-Football.',
         items
       }, 200, 10);
     }
 
     return jsonRes(req, {
       ok: true,
+      proxy_version: PROXY_VERSION,
       provider: 'api_football',
       bulk: true,
       cached: fxCached,
       live_only: isLiveOnly,
+      fallback_used: fallbackUsed,
+      warnings,
       date: isLiveOnly ? null : dateIso,
       fetched_at: new Date().toISOString(),
-      coverage_note: 'Smaller leagues may have fixtures/scores without live odds depending on API-Football coverage.',
+      coverage_note: 'All active fixtures shown (Flashscore-style). Smaller leagues may show live scores without live odds depending on API-Football coverage.',
       data: {
         events: cappedEvents,
         _provider: 'api_football',
         _total_available: rawFixtures.length,
         _filtered_count: events.length,
         _live_count: liveCount,
-        _with_odds_count: cappedEvents.filter((e: any) => e.competitions[0]?.odds?.length).length
+        _live_with_odds_count: liveWithOddsCount,
+        _live_score_only_count: scoreOnlyLiveCount,
+        _with_odds_count: withOddsCount
       },
       fixtures: cappedEvents
     }, 200, isLiveOnly ? 10 : 25);
@@ -1271,6 +1344,7 @@ Deno.serve(async (req) => {
 
   return jsonRes(req, {
     ok: false,
-    error: `INVALID_ACTION: "${rawAction}". Supported actions: config, health, leagues, fixtures, live, odds, live-odds, summary, standings.`
+    proxy_version: PROXY_VERSION,
+    error: `INVALID_ACTION: "${rawAction}". Supported actions: config, check_config, endpoints, health, quota, check_quota, usage, leagues, fixtures, live, odds, live-odds, summary, standings.`
   }, 400);
 });

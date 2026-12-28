@@ -2353,14 +2353,24 @@ const _sbProxyCache = new Map();
 const _sbProxyCacheTtls = {
   config: 30_000,
   'get-provider-status': 30_000,
+  'check-config': 30_000,
+  'get-config': 30_000,
+  'proxy-config': 30_000,
+  endpoints: 30_000,
+  'list-endpoints': 30_000,
+  'provider-status': 30_000,
+  info: 30_000,
   health: 60_000,
   status: 60_000,
+  quota: 60_000,
+  'check-quota': 60_000,
+  usage: 60_000,
   'check-key': 60_000,
   leagues: 10 * 60_000,
   'list-leagues': 10 * 60_000,
   fixtures: 45_000,
   scoreboard: 45_000,
-  live: 18_000,
+  live: 15_000,
   odds: 60_000,
   'live-odds': 15_000,
   'list-odds-preview': 20_000,
@@ -2393,7 +2403,7 @@ export async function invokeSportsbookProxy(payload = {}) {
   const forceFresh = Boolean(body.forceFresh);
   const ttlMs = _sbProxyCacheTtls[act] || 0;
   const cacheKey = ttlMs > 0
-    ? `${act}:${String(body.date || '')}:${String(body.region || '')}:${String(body.league || '')}:${String(body.leagueIds || body.league_ids || '')}:${String(body.fixtureId || body.fixture || body.eventId || '')}:${String(body.search || '')}`
+    ? `${act}:${String(body.date || '')}:${String(body.region || '')}:${String(body.league || '')}:${String(body.leagueIds || body.league_ids || '')}:${String(body.fixtureId || body.fixture || body.eventId || '')}:${String(body.search || '')}:${body.live ? '1' : '0'}:${body.all ? '1' : '0'}:${body.includeLive ? '1' : '0'}`
     : '';
 
   if (cacheKey && !forceFresh) {
@@ -2447,11 +2457,13 @@ export async function invokeSportsbookProxy(payload = {}) {
     const outErr = new Error(fullMsg);
     outErr.code = isOldProxy
       ? 'OLD_PROXY_DEPLOYED'
-      : (/INVALID_LEAGUE/i.test(errText)
-        ? 'INVALID_LEAGUE'
-        : (/API_FOOTBALL_KEY_NOT_CONFIGURED/i.test(errText)
-          ? 'API_FOOTBALL_KEY_NOT_CONFIGURED'
-          : (/FORBIDDEN/i.test(errText) ? 'FORBIDDEN_PRO_ADMIN_ONLY' : errText.slice(0, 64))));
+      : (/INVALID_ACTION/i.test(errText)
+        ? 'INVALID_ACTION'
+        : (/INVALID_LEAGUE/i.test(errText)
+          ? 'INVALID_LEAGUE'
+          : (/API_FOOTBALL_KEY_NOT_CONFIGURED/i.test(errText)
+            ? 'API_FOOTBALL_KEY_NOT_CONFIGURED'
+            : (/FORBIDDEN/i.test(errText) ? 'FORBIDDEN_PRO_ADMIN_ONLY' : errText.slice(0, 64)))));
     outErr.status = outErr.code === 'FORBIDDEN_PRO_ADMIN_ONLY' ? 403 : 400;
     outErr.details = data;
     throw outErr;
