@@ -1623,11 +1623,13 @@ export async function fetchMatchDetail(_leagueSlug, eventId, forceFresh = false,
   let periodId = String(mc?.periodId || hintMatch?.periodId || '');
   let statusDetail = isPost ? 'FT' : (isLive ? (mc?.period || clock || hintMatch?.statusDetail || 'LIVE') : (ev.start ? new Date(ev.start).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : (hintMatch?.statusDetail || 'PRE')));
 
+  let sfEvId = isSofaOnlyId ? rawId : null;
+  let sfFlipped = false;
+  let sfLeagueName = '';
+  let sfKickoffIso = String(ev.start || hintMatch?.date || '');
   // Primary rich live tracker (covers Oman, Iraq, Saudi, Algeria, Europe, etc.!)
   if (sportKey === 'football' && (isLive || isPost || isSofaOnlyId || kambiFailed)) {
     try {
-      let sfEvId = isSofaOnlyId ? rawId : null;
-      let sfFlipped = false;
       if (!sfEvId && homeName && awayName) {
         const pair = await findSofaEventId(homeName, awayName, sportKey, ev.start || hintMatch?.date || '');
         if (pair?.ev?.id) {
@@ -1641,10 +1643,31 @@ export async function fetchMatchDetail(_leagueSlug, eventId, forceFresh = false,
           const p1a = pair.ev.awayScore?.period1;
           if (Number.isFinite(Number(p1h))) hHtScore = Number(sfFlipped ? p1a : p1h);
           if (Number.isFinite(Number(p1a))) aHtScore = Number(sfFlipped ? p1h : p1a);
-          if (!clock && pair.ev.status?.description) clock = String(pair.ev.status.description);
+          const sfDesc = String(pair.ev.status?.description || '').trim();
+          const sfType = String(pair.ev.status?.type || '').toLowerCase();
+          sfLeagueName = String(pair.ev.tournament?.name || pair.ev.tournament?.uniqueTournament?.name || '').trim();
+          if (Number.isFinite(Number(pair.ev.startTimestamp)) && pair.ev.startTimestamp > 0) {
+            sfKickoffIso = new Date(Number(pair.ev.startTimestamp) * 1000).toISOString();
+          }
+          if (/halftime|half\s*time|\bht\b/i.test(sfDesc)) {
+            clock = 'HT';
+            statusDetail = 'Halftime';
+            periodId = 'HALF_TIME';
+            if (matchClockMeta) {
+              matchClockMeta.period = 'Halftime';
+              matchClockMeta.periodId = 'HALF_TIME';
+              matchClockMeta.running = false;
+            }
+          } else if (sfType === 'finished' || /\b(ft|ended|finished|full\s*time)\b/i.test(sfDesc)) {
+            clock = 'FT';
+            statusDetail = 'FT';
+            periodId = 'ENDED';
+          } else if (!clock && sfDesc) {
+            clock = sfDesc;
+          }
         }
       }
-      if (isSofaOnlyId && (hScore === null || aScore === null)) {
+      if (isSofaOnlyId && (hScore === null || aScore === null || !statusDetail)) {
         const evJ = await fetchSofaJson(`/event/${rawId}`, 4500);
         const sev = evJ?.event;
         if (sev) {
@@ -1652,7 +1675,12 @@ export async function fetchMatchDetail(_leagueSlug, eventId, forceFresh = false,
           if (aScore === null && Number.isFinite(Number(sev.awayScore?.current))) aScore = Number(sev.awayScore.current);
           if (hHtScore === null && Number.isFinite(Number(sev.homeScore?.period1))) hHtScore = Number(sev.homeScore.period1);
           if (aHtScore === null && Number.isFinite(Number(sev.awayScore?.period1))) aHtScore = Number(sev.awayScore.period1);
-          if (!clock && sev.status?.description) clock = String(sev.status.description);
+          const sfDesc = String(sev.status?.description || '').trim();
+          if (/halftime|half\s*time|\bht\b/i.test(sfDesc)) { clock = 'HT'; statusDetail = 'Halftime'; periodId = 'HALF_TIME'; }
+          else if (String(sev.status?.type || '').toLowerCase() === 'finished') { clock = 'FT'; statusDetail = 'FT'; periodId = 'ENDED'; }
+          else if (!clock && sfDesc) clock = sfDesc;
+          if (!sfLeagueName) sfLeagueName = String(sev.tournament?.name || sev.tournament?.uniqueTournament?.name || '').trim();
+          if (!sfKickoffIso && Number.isFinite(Number(sev.startTimestamp))) sfKickoffIso = new Date(Number(sev.startTimestamp) * 1000).toISOString();
         }
       }
       if (sfEvId) {
@@ -1707,6 +1735,10 @@ export async function fetchMatchDetail(_leagueSlug, eventId, forceFresh = false,
   const detail = {
     id: isSofaOnlyId ? `sf_${rawId}` : `kb_${rawId}`,
     rawEventId: rawId,
+    sfEventId: sfEvId || null,
+    sfFlipped: Boolean(sfFlipped),
+    kickoffIso: sfKickoffIso || String(ev.start || hintMatch?.date || ''),
+    leagueName: sfLeagueName || String(hintMatch?.leagueName || ''),
     sport: sportKey,
     state: isPost ? 'post' : (isLive ? 'in' : 'pre'),
     completed: isPost,
@@ -1731,6 +1763,133 @@ export async function fetchMatchDetail(_leagueSlug, eventId, forceFresh = false,
 
   setCached(ck, detail, isLive ? DETAIL_LIVE_TTL_MS : DETAIL_PRE_TTL_MS);
   return detail;
+}
+
+function buildTeamFormBadges(events, teamId) {
+  if (!Array.isArray(events) || !teamId) return [];
+  const tid = Number(teamId);
+  const fin = events.filter((e) => String(e?.status?.type || '').toLowerCase() === 'finished');
+  return fin.slice(-5).map((e) => {
+    const isHome = Number(e?.homeTeam?.id) === tid;
+    const hs = Number(e?.homeScore?.current ?? e?.homeScore?.display);
+    const as = Number(e?.awayScore?.current ?? e?.awayScore?.display);
+    if (!Number.isFinite(hs) || !Number.isFinite(as)) return '';
+    if (hs === as) return 'D';
+    const won = isHome ? hs > as : as > hs;
+    return won ? 'W' : 'L';
+  }).filter(Boolean);
+}
+
+export async function fetchMatchInsights({ sfEventId = '', sfFlipped = false, homeName = '', awayName = '', sport = 'football', matchDate = '' } = {}) {
+  const cleanHome = String(homeName || '').trim();
+  const cleanAway = String(awayName || '').trim();
+  if (!sfEventId && (!cleanHome || !cleanAway)) return null;
+  const ck = `match_ins_${sfEventId || slugify(`${cleanHome}_${cleanAway}`)}`;
+  const hit = getCached(ck);
+  if (hit) return hit;
+
+  try {
+    let evId = String(sfEventId || '').replace(/^sf_/, '').trim();
+    let flipped = Boolean(sfFlipped);
+    let baseEv = null;
+    if (!evId && cleanHome && cleanAway) {
+      const pair = await findSofaEventId(cleanHome, cleanAway, sport, matchDate);
+      if (pair?.ev?.id) {
+        evId = String(pair.ev.id);
+        flipped = Boolean(pair.flipped);
+        baseEv = pair.ev;
+      }
+    }
+    if (!evId) return null;
+
+    const fullEv = (await fetchSofaJson(`/event/${evId}`, 5000))?.event || baseEv;
+    if (!fullEv) return null;
+
+    const utId = fullEv.tournament?.uniqueTournament?.id;
+    const seasonId = fullEv.season?.id;
+    const rawHomeId = fullEv.homeTeam?.id;
+    const rawAwayId = fullEv.awayTeam?.id;
+    const hTeamId = flipped ? rawAwayId : rawHomeId;
+    const aTeamId = flipped ? rawHomeId : rawAwayId;
+    const hName = flipped ? (fullEv.awayTeam?.name || cleanHome) : (fullEv.homeTeam?.name || cleanHome);
+    const aName = flipped ? (fullEv.homeTeam?.name || cleanAway) : (fullEv.awayTeam?.name || cleanAway);
+
+    const [stJ, h2hJ, hLastJ, aLastJ] = await Promise.all([
+      utId && seasonId ? fetchSofaJson(`/unique-tournament/${utId}/season/${seasonId}/standings/total`, 5000) : Promise.resolve(null),
+      fetchSofaJson(`/event/${evId}/h2h`, 4500),
+      hTeamId ? fetchSofaJson(`/team/${hTeamId}/events/last/0`, 4500) : Promise.resolve(null),
+      aTeamId ? fetchSofaJson(`/team/${aTeamId}/events/last/0`, 4500) : Promise.resolve(null)
+    ]);
+
+    const hForm = buildTeamFormBadges(hLastJ?.events, hTeamId);
+    const aForm = buildTeamFormBadges(aLastJ?.events, aTeamId);
+
+    let h2h = null;
+    const td = h2hJ?.teamDuel;
+    if (td && (Number(td.homeWins) + Number(td.awayWins) + Number(td.draws)) > 0) {
+      const rawHw = Number(td.homeWins) || 0;
+      const rawAw = Number(td.awayWins) || 0;
+      const dr = Number(td.draws) || 0;
+      h2h = {
+        homeWins: flipped ? rawAw : rawHw,
+        draws: dr,
+        awayWins: flipped ? rawHw : rawAw
+      };
+    }
+
+    const rows = Array.isArray(stJ?.standings?.[0]?.rows) ? stJ.standings[0].rows : [];
+    const standings = [];
+    for (const r of rows) {
+      const tid = Number(r?.team?.id);
+      const isH = hTeamId && tid === Number(hTeamId);
+      const isA = aTeamId && tid === Number(aTeamId);
+      if (isH || isA) {
+        const gf = Number(r?.scoresFor ?? 0);
+        const ga = Number(r?.scoresAgainst ?? 0);
+        standings.push({
+          pos: Number(r?.position || 0),
+          name: String(r?.team?.name || (isH ? hName : aName)),
+          gd: Number.isFinite(gf - ga) ? (gf - ga) : 0,
+          pts: Number(r?.points ?? 0),
+          played: Number(r?.matches ?? 0),
+          form: isH ? hForm : aForm,
+          side: isH ? 'home' : 'away'
+        });
+      }
+    }
+    standings.sort((a, b) => (b.pos || 0) - (a.pos || 0)); // Match IMG_0795 visual ordering (lower rank first, higher below)
+
+    const desc = String(fullEv.status?.description || '').trim();
+    const stType = String(fullEv.status?.type || '').toLowerCase();
+    const isHt = /halftime|half\s*time|\bht\b/i.test(desc);
+    const isFt = stType === 'finished' || /\b(ft|ended|finished|full\s*time)\b/i.test(desc);
+    const hCur = fullEv.homeScore?.current;
+    const aCur = fullEv.awayScore?.current;
+    const hP1 = fullEv.homeScore?.period1;
+    const aP1 = fullEv.awayScore?.period1;
+
+    const out = {
+      sfEventId: evId,
+      leagueName: String(fullEv.tournament?.uniqueTournament?.name || fullEv.tournament?.name || ''),
+      kickoffIso: Number.isFinite(Number(fullEv.startTimestamp)) ? new Date(Number(fullEv.startTimestamp) * 1000).toISOString() : '',
+      statusText: isHt ? 'HT' : (isFt ? 'FT' : (desc || '')),
+      isHt,
+      isFt,
+      score: (Number.isFinite(Number(hCur)) && Number.isFinite(Number(aCur)))
+        ? { h: Number(flipped ? aCur : hCur), a: Number(flipped ? hCur : aCur) }
+        : null,
+      htScore: (Number.isFinite(Number(hP1)) && Number.isFinite(Number(aP1)))
+        ? { h: Number(flipped ? aP1 : hP1), a: Number(flipped ? hP1 : aP1) }
+        : null,
+      h2h,
+      standings,
+      fetchedAt: Date.now()
+    };
+    setCached(ck, out, 60 * 1000);
+    return out;
+  } catch (_) {
+    return null;
+  }
 }
 
 export async function fetchMatchResultForSettlement({ homeName = '', awayName = '', matchDate = '', eventId = '', leagueSlug = '', sport = 'football' } = {}) {

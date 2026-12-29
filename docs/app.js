@@ -113,6 +113,7 @@ import {
   todayIsoDate,
   fetchFootballScoreboard,
   fetchMatchDetail,
+  fetchMatchInsights,
   fetchMatchResultForSettlement,
   fetchLeagueStandings,
   formatOdds,
@@ -126,7 +127,7 @@ import {
   resetFootballSimBalance,
   evaluateSimulatedBet,
   createVirtualBetId
-} from './football-data.js?v=20';
+} from './football-data.js?v=21';
 import {
   SPORTSBOOK_SPORTS,
   getDemoAdapterMatches,
@@ -4049,8 +4050,18 @@ async function handleAuthSessionTransition(user) {
   transitionToShellView();
 
   try { resetAdminSessionStateAndDom(); } catch (err) { console.warn('resetAdminSessionStateAndDom warning:', err?.message || err); }
-  try { if (typeof switchDashboardPage === 'function') switchDashboardPage('overview'); } catch (_) {}
-  try { switchNavTab('arena'); } catch (_) {}
+  // Preserve current URL / refresh route BEFORE resetting initial view to arena!
+  const _bootRoute = (typeof captureInitialBootRoute === 'function') ? captureInitialBootRoute() : null;
+  window.__nkBootRoute = _bootRoute;
+  window.__nkBooting = true;
+  if (_bootRoute && _bootRoute.tab && _bootRoute.tab !== 'sportsbook') {
+    try { if (typeof switchDashboardPage === 'function' && _bootRoute.dashPage) switchDashboardPage(_bootRoute.dashPage); } catch (_) {}
+    try { switchNavTab(_bootRoute.tab === 'admin' ? 'arena' : _bootRoute.tab, true); } catch (_) {}
+  } else {
+    try { if (typeof switchDashboardPage === 'function') switchDashboardPage('overview'); } catch (_) {}
+    try { switchNavTab('arena', true); } catch (_) {}
+  }
+  setTimeout(() => { window.__nkBooting = false; }, 4500);
 
   // Instant per-user cache-first hydration (zero 0-IQD / Nova Player / missing Admin Pro flash on reload)
   try {
@@ -4216,6 +4227,7 @@ async function ensureUserProfile(user) {
         switchNavTab('arena');
       }
     }
+    state.roleResolved = true;
     document.getElementById('nav-tab-admin')?.classList.toggle('hidden', !state.isAdmin);
     applyAdminRoleUi();
     setDashboardHydrating(false);
@@ -8502,15 +8514,18 @@ async function endAdminSupportChat() {
   }
 }
 
-function switchDashboardPage(page) {
+function switchDashboardPage(page, skipUrl = false) {
   state.dashPage = page;
   ['overview', 'deposit', 'withdraw'].forEach((p) => {
     document.getElementById(`dash-page-${p}`)?.classList.toggle('hidden', p !== page);
     document.getElementById(`dash-nav-${p}`)?.classList.toggle('active', p === page);
   });
+  if (!skipUrl && state.activeNavTab === 'dashboard' && typeof syncAppUrlRoute === 'function') {
+    syncAppUrlRoute();
+  }
 }
 
-function switchNavTab(requestedTab = 'arena') {
+function switchNavTab(requestedTab = 'arena', skipUrl = false) {
   const validTabs = ['arena', 'sportsbook', 'dashboard', 'admin'];
   let tab = validTabs.includes(requestedTab) ? requestedTab : 'arena';
   const isPro = Boolean(state.isAdmin && state.isProAdmin);
@@ -8539,8 +8554,8 @@ function switchNavTab(requestedTab = 'arena') {
   if (tab !== 'sportsbook' && typeof stopFootballAutoRefresh === 'function') {
     stopFootballAutoRefresh();
   }
-  if (tab !== 'sportsbook' && typeof clearSportsbookUrlParam === 'function') {
-    clearSportsbookUrlParam();
+  if (!skipUrl && !window.__nkBooting && typeof syncAppUrlRoute === 'function') {
+    syncAppUrlRoute();
   }
   if (!state.user) return;
   if (tab === 'sportsbook' && canShowSb) {
@@ -11691,6 +11706,9 @@ var fbState = {
   livePitchTimeline: new Map(),
   detailPrevOdds: new Map(),
   detailOddsDir: new Map(),
+  activeInsights: null,
+  htSlideIdx: 0,
+  htSlideManual: false,
   slipPollTimer: null,
   betScoresTimer: null,
   _betScoresLoading: false,
@@ -12424,8 +12442,11 @@ function startFootballAutoRefresh() {
 }
 
 function formatDetailClockText(detail, match) {
+  const isPost = Boolean(detail?.completed || (detail?.state || match?.state) === 'post' || fbState.activeInsights?.isFt);
+  if (isPost) return 'FT';
   const isLive = (detail?.state || match?.state) === 'in';
   if (!isLive) return match?.date ? formatShortMatchDate(match.date) : (detail?.statusDetail || match?.statusDetail || '');
+  if (fbState.activeInsights?.isHt || /\b(ht|half[\s_-]*time|halftime)\b/i.test(`${detail?.clock || ''} ${detail?.statusDetail || ''} ${detail?.periodId || ''}`)) return 'HT';
   const meta = detail?.matchClockMeta;
   if (meta) {
     const pLow = `${meta.period || ''} ${meta.periodId || ''}`.toLowerCase();
@@ -12538,38 +12559,108 @@ function updateAdminModeBadge() {
   }
 }
 
-function detectSportsbookRoute() {
+const LAST_ROUTE_STORAGE_KEY = 'novakeno_last_route_v1';
+
+function parseAppHashRoute(rawHash = '', rawPath = '', rawSearch = '') {
   try {
-    const hash = String(window.location?.hash || '').replace(/^#\/?/, '').toLowerCase();
-    const path = String(window.location?.pathname || '').toLowerCase();
-    if (hash === 'livefootbalsport' || path.includes('/livefootbalsport')) return 'live';
-    if (hash === 'overview' || path.includes('/overview')) return 'home';
+    const hashClean = String(rawHash !== '' ? rawHash : (window.location?.hash || '')).replace(/^#\/?/, '').trim();
+    const pathClean = String(rawPath !== '' ? rawPath : (window.location?.pathname || '')).toLowerCase();
+    const params = new URLSearchParams(rawSearch !== '' ? rawSearch : (window.location?.search || ''));
+    const lower = hashClean.toLowerCase();
+
+    const matchMatch = hashClean.match(/(?:^|\/)match\/([A-Za-z0-9_-]+)/i);
+    const matchId = matchMatch ? matchMatch[1] : (params.get('match') || '');
+
+    if (lower.startsWith('livefootbalsport') || pathClean.includes('/livefootbalsport')) {
+      return { tab: 'sportsbook', sbView: 'live', sbTab: 'matches', betFilter: '', dashPage: '', matchId };
+    }
+    if (lower.startsWith('overview') || pathClean.includes('/overview')) {
+      return { tab: 'sportsbook', sbView: 'home', sbTab: 'matches', betFilter: '', dashPage: '', matchId };
+    }
+    if (lower.startsWith('bets')) {
+      const m = lower.match(/^bets(?:\/(open|settled|won|lost|cashout))?/);
+      return { tab: 'sportsbook', sbView: 'home', sbTab: 'bets', betFilter: m?.[1] || 'open', dashPage: '', matchId };
+    }
+    if (lower.startsWith('sportsbook') || params.get('tab') === 'sportsbook') {
+      return { tab: 'sportsbook', sbView: params.get('view') === 'live' ? 'live' : 'home', sbTab: 'matches', betFilter: '', dashPage: '', matchId };
+    }
+    if (lower.startsWith('match/') && matchId) {
+      return { tab: 'sportsbook', sbView: 'live', sbTab: 'matches', betFilter: '', dashPage: '', matchId };
+    }
+    if (lower.startsWith('admin')) {
+      return { tab: 'admin', sbView: '', sbTab: '', betFilter: '', dashPage: '', matchId: '' };
+    }
+    if (lower.startsWith('dashboard')) {
+      const dm = lower.match(/^dashboard(?:\/(overview|deposit|withdraw))?/);
+      return { tab: 'dashboard', sbView: '', sbTab: '', betFilter: '', dashPage: dm?.[1] || 'overview', matchId: '' };
+    }
+    if (lower === 'keno' || lower === 'arena') {
+      return { tab: 'arena', sbView: '', sbTab: '', betFilter: '', dashPage: '', matchId: '' };
+    }
     return null;
   } catch (_) {
     return null;
   }
 }
 
-function setSportsbookPageUrl(mode) {
+function captureInitialBootRoute() {
+  const fromUrl = parseAppHashRoute();
+  if (fromUrl) return fromUrl;
+  try {
+    const saved = sessionStorage.getItem(LAST_ROUTE_STORAGE_KEY);
+    if (saved) return parseAppHashRoute(saved, '', '');
+  } catch (_) {}
+  return null;
+}
+
+function buildCurrentRouteHash() {
+  const tab = state.activeNavTab || 'arena';
+  if (tab === 'sportsbook') {
+    const modal = document.getElementById('fb-match-detail-modal');
+    const openMatchId = (modal && !modal.classList.contains('hidden') && fbState.activeMatch?.id)
+      ? String(fbState.activeMatch.id)
+      : '';
+    let base = '#/overview';
+    if (fbState.tab === 'bets') {
+      base = `#/bets/${fbState.betFilter || 'open'}`;
+    } else if (fbState.viewMode === 'live') {
+      base = '#/livefootbalsport';
+    }
+    return openMatchId ? `${base}/match/${encodeURIComponent(openMatchId)}` : base;
+  }
+  if (tab === 'dashboard') {
+    const p = state.dashPage || 'overview';
+    return p === 'overview' ? '#/dashboard' : `#/dashboard/${p}`;
+  }
+  if (tab === 'admin') return '#/admin';
+  return '#/keno';
+}
+
+function syncAppUrlRoute() {
   try {
     if (typeof window === 'undefined' || !window.history?.replaceState) return;
-    const nextHash = mode === 'live' ? '#/livefootbalsport' : '#/overview';
+    const nextHash = buildCurrentRouteHash();
     if (window.location.hash !== nextHash) {
       window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${nextHash}`);
     }
+    try { sessionStorage.setItem(LAST_ROUTE_STORAGE_KEY, nextHash); } catch (_) {}
   } catch (_) {}
 }
 
+function detectSportsbookRoute() {
+  const r = parseAppHashRoute();
+  if (!r || r.tab !== 'sportsbook') return null;
+  return r.sbView || 'home';
+}
+
+function setSportsbookPageUrl(mode) {
+  if (mode === 'live' || mode === 'home') fbState.viewMode = mode;
+  syncAppUrlRoute();
+}
+
 function isSportsbookUrlRequested() {
-  try {
-    const hash = String(window.location?.hash || '').replace(/^#\/?/, '').toLowerCase();
-    const path = String(window.location?.pathname || '').toLowerCase();
-    const params = new URLSearchParams(window.location?.search || '');
-    return hash === 'sportsbook' || hash === 'overview' || hash === 'livefootbalsport' ||
-      path.includes('/overview') || path.includes('/livefootbalsport') || params.get('tab') === 'sportsbook';
-  } catch (_) {
-    return false;
-  }
+  const r = parseAppHashRoute();
+  return Boolean(r && r.tab === 'sportsbook');
 }
 
 function clearSportsbookUrlParam() {
@@ -12577,36 +12668,116 @@ function clearSportsbookUrlParam() {
     if (typeof window === 'undefined' || !window.history?.replaceState) return;
     const url = new URL(window.location.href);
     let changed = false;
-    const h = url.hash.replace(/^#\/?/, '').toLowerCase();
-    if (h === 'sportsbook' || h === 'overview' || h === 'livefootbalsport') { url.hash = ''; changed = true; }
+    const r = parseAppHashRoute(url.hash, url.pathname, url.search);
+    if (r && r.tab === 'sportsbook') { url.hash = '#/keno'; changed = true; }
     if (url.searchParams.get('tab') === 'sportsbook') { url.searchParams.delete('tab'); changed = true; }
     if (changed) window.history.replaceState(null, '', url.pathname + url.search + url.hash);
   } catch (_) {}
 }
 
+function buildMatchStubForRoute(matchId, hint = null) {
+  const cleanId = String(matchId || '').trim();
+  const hit = (fbState.matches || []).find((m) => String(m.id) === cleanId);
+  if (hit) return hit;
+  // Also search user's bets for rich team names & league metadata
+  let betSel = null;
+  try {
+    const allBets = getCombinedBetsList();
+    for (const b of allBets) {
+      const s = (b.selections || []).find((x) => String(x.match_id || x.matchId || '') === cleanId);
+      if (s) { betSel = s; break; }
+    }
+  } catch (_) {}
+  const homeName = hint?.homeName || hint?.home_name || betSel?.home_name || betSel?.homeName || 'Home';
+  const awayName = hint?.awayName || hint?.away_name || betSel?.away_name || betSel?.awayName || 'Away';
+  const scoreInfo = betSel ? getBetSelectionScoreInfo(betSel, null) : null;
+  const st = hint?.state || scoreInfo?.state || 'in';
+  return {
+    id: cleanId,
+    rawEventId: cleanId.replace(/^(kb_|sf_)/, ''),
+    sport: hint?.sport || betSel?.sport || 'football',
+    leagueSlug: hint?.leagueSlug || betSel?.league_slug || betSel?.leagueSlug || 'football',
+    leagueName: hint?.leagueName || betSel?.league_name || 'Live Match',
+    leagueCountry: hint?.leagueCountry || betSel?.country || '',
+    leagueFlag: getCountryFlag(hint?.leagueCountry || betSel?.country || '', '⚽'),
+    date: hint?.matchDate || betSel?.match_date || '',
+    state: st,
+    completed: st === 'post',
+    clock: scoreInfo?.clock || '',
+    statusDetail: scoreInfo?.statusDetail || '',
+    home: { id: `h_${cleanId}`, name: homeName, shortName: homeName.slice(0, 16), logo: '', score: scoreInfo?.h ?? null },
+    away: { id: `a_${cleanId}`, name: awayName, shortName: awayName.slice(0, 16), logo: '', score: scoreInfo?.a ?? null },
+    odds: null
+  };
+}
+
+function openMatchByIdFromRoute(matchId, hint = null) {
+  const cleanId = String(matchId || '').trim();
+  if (!cleanId || !state.isProAdmin) return;
+  const stub = buildMatchStubForRoute(cleanId, hint);
+  openFootballMatchDetail(stub);
+}
+
 function enforceSportsbookUrlGuard(isPro, fromRouteEvent = false) {
-  if (!isSportsbookUrlRequested()) return;
-  const routeMode = detectSportsbookRoute();
-  if (routeMode) fbState.viewMode = routeMode;
+  const route = fromRouteEvent ? parseAppHashRoute() : (parseAppHashRoute() || window.__nkBootRoute);
+  if (!route) return;
+  if (route.tab === 'admin') {
+    window.__sbInitialRouteHandled = true;
+    window.__nkBooting = false;
+    if (state.isAdmin && state.user) {
+      if (state.activeNavTab !== 'admin') switchNavTab('admin');
+    } else if (state.activeNavTab === 'admin') {
+      switchNavTab('arena');
+    }
+    return;
+  }
+  if (route.tab === 'dashboard') {
+    window.__sbInitialRouteHandled = true;
+    window.__nkBooting = false;
+    if (state.user) {
+      if (route.dashPage) switchDashboardPage(route.dashPage, true);
+      if (state.activeNavTab !== 'dashboard') switchNavTab('dashboard');
+    }
+    return;
+  }
+  if (route.tab === 'arena') {
+    window.__sbInitialRouteHandled = true;
+    window.__nkBooting = false;
+    if (fromRouteEvent && state.activeNavTab !== 'arena') switchNavTab('arena');
+    return;
+  }
+  if (route.tab !== 'sportsbook') return;
+  if (route.sbView) fbState.viewMode = route.sbView;
+  if (route.betFilter) fbState.betFilter = route.betFilter;
   if (isPro && state.user) {
-    // CRITICAL FIX: Never bounce user out of Admin Pro / Dashboard / Arena during async role refreshes!
-    if (!fromRouteEvent && state.activeNavTab && state.activeNavTab !== 'sportsbook') {
-      if (state.activeNavTab === 'admin' || state.activeNavTab === 'dashboard') {
-        clearSportsbookUrlParam();
-        return;
-      }
-      if (!document.getElementById('tab-arena')?.classList.contains('hidden')) {
-        // Still allow initial URL open on first load when not explicitly switched
-        if (window.__sbInitialRouteHandled) {
-          clearSportsbookUrlParam();
-          return;
-        }
-      }
+    if (!fromRouteEvent && window.__sbInitialRouteHandled && (state.activeNavTab === 'admin' || state.activeNavTab === 'dashboard')) {
+      return;
     }
     window.__sbInitialRouteHandled = true;
-    if (state.activeNavTab !== 'sportsbook') switchNavTab('sportsbook');
-    else if (routeMode) activateSportsbookViewMode(routeMode, false);
-  } else {
+    window.__nkBooting = false;
+    const prevTab = state.activeNavTab;
+    if (prevTab !== 'sportsbook') switchNavTab('sportsbook', true);
+    if (route.sbTab === 'bets') {
+      fbState.betFilter = route.betFilter || fbState.betFilter || 'open';
+      switchFootballTab('bets', true);
+    } else if (route.sbView && (prevTab === 'sportsbook' || fromRouteEvent)) {
+      activateSportsbookViewMode(route.sbView, false);
+    } else if (route.sbView) {
+      fbState.viewMode = route.sbView;
+      if (typeof syncSportsbookPageChrome === 'function') syncSportsbookPageChrome();
+      if (typeof renderSbDateStrip === 'function') renderSbDateStrip();
+      loadFootballBoard(false, { liveOnly: route.sbView === 'live' });
+    }
+    if (route.matchId) {
+      const curOpen = !document.getElementById('fb-match-detail-modal')?.classList.contains('hidden') && String(fbState.activeMatch?.id || '') === route.matchId;
+      if (!curOpen) {
+        setTimeout(() => openMatchByIdFromRoute(route.matchId), 120);
+      }
+    }
+    syncAppUrlRoute();
+  } else if (state.roleResolved) {
+    // Only clear if role actually finished resolving as non-Pro!
+    window.__nkBooting = false;
     clearSportsbookUrlParam();
     if (state.activeNavTab === 'sportsbook') switchNavTab('arena');
   }
@@ -12963,11 +13134,11 @@ function activateSportsbookViewMode(mode, updateUrl = true) {
   loadFootballBoard(false, { liveOnly: fbState.viewMode === 'live' });
 }
 
-function switchFootballTab(tab) {
+function switchFootballTab(tab, skipUrl = false) {
   const allowed = state.isProAdmin ? ['matches', 'slip', 'bets', 'control', 'monitor'] : ['matches', 'slip', 'bets'];
   fbState.tab = allowed.includes(tab) ? tab : 'matches';
   if (fbState.tab === 'matches') {
-    activateSportsbookViewMode('home', true);
+    activateSportsbookViewMode('home', !skipUrl);
     return;
   }
   document.querySelectorAll('[data-fb-tab]').forEach((btn) => {
@@ -12978,6 +13149,7 @@ function switchFootballTab(tab) {
     document.getElementById(`fb-view-${k}`)?.classList.toggle('hidden', fbState.tab !== k);
   });
   document.getElementById('btn-sb-fab-slip')?.classList.toggle('hidden', fbState.tab !== 'matches');
+  if (!skipUrl && typeof syncAppUrlRoute === 'function') syncAppUrlRoute();
   if (fbState.tab === 'slip') renderFootballSlip();
   if (fbState.tab === 'bets') {
     renderFootballBetsHistory();
@@ -14088,6 +14260,7 @@ function storeBetScoreEntry(matchId, homeName, awayName, detail) {
   const rc = sumStat('redCards');
   const cards = (yc !== null || rc !== null) ? ((yc || 0) + (rc || 0)) : null;
   const sot = sumStat('shotsOnTarget');
+  const numOrNull = (v) => (v !== null && v !== undefined && Number.isFinite(Number(v))) ? Number(v) : null;
 
   const prevById = matchId ? fbState.betScoreCache.get(`id:${String(matchId)}`) : null;
   const entry = {
@@ -14100,8 +14273,16 @@ function storeBetScoreEntry(matchId, homeName, awayName, detail) {
     state,
     completed,
     corners: corners !== null ? corners : (prevById?.corners ?? null),
+    cornersH: numOrNull(hS.wonCorners) ?? prevById?.cornersH ?? null,
+    cornersA: numOrNull(aS.wonCorners) ?? prevById?.cornersA ?? null,
     cards: cards !== null ? cards : (prevById?.cards ?? null),
+    ycH: numOrNull(hS.yellowCards) ?? prevById?.ycH ?? null,
+    ycA: numOrNull(aS.yellowCards) ?? prevById?.ycA ?? null,
+    rcH: numOrNull(hS.redCards) ?? prevById?.rcH ?? null,
+    rcA: numOrNull(aS.redCards) ?? prevById?.rcA ?? null,
     sot: sot !== null ? sot : (prevById?.sot ?? null),
+    sotH: numOrNull(hS.shotsOnTarget) ?? prevById?.sotH ?? null,
+    sotA: numOrNull(aS.shotsOnTarget) ?? prevById?.sotA ?? null,
     updatedAt: Date.now()
   };
 
@@ -14235,24 +14416,51 @@ function formatBetLegLiveProgress(sel, info, lang = currentLang) {
   const isOU = pick.includes('OVER') || pick.includes('UNDER') || /TOTAL|OVER[_\s]*UNDER|\bOU\b/.test(mkt);
 
   const curGoals = (is1H && info.htH !== null && info.htA !== null) ? (info.htH + info.htA) : (info.h + info.a);
-  if (isCorner && info.corners !== null && Number.isFinite(line)) {
-    const target = pick.includes('OVER') ? Math.floor(line) + 1 : Math.floor(line);
-    parts.push(`${info.corners} / ${target} ${units.c}`);
-  } else if (isCard && info.cards !== null && Number.isFinite(line)) {
-    const target = pick.includes('OVER') ? Math.floor(line) + 1 : Math.floor(line);
-    parts.push(`${info.cards} / ${target} ${units.k}`);
-  } else if (isSot && info.sot !== null && Number.isFinite(line)) {
-    const target = pick.includes('OVER') ? Math.floor(line) + 1 : Math.floor(line);
-    parts.push(`${info.sot} / ${target} ${units.s}`);
+  if (isCorner && info.corners !== null) {
+    const split = (info.cornersH !== null && info.cornersH !== undefined && info.cornersA !== null && info.cornersA !== undefined) ? ` (${info.cornersH}-${info.cornersA})` : '';
+    if (info.completed) {
+      parts.push(`${info.corners} ${units.c}${split}`);
+    } else if (Number.isFinite(line)) {
+      const target = pick.includes('OVER') ? Math.floor(line) + 1 : Math.floor(line);
+      parts.push(`${info.corners} / ${target} ${units.c}${split}`);
+    } else {
+      parts.push(`${info.corners} ${units.c}${split}`);
+    }
+  } else if (isCard && info.cards !== null) {
+    const ch = (info.ycH || 0) + (info.rcH || 0);
+    const ca = (info.ycA || 0) + (info.rcA || 0);
+    const split = (info.ycH !== null && info.ycH !== undefined) ? ` (${ch}-${ca})` : '';
+    if (info.completed) {
+      parts.push(`${info.cards} ${units.k}${split}`);
+    } else if (Number.isFinite(line)) {
+      const target = pick.includes('OVER') ? Math.floor(line) + 1 : Math.floor(line);
+      parts.push(`${info.cards} / ${target} ${units.k}${split}`);
+    } else {
+      parts.push(`${info.cards} ${units.k}${split}`);
+    }
+  } else if (isSot && info.sot !== null) {
+    const split = (info.sotH !== null && info.sotH !== undefined && info.sotA !== null && info.sotA !== undefined) ? ` (${info.sotH}-${info.sotA})` : '';
+    if (info.completed) {
+      parts.push(`${info.sot} ${units.s}${split}`);
+    } else if (Number.isFinite(line)) {
+      const target = pick.includes('OVER') ? Math.floor(line) + 1 : Math.floor(line);
+      parts.push(`${info.sot} / ${target} ${units.s}${split}`);
+    } else {
+      parts.push(`${info.sot} ${units.s}${split}`);
+    }
   } else if (isBtts) {
     const bothScored = is1H && info.htH !== null && info.htA !== null
       ? (info.htH > 0 && info.htA > 0)
       : (info.h > 0 && info.a > 0);
     parts.push(bothScored ? units.bttsY : units.bttsN);
   } else if (isOU && Number.isFinite(line) && !isCorner && !isCard && !isSot) {
-    const target = pick.includes('OVER') ? Math.floor(line) + 1 : Math.floor(line);
-    const label = pick.includes('OVER') ? `${curGoals} / ${target} ${units.g}` : `${curGoals} / ${line} ${units.g}`;
-    parts.push(is1H ? `1H ${label}` : label);
+    if (info.completed) {
+      parts.push(`${is1H ? '1H ' : ''}${curGoals} ${units.g}`);
+    } else {
+      const target = pick.includes('OVER') ? Math.floor(line) + 1 : Math.floor(line);
+      const label = pick.includes('OVER') ? `${curGoals} / ${target} ${units.g}` : `${curGoals} / ${line} ${units.g}`;
+      parts.push(is1H ? `1H ${label}` : label);
+    }
   }
 
   if (info.htH !== null && info.htA !== null && (info.completed || !parts.length)) {
@@ -14392,9 +14600,13 @@ function renderSlipOpenBetsHtml() {
         const scoreInfo = getBetSelectionScoreInfo(first, b);
         const scoreBadge = formatBetScoreBadge(scoreInfo, currentLang);
         const progTxt = sels.length === 1 ? formatBetLegLiveProgress(first, scoreInfo, currentLang) : '';
+        const openMid = String(first.match_id || first.matchId || '').trim();
+        const openHref = openMid ? `#/livefootbalsport/match/${encodeURIComponent(openMid)}` : '#/bets/open';
         return `<div class="sb-slip-open-card" data-sb-goto-open-bets="1">
           <div class="sb-so-top">
-            <strong class="sb-so-match">${escapeHtml(matchTxt)}</strong>
+            ${openMid
+              ? `<a href="${escapeHtml(openHref)}" class="sb-so-match sb-bh-leg-match-link" data-bh-open-match="${escapeHtml(openMid)}" data-bh-home="${escapeHtml(first.home_name || first.homeName || '')}" data-bh-away="${escapeHtml(first.away_name || first.awayName || '')}" data-bh-league="${escapeHtml(first.league_slug || '')}" data-bh-date="${escapeHtml(first.match_date || '')}">${escapeHtml(matchTxt)} <span class="sb-link-ext" aria-hidden="true">↗</span></a>`
+              : `<strong class="sb-so-match">${escapeHtml(matchTxt)}</strong>`}
             <span class="sb-so-pill">${escapeHtml(sc.openPill)}</span>
           </div>
           ${scoreBadge ? `<div class="sb-bh-live-row is-compact">
@@ -14613,7 +14825,28 @@ function closeSbBetslipModal() {
   document.getElementById('fb-betslip-modal')?.classList.add('hidden');
 }
 
+function bindMatchLinkButtons(container) {
+  container.querySelectorAll('[data-bh-open-match]').forEach((el) => {
+    el.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const mid = el.dataset.bhOpenMatch || '';
+      if (!mid) return;
+      closeSbBetslipModal();
+      if (state.activeNavTab !== 'sportsbook') switchNavTab('sportsbook', true);
+      openMatchByIdFromRoute(mid, {
+        homeName: el.dataset.bhHome || '',
+        awayName: el.dataset.bhAway || '',
+        leagueSlug: el.dataset.bhLeague || '',
+        matchDate: el.dataset.bhDate || '',
+        state: el.dataset.bhState || 'in'
+      });
+    });
+  });
+}
+
 function bindSlipOpenBetLinks(container) {
+  bindMatchLinkButtons(container);
   container.querySelectorAll('[data-sb-goto-open-bets]').forEach((el) => {
     el.addEventListener('click', () => {
       closeSbBetslipModal();
@@ -15087,6 +15320,9 @@ function renderFootballBetsHistory() {
         const matchLine = scoreInfo.hasScore ? `${home} ${scoreInfo.h}:${scoreInfo.a} ${away}` : `${home} vs ${away}`;
         const legOdds = Number(s.accepted_odds ?? s.odds ?? 1);
         const legTime = formatBhTimestamp(s.match_date || s.kickoff || b.created_at || b.placedAt);
+        const legMatchId = String(s.match_id || s.matchId || '').trim();
+        const isLegLiveOrOpen = legCls === 'open' || scoreInfo.state === 'in';
+        const matchHref = legMatchId ? `#/${scoreInfo.state === 'in' ? 'livefootbalsport' : 'overview'}/match/${encodeURIComponent(legMatchId)}` : '';
         return `<div class="sb-bh-leg is-${legCls}">
           <div class="sb-bh-leg-top">
             <span class="sb-bh-leg-pick">${escapeHtml(humanPickLabel(s))}</span>
@@ -15098,7 +15334,9 @@ function renderFootballBetsHistory() {
             ${progTxt ? `<span class="sb-bh-prog-pill mono">${escapeHtml(progTxt)}</span>` : ''}
           </div>` : ''}
           <div class="sb-bh-leg-bot">
-            <span class="sb-bh-leg-match">${escapeHtml(matchLine)}</span>
+            ${(legMatchId && isLegLiveOrOpen)
+              ? `<a href="${escapeHtml(matchHref)}" class="sb-bh-leg-match sb-bh-leg-match-link" data-bh-open-match="${escapeHtml(legMatchId)}" data-bh-home="${escapeHtml(home)}" data-bh-away="${escapeHtml(away)}" data-bh-league="${escapeHtml(s.league_slug || s.leagueSlug || '')}" data-bh-date="${escapeHtml(s.match_date || s.kickoff || '')}" data-bh-state="${escapeHtml(scoreInfo.state || 'in')}">${escapeHtml(matchLine)} <span class="sb-link-ext" aria-hidden="true">↗</span></a>`
+              : `<span class="sb-bh-leg-match">${escapeHtml(matchLine)}</span>`}
             ${legTime ? `<span class="sb-bh-leg-time mono" dir="ltr">${escapeHtml(legTime)}</span>` : ''}
           </div>
         </div>`;
@@ -15163,6 +15401,7 @@ function renderFootballBetsHistory() {
       }, 600);
     });
   });
+  bindMatchLinkButtons(listEl);
 }
 
 // --- PRO LIVE MATCH PITCH TRACKER (100% DRAGGONBET-STYLE REAL EVENT SCENES) ---
@@ -15303,9 +15542,158 @@ function renderGoal3dSceneSvg(evType, titleTxt, subTxt, minBadge, accentCol) {
   </div>`;
 }
 
+function formatHtOverlayKickoff(isoStr) {
+  if (!isoStr) return '';
+  const dt = new Date(isoStr);
+  if (Number.isNaN(dt.getTime())) return '';
+  const dd = String(dt.getDate()).padStart(2, '0');
+  const mm = String(dt.getMonth() + 1).padStart(2, '0');
+  const yy = String(dt.getFullYear()).slice(-2);
+  const hh = String(dt.getHours()).padStart(2, '0');
+  const mi = String(dt.getMinutes()).padStart(2, '0');
+  return `${dd}-${mm}-${yy} ${hh}:${mi}`;
+}
+
+function computeImpliedWinProb(detail, match) {
+  const ml = detail?.odds?.moneyline || match?.odds?.moneyline || null;
+  if (!ml) return null;
+  const h = Number(ml.home ?? ml['1']);
+  const d = Number(ml.draw ?? ml['X']);
+  const a = Number(ml.away ?? ml['2']);
+  if (!(h > 1 && a > 1)) return null;
+  const pH = 1 / h;
+  const pD = (d > 1) ? (1 / d) : 0;
+  const pA = 1 / a;
+  const tot = pH + pD + pA;
+  if (!(tot > 0)) return null;
+  const rH = Math.round((pH / tot) * 100);
+  const rA = Math.round((pA / tot) * 100);
+  const rD = Math.max(0, 100 - rH - rA);
+  return { home: rH, draw: rD, away: rA };
+}
+
+function renderHtInsightsOverlayHtml(detail, match, isHt, isPost) {
+  const ins = fbState.activeInsights;
+  const hName = match.home?.name || 'Home';
+  const aName = match.away?.name || 'Away';
+  const hScore = detail?.home?.score ?? ins?.score?.h ?? match.home?.score;
+  const aScore = detail?.away?.score ?? ins?.score?.a ?? match.away?.score;
+  const htH = detail?.home?.htScore ?? ins?.htScore?.h ?? null;
+  const htA = detail?.away?.htScore ?? ins?.htScore?.a ?? null;
+  const lgName = ins?.leagueName || detail?.leagueName || match.leagueName || '';
+  const koText = formatHtOverlayKickoff(detail?.kickoffIso || ins?.kickoffIso || match.date);
+  const periodLbl = isPost ? 'FT' : (isHt ? 'HT' : 'VS');
+
+  const slides = [];
+  // Slide 1: Match Score / HT / Kickoff (100% matching IMG_0793!)
+  slides.push(`
+    <div class="db-ht-slide is-score">
+      <div class="db-ht-lg">${escapeHtml(lgName)}</div>
+      ${koText ? `<div class="db-ht-ko mono">${escapeHtml(koText)}</div>` : ''}
+      <div class="db-ht-period">${escapeHtml(periodLbl)}</div>
+      <div class="db-ht-score-row">
+        <span class="db-ht-team">${escapeHtml(hName)}</span>
+        <div class="db-ht-boxes mono" dir="ltr">
+          <span class="db-ht-sbox">${hScore !== null && hScore !== undefined ? hScore : 0}</span>
+          <span class="db-ht-colon">:</span>
+          <span class="db-ht-sbox">${aScore !== null && aScore !== undefined ? aScore : 0}</span>
+        </div>
+        <span class="db-ht-team away">${escapeHtml(aName)}</span>
+      </div>
+      ${(htH !== null && htA !== null) ? `<div class="db-ht-sub mono">HT ${htH} : ${htA}</div>` : ''}
+    </div>
+  `);
+
+  // Slide 2: Win Probability (real implied odds) & Head-to-Head (100% matching IMG_0794!)
+  const prob = computeImpliedWinProb(detail, match);
+  const h2h = ins?.h2h || null;
+  if (prob || h2h) {
+    const h2hTot = h2h ? (h2h.homeWins + h2h.draws + h2h.awayWins) : 0;
+    const h2hH = h2hTot > 0 ? Math.round((h2h.homeWins / h2hTot) * 100) : 0;
+    const h2hA = h2hTot > 0 ? Math.round((h2h.awayWins / h2hTot) * 100) : 0;
+    const h2hD = h2hTot > 0 ? Math.max(0, 100 - h2hH - h2hA) : 0;
+    slides.push(`
+      <div class="db-ht-slide is-prob">
+        ${prob ? `
+          <div class="db-ht-sec-title">WIN PROBABILITY</div>
+          <div class="db-prob-nums mono" dir="ltr">
+            <span>${prob.home}%</span><span>${prob.draw}%</span><span>${prob.away}%</span>
+          </div>
+          <div class="db-prob-bar" dir="ltr">
+            <span class="seg-h" style="width:${prob.home}%"></span>
+            <span class="seg-d" style="width:${prob.draw}%"></span>
+            <span class="seg-a" style="width:${prob.away}%"></span>
+          </div>
+          <div class="db-prob-lbls">
+            <span>${escapeHtml(match.home?.shortName || hName)}</span>
+            <span>Draws</span>
+            <span>${escapeHtml(match.away?.shortName || aName)}</span>
+          </div>
+        ` : ''}
+        ${h2hTot > 0 ? `
+          <div class="db-ht-sec-title" style="margin-top:8px;">HEAD TO HEAD</div>
+          <div class="db-prob-nums mono" dir="ltr">
+            <span>${h2hH}%</span><span>${h2hD}%</span><span>${h2hA}%</span>
+          </div>
+          <div class="db-prob-bar" dir="ltr">
+            <span class="seg-h" style="width:${h2hH}%"></span>
+            <span class="seg-d" style="width:${h2hD}%"></span>
+            <span class="seg-a" style="width:${h2hA}%"></span>
+          </div>
+          <div class="db-prob-lbls">
+            <span>${escapeHtml(match.home?.shortName || hName)}</span>
+            <span>Draws</span>
+            <span>${escapeHtml(match.away?.shortName || aName)}</span>
+          </div>
+        ` : ''}
+      </div>
+    `);
+  }
+
+  // Slide 3: League Standings & Last-5 Form (100% matching IMG_0795!)
+  const stRows = Array.isArray(ins?.standings) ? ins.standings : [];
+  if (stRows.length) {
+    slides.push(`
+      <div class="db-ht-slide is-standings">
+        <div class="db-ht-sec-title">LEAGUE STANDINGS</div>
+        <div class="db-st-head">
+          <span>#</span><span>Team</span><span>±</span><span>Pts</span>
+        </div>
+        ${stRows.map((r) => `
+          <div class="db-st-row">
+            <span class="db-st-pos mono">${r.pos || '-'}</span>
+            <div class="db-st-team-wrap">
+              <div class="db-st-tname">${escapeHtml(r.name)}</div>
+              <div class="db-st-form">
+                ${(r.form || []).map((f) => `<span class="db-form-pill is-${f.toLowerCase()}">${f}</span>`).join('')}
+              </div>
+            </div>
+            <span class="db-st-gd mono" dir="ltr">${r.gd > 0 ? `+${r.gd}` : (r.gd < 0 ? `−${Math.abs(r.gd)}` : '0')}</span>
+            <strong class="db-st-pts mono">${r.pts}</strong>
+          </div>
+        `).join('')}
+      </div>
+    `);
+  }
+
+  if (!slides.length) return '';
+  const idx = Math.max(0, Math.min(slides.length - 1, Number(fbState.htSlideIdx) || 0));
+  const dotsHtml = slides.length > 1
+    ? `<div class="db-ht-dots" role="tablist" aria-label="Match insights slides">
+        ${slides.map((_, i) => `<button type="button" class="db-ht-dot ${i === idx ? 'active' : ''}" data-ht-slide="${i}" aria-label="Slide ${i + 1}"></button>`).join('')}
+      </div>`
+    : '';
+  return `<div class="db-ht-overlay" id="db-ht-carousel" data-ht-count="${slides.length}">
+    <div class="db-ht-card">${slides[idx]}${dotsHtml}</div>
+  </div>`;
+}
+
 function renderLivePitchSvg(detail, match) {
   const isLive = (detail?.state || match.state) === 'in';
   const isPost = Boolean(detail?.completed || (detail?.state || match.state) === 'post');
+  const rawClkCheck = `${detail?.clock || ''} ${detail?.statusDetail || ''} ${detail?.periodId || ''} ${detail?.matchClockMeta?.period || ''} ${fbState.activeInsights?.statusText || ''}`.toLowerCase();
+  const isHt = !isPost && (/\b(ht|half[\s_-]*time|halftime)\b/.test(rawClkCheck) || Boolean(fbState.activeInsights?.isHt));
+  const isPre = !isLive && !isPost && !isHt;
   const id = String(match.id);
   const now = Date.now();
   const realEvents = Array.isArray(detail?.pitchEvents) ? detail.pitchEvents : [];
@@ -15399,8 +15787,10 @@ function renderLivePitchSvg(detail, match) {
           </g>`
         : '');
 
+  const showHtOverlay = isHt || isPost || (isPre && Boolean(fbState.activeInsights));
+  const htOverlayHtml = showHtOverlay ? renderHtInsightsOverlayHtml(detail, match, isHt, isPost) : '';
   return `
-    <div class="db-pitch-pro ${isLive ? 'is-live' : ''}">
+    <div class="db-pitch-pro ${isLive ? 'is-live' : ''} ${showHtOverlay ? 'has-overlay' : ''}">
       <svg class="db-pitch-svg" viewBox="0 0 100 58" preserveAspectRatio="xMidYMid meet" aria-label="Live match pitch">
         <defs>
           <linearGradient id="dbGrassMain" x1="0" y1="0" x2="0" y2="1">
@@ -15411,8 +15801,8 @@ function renderLivePitchSvg(detail, match) {
         </defs>
         <rect x="0" y="0" width="100" height="58" fill="url(#dbGrassMain)" />
         ${[0, 14, 28, 42, 56, 70, 84].map((sx) => `<rect x="${sx}" y="0" width="7" height="58" fill="rgba(255,255,255,0.055)" />`).join('')}
-        ${hasHomeShade ? `<rect x="50" y="2" width="46.5" height="54" fill="rgba(8,22,12,0.22)" />` : ''}
-        ${hasAwayShade ? `<rect x="3.5" y="2" width="46.5" height="54" fill="rgba(8,22,12,0.22)" />` : ''}
+        ${!showHtOverlay && hasHomeShade ? `<rect x="50" y="2" width="46.5" height="54" fill="rgba(8,22,12,0.22)" />` : ''}
+        ${!showHtOverlay && hasAwayShade ? `<rect x="3.5" y="2" width="46.5" height="54" fill="rgba(8,22,12,0.22)" />` : ''}
         <!-- Crisp White Pitch Markings -->
         <g fill="none" stroke="rgba(255,255,255,0.72)" stroke-width="0.4">
           <rect x="3.5" y="2" width="93" height="54" />
@@ -15437,15 +15827,17 @@ function renderLivePitchSvg(detail, match) {
           <path d="M3.5,54 A2,2 0 0,1 5.5,56" />
           <path d="M94.5,56 A2,2 0 0,1 96.5,54" />
         </g>
-        ${extraOverlay}
+        ${!showHtOverlay ? extraOverlay : ''}
+        ${!showHtOverlay ? `
         <!-- Pulsing Ball Marker (exact IMG_0788!) -->
         <g>
           ${isLive ? `<circle class="db-ball-pulse-ring" cx="${dotX}" cy="${dotY}" r="2.6" fill="none" stroke="${dotCol}" stroke-width="0.55" />` : ''}
           <circle cx="${dotX}" cy="${dotY}" r="1.95" fill="#ffffff" stroke="rgba(0,0,0,0.28)" stroke-width="0.3" />
           <circle cx="${dotX}" cy="${dotY}" r="1.25" fill="${dotCol}" />
         </g>
-        ${eventLabelHtml}
+        ${eventLabelHtml}` : ''}
       </svg>
+      ${htOverlayHtml}
     </div>
   `;
 }
@@ -15662,6 +16054,29 @@ function renderFootballLiveModal() {
 
   bodyEl.innerHTML = `${bannerHtml}${catHtml}<div class="db-detail-list">${contentHtml}</div>`;
 
+  bodyEl.querySelectorAll('[data-ht-slide]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      fbState.htSlideIdx = Number(btn.dataset.htSlide) || 0;
+      fbState.htSlideManual = true;
+      renderFootballLiveModal();
+    });
+  });
+  const htCarousel = bodyEl.querySelector('#db-ht-carousel');
+  if (htCarousel) {
+    let sx = 0;
+    htCarousel.addEventListener('touchstart', (e) => { sx = e.touches?.[0]?.clientX || 0; }, { passive: true });
+    htCarousel.addEventListener('touchend', (e) => {
+      const ex = e.changedTouches?.[0]?.clientX || 0;
+      const dx = ex - sx;
+      const cnt = Number(htCarousel.dataset.htCount || 1);
+      if (Math.abs(dx) > 36 && cnt > 1) {
+        fbState.htSlideIdx = (Number(fbState.htSlideIdx || 0) + (dx < 0 ? 1 : -1) + cnt) % cnt;
+        fbState.htSlideManual = true;
+        renderFootballLiveModal();
+      }
+    }, { passive: true });
+  }
   bodyEl.querySelectorAll('[data-fb-ttab]').forEach((btn) => {
     btn.addEventListener('click', () => {
       fbState.trackerTab = btn.dataset.fbTtab || 'pitch';
@@ -15711,14 +16126,39 @@ async function openFootballMatchDetail(match) {
   fbState.activeMatch = match;
   fbState.activeDetail = null;
   fbState.activeStandings = null;
+  fbState.activeInsights = null;
+  fbState.htSlideIdx = 0;
+  fbState.htSlideManual = false;
   fbState.liveTab = 'markets';
   fbState.marketCat = 'all';
   modal.classList.remove('hidden');
+  if (typeof syncAppUrlRoute === 'function') syncAppUrlRoute();
   renderFootballLiveModal();
   try {
-    fbState.activeDetail = await sbAdapter.fetchMatchDetail(match.leagueSlug, match.id, false, match);
+    const det = await sbAdapter.fetchMatchDetail(match.leagueSlug, match.id, false, match);
+    fbState.activeDetail = det;
+    // Upgrade match stub team/league names when loaded directly from URL refresh
+    if (det?.home?.name && (match.home?.name === 'Home' || !match.home?.name)) {
+      fbState.activeMatch = { ...fbState.activeMatch, home: { ...det.home }, away: { ...det.away }, leagueName: det.leagueName || match.leagueName, state: det.state || match.state };
+    }
     renderFootballLiveModal();
     startFootballLiveModalPolling();
+    // Non-blocking fetch of real Halftime/FT/H2H/Standings+Form carousel insights
+    if ((match.sport || 'football') === 'football') {
+      fetchMatchInsights({
+        sfEventId: det?.sfEventId || '',
+        sfFlipped: Boolean(det?.sfFlipped),
+        homeName: det?.home?.name || match.home?.name || '',
+        awayName: det?.away?.name || match.away?.name || '',
+        sport: match.sport || 'football',
+        matchDate: det?.kickoffIso || match.date || ''
+      }).then((ins) => {
+        if (ins && String(fbState.activeMatch?.id) === String(match.id)) {
+          fbState.activeInsights = ins;
+          renderFootballLiveModal();
+        }
+      }).catch(() => {});
+    }
   } catch (err) {
     // Graceful fallback: always show loaded match markets/odds instead of wiping modal to an error screen!
     if (match?.home?.name && match?.away?.name) {
@@ -16545,6 +16985,7 @@ document.querySelectorAll('[data-fb-bet-filter]').forEach((btn) => {
   btn.addEventListener('click', () => {
     fbState.betFilter = btn.dataset.fbBetFilter || 'open';
     document.querySelectorAll('[data-fb-bet-filter]').forEach((b) => b.classList.toggle('active', b.dataset.fbBetFilter === fbState.betFilter));
+    if (typeof syncAppUrlRoute === 'function') syncAppUrlRoute();
     renderFootballBetsHistory();
   });
 });
@@ -16579,6 +17020,8 @@ document.getElementById('btn-fb-bets-check')?.addEventListener('click', () => se
 document.getElementById('btn-close-fb-detail')?.addEventListener('click', () => {
   stopFootballLiveModalPolling();
   document.getElementById('fb-match-detail-modal')?.classList.add('hidden');
+  fbState.activeInsights = null;
+  if (typeof syncAppUrlRoute === 'function') syncAppUrlRoute();
 });
 document.getElementById('btn-fb-detail-suspend')?.addEventListener('click', async () => {
   if (!state.isProAdmin || !fbState.activeMatch) return;
