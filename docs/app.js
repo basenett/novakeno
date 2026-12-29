@@ -127,7 +127,7 @@ import {
   resetFootballSimBalance,
   evaluateSimulatedBet,
   createVirtualBetId
-} from './football-data.js?v=21';
+} from './football-data.js?v=22';
 import {
   SPORTSBOOK_SPORTS,
   getDemoAdapterMatches,
@@ -12375,6 +12375,14 @@ function inspectDetailLiveEvents(match, detail) {
   const ycA = Number.isFinite(Number(aSt.yellowCards)) ? Number(aSt.yellowCards) : 0;
   const rcH = Number.isFinite(Number(hSt.redCards)) ? Number(hSt.redCards) : 0;
   const rcA = Number.isFinite(Number(aSt.redCards)) ? Number(aSt.redCards) : 0;
+  const sotH = Number.isFinite(Number(hSt.shotsOnTarget)) ? Number(hSt.shotsOnTarget) : 0;
+  const sotA = Number.isFinite(Number(aSt.shotsOnTarget)) ? Number(aSt.shotsOnTarget) : 0;
+  const shH = Number.isFinite(Number(hSt.shotsTotal)) ? Number(hSt.shotsTotal) : 0;
+  const shA = Number.isFinite(Number(aSt.shotsTotal)) ? Number(aSt.shotsTotal) : 0;
+  const fkH = Number.isFinite(Number(hSt.freeKicks)) ? Number(hSt.freeKicks) : (Number.isFinite(Number(aSt.fouls)) ? Number(aSt.fouls) : 0);
+  const fkA = Number.isFinite(Number(aSt.freeKicks)) ? Number(aSt.freeKicks) : (Number.isFinite(Number(hSt.fouls)) ? Number(hSt.fouls) : 0);
+  const offH = Number.isFinite(Number(hSt.offsides)) ? Number(hSt.offsides) : 0;
+  const offA = Number.isFinite(Number(aSt.offsides)) ? Number(aSt.offsides) : 0;
   const clk = formatDetailClockText(detail, match) || '';
   const prev = fbState.lastScoreSnapshot.get(id);
   const pStat = fbState.liveStatSnapshot.get(id);
@@ -12407,6 +12415,23 @@ function inspectDetailLiveEvents(match, detail) {
     } else if (ycA > pStat.ycA) {
       pushLivePitchEvent(id, { type: 'yellow', label: 'Yellow Card', side: 'away', clock: clk, team: match.away?.name || 'Away', x: 58, y: 36 });
     }
+    if (sotH > (pStat.sotH || 0)) {
+      pushLivePitchEvent(id, { type: 'shot_on_target', label: 'Shot on Target', side: 'home', clock: clk, team: match.home?.name || 'Home', x: 84, y: 44 });
+    } else if (sotA > (pStat.sotA || 0)) {
+      pushLivePitchEvent(id, { type: 'shot_on_target', label: 'Shot on Target', side: 'away', clock: clk, team: match.away?.name || 'Away', x: 16, y: 56 });
+    } else if (shH > (pStat.shH || 0)) {
+      pushLivePitchEvent(id, { type: 'shot_off_target', label: 'Shot off Target', side: 'home', clock: clk, team: match.home?.name || 'Home', x: 82, y: 34 });
+    } else if (shA > (pStat.shA || 0)) {
+      pushLivePitchEvent(id, { type: 'shot_off_target', label: 'Shot off Target', side: 'away', clock: clk, team: match.away?.name || 'Away', x: 18, y: 66 });
+    } else if (offH > (pStat.offH || 0)) {
+      pushLivePitchEvent(id, { type: 'offside', label: 'Offside', side: 'home', clock: clk, team: match.home?.name || 'Home', x: 76, y: 50 });
+    } else if (offA > (pStat.offA || 0)) {
+      pushLivePitchEvent(id, { type: 'offside', label: 'Offside', side: 'away', clock: clk, team: match.away?.name || 'Away', x: 24, y: 50 });
+    } else if (fkH > (pStat.fkH || 0)) {
+      pushLivePitchEvent(id, { type: 'free_kick', label: 'Free Kick', side: 'home', clock: clk, team: match.home?.name || 'Home', x: 68, y: 42 });
+    } else if (fkA > (pStat.fkA || 0)) {
+      pushLivePitchEvent(id, { type: 'free_kick', label: 'Free Kick', side: 'away', clock: clk, team: match.away?.name || 'Away', x: 32, y: 58 });
+    }
   }
   // Check latest play-by-play event for VAR or Penalty
   const lastEv = (detail.pitchEvents || []).slice(-1)[0];
@@ -12415,7 +12440,7 @@ function inspectDetailLiveEvents(match, detail) {
     else if (cfg.auto_suspend_on_penalty !== false && lastEv.type === 'penalty') lockMatchTemporarily(id, 'PENALTY');
   }
   fbState.lastScoreSnapshot.set(id, { h, a, redH: rcH, redA: rcA });
-  fbState.liveStatSnapshot.set(id, { h, a, corH, corA, ycH, ycA, rcH, rcA });
+  fbState.liveStatSnapshot.set(id, { h, a, corH, corA, ycH, ycA, rcH, rcA, sotH, sotA, shH, shA, fkH, fkA, offH, offA });
 }
 
 function startFootballAutoRefresh() {
@@ -12442,15 +12467,17 @@ function startFootballAutoRefresh() {
 }
 
 function formatDetailClockText(detail, match) {
-  const isPost = Boolean(detail?.completed || (detail?.state || match?.state) === 'post' || fbState.activeInsights?.isFt);
-  if (isPost) return 'FT';
-  const isLive = (detail?.state || match?.state) === 'in';
-  if (!isLive) return match?.date ? formatShortMatchDate(match.date) : (detail?.statusDetail || match?.statusDetail || '');
-  if (fbState.activeInsights?.isHt || /\b(ht|half[\s_-]*time|halftime)\b/i.test(`${detail?.clock || ''} ${detail?.statusDetail || ''} ${detail?.periodId || ''}`)) return 'HT';
   const meta = detail?.matchClockMeta;
+  const metaPeriod = `${meta?.period || ''} ${meta?.periodId || ''}`.toLowerCase();
+  const isMetaHt = metaPeriod.includes('half time') || metaPeriod.includes('halftime') || metaPeriod.trim() === 'half_time';
+  const isLive = (detail?.state || match?.state) === 'in';
+  const clockRunning = isLive && Boolean(meta?.running) && !isMetaHt;
+  const isPost = !clockRunning && Boolean(detail?.completed || (detail?.state || match?.state) === 'post' || fbState.activeInsights?.isFt);
+  if (isPost) return 'FT';
+  if (!isLive) return match?.date ? formatShortMatchDate(match.date) : (detail?.statusDetail || match?.statusDetail || '');
+  if (!clockRunning && (fbState.activeInsights?.isHt || isMetaHt || /\b(ht|half[\s_-]*time|halftime)\b/i.test(`${detail?.clock || ''} ${detail?.statusDetail || ''} ${detail?.periodId || ''}`))) return 'HT';
   if (meta) {
-    const pLow = `${meta.period || ''} ${meta.periodId || ''}`.toLowerCase();
-    if (pLow.includes('half time') || pLow.includes('halftime') || pLow === 'half_time') return 'HT';
+    if (isMetaHt) return 'HT';
     if (Number.isFinite(meta.minute) && meta.minute >= 0) {
       const elapsedSec = meta.running ? Math.max(0, Math.floor((Date.now() - Number(meta.syncedAt || Date.now())) / 1000)) : 0;
       const totSec = (meta.minute * 60) + (Number(meta.second) || 0) + elapsedSec;
@@ -12505,6 +12532,18 @@ function startFootballLiveModalPolling() {
       const fresh = await fetchMatchDetail(fbState.activeMatch.leagueSlug, fbState.activeMatch.id, fbState.activeMatch.state === 'in', fbState.activeMatch);
       recordDetailOddsDirections(fbState.activeMatch, fresh);
       fbState.activeDetail = fresh;
+      const freshPeriodLow = `${fresh.matchClockMeta?.period || ''} ${fresh.periodId || ''} ${fresh.statusDetail || ''}`.toLowerCase();
+      const freshRunning = fresh.state === 'in' && Boolean(fresh.matchClockMeta?.running) && !/\b(ht|half[\s_-]*time|halftime)\b/.test(freshPeriodLow);
+      if (fbState.activeInsights) {
+        if (freshRunning) {
+          fbState.activeInsights.isHt = false;
+          fbState.activeInsights.isFt = false;
+          fbState.activeInsights.statusText = '';
+        } else if (fresh.completed || fresh.state === 'post') {
+          fbState.activeInsights.isFt = true;
+          fbState.activeInsights.isHt = false;
+        }
+      }
       inspectDetailLiveEvents(fbState.activeMatch, fresh);
       if (fresh.home?.score !== null) fbState.activeMatch.home.score = fresh.home.score;
       if (fresh.away?.score !== null) fbState.activeMatch.away.score = fresh.away.score;
@@ -13511,7 +13550,7 @@ function handleSbPickClick(pickToken, matchById) {
     matchId: m.id,
     leagueSlug: m.leagueSlug,
     country: m.leagueCountry || '',
-    matchDate: (m.date || '').slice(0, 10) || fbState.date,
+    matchDate: m.date || fbState.date,
     homeName: m.home.name,
     awayName: m.away.name,
     matchClock: m.clock || '',
@@ -14187,7 +14226,7 @@ async function verifyAndSyncSlipLive(opts = {}) {
   return { changed, locked: anyLocked, changeLabels };
 }
 
-const BET_SCORES_STORAGE_KEY = 'novakeno_bet_scores_v1';
+const BET_SCORES_STORAGE_KEY = 'novakeno_bet_scores_v2';
 
 function normBetScoreTeamKey(h, a) {
   const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g, ' ').trim();
@@ -14200,6 +14239,7 @@ function loadBetScoreCache() {
   if (fbState._betScoreCacheLoaded) return;
   fbState._betScoreCacheLoaded = true;
   if (!(fbState.betScoreCache instanceof Map)) fbState.betScoreCache = new Map();
+  try { localStorage.removeItem('novakeno_bet_scores_v1'); } catch (_) {}
   try {
     const raw = localStorage.getItem(BET_SCORES_STORAGE_KEY);
     if (!raw) return;
@@ -14242,6 +14282,7 @@ function storeBetScoreEntry(matchId, homeName, awayName, detail) {
   const htA = (aHtRaw !== null && aHtRaw !== undefined && aHtRaw !== '' && Number.isFinite(Number(aHtRaw))) ? Number(aHtRaw) : null;
 
   const rawState = String(detail.state || '').toLowerCase();
+  if (rawState === 'pre' && !detail.completed) return null;
   const completed = Boolean(detail.completed || rawState === 'post');
   const state = completed ? 'post' : (rawState === 'in' ? 'in' : 'pre');
   const clock = String(detail.clock || detail.statusDetail || detail.periodId || '').trim();
@@ -14529,6 +14570,7 @@ async function refreshBetCardsLiveScores(opts = {}) {
         hName,
         aName,
         matchDate: String(s.match_date || s.kickoff || bet.created_at || ''),
+        betCreatedAt: String(bet.created_at || bet.placedAt || ''),
         leagueSlug: String(s.league_slug || s.leagueSlug || ''),
         sport: String(s.sport || bet.sport || 'football')
       });
@@ -14552,12 +14594,19 @@ async function refreshBetCardsLiveScores(opts = {}) {
             homeName: item.hName,
             awayName: item.aName,
             matchDate: item.matchDate,
+            betCreatedAt: item.betCreatedAt,
             eventId: item.mId,
             leagueSlug: item.leagueSlug,
             sport: item.sport
           });
-          if (det && storeBetScoreEntry(item.mId, item.hName, item.aName, det)) {
-            updatedAny = true;
+          if (det && det.state !== 'pre' && det.home?.score !== null && det.away?.score !== null) {
+            const detStartMs = det.startIso ? Date.parse(det.startIso) : NaN;
+            const betCreatedMs = item.betCreatedAt ? Date.parse(item.betCreatedAt) : NaN;
+            const isFuture = Number.isFinite(detStartMs) && detStartMs > (Date.now() + 60_000);
+            const isStaleHistorical = det.completed && Number.isFinite(detStartMs) && Number.isFinite(betCreatedMs) && detStartMs < (betCreatedMs - 4 * 3600 * 1000);
+            if (!isFuture && !isStaleHistorical && storeBetScoreEntry(item.mId, item.hName, item.aName, det)) {
+              updatedAny = true;
+            }
           }
         } catch (_) {}
       }
@@ -15690,9 +15739,11 @@ function renderHtInsightsOverlayHtml(detail, match, isHt, isPost) {
 
 function renderLivePitchSvg(detail, match) {
   const isLive = (detail?.state || match.state) === 'in';
-  const isPost = Boolean(detail?.completed || (detail?.state || match.state) === 'post');
-  const rawClkCheck = `${detail?.clock || ''} ${detail?.statusDetail || ''} ${detail?.periodId || ''} ${detail?.matchClockMeta?.period || ''} ${fbState.activeInsights?.statusText || ''}`.toLowerCase();
-  const isHt = !isPost && (/\b(ht|half[\s_-]*time|halftime)\b/.test(rawClkCheck) || Boolean(fbState.activeInsights?.isHt));
+  const metaPeriodLow = `${detail?.matchClockMeta?.period || ''} ${detail?.periodId || ''}`.toLowerCase();
+  const clockRunning = isLive && Boolean(detail?.matchClockMeta?.running) && !/\b(ht|half[\s_-]*time|halftime)\b/.test(metaPeriodLow);
+  const isPost = !clockRunning && Boolean(detail?.completed || (detail?.state || match.state) === 'post');
+  const rawClkCheck = `${detail?.clock || ''} ${detail?.statusDetail || ''} ${detail?.periodId || ''} ${detail?.matchClockMeta?.period || ''} ${clockRunning ? '' : (fbState.activeInsights?.statusText || '')}`.toLowerCase();
+  const isHt = !isPost && !clockRunning && (/\b(ht|half[\s_-]*time|halftime)\b/.test(rawClkCheck) || Boolean(fbState.activeInsights?.isHt));
   const isPre = !isLive && !isPost && !isHt;
   const id = String(match.id);
   const now = Date.now();
@@ -15707,7 +15758,7 @@ function renderLivePitchSvg(detail, match) {
   const evMin = Number.isFinite(Number(latestReal?.minute)) ? Number(latestReal.minute) : NaN;
   const isRealRecent = Boolean(
     latestReal
-    && ['goal', 'penalty', 'red', 'yellow', 'corner', 'sub', 'var', 'throw_in', 'free_kick'].includes(latestReal.type)
+    && ['goal', 'penalty', 'red', 'yellow', 'corner', 'sub', 'var', 'throw_in', 'free_kick', 'shot_on_target', 'shot_off_target', 'offside'].includes(latestReal.type)
     && (!isLive || !Number.isFinite(parsedClkMin) || !Number.isFinite(evMin) || evMin >= (parsedClkMin - 2))
   );
   const activeEv = latestDelta || (isRealRecent ? latestReal : null);
@@ -15717,7 +15768,11 @@ function renderLivePitchSvg(detail, match) {
   const poss = findStat('possession');
   const hPoss = poss ? Math.max(20, Math.min(80, Number(poss.homeNum) || 50)) : 50;
   const aPoss = poss ? Math.max(20, Math.min(80, Number(poss.awayNum) || 50)) : 50;
-  const isHomeLead = activeEv?.side ? activeEv.side === 'home' : hPoss >= aPoss;
+  const mom = detail?.momentum || null;
+  const momPhase = (!activeEv && isLive && mom?.phase) ? mom.phase : null;
+  const isHomeLead = activeEv?.side
+    ? activeEv.side === 'home'
+    : (mom?.side ? mom.side === 'home' : hPoss >= aPoss);
   const activeTeamName = activeEv?.team || (isHomeLead ? match.home.name : match.away.name);
   const minBadge = normalizePitchMinuteBadge(activeEv?.clock || formatDetailClockText(detail, match));
 
@@ -15735,13 +15790,21 @@ function renderLivePitchSvg(detail, match) {
   // Top-down realistic mowed striped pitch (exact video & IMG_0788 design!)
   const hasAwayShade = isLive && !isHomeLead;
   const hasHomeShade = isLive && isHomeLead;
-  const dotX = activeEv ? Math.max(7, Math.min(93, Number(activeEv.x || 50))) : (isLive ? (isHomeLead ? 54 : 46) : 50);
-  const dotY = activeEv ? Math.max(9, Math.min(50, (Number(activeEv.y || 50) * 0.58))) : 29;
+  const livePosX = momPhase === 'dangerous_attack'
+    ? (isHomeLead ? 81 : 19)
+    : (momPhase === 'attack' ? (isHomeLead ? 68 : 32) : (isHomeLead ? 54 : 46));
+  const livePosY = momPhase === 'dangerous_attack' ? 26 : 29;
+  const dotX = activeEv ? Math.max(7, Math.min(93, Number(activeEv.x || 50))) : (isLive ? livePosX : 50);
+  const dotY = activeEv ? Math.max(9, Math.min(50, (Number(activeEv.y || 50) * 0.58))) : livePosY;
   const dotCol = activeEv?.type === 'red' ? '#ef4444'
     : (activeEv?.type === 'yellow' ? '#eab308'
     : (activeEv?.type === 'sub' ? '#06b6d4'
     : (activeEv?.type === 'var' ? '#8b5cf6'
-    : (activeEv?.type === 'free_kick' || activeEv?.type === 'throw_in' ? '#ef4444' : '#ef4444'))));
+    : (activeEv?.type === 'shot_on_target' ? '#22c55e'
+    : (activeEv?.type === 'shot_off_target' ? '#f59e0b'
+    : (activeEv?.type === 'offside' ? '#f97316'
+    : (momPhase === 'dangerous_attack' ? '#ef4444'
+    : (momPhase === 'attack' ? '#f59e0b' : '#ef4444'))))))));
 
   const titleLabel = activeEv?.type === 'red' ? 'Red Card'
     : (activeEv?.type === 'yellow' ? 'Yellow Card'
@@ -15749,12 +15812,17 @@ function renderLivePitchSvg(detail, match) {
     : (activeEv?.type === 'var' ? 'VAR Check'
     : (activeEv?.type === 'throw_in' ? 'Throw-In'
     : (activeEv?.type === 'free_kick' ? 'Free Kick'
-    : (isLive ? 'In Possession' : (isPost ? 'Full Time' : '')))))));
+    : (activeEv?.type === 'shot_on_target' ? 'Shot on Target'
+    : (activeEv?.type === 'shot_off_target' ? 'Shot off Target'
+    : (activeEv?.type === 'offside' ? 'Offside'
+    : (isLive
+      ? (momPhase === 'dangerous_attack' ? 'Dangerous Attack' : (momPhase === 'attack' ? 'Attack' : 'In Possession'))
+      : (isPost ? 'Full Time' : ''))))))))));
 
   const subLabel = activeEv?.player || activeTeamName;
-  const showCardBadge = Boolean(activeEv && ['red', 'yellow', 'sub', 'var', 'throw_in', 'free_kick'].includes(activeEv.type));
-  const isRightHalfText = dotX < 62;
-  const tx = isRightHalfText ? Math.min(62, dotX + 4.5) : Math.max(6, dotX - 36);
+  const showCardBadge = Boolean(activeEv && ['red', 'yellow', 'sub', 'var', 'throw_in', 'free_kick', 'shot_on_target', 'shot_off_target', 'offside'].includes(activeEv.type));
+  const isRightHalfText = dotX < 58;
+  const tx = isRightHalfText ? Math.min(60, dotX + 4.5) : Math.max(5.5, dotX - 36);
   const cardX = Math.max(4, Math.min(66, dotX - 15));
   const cardY = dotY > 36 ? dotY - 14.5 : dotY + 4;
 
@@ -15764,6 +15832,28 @@ function renderLivePitchSvg(detail, match) {
     }
     if (activeEv?.type === 'free_kick') {
       return `<circle cx="${dotX}" cy="${dotY}" r="5.5" fill="rgba(15,23,20,0.34)" stroke="rgba(255,255,255,0.7)" stroke-width="0.4" stroke-dasharray="1.3,1" />`;
+    }
+    if (activeEv?.type === 'shot_on_target' || activeEv?.type === 'shot_off_target') {
+      const targetX = isHomeLead ? 96.5 : 3.5;
+      const targetY = activeEv.type === 'shot_on_target' ? 29 : (dotY > 29 ? 16 : 42);
+      return `<line x1="${dotX}" y1="${dotY}" x2="${targetX}" y2="${targetY}" stroke="${dotCol}" stroke-width="0.65" stroke-dasharray="1.6,1.1" stroke-linecap="round" opacity="0.9" />`;
+    }
+    if (activeEv?.type === 'offside') {
+      return `<line x1="${dotX}" y1="2" x2="${dotX}" y2="56" stroke="#f97316" stroke-width="0.6" stroke-dasharray="1.8,1.2" opacity="0.85" />`;
+    }
+    if (!activeEv && isLive && momPhase === 'dangerous_attack') {
+      const cone = isHomeLead
+        ? `M ${dotX} ${dotY} L 96.5 14 L 96.5 44 Z`
+        : `M ${dotX} ${dotY} L 3.5 14 L 3.5 44 Z`;
+      return `<path d="${cone}" fill="rgba(239,68,68,0.24)" stroke="rgba(255,255,255,0.38)" stroke-width="0.3" />`;
+    }
+    if (!activeEv && isLive && momPhase === 'attack') {
+      const tipX = isHomeLead ? Math.min(86, dotX + 12) : Math.max(14, dotX - 12);
+      const wingX = isHomeLead ? tipX - 3.2 : tipX + 3.2;
+      return `<g opacity="0.88">
+        <line x1="${dotX}" y1="${dotY}" x2="${tipX}" y2="${dotY}" stroke="#ffffff" stroke-width="0.65" stroke-dasharray="1.6,1" />
+        <polyline points="${wingX},${dotY - 2.3} ${tipX},${dotY} ${wingX},${dotY + 2.3}" fill="none" stroke="#ffffff" stroke-width="0.65" stroke-linecap="round" stroke-linejoin="round" />
+      </g>`;
     }
     return '';
   })();
@@ -15782,8 +15872,8 @@ function renderLivePitchSvg(detail, match) {
     : (titleLabel
         ? `<g transform="translate(${tx.toFixed(1)},${(dotY - 2.6).toFixed(1)})">
             <rect x="0" y="-1" width="0.7" height="7.4" fill="${dotCol}" rx="0.3" />
-            <text x="2.2" y="2.2" fill="#ffffff" font-size="3.35" font-weight="800" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(titleLabel)}</text>
-            <text x="2.2" y="5.8" fill="rgba(255,255,255,0.76)" font-size="2.45" font-weight="600" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(String(subLabel || '').slice(0, 22))}</text>
+            <text x="2.2" y="2.2" fill="#ffffff" font-size="3.15" font-weight="800" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(titleLabel)}</text>
+            <text x="2.2" y="5.8" fill="rgba(255,255,255,0.76)" font-size="2.4" font-weight="600" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(String(subLabel || '').slice(0, 22))}</text>
           </g>`
         : '');
 
@@ -16098,7 +16188,7 @@ function renderFootballLiveModal() {
         matchId: match.id,
         leagueSlug: match.leagueSlug,
         country: match.leagueCountry || '',
-        matchDate: (match.date || '').slice(0, 10) || fbState.date,
+        matchDate: match.date || fbState.date,
         homeName: match.home.name,
         awayName: match.away.name,
         matchClock: d?.clock || match.clock || '',
@@ -16620,14 +16710,17 @@ async function settlePendingFootballSimBets(opts = {}) {
       const selResults = [];
       let provRef = 'live_results';
 
+      const betCreatedAt = String(bet.created_at || bet.placedAt || '');
+      const betPlacedMs = betCreatedAt ? Date.parse(betCreatedAt) : NaN;
+
       for (const s of sels) {
         const mId = String(s.match_id || s.matchId || '');
         const lg = String(s.league_slug || s.leagueSlug || '');
         const hName = String(s.home_name || s.homeName || '');
         const aName = String(s.away_name || s.awayName || '');
-        const mDate = String(s.match_date || s.kickoff || bet.created_at || '');
+        const mDate = String(s.match_date || s.kickoff || betCreatedAt || '');
         const sp = String(s.sport || bet.sport || 'football');
-        const ck = `${mId || `${hName}:${aName}`}`;
+        const ck = `${mId || `${hName}:${aName}`}|${betCreatedAt.slice(0, 16)}`;
 
         let detail = detailCache.get(ck) || null;
         if (!detail) {
@@ -16636,6 +16729,7 @@ async function settlePendingFootballSimBets(opts = {}) {
               homeName: hName,
               awayName: aName,
               matchDate: mDate,
+              betCreatedAt,
               eventId: mId,
               leagueSlug: lg,
               sport: sp
@@ -16653,10 +16747,29 @@ async function settlePendingFootballSimBets(opts = {}) {
           }
         }
 
-        if (detail) {
+        // Double-lock anti-premature-settlement guard:
+        // NEVER settle a leg whose match hasn't kicked off yet or came from a historical match before the bet was placed!
+        let canEvaluate = Boolean(
+          detail
+          && detail.state !== 'pre'
+          && detail.home?.score !== null && detail.home?.score !== undefined
+          && detail.away?.score !== null && detail.away?.score !== undefined
+        );
+        if (canEvaluate) {
+          const startIso = detail.startIso || (mDate && mDate.length > 10 ? mDate : '');
+          const startMs = startIso ? Date.parse(startIso) : NaN;
+          if (Number.isFinite(startMs) && startMs > (Date.now() + 60_000)) {
+            canEvaluate = false;
+          }
+          if (canEvaluate && detail.completed && Number.isFinite(betPlacedMs) && Number.isFinite(startMs) && startMs < (betPlacedMs - 4 * 3600 * 1000)) {
+            canEvaluate = false;
+          }
+        }
+
+        if (canEvaluate) {
           storeBetScoreEntry(mId, hName, aName, detail);
-          if (detail.home?.score !== null && detail.home?.score !== undefined) s.final_home_score = detail.home.score;
-          if (detail.away?.score !== null && detail.away?.score !== undefined) s.final_away_score = detail.away.score;
+          s.final_home_score = detail.home.score;
+          s.final_away_score = detail.away.score;
           const r = evaluateSimulatedBet(s, detail);
           s.result = r;
           if (s.id !== undefined && s.id !== null) outcomeMap[String(s.id)] = r;
@@ -17242,6 +17355,7 @@ async function submitSportsbookBetFromUi(stakeInputId, policySelectId, feedbackE
           odds: s.odds,
           odds_source: s.source || 'PROVIDER_ODDS',
           match_state: s.matchState || '',
+          match_date: s.matchDate || '',
           fetched_at: s.fetchedAt || '',
           match_clock: s.matchClock || '',
           home_score: s.homeScore,

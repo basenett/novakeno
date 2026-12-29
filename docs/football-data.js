@@ -984,7 +984,9 @@ async function fetchKambiLiveEventMap(forceFresh = false) {
 function normTeamMatchToken(name) {
   return String(name || '')
     .toLowerCase()
-    .replace(/\b(fc|sc|cf|ac|afc|al|el|club|united|city|sporting|athletic|real|de|la|cd|ud|fk|sk|bk|ik|sv|vfl|vfb|tsg|rb|u19|u20|u21|u23|w|women)\b/g, ' ')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/[-'’`./_]+/g, ' ')
+    .replace(/\b(fc|sc|cf|ac|afc|al|el|club|united|city|sporting|athletic|real|de|la|cd|ud|fk|sk|bk|ik|sv|vfl|vfb|tsg|rb|u19|u20|u21|u23|w|women|ksa|uae|jor|egy|irq|qat|omn|bhr|kuw)\b/g, ' ')
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
 }
@@ -1286,28 +1288,61 @@ function parseSofaLineups(lineupsJson, flipped = false) {
   return { home: h, away: a };
 }
 
+function parseSofaMomentumGraph(graphJson, flipped = false) {
+  const pts = Array.isArray(graphJson?.graphPoints) ? graphJson.graphPoints : [];
+  if (!pts.length) return null;
+  const recent = pts.slice(-3);
+  const last = recent[recent.length - 1];
+  const rawVal = Number(last?.value);
+  if (!Number.isFinite(rawVal)) return null;
+  const val = flipped ? -rawVal : rawVal;
+  const absV = Math.abs(val);
+  const side = val >= 0 ? 'home' : 'away';
+  const phase = absV >= 48 ? 'dangerous_attack' : (absV >= 18 ? 'attack' : 'possession');
+  return {
+    value: val,
+    minute: Number(last?.minute) || null,
+    side,
+    phase,
+    points: pts.slice(-15).map((p) => ({ minute: Number(p.minute) || 0, value: flipped ? -Number(p.value || 0) : Number(p.value || 0) }))
+  };
+}
+
 async function fetchSofaTrackerData(sofaEventId, homeName = '', awayName = '', flipped = false) {
   if (!sofaEventId) return null;
   const ck = `sf_trk_${sofaEventId}`;
   const hit = getCached(ck);
   if (hit) return hit;
-  const [incJ, stJ, luJ] = await Promise.all([
+  const [incJ, stJ, luJ, grJ] = await Promise.all([
     fetchSofaJson(`/event/${sofaEventId}/incidents`, 4500),
     fetchSofaJson(`/event/${sofaEventId}/statistics`, 4500),
-    fetchSofaJson(`/event/${sofaEventId}/lineups`, 3500)
+    fetchSofaJson(`/event/${sofaEventId}/lineups`, 3500),
+    fetchSofaJson(`/event/${sofaEventId}/graph`, 3500)
   ]);
-  if (!incJ && !stJ && !luJ) return null;
+  if (!incJ && !stJ && !luJ && !grJ) return null;
   const parsedStats = stJ ? parseSofaStatisticsMap(stJ) : { home: {}, away: {}, statsList: [] };
   const parsedInc = incJ ? parseSofaIncidentsToTracker(incJ, homeName, awayName, flipped) : { pitchEvents: [], keyEvents: [], htScore: null };
   const lineups = luJ ? parseSofaLineups(luJ, flipped) : { home: { formation: '', starters: [], bench: [] }, away: { formation: '', starters: [], bench: [] } };
+  const momentum = grJ ? parseSofaMomentumGraph(grJ, flipped) : null;
   const stats = parsedStats.statsList.map((row) => flipped ? { ...row, home: row.away, away: row.home, homeNum: row.awayNum, awayNum: row.homeNum } : row);
   const rawStatsMap = flipped ? { home: parsedStats.away, away: parsedStats.home } : { home: parsedStats.home, away: parsedStats.away };
-  const out = { stats, rawStatsMap, pitchEvents: parsedInc.pitchEvents, keyEvents: parsedInc.keyEvents, lineups, htScore: parsedInc.htScore };
+  const out = { stats, rawStatsMap, pitchEvents: parsedInc.pitchEvents, keyEvents: parsedInc.keyEvents, lineups, htScore: parsedInc.htScore, momentum };
   setCached(ck, out, SOFA_LIVE_TTL_MS);
   return out;
 }
 
-async function findSofaEventId(homeName = '', awayName = '', sport = 'football', matchDate = '') {
+function parseMatchTargetWindowMs(matchDate) {
+  const s = String(matchDate || '').trim();
+  if (!s) return { hasTarget: false, targetMs: NaN, windowBeforeMs: 0, windowAfterMs: 0 };
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    const mid = Date.parse(`${s}T12:00:00Z`);
+    return { hasTarget: Number.isFinite(mid), targetMs: mid, windowBeforeMs: 28 * 3600 * 1000, windowAfterMs: 36 * 3600 * 1000 };
+  }
+  const ms = Date.parse(s);
+  return { hasTarget: Number.isFinite(ms), targetMs: ms, windowBeforeMs: 26 * 3600 * 1000, windowAfterMs: 32 * 3600 * 1000 };
+}
+
+async function findSofaEventId(homeName = '', awayName = '', sport = 'football', matchDate = '', opts = {}) {
   if (!homeName || !awayName) return null;
   const matchPair = (ev) => {
     const h = ev?.homeTeam?.name || '';
@@ -1328,19 +1363,23 @@ async function findSofaEventId(homeName = '', awayName = '', sport = 'football',
     const flipped = liveHit.homeTeam?.name && !teamsMatchFuzzy(liveHit.homeTeam.name, homeName) && teamsMatchFuzzy(liveHit.homeTeam.name, awayName);
     return { ev: liveHit, flipped };
   }
-  const found = await searchSofaPairFromTeam(homeName, awayName, matchDate, matchPair) ||
-                await searchSofaPairFromTeam(awayName, homeName, matchDate, matchPair);
+  const found = await searchSofaPairFromTeam(homeName, awayName, matchDate, matchPair, opts) ||
+                await searchSofaPairFromTeam(awayName, homeName, matchDate, matchPair, opts);
   if (!found) return null;
   const flipped = found.homeTeam?.name && !teamsMatchFuzzy(found.homeTeam.name, homeName) && teamsMatchFuzzy(found.homeTeam.name, awayName);
   return { ev: found, flipped };
 }
 
-async function searchSofaPairFromTeam(primaryTeam, _secondaryTeam, matchDate, matchPair) {
+async function searchSofaPairFromTeam(primaryTeam, secondaryTeam, matchDate, matchPair, opts = {}) {
   const qNorm = normTeamMatchToken(primaryTeam) || primaryTeam;
   const searchCk = `sf_team_${slugify(qNorm)}`;
   let teamId = getCached(searchCk);
   if (!teamId) {
-    const qClean = String(primaryTeam || '').replace(/\b(fc|sc|cf|ac|afc|club|u19|u20|u21|u23)\b/gi, '').replace(/[^\w\s-]/g, ' ').trim();
+    const qClean = String(primaryTeam || '')
+      .replace(/\([^)]*\)/g, ' ')
+      .replace(/\b(fc|sc|cf|ac|afc|club|u19|u20|u21|u23)\b/gi, '')
+      .replace(/[^\w\s-]/g, ' ')
+      .trim();
     const sj = await fetchSofaJson(`/search/all?q=${encodeURIComponent(qClean || primaryTeam)}`, 5500);
     const tHit = (sj?.results || []).find((r) => r?.type === 'team' && teamsMatchFuzzy(r?.entity?.name || '', primaryTeam));
     teamId = tHit?.entity?.id || null;
@@ -1351,37 +1390,70 @@ async function searchSofaPairFromTeam(primaryTeam, _secondaryTeam, matchDate, ma
     fetchSofaJson(`/team/${teamId}/events/last/0`, 5500),
     fetchSofaJson(`/team/${teamId}/events/next/0`, 4500)
   ]);
-  const pool = [
+  const rawPool = [
     ...(Array.isArray(lastJ?.events) ? lastJ.events : []),
     ...(Array.isArray(nextJ?.events) ? nextJ.events : [])
   ].filter(matchPair);
-  if (!pool.length) return null;
-  const targetMs = matchDate ? Date.parse(String(matchDate)) : NaN;
-  const hasTarget = Number.isFinite(targetMs);
-  const nowSec = Date.now() / 1000;
-  // Rank: 1) inprogress or finished closest to target date (NEVER pick a future unplayed return leg over a finished/live match!)
+  if (!rawPool.length) return null;
+
+  const { hasTarget, targetMs, windowBeforeMs, windowAfterMs } = parseMatchTargetWindowMs(matchDate);
+  const placedMs = opts?.betCreatedAt ? Date.parse(String(opts.betCreatedAt)) : NaN;
+  const hasPlaced = Number.isFinite(placedMs);
+  const strictDate = opts?.strictDate !== false;
+  const nowMs = Date.now();
+
+  // HARD GUARD: NEVER pick a historical finished match from weeks/months ago or from BEFORE bet placement!
+  const filteredPool = rawPool.filter((ev) => {
+    const st = String(ev?.status?.type || '').toLowerCase();
+    const startMs = Number(ev?.startTimestamp || 0) * 1000;
+    if (!startMs) return !strictDate;
+    // Anti-time-travel: a match that kicked off > 4 hours BEFORE bet was placed and is already finished CANNOT be the bet's match!
+    if (hasPlaced && st === 'finished' && startMs < (placedMs - 4 * 3600 * 1000)) {
+      return false;
+    }
+    if (hasTarget) {
+      const diff = startMs - targetMs;
+      if (diff < -windowBeforeMs || diff > windowAfterMs) return false;
+    } else if (strictDate && st === 'finished') {
+      // Without any target date, NEVER settle from a match older than 48h
+      if ((nowMs - startMs) > 48 * 3600 * 1000) return false;
+    }
+    return true;
+  });
+
+  if (!filteredPool.length) return null;
+
+  const isExactOrder = (ev) => {
+    const eh = ev?.homeTeam?.name || '';
+    const ea = ev?.awayTeam?.name || '';
+    return teamsMatchFuzzy(eh, primaryTeam) && teamsMatchFuzzy(ea, secondaryTeam);
+  };
+
   const scoreEvent = (ev) => {
     const st = String(ev?.status?.type || '').toLowerCase();
-    const ts = Number(ev?.startTimestamp || 0);
-    const isFinOrLive = st === 'finished' || st === 'inprogress';
-    const isCloseToTarget = hasTarget && ts > 0 && Math.abs(ts * 1000 - targetMs) <= 36 * 3600 * 1000;
-    const isFutureUnplayed = !isFinOrLive && ts > nowSec + 3600;
+    const startMs = Number(ev?.startTimestamp || 0) * 1000;
+    const exact = isExactOrder(ev);
+    const dist = hasTarget && startMs > 0 ? Math.abs(startMs - targetMs) : Math.abs(startMs - nowMs);
+    const isClose = hasTarget ? (dist <= 30 * 3600 * 1000) : (dist <= 24 * 3600 * 1000);
     let rank = 0;
-    if (isCloseToTarget && isFinOrLive) rank = 1000;
-    else if (st === 'inprogress') rank = 900;
-    else if (st === 'finished' && (!isFutureUnplayed)) rank = 800;
-    else if (isCloseToTarget) rank = 600;
-    else if (st === 'finished') rank = 500;
-    else rank = 100;
-    return { rank, ts, dist: hasTarget && ts > 0 ? Math.abs(ts * 1000 - targetMs) : Math.abs(ts - nowSec) * 1000 };
+    if (isClose && exact && st === 'inprogress') rank = 1000;
+    else if (isClose && exact && st === 'finished') rank = 960;
+    else if (isClose && exact && st === 'notstarted') rank = 940;
+    else if (isClose && st === 'inprogress') rank = 900;
+    else if (isClose && st === 'finished') rank = 860;
+    else if (isClose && st === 'notstarted') rank = 840;
+    else if (st === 'inprogress') rank = 700;
+    else if (exact) rank = 500;
+    else rank = 200;
+    return { rank, dist, startMs };
   };
-  pool.sort((a, b) => {
+
+  filteredPool.sort((a, b) => {
     const sa = scoreEvent(a); const sb = scoreEvent(b);
     if (sa.rank !== sb.rank) return sb.rank - sa.rank;
-    if (hasTarget) return sa.dist - sb.dist;
-    return sb.ts - sa.ts;
+    return sa.dist - sb.dist;
   });
-  return pool[0];
+  return filteredPool[0];
 }
 
 async function formatSofaSettlementDetail(ev, homeName, awayName) {
@@ -1389,7 +1461,28 @@ async function formatSofaSettlementDetail(ev, homeName, awayName) {
   const stType = String(ev.status?.type || '').toLowerCase();
   const isPost = stType === 'finished';
   const isLive = stType === 'inprogress';
+  const isPre = !isPost && !isLive;
   const desc = String(ev.status?.description || '');
+  const startIso = Number.isFinite(Number(ev.startTimestamp)) && Number(ev.startTimestamp) > 0
+    ? new Date(Number(ev.startTimestamp) * 1000).toISOString()
+    : '';
+  // NEVER return fabricated/old scores for a match that has NOT started yet!
+  if (isPre) {
+    return {
+      id: `sf_${ev.id}`,
+      state: 'pre',
+      completed: false,
+      startIso,
+      clock: '',
+      statusDetail: desc || 'Not started',
+      periodId: 'NOT_STARTED',
+      home: { name: homeName || ev.homeTeam?.name || 'Home', score: null, htScore: null },
+      away: { name: awayName || ev.awayTeam?.name || 'Away', score: null, htScore: null },
+      provider: 'live_results',
+      stats: [],
+      rawStatsMap: { home: {}, away: {} }
+    };
+  }
   const hs = ev.homeScore?.current ?? ev.homeScore?.display ?? ev.homeScore?.normaltime;
   const as = ev.awayScore?.current ?? ev.awayScore?.display ?? ev.awayScore?.normaltime;
   const hHt = Number.isFinite(Number(ev.homeScore?.period1)) ? Number(ev.homeScore.period1) : null;
@@ -1410,8 +1503,9 @@ async function formatSofaSettlementDetail(ev, homeName, awayName) {
   const fHtA = flipped ? hHt : aHt;
   return {
     id: `sf_${ev.id}`,
-    state: isPost ? 'post' : (isLive ? 'in' : 'pre'),
+    state: isPost ? 'post' : 'in',
     completed: isPost,
+    startIso,
     clock: /halftime|half\s*time/i.test(desc) ? 'HT' : (desc || (isPost ? 'FT' : '')),
     statusDetail: desc || (isPost ? 'FT' : ''),
     periodId: desc || (isPost ? 'FT' : ''),
@@ -1431,9 +1525,9 @@ async function formatSofaSettlementDetail(ev, homeName, awayName) {
   };
 }
 
-async function findSofaEventResult({ homeName = '', awayName = '', sport = 'football', matchDate = '' } = {}) {
+async function findSofaEventResult({ homeName = '', awayName = '', sport = 'football', matchDate = '', betCreatedAt = '' } = {}) {
   if (!homeName || !awayName) return null;
-  const pair = await findSofaEventId(homeName, awayName, sport, matchDate);
+  const pair = await findSofaEventId(homeName, awayName, sport, matchDate, { betCreatedAt, strictDate: true });
   if (!pair?.ev?.id) return null;
   const full = (await fetchSofaJson(`/event/${pair.ev.id}`, 4500))?.event || pair.ev;
   return await formatSofaSettlementDetail(full, homeName, awayName);
@@ -1623,6 +1717,7 @@ export async function fetchMatchDetail(_leagueSlug, eventId, forceFresh = false,
   let periodId = String(mc?.periodId || hintMatch?.periodId || '');
   let statusDetail = isPost ? 'FT' : (isLive ? (mc?.period || clock || hintMatch?.statusDetail || 'LIVE') : (ev.start ? new Date(ev.start).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : (hintMatch?.statusDetail || 'PRE')));
 
+  let momentum = null;
   let sfEvId = isSofaOnlyId ? rawId : null;
   let sfFlipped = false;
   let sfLeagueName = '';
@@ -1631,7 +1726,7 @@ export async function fetchMatchDetail(_leagueSlug, eventId, forceFresh = false,
   if (sportKey === 'football' && (isLive || isPost || isSofaOnlyId || kambiFailed)) {
     try {
       if (!sfEvId && homeName && awayName) {
-        const pair = await findSofaEventId(homeName, awayName, sportKey, ev.start || hintMatch?.date || '');
+        const pair = await findSofaEventId(homeName, awayName, sportKey, ev.start || hintMatch?.date || '', { strictDate: true });
         if (pair?.ev?.id) {
           sfEvId = pair.ev.id;
           sfFlipped = pair.flipped;
@@ -1649,7 +1744,7 @@ export async function fetchMatchDetail(_leagueSlug, eventId, forceFresh = false,
           if (Number.isFinite(Number(pair.ev.startTimestamp)) && pair.ev.startTimestamp > 0) {
             sfKickoffIso = new Date(Number(pair.ev.startTimestamp) * 1000).toISOString();
           }
-          if (/halftime|half\s*time|\bht\b/i.test(sfDesc)) {
+          if (/halftime|half\s*time|\bht\b/i.test(sfDesc) && !mc?.running) {
             clock = 'HT';
             statusDetail = 'Halftime';
             periodId = 'HALF_TIME';
@@ -1693,6 +1788,7 @@ export async function fetchMatchDetail(_leagueSlug, eventId, forceFresh = false,
           if (trk.keyEvents?.length) keyEvents = trk.keyEvents;
           if (trk.lineups?.home?.starters?.length || trk.lineups?.away?.starters?.length) lineups = trk.lineups;
           if (trk.htScore) { hHtScore = trk.htScore.home; aHtScore = trk.htScore.away; }
+          if (trk.momentum) momentum = trk.momentum;
         }
       }
     } catch (_) {}
@@ -1738,6 +1834,7 @@ export async function fetchMatchDetail(_leagueSlug, eventId, forceFresh = false,
     sfEventId: sfEvId || null,
     sfFlipped: Boolean(sfFlipped),
     kickoffIso: sfKickoffIso || String(ev.start || hintMatch?.date || ''),
+    startIso: sfKickoffIso || String(ev.start || hintMatch?.date || ''),
     leagueName: sfLeagueName || String(hintMatch?.leagueName || ''),
     sport: sportKey,
     state: isPost ? 'post' : (isLive ? 'in' : 'pre'),
@@ -1752,6 +1849,7 @@ export async function fetchMatchDetail(_leagueSlug, eventId, forceFresh = false,
     fallbackLoaded: kambiFailed && Boolean(hintMatch),
     stats,
     rawStatsMap,
+    momentum,
     halfCorners: { available: false },
     pitchEvents,
     keyEvents,
@@ -1892,32 +1990,74 @@ export async function fetchMatchInsights({ sfEventId = '', sfFlipped = false, ho
   }
 }
 
-export async function fetchMatchResultForSettlement({ homeName = '', awayName = '', matchDate = '', eventId = '', leagueSlug = '', sport = 'football' } = {}) {
+export async function fetchMatchResultForSettlement({ homeName = '', awayName = '', matchDate = '', betCreatedAt = '', eventId = '', leagueSlug = '', sport = 'football' } = {}) {
   const rawId = String(eventId || '').replace(/^(kb_|sf_)/, '').trim();
-  // 1. Silent primary results resolver (covers live, HT period1, finished, and lower leagues worldwide!)
-  if (homeName && awayName) {
+  const isKambiId = Boolean(rawId && !String(eventId || '').startsWith('sf_'));
+  let effectiveDate = String(matchDate || '').trim();
+
+  // 0. EXACT KAMBI EVENT CHECK FIRST: if the exact bet event hasn't kicked off yet, NEVER settle it from an older meeting!
+  if (isKambiId) {
     try {
-      const sfRes = await findSofaEventResult({ homeName, awayName, sport, matchDate });
-      if (sfRes && sfRes.home?.score !== null && sfRes.away?.score !== null) return sfRes;
+      const kRes = await kambiFetchJson(`betoffer/event/${rawId}.json?lang=en_GB&market=GB&client_id=2&channel_id=1&includeParticipants=true`, 4000);
+      const kev = kRes?.data?.events?.[0] || null;
+      if (kev) {
+        const kState = String(kev.state || '').toUpperCase();
+        const kStart = String(kev.start || '').trim();
+        if (kStart) effectiveDate = kStart;
+        const startMs = kStart ? Date.parse(kStart) : NaN;
+        if (kState === 'NOT_STARTED' || (Number.isFinite(startMs) && startMs > (Date.now() + 60 * 1000))) {
+          return {
+            id: `kb_${rawId}`,
+            state: 'pre',
+            completed: false,
+            startIso: kStart,
+            clock: '',
+            statusDetail: 'Not started',
+            periodId: 'NOT_STARTED',
+            home: { name: homeName || kev.homeName || 'Home', score: null, htScore: null },
+            away: { name: awayName || kev.awayName || 'Away', score: null, htScore: null },
+            provider: 'live_results',
+            stats: [],
+            rawStatsMap: { home: {}, away: {} }
+          };
+        }
+      }
     } catch (_) {}
   }
-  // 2. Fallback to Kambi live/upcoming detail
-  if (rawId && !String(eventId || '').startsWith('sf_')) {
+
+  // 1. Silent primary results resolver with STRICT date & anti-historical-match guard!
+  if (homeName && awayName) {
     try {
-      const det = await fetchMatchDetail(leagueSlug, rawId, true, { home: { name: homeName }, away: { name: awayName }, date: matchDate });
+      const sfRes = await findSofaEventResult({ homeName, awayName, sport, matchDate: effectiveDate, betCreatedAt });
+      if (sfRes) {
+        if (sfRes.state === 'pre') return sfRes;
+        if (sfRes.home?.score !== null && sfRes.away?.score !== null) return sfRes;
+      }
+    } catch (_) {}
+  }
+
+  // 2. Fallback to Kambi live detail (ONLY when match is live/finished, never pre-match)
+  if (isKambiId) {
+    try {
+      const det = await fetchMatchDetail(leagueSlug, rawId, true, { home: { name: homeName }, away: { name: awayName }, date: effectiveDate });
+      if (det && det.state === 'pre') return det;
       if (det && det.home?.score !== null && det.away?.score !== null) return { ...det, provider: 'live_results' };
     } catch (_) {}
   }
-  // 3. Fallback to ESPN public scoreboard (zero 404 errors!)
+
+  // 3. Fallback to ESPN public scoreboard (strictly bounded to matchDate/today — NEVER pull old reverse fixtures!)
   if (homeName && awayName) {
     const datesToCheck = [];
-    const baseYmd = String(matchDate || '').slice(0, 10).replace(/-/g, '');
+    const baseYmd = String(effectiveDate || '').slice(0, 10).replace(/-/g, '');
     if (/^\d{8}$/.test(baseYmd)) datesToCheck.push(baseYmd);
     const todayYmd = todayIsoDate().replace(/-/g, '');
     if (!datesToCheck.includes(todayYmd)) datesToCheck.push(todayYmd);
-    const yest = new Date(Date.now() - 86400000);
-    const yestYmd = `${yest.getFullYear()}${String(yest.getMonth() + 1).padStart(2, '0')}${String(yest.getDate()).padStart(2, '0')}`;
-    if (!datesToCheck.includes(yestYmd)) datesToCheck.push(yestYmd);
+    const placedMs = betCreatedAt ? Date.parse(String(betCreatedAt)) : NaN;
+    if (!Number.isFinite(placedMs) || (Date.now() - placedMs) > 6 * 3600 * 1000) {
+      const yest = new Date(Date.now() - 86400000);
+      const yestYmd = `${yest.getFullYear()}${String(yest.getMonth() + 1).padStart(2, '0')}${String(yest.getDate()).padStart(2, '0')}`;
+      if (!datesToCheck.includes(yestYmd)) datesToCheck.push(yestYmd);
+    }
 
     for (const ymd of datesToCheck) {
       const evs = await fetchEspnAllBoard(ymd);
@@ -1937,15 +2077,21 @@ export async function fetchMatchResultForSettlement({ homeName = '', awayName = 
         const stType = comp?.status?.type || {};
         const isPost = Boolean(stType.completed || stType.state === 'post');
         const isLive = stType.state === 'in';
+        const startIso = String(hit.date || comp?.date || '');
+        const startMs = startIso ? Date.parse(startIso) : NaN;
+        if (Number.isFinite(placedMs) && isPost && Number.isFinite(startMs) && startMs < (placedMs - 4 * 3600 * 1000)) {
+          continue;
+        }
         return {
           id: `kb_${rawId || hit.id}`,
           state: isPost ? 'post' : (isLive ? 'in' : 'pre'),
           completed: isPost,
+          startIso,
           clock: String(comp?.status?.displayClock || ''),
           statusDetail: String(stType.shortDetail || stType.detail || ''),
           periodId: String(stType.shortDetail || ''),
-          home: { name: homeName, score: Number.isFinite(Number(cH?.score)) ? Number(cH.score) : null, htScore: null },
-          away: { name: awayName, score: Number.isFinite(Number(cA?.score)) ? Number(cA.score) : null, htScore: null },
+          home: { name: homeName, score: (isPost || isLive) && Number.isFinite(Number(cH?.score)) ? Number(cH.score) : null, htScore: null },
+          away: { name: awayName, score: (isPost || isLive) && Number.isFinite(Number(cA?.score)) ? Number(cA.score) : null, htScore: null },
           provider: 'live_results',
           stats: [],
           rawStatsMap: { home: {}, away: {} }
