@@ -2990,11 +2990,31 @@ export async function fetchAllOpenSportsbookBetsAdminRpc(limit = 100) {
 
 export async function adminUpdateSportsbookSettingsRpc(patch = {}) {
   if (!supabase) throw new Error('Supabase client is not configured.');
-  const { data, error } = await supabase.rpc('sportsbook_admin_update_settings', {
-    p_patch: patch || {}
-  });
-  if (error) throw error;
-  return data;
+  const payload = { ...(patch || {}) };
+  const missingCols = [];
+  let lastErr = null;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const { data, error } = await supabase.rpc('sportsbook_admin_update_settings', {
+      p_patch: payload
+    });
+    if (!error) {
+      if (data && typeof data === 'object') {
+        return { ...data, _missingCols: missingCols };
+      }
+      return data;
+    }
+    const msg = String(error.message || '');
+    const colMatch = msg.match(/column\s+"?([a-z0-9_]+)"?\s+(?:of relation\s+"?[a-z0-9_]+"?\s+)?does not exist/i);
+    if (colMatch && colMatch[1] && Object.prototype.hasOwnProperty.call(payload, colMatch[1])) {
+      missingCols.push(colMatch[1]);
+      delete payload[colMatch[1]];
+      lastErr = error;
+      if (!Object.keys(payload).length) break;
+      continue;
+    }
+    throw error;
+  }
+  throw lastErr || new Error('Failed to save sportsbook settings.');
 }
 
 export async function adminSetSportsbookMarketStateRpc({
@@ -3070,7 +3090,7 @@ export async function saveSportsbookBookingCodeRpc(code, selections = []) {
   const { data: sess } = await supabase.auth.getSession();
   const uid = sess?.session?.user?.id;
   if (!uid || !code || !Array.isArray(selections) || !selections.length) return false;
-  const cleanCode = String(code).trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+  const cleanCode = String(code).trim().toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12);
   if (cleanCode.length < 4) return false;
   const { error } = await supabase
     .from('sportsbook_booking_codes')
@@ -3089,7 +3109,7 @@ export async function loadSportsbookBookingCodeRpc(code) {
   const { data, error } = await supabase
     .from('sportsbook_booking_codes')
     .select('code, selections, expires_at')
-    .eq('code', cleanCode)
+    .in('code', [cleanCode, cleanCode.toLowerCase()])
     .maybeSingle();
   if (error || !data || !Array.isArray(data.selections)) return null;
   return data;
