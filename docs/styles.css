@@ -16701,4 +16701,85 @@ body.light-mode .sb-bh-prog-pill {
   max-width: 100%;
 }
 
+/* ---- PRO LIVE MATCH PITCH (100% Draggonbet-matched edge-to-edge unclipped scenes) ---- */
+.db-pitch-pro {
+  position: relative;
+  width: 100%;
+  background: #4e8a2c;
+  line-height: 0;
+  overflow: hidden;
+  border-radius: 0;
+  margin: 0;
+  padding: 0;
+}
+.db-pitch-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 100 / 58;
+}
+@keyframes dbProPulse {
+  0% { r: 2.2; opacity: 0.95; }
+  75% { r: 6.4; opacity: 0; }
+  100% { r: 6.4; opacity: 0; }
+}
+@keyframes dbProPulseSm {
+  0% { opacity: 1; }
+  50% { opacity: 0.45; }
+  100% { opacity: 1; }
+}
+@keyframes dbArcDashMove {
+  0% { stroke-dashoffset: 16; }
+  100% { stroke-dashoffset: 0; }
+}
+@keyframes dbGoalBurstRing {
+  0% { r: 2.4; opacity: 0.95; }
+  100% { r: 10; opacity: 0; }
+}
+.db-ball-pulse-ring {
+  animation: dbProPulse 1.55s ease-out infinite;
+}
+.db-ball-pulse-sm {
+  animation: dbProPulseSm 1.2s ease-in-out infinite;
+}
+.db-arc-dash {
+  animation: dbArcDashMove 1.4s linear infinite;
+}
+.db-goal-ring {
+  animation: dbGoalBurstRing 1.3s ease-out infinite;
+}
+.db-odd-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.db-odd-arr {
+  font-size: 9px;
+  line-height: 1;
+  font-weight: 900;
+}
+.db-odd-arr.up { color: #16a34a; }
+.db-odd-arr.down { color: #dc2626; }
+.db-odd-btn.odds-up {
+  box-shadow: inset 0 0 0 1.5px rgba(22, 163, 74, 0.72) !important;
+  background: rgba(22, 163, 74, 0.14) !important;
+}
+.db-odd-btn.odds-down {
+  box-shadow: inset 0 0 0 1.5px rgba(220, 38, 38, 0.72) !important;
+  background: rgba(220, 38, 38, 0.14) !important;
+}
+body.light-mode .db-odd-btn.odds-up {
+  background: #dcfce7 !important;
+}
+body.light-mode .db-odd-btn.odds-down {
+  background: #fee2e2 !important;
+}
+#fb-match-detail-modal .db-tracker-wrap {
+  border-radius: 12px !important;
+  overflow: hidden !important;
+  margin-bottom: 10px !important;
+}
+
+
 

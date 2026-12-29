@@ -20,13 +20,13 @@ const KAMBI_FOOTBALL_GROUP_ID = '1000093190';
 
 const REQUEST_TIMEOUT_MS = 10000;
 const SCOREBOARD_CACHE_TTL_MS = 35 * 1000;
-const LIVE_BOARD_CACHE_TTL_MS = 12 * 1000;
-const DETAIL_LIVE_TTL_MS = 10 * 1000;
+const LIVE_BOARD_CACHE_TTL_MS = 4 * 1000;
+const DETAIL_LIVE_TTL_MS = 2500;
 const DETAIL_PRE_TTL_MS = 90 * 1000;
 const GROUPS_CACHE_TTL_MS = 15 * 60 * 1000;
-const ESPN_BOARD_TTL_MS = 20 * 1000;
+const ESPN_BOARD_TTL_MS = 15 * 1000;
 const SOFA_BASE = 'https://api.sofascore1.com/api/v1';
-const SOFA_LIVE_TTL_MS = 12 * 1000;
+const SOFA_LIVE_TTL_MS = 4 * 1000;
 const DEFAULT_VIRTUAL_BALANCE_VIQD = 1000000;
 
 const _lastGoodBoards = new Map();
@@ -895,10 +895,29 @@ export async function fetchFootballScoreboard({
 }
 
 function extractKambiStats(liveData) {
-  const st = liveData?.statistics?.football || liveData?.statistics || null;
-  if (!st) return { stats: [], rawStatsMap: { home: {}, away: {} } };
-  const h = st.home || {};
-  const a = st.away || {};
+  const st = liveData?.statistics?.football || liveData?.statistics || {};
+  const h = { ...(st.home || {}) };
+  const a = { ...(st.away || {}) };
+  const ls = Array.isArray(liveData?.liveStatistics) ? liveData.liveStatistics : [];
+  for (const item of ls) {
+    const id = String(item?.occurrenceTypeId || '').toUpperCase();
+    const cnt = Number(item?.count);
+    if (!Number.isFinite(cnt)) continue;
+    if (id === 'CORNERS_HOME') h.corners = cnt;
+    else if (id === 'CORNERS_AWAY') a.corners = cnt;
+    else if (id === 'CARDS_YELLOW_HOME') h.yellowCards = cnt;
+    else if (id === 'CARDS_YELLOW_AWAY') a.yellowCards = cnt;
+    else if (id === 'CARDS_RED_HOME') h.redCards = cnt;
+    else if (id === 'CARDS_RED_AWAY') a.redCards = cnt;
+    else if (id === 'SHOTS_ON_TARGET_HOME') h.shotsOnTarget = cnt;
+    else if (id === 'SHOTS_ON_TARGET_AWAY') a.shotsOnTarget = cnt;
+    else if (id === 'SHOTS_TOTAL_HOME' || id === 'SHOTS_HOME') h.shotsTotal = cnt;
+    else if (id === 'SHOTS_TOTAL_AWAY' || id === 'SHOTS_AWAY') a.shotsTotal = cnt;
+    else if (id === 'POSSESSION_HOME') h.possession = cnt;
+    else if (id === 'POSSESSION_AWAY') a.possession = cnt;
+  }
+  const hasAny = Object.keys(h).length > 0 || Object.keys(a).length > 0;
+  if (!hasAny) return { stats: [], rawStatsMap: { home: {}, away: {} } };
   const rows = [];
   const add = (labelKey, hv, av, suffix = '') => {
     const hn = Number(hv);
@@ -936,6 +955,27 @@ function extractKambiStats(liveData) {
       }
     }
   };
+}
+
+async function fetchKambiLiveEventMap(forceFresh = false) {
+  const ck = 'kb_live_map_all';
+  if (!forceFresh) {
+    const hit = getCached(ck);
+    if (hit) return hit;
+  }
+  try {
+    const res = await fetchKambiJson('event/live/open.json', { tryAll: false });
+    const list = Array.isArray(res?.data?.liveEvents) ? res.data.liveEvents : [];
+    const map = new Map();
+    for (const item of list) {
+      const id = String(item?.event?.id || item?.liveData?.eventId || '');
+      if (id) map.set(id, item);
+    }
+    setCached(ck, map, DETAIL_LIVE_TTL_MS);
+    return map;
+  } catch (_) {
+    return null;
+  }
 }
 
 // ============================================================================
@@ -1521,27 +1561,35 @@ export async function fetchMatchDetail(_leagueSlug, eventId, forceFresh = false,
   }
 
   let data = null;
+  let kambiLiveItem = null;
   let operator = KAMBI_OPERATORS[_activeOperatorIdx] || KAMBI_OPERATORS[0];
   let kambiFailed = isSofaOnlyId;
   if (!isSofaOnlyId) {
-    try {
-      const res = await fetchKambiJson(`betoffer/event/${encodeURIComponent(rawId)}.json?includeParticipants=true`);
-      data = res.data;
-      operator = res.operator;
-    } catch (err) {
+    const wantLiveMap = Boolean(hintMatch?.state === 'in' || forceFresh);
+    const [betOfferRes, liveMapRes] = await Promise.allSettled([
+      fetchKambiJson(`betoffer/event/${encodeURIComponent(rawId)}.json?includeParticipants=true`),
+      wantLiveMap ? fetchKambiLiveEventMap(false) : Promise.resolve(null)
+    ]);
+    if (betOfferRes.status === 'fulfilled' && betOfferRes.value) {
+      data = betOfferRes.value.data;
+      operator = betOfferRes.value.operator;
+    } else {
       kambiFailed = true;
       // Never throw when hintMatch is already available (e.g. Iraq Stars League / mobile Safari timeout)
       if (!hintMatch?.home?.name || !hintMatch?.away?.name) {
-        throw err;
+        throw betOfferRes.reason || new Error('Failed to load match detail');
       }
+    }
+    if (liveMapRes.status === 'fulfilled' && liveMapRes.value instanceof Map) {
+      kambiLiveItem = liveMapRes.value.get(rawId) || null;
     }
   }
 
-  const ev = data?.events?.[0] || {};
+  const ev = data?.events?.[0] || kambiLiveItem?.event || {};
   const offers = Array.isArray(data?.betOffers) ? data.betOffers : [];
   const rawState = String(ev.state || '').toUpperCase();
   const isPost = rawState === 'FINISHED' || Boolean(hintMatch?.completed || hintMatch?.state === 'post');
-  const isLive = rawState === 'STARTED' || (!isPost && hintMatch?.state === 'in');
+  const isLive = rawState === 'STARTED' || Boolean(kambiLiveItem) || (!isPost && hintMatch?.state === 'in');
   const sportKey = mapKambiSport(ev.sport || hintMatch?.sport || 'football');
   const homeName = String(ev.homeName || hintMatch?.home?.name || '').trim() || String(ev.name || '').split(/\s+-\s+/)[0]?.trim() || 'Home';
   const awayName = String(ev.awayName || hintMatch?.away?.name || '').trim() || String(ev.name || '').split(/\s+-\s+/)[1]?.trim() || 'Away';
@@ -1553,7 +1601,7 @@ export async function fetchMatchDetail(_leagueSlug, eventId, forceFresh = false,
     odds.provider = operator.name;
   }
 
-  const ld = data?.liveData || ev.liveData || null;
+  const ld = kambiLiveItem?.liveData || data?.liveData || ev.liveData || null;
   let { stats, rawStatsMap } = extractKambiStats(ld);
   let pitchEvents = [];
   let keyEvents = [];
@@ -1562,9 +1610,18 @@ export async function fetchMatchDetail(_leagueSlug, eventId, forceFresh = false,
   let aScore = ld?.score?.away !== undefined && Number.isFinite(Number(ld.score.away)) ? Number(ld.score.away) : (hintMatch?.away?.score ?? null);
   let hHtScore = hintMatch?.home?.htScore ?? null;
   let aHtScore = hintMatch?.away?.htScore ?? null;
+  const mc = ld?.matchClock || null;
+  const matchClockMeta = mc ? {
+    minute: Number.isFinite(Number(mc.minute)) ? Number(mc.minute) : null,
+    second: Number.isFinite(Number(mc.second)) ? Number(mc.second) : 0,
+    running: Boolean(mc.running),
+    period: String(mc.period || ''),
+    periodId: String(mc.periodId || ''),
+    syncedAt: Date.now()
+  } : null;
   let clock = isLive ? (formatKambiClock(ld, ev.start || hintMatch?.date, sportKey) || hintMatch?.clock || '') : '';
-  let periodId = String(ld?.matchClock?.periodId || hintMatch?.periodId || '');
-  let statusDetail = isPost ? 'FT' : (isLive ? (ld?.matchClock?.period || clock || hintMatch?.statusDetail || 'LIVE') : (ev.start ? new Date(ev.start).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : (hintMatch?.statusDetail || 'PRE')));
+  let periodId = String(mc?.periodId || hintMatch?.periodId || '');
+  let statusDetail = isPost ? 'FT' : (isLive ? (mc?.period || clock || hintMatch?.statusDetail || 'LIVE') : (ev.start ? new Date(ev.start).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : (hintMatch?.statusDetail || 'PRE')));
 
   // Primary rich live tracker (covers Oman, Iraq, Saudi, Algeria, Europe, etc.!)
   if (sportKey === 'football' && (isLive || isPost || isSofaOnlyId || kambiFailed)) {
@@ -1654,6 +1711,7 @@ export async function fetchMatchDetail(_leagueSlug, eventId, forceFresh = false,
     state: isPost ? 'post' : (isLive ? 'in' : 'pre'),
     completed: isPost,
     clock,
+    matchClockMeta,
     periodId,
     statusDetail,
     home: { id: `h_${rawId}`, name: homeName, shortName: shortTeamName(homeName), logo: '', score: hScore, htScore: hHtScore },
