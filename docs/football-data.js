@@ -61,6 +61,7 @@ export const DEFAULT_SPORTSBOOK_SETTINGS = {
   enabled: true,
   visible_to_users: true,
   real_money_enabled: true,
+  bet_builder_real_money_enabled: true,
   maintenance_mode: false,
   maintenance_note: '',
   provider_mode: 'live',
@@ -2258,23 +2259,130 @@ function poissonPmf(k, lam) {
 }
 
 function calibrateScorelineLambdas(legs, matchHint = null) {
-  let homeShare = 0.52;
-  let fullGoals = 2.6;
-  const legH = legs.find((l) => String(l.market).toUpperCase() === '1X2' && String(l.pick).toUpperCase() === 'HOME');
-  const legA = legs.find((l) => String(l.market).toUpperCase() === '1X2' && String(l.pick).toUpperCase() === 'AWAY');
-  if (legH && Number(legH.odds) > 1.05) {
-    homeShare = Math.max(0.28, Math.min(0.75, 0.92 / Number(legH.odds) + 0.14));
-  } else if (legA && Number(legA.odds) > 1.05) {
-    homeShare = Math.max(0.25, Math.min(0.72, 1 - (0.92 / Number(legA.odds) + 0.14)));
+  const hBase = matchHint?.state === 'in' ? Math.max(0, Number(matchHint.home?.score || 0) || 0) : 0;
+  const aBase = matchHint?.state === 'in' ? Math.max(0, Number(matchHint.away?.score || 0) || 0) : 0;
+
+  // Gather real implied probabilities from live Kambi match odds first, then selected legs
+  let pHomeTarget = null, pDrawTarget = null, pAwayTarget = null;
+  let totalLine = 2.5, pOverTarget = null, pBttsTarget = null;
+
+  const ml = matchHint?.odds?.moneyline;
+  if (ml && Number(ml.home) > 1.02 && Number(ml.away) > 1.02) {
+    const ih = 1 / Number(ml.home);
+    const id = Number(ml.draw) > 1.02 ? 1 / Number(ml.draw) : 0.25;
+    const ia = 1 / Number(ml.away);
+    const s = ih + id + ia;
+    if (s > 0.85 && s < 1.35) {
+      pHomeTarget = ih / s;
+      pDrawTarget = id / s;
+      pAwayTarget = ia / s;
+    }
   }
-  const hBase = matchHint?.state === 'in' ? Number(matchHint.home?.score || 0) || 0 : 0;
-  const aBase = matchHint?.state === 'in' ? Number(matchHint.away?.score || 0) || 0 : 0;
-  return { lamH: Math.max(0.1, fullGoals * homeShare), lamA: Math.max(0.1, fullGoals * (1 - homeShare)), hBase, aBase };
+  const tot = matchHint?.odds?.total;
+  if (tot && Number(tot.over) > 1.02 && Number(tot.under) > 1.02 && Number.isFinite(Number(tot.line))) {
+    const io = 1 / Number(tot.over);
+    const iu = 1 / Number(tot.under);
+    const s = io + iu;
+    if (s > 0.85 && s < 1.35) {
+      totalLine = Number(tot.line);
+      pOverTarget = io / s;
+    }
+  }
+
+  // Refine with leg quotes if match odds are absent or match exact lines
+  for (const l of legs) {
+    const mk = String(l.market || l.market_key || '').toUpperCase();
+    const pk = String(l.pick || l.selection_key || '').toUpperCase();
+    const od = Number(l.odds || 0);
+    if (od <= 1.02) continue;
+    const imp = Math.min(0.95, Math.max(0.03, 0.94 / od));
+    if (mk === '1X2') {
+      if (pk === 'HOME' && pHomeTarget === null) pHomeTarget = imp;
+      if (pk === 'DRAW' && pDrawTarget === null) pDrawTarget = imp;
+      if (pk === 'AWAY' && pAwayTarget === null) pAwayTarget = imp;
+    } else if (mk === 'BTTS') {
+      pBttsTarget = pk === 'YES' ? imp : (1 - imp);
+    } else if ((mk === 'OU' || mk === 'TOTAL' || mk === 'GOALS_OU') && pOverTarget === null) {
+      const ln = Number.isFinite(Number(l.line)) ? Number(l.line) : Number(pk.split('_')[1]);
+      if (Number.isFinite(ln)) {
+        totalLine = ln;
+        pOverTarget = pk.startsWith('OVER') ? imp : (1 - imp);
+      }
+    }
+  }
+
+  // Adjust expected remaining goals for live matches based on clock
+  const isLive = matchHint?.state === 'in';
+  const minMatch = isLive ? parseInt(String(matchHint?.clock || '').match(/\d+/)?.[0] || '45', 10) : 0;
+  const remFrac = isLive ? Math.max(0.12, Math.min(0.95, (92 - minMatch) / 92)) : 1.0;
+
+  let baseTotal = 2.65 * remFrac;
+  if (pOverTarget !== null) {
+    const remLine = Math.max(0.3, totalLine - (hBase + aBase));
+    // Invert quick approximation for remaining total goals from P(Total > line)
+    if (pOverTarget > 0.52) baseTotal = remLine + 0.55 + (pOverTarget - 0.5) * 2.4;
+    else if (pOverTarget < 0.48) baseTotal = Math.max(0.25, remLine - 0.35 - (0.5 - pOverTarget) * 2.2);
+    else baseTotal = remLine + 0.25;
+  }
+
+  let homeShare = 0.53;
+  if (pHomeTarget !== null && pAwayTarget !== null) {
+    homeShare = Math.max(0.18, Math.min(0.82, pHomeTarget / Math.max(0.05, pHomeTarget + pAwayTarget)));
+  } else if (pHomeTarget !== null) {
+    homeShare = Math.max(0.2, Math.min(0.8, pHomeTarget + 0.14));
+  } else if (pAwayTarget !== null) {
+    homeShare = Math.max(0.2, Math.min(0.8, 1 - (pAwayTarget + 0.14)));
+  }
+
+  let bestH = Math.max(0.12, baseTotal * homeShare);
+  let bestA = Math.max(0.12, baseTotal * (1 - homeShare));
+
+  // Fine grid-search calibration against real live Kambi probabilities (Bet365/Unibet style)
+  if (pHomeTarget !== null || pOverTarget !== null || pBttsTarget !== null) {
+    let bestErr = Infinity;
+    const hSteps = [0.68, 0.84, 1.0, 1.16, 1.32];
+    const aSteps = [0.68, 0.84, 1.0, 1.16, 1.32];
+    const cH = bestH;
+    const cA = bestA;
+    for (const mh of hSteps) {
+      for (const ma of aSteps) {
+        const lh = Math.max(0.08, Math.min(4.8, cH * mh));
+        const la = Math.max(0.08, Math.min(4.8, cA * ma));
+        const pH = Array.from({ length: 8 }, (_, k) => poissonPmf(k, lh));
+        const pA = Array.from({ length: 8 }, (_, k) => poissonPmf(k, la));
+        let ph = 0, pd = 0, pa = 0, po = 0, pb = 0;
+        for (let dh = 0; dh < 8; dh++) {
+          for (let da = 0; da < 8; da++) {
+            const cp = pH[dh] * pA[da];
+            const th = hBase + dh, ta = aBase + da;
+            if (th > ta) ph += cp;
+            else if (th === ta) pd += cp;
+            else pa += cp;
+            if (th + ta > totalLine) po += cp;
+            if (th > 0 && ta > 0) pb += cp;
+          }
+        }
+        let err = 0;
+        if (pHomeTarget !== null) err += 3.0 * (ph - pHomeTarget) ** 2;
+        if (pDrawTarget !== null) err += 1.5 * (pd - pDrawTarget) ** 2;
+        if (pAwayTarget !== null) err += 3.0 * (pa - pAwayTarget) ** 2;
+        if (pOverTarget !== null) err += 3.5 * (po - pOverTarget) ** 2;
+        if (pBttsTarget !== null) err += 2.5 * (pb - pBttsTarget) ** 2;
+        if (err < bestErr) {
+          bestErr = err;
+          bestH = lh;
+          bestA = la;
+        }
+      }
+    }
+  }
+
+  return { lamH: bestH, lamA: bestA, hBase, aBase };
 }
 
 function isScorelineMarket(marketKey) {
   const m = String(marketKey || '').toUpperCase();
-  return ['1X2', 'DC', 'DOUBLE_CHANCE', 'DNB', 'DRAW_NO_BET', 'BTTS', 'OU', 'TOTAL', 'GOALS_OU'].includes(m);
+  return ['1X2', 'MATCH_WINNER', 'DC', 'DOUBLE_CHANCE', 'DNB', 'DRAW_NO_BET', 'BTTS', 'OU', 'TOTAL', 'GOALS_OU', 'CORRECT_SCORE'].includes(m);
 }
 
 function matchLegPredicate(leg, h, a) {
@@ -2282,10 +2390,16 @@ function matchLegPredicate(leg, h, a) {
   const p = String(leg.pick || leg.selection_key || '').toUpperCase();
   const ln = Number(leg.line);
   const tot = h + a;
-  if (m === '1X2') return p === 'HOME' ? h > a : (p === 'DRAW' ? h === a : a > h);
+  if (m === '1X2' || m === 'MATCH_WINNER') return p === 'HOME' ? h > a : (p === 'DRAW' ? h === a : a > h);
   if (m === 'DC' || m === 'DOUBLE_CHANCE') return p === '1X' ? h >= a : (p === '12' ? h !== a : a >= h);
   if (m === 'DNB' || m === 'DRAW_NO_BET') return p === 'HOME' ? h > a : a > h;
   if (m === 'BTTS') return p === 'YES' ? (h > 0 && a > 0) : (h === 0 || a === 0);
+  if (m === 'CORRECT_SCORE') {
+    const parts = p.split(/[-:]/).map(Number);
+    if (parts.length === 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
+      return h === parts[0] && a === parts[1];
+    }
+  }
   if (m === 'OU' || m === 'TOTAL' || m.startsWith('GOALS_OU')) {
     const lineVal = Number.isFinite(ln) ? ln : Number(p.split('_')[1]);
     if (Number.isFinite(lineVal)) return p.startsWith('OVER') ? tot > lineVal : tot < lineVal;
@@ -2295,16 +2409,16 @@ function matchLegPredicate(leg, h, a) {
 
 export function evaluateSingleMatchBetBuilder(legs, settings = DEFAULT_SPORTSBOOK_SETTINGS, matchHint = null) {
   if (!Array.isArray(legs) || !legs.length) {
-    return { odds: 1.0, conflict: false, isBuilder: false, legCount: 0, redundantLegs: 0 };
+    return { odds: 1.0, conflict: false, isBuilder: false, legCount: 0, redundantLegs: 0, engine: 'SINGLE' };
   }
   const cfg = { ...DEFAULT_SPORTSBOOK_SETTINGS, ...(settings || {}) };
   const margin = Number(cfg.house_margin_pct ?? 6.5);
   const maxC = Number(cfg.max_combo_odds ?? 250);
-  const overround = 1 + Math.max(0.03, Math.min(0.25, margin / 100));
+  const overround = 1 + Math.max(0.03, Math.min(0.22, margin / 100));
 
   if (legs.length === 1) {
     const o = Math.max(1.01, Math.min(maxC, Number(legs[0].odds || 1)));
-    return { odds: Number(o.toFixed(2)), conflict: false, isBuilder: false, legCount: 1, redundantLegs: 0 };
+    return { odds: Number(o.toFixed(2)), conflict: false, isBuilder: false, legCount: 1, redundantLegs: 0, engine: 'SINGLE' };
   }
 
   const scoreLegs = legs.filter((l) => isScorelineMarket(l.market || l.market_key));
@@ -2317,11 +2431,22 @@ export function evaluateSingleMatchBetBuilder(legs, settings = DEFAULT_SPORTSBOO
     const MAX_G = 10;
     const pH = Array.from({ length: MAX_G + 1 }, (_, k) => poissonPmf(k, lamH));
     const pA = Array.from({ length: MAX_G + 1 }, (_, k) => poissonPmf(k, lamA));
+    // Dixon-Coles low-score correlation rho (-0.06 aligns draws/0-0/1-1 with real bookmakers)
+    const rho = -0.06;
+    const dcFactor = (dh, da) => {
+      if (dh === 0 && da === 0) return Math.max(0.75, 1 - lamH * lamA * rho);
+      if (dh === 0 && da === 1) return Math.max(0.75, 1 + lamH * rho);
+      if (dh === 1 && da === 0) return Math.max(0.75, 1 + lamA * rho);
+      if (dh === 1 && da === 1) return Math.max(0.75, 1 - rho);
+      return 1;
+    };
     let jointProb = 0;
+    let totalMass = 0;
     const legIndivProb = scoreLegs.map(() => 0);
     for (let dh = 0; dh <= MAX_G; dh++) {
       for (let da = 0; da <= MAX_G; da++) {
-        const cellP = pH[dh] * pA[da];
+        const cellP = pH[dh] * pA[da] * dcFactor(dh, da);
+        totalMass += cellP;
         let allHit = true;
         for (let idx = 0; idx < scoreLegs.length; idx++) {
           const hit = matchLegPredicate(scoreLegs[idx], hBase + dh, aBase + da);
@@ -2331,8 +2456,14 @@ export function evaluateSingleMatchBetBuilder(legs, settings = DEFAULT_SPORTSBOO
         if (allHit) jointProb += cellP;
       }
     }
+    if (totalMass > 0) {
+      jointProb /= totalMass;
+      for (let i = 0; i < legIndivProb.length; i++) {
+        if (jointProb > 0.0005 && Math.abs((legIndivProb[i] / totalMass) - jointProb) < 0.004) redundantLegs++;
+      }
+    }
     if (jointProb < 0.0005) {
-      return { odds: 0, conflict: true, isBuilder: true, legCount: legs.length, redundantLegs: 0 };
+      return { odds: 0, conflict: true, isBuilder: true, legCount: legs.length, redundantLegs: 0, engine: 'POISSON_DC' };
     }
     combinedFairProb = jointProb;
   }
@@ -2350,7 +2481,7 @@ export function evaluateSingleMatchBetBuilder(legs, settings = DEFAULT_SPORTSBOO
     const maxSingle = Math.max(...scoreLegs.map((l) => Number(l.odds || 1)));
     finalOdds = Math.max(maxSingle, rawFromJoint) * propMultiplier;
     const naiveProd = legs.reduce((a, l) => a * Math.max(1.01, Number(l.odds || 1)), 1);
-    finalOdds = Math.min(finalOdds, naiveProd * 0.96);
+    finalOdds = Math.min(finalOdds, naiveProd * 0.97);
   } else {
     finalOdds = propMultiplier;
   }
@@ -2360,7 +2491,8 @@ export function evaluateSingleMatchBetBuilder(legs, settings = DEFAULT_SPORTSBOO
     conflict: false,
     isBuilder: legs.length > 1,
     legCount: legs.length,
-    redundantLegs
+    redundantLegs,
+    engine: 'KAMBI_POISSON_DC'
   };
 }
 

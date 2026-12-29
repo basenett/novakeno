@@ -17987,6 +17987,472 @@ body.light-mode .fb-cfg-match-toggle.is-off {
   color: #b91c1c;
 }
 
+/* ============================================================================
+   V46 — 100% DRAGGONBET GOLDEN BETSLIP HEADER, BARCODE SAVED-CODE CARD (IMG_0808)
+         & ADMIN PRO SPORTSBOOK PLAYERS / ADMINS PROFIT-LOSS ANALYTICS
+   ============================================================================ */
+
+/* Golden Betslip Header Bar (IMG_0808 / IMG_0810) */
+#fb-betslip-modal .bet-slip-sheet,
+#fb-betslip-modal .sb-slip-drawer {
+  border-top: none !important;
+  border-radius: 16px 16px 0 0 !important;
+}
+#fb-betslip-modal .sb-slip-grab {
+  display: none !important;
+}
+#fb-betslip-modal .sb-slip-head,
+body.light-mode #fb-betslip-modal .sb-slip-head {
+  background: #f5b800 !important;
+  background-image: linear-gradient(180deg, #ffca28 0%, #f5b800 100%) !important;
+  color: #111111 !important;
+  padding: 10px 12px !important;
+  min-height: 48px !important;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.1) !important;
+}
+#fb-betslip-modal #sb-bs-title,
+body.light-mode #fb-betslip-modal #sb-bs-title {
+  color: #111111 !important;
+  font-size: 14px !important;
+  font-weight: 900 !important;
+  letter-spacing: 0.04em !important;
+}
+#fb-betslip-modal .sb-slip-count-pill,
+body.light-mode #fb-betslip-modal .sb-slip-count-pill {
+  background: #ffffff !important;
+  color: #111111 !important;
+  border: 1px solid rgba(0, 0, 0, 0.14) !important;
+  min-width: 24px !important;
+  height: 24px !important;
+  font-size: 12px !important;
+  font-weight: 900 !important;
+}
+.sb-slip-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.sb-slip-icon-btn {
+  background: rgba(0, 0, 0, 0.08) !important;
+  border: none !important;
+  color: #111111 !important;
+  min-width: 34px !important;
+  min-height: 34px !important;
+  border-radius: 8px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  cursor: pointer;
+}
+.sb-slip-icon-btn.hidden { display: none !important; }
+#fb-betslip-modal .sb-slip-close,
+body.light-mode #fb-betslip-modal .sb-slip-close {
+  background: rgba(0, 0, 0, 0.08) !important;
+  color: #111111 !important;
+  border: none !important;
+  min-width: 34px !important;
+  min-height: 34px !important;
+  border-radius: 8px !important;
+  font-size: 18px !important;
+}
+
+/* Clean DraggonBet Underline Tabs (IMG_0810) */
+#fb-betslip-modal .sb-slip-mode-tabs,
+#fb-betslip-modal .sb-slip-mode-tabs.sb-mode-3 {
+  background: #1b1b1e !important;
+  border: none !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+  border-radius: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  min-height: 44px !important;
+}
+body.light-mode #fb-betslip-modal .sb-slip-mode-tabs,
+body.light-mode #fb-betslip-modal .sb-slip-mode-tabs.sb-mode-3 {
+  background: #f8fafc !important;
+  border-bottom-color: #e2e8f0 !important;
+}
+#fb-betslip-modal .sb-smode-btn {
+  border-radius: 0 !important;
+  height: 44px !important;
+  min-height: 44px !important;
+  border-bottom: 2.5px solid transparent !important;
+  color: #9ca3af !important;
+  font-weight: 800 !important;
+}
+#fb-betslip-modal .sb-smode-btn.active {
+  background: transparent !important;
+  color: #f5b800 !important;
+  border-bottom-color: #f5b800 !important;
+  box-shadow: none !important;
+}
+body.light-mode #fb-betslip-modal .sb-smode-btn.active {
+  color: #b45309 !important;
+  border-bottom-color: #d97706 !important;
+}
+
+/* DraggonBet Saved Booking Code Barcode Card (IMG_0808 — replaces old green qvsdv box!) */
+#fb-betslip-modal .sb-db-code-view {
+  background: #141416 !important;
+  padding: 18px 14px 16px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 14px !important;
+  align-items: stretch !important;
+}
+body.light-mode #fb-betslip-modal .sb-db-code-view {
+  background: #f1f5f9 !important;
+}
+#fb-betslip-modal .sb-db-code-view.hidden {
+  display: none !important;
+}
+.sb-db-code-card {
+  width: 100%;
+  background: #ffffff !important;
+  color: #111111 !important;
+  border: none !important;
+  border-radius: 12px !important;
+  padding: 20px 18px 18px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  gap: 6px !important;
+  cursor: pointer;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.28) !important;
+  text-align: center !important;
+}
+.sb-db-code-card:active { transform: scale(0.99); }
+.sb-db-code-lbl {
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  color: #374151 !important;
+}
+.sb-db-code-val {
+  font-size: 32px !important;
+  line-height: 1.08 !important;
+  font-weight: 900 !important;
+  letter-spacing: 0.08em !important;
+  color: #111111 !important;
+  margin-bottom: 4px !important;
+}
+.sb-db-barcode {
+  width: 100%;
+  max-width: 260px;
+  height: 62px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.sb-db-barcode svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.sb-db-code-hint {
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  color: #6b7280 !important;
+  margin-top: 4px !important;
+}
+.sb-db-keep-btn {
+  width: 100% !important;
+  min-height: 48px !important;
+  border-radius: 8px !important;
+  border: none !important;
+  background: linear-gradient(180deg, #ffca28 0%, #f5b800 100%) !important;
+  color: #111111 !important;
+  font-size: 14.5px !important;
+  font-weight: 900 !important;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(245, 184, 0, 0.3) !important;
+}
+.sb-db-keep-btn:active { transform: scale(0.985); }
+
+/* Mode Banner: Solid crisp Amber Alert (IMG_0810) */
+#fb-betslip-modal #sb-bs-mode-banner.sb-slip-banner {
+  background: #f59e0b !important;
+  border: none !important;
+  color: #111111 !important;
+  font-size: 12px !important;
+  font-weight: 800 !important;
+  padding: 8px 12px !important;
+  border-radius: 7px !important;
+}
+#fb-betslip-modal #sb-bs-mode-banner.sb-slip-banner.is-err {
+  background: rgba(220, 38, 38, 0.9) !important;
+  border: none !important;
+  color: #ffffff !important;
+}
+
+/* Expired / Finished Booking Code Locked Pill */
+.sb-bb-lock-pill.is-expired {
+  background: rgba(220, 38, 38, 0.22) !important;
+  color: #fca5a5 !important;
+  border: 1px solid rgba(239, 68, 68, 0.5) !important;
+}
+body.light-mode .sb-bb-lock-pill.is-expired {
+  color: #991b1b !important;
+}
+
+/* ---- ADMIN PRO SPORTSBOOK PLAYERS & ADMINS PROFIT/LOSS ANALYTICS ---- */
+.sb-adm-analytics-card {
+  background: #17171a;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 16px;
+  padding: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+body.light-mode .sb-adm-analytics-card {
+  background: #ffffff;
+  border-color: #e2e8f0;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+}
+.sb-adm-ana-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sb-adm-ana-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 900;
+  color: #f8fafc;
+}
+body.light-mode .sb-adm-ana-title { color: #0f172a; }
+.sb-adm-ana-sub {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  color: #9ca3af;
+}
+.sb-adm-ana-note {
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(245, 184, 0, 0.14);
+  border: 1px solid rgba(245, 184, 0, 0.4);
+  color: #fde047;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+body.light-mode .sb-adm-ana-note {
+  background: #fef9c3;
+  color: #854d0e;
+}
+.sb-adm-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+@media (max-width: 420px) {
+  .sb-adm-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.sb-adm-kpi {
+  background: #222226;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 11px;
+  padding: 8px 10px;
+  min-width: 0;
+}
+body.light-mode .sb-adm-kpi {
+  background: #f8fafc;
+  border-color: #e2e8f0;
+}
+.sb-adm-kpi small {
+  display: block;
+  font-size: 10px;
+  font-weight: 800;
+  color: #9ca3af;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.sb-adm-kpi strong {
+  display: block;
+  margin-top: 2px;
+  font-size: 14px;
+  font-weight: 900;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+body.light-mode .sb-adm-kpi strong { color: #0f172a; }
+.sb-adm-kpi strong.is-pos { color: #4ade80; }
+body.light-mode .sb-adm-kpi strong.is-pos { color: #15803d; }
+.sb-adm-kpi strong.is-neg { color: #f87171; }
+body.light-mode .sb-adm-kpi strong.is-neg { color: #b91c1c; }
+.sb-adm-kpi strong.is-gold { color: #f5b800; }
+body.light-mode .sb-adm-kpi strong.is-gold { color: #b45309; }
+
+.sb-adm-ana-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sb-adm-flt-pills {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  gap: 6px;
+  padding-bottom: 2px;
+}
+.sb-adm-pill {
+  flex: 0 0 auto;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #222226;
+  color: #d1d5db;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+body.light-mode .sb-adm-pill {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #334155;
+}
+.sb-adm-pill.active {
+  background: #f5b800;
+  border-color: #f5b800;
+  color: #111111;
+}
+.sb-adm-ana-search {
+  min-height: 40px !important;
+  font-size: 13px !important;
+}
+.sb-adm-ana-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sb-adm-user-card {
+  background: #1f1f23;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 12px;
+  overflow: hidden;
+}
+body.light-mode .sb-adm-user-card {
+  background: #f8fafc;
+  border-color: #e2e8f0;
+}
+.sb-adm-user-card > summary {
+  list-style: none;
+  padding: 11px 12px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.sb-adm-user-card > summary::-webkit-details-marker { display: none; }
+.sb-adm-u-left {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.sb-adm-u-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.sb-adm-u-name {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+body.light-mode .sb-adm-u-name { color: #0f172a; }
+.sb-adm-role-badge {
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  padding: 2px 6px;
+  border-radius: 4px;
+  text-transform: uppercase;
+}
+.sb-adm-role-badge.is-pro { background: rgba(245, 184, 0, 0.22); color: #facc15; }
+.sb-adm-role-badge.is-admin { background: rgba(56, 189, 248, 0.2); color: #7dd3fc; }
+.sb-adm-role-badge.is-player { background: rgba(148, 163, 184, 0.2); color: #cbd5e1; }
+body.light-mode .sb-adm-role-badge.is-pro { color: #92400e; }
+body.light-mode .sb-adm-role-badge.is-admin { color: #0369a1; }
+body.light-mode .sb-adm-role-badge.is-player { color: #334155; }
+.sb-adm-u-badges {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 5px;
+  flex-wrap: wrap;
+}
+.sb-adm-st-chip {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 999px;
+}
+.sb-adm-st-chip.is-open { background: rgba(245, 158, 11, 0.18); color: #fbbf24; }
+.sb-adm-st-chip.is-won { background: rgba(34, 197, 94, 0.18); color: #4ade80; }
+.sb-adm-st-chip.is-lost { background: rgba(239, 68, 68, 0.18); color: #f87171; }
+body.light-mode .sb-adm-st-chip.is-open { color: #b45309; }
+body.light-mode .sb-adm-st-chip.is-won { color: #15803d; }
+body.light-mode .sb-adm-st-chip.is-lost { color: #b91c1c; }
+
+.sb-adm-u-right {
+  text-align: end;
+  flex-shrink: 0;
+}
+.sb-adm-u-pl {
+  display: block;
+  font-size: 13px;
+  font-weight: 900;
+}
+.sb-adm-u-pl.is-pos { color: #4ade80; }
+body.light-mode .sb-adm-u-pl.is-pos { color: #15803d; }
+.sb-adm-u-pl.is-neg { color: #f87171; }
+body.light-mode .sb-adm-u-pl.is-neg { color: #b91c1c; }
+.sb-adm-u-stk {
+  display: block;
+  font-size: 10.5px;
+  color: #9ca3af;
+}
+.sb-adm-u-bets {
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 8px 10px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+body.light-mode .sb-adm-u-bets { border-top-color: #e2e8f0; }
+.sb-adm-bet-row {
+  background: rgba(0, 0, 0, 0.25);
+  border-radius: 9px;
+  padding: 8px 10px;
+  border-left: 3px solid #f59e0b;
+}
+.sb-adm-bet-row.is-won { border-left-color: #22c55e; }
+.sb-adm-bet-row.is-lost { border-left-color: #ef4444; }
+body.light-mode .sb-adm-bet-row { background: #ffffff; border: 1px solid #e2e8f0; border-left: 3px solid #f59e0b; }
+.sb-adm-bet-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+}
+.sb-adm-bet-legs {
+  margin-top: 4px;
+  font-size: 11px;
+  color: #cbd5e1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+body.light-mode .sb-adm-bet-legs { color: #334155; }
+
+
 
 
 

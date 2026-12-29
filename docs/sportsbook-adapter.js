@@ -629,7 +629,7 @@ export function evaluateSystemBets(legs, stakePerCombo, settings = {}) {
 }
 
 export function generateBookingCode(len = 5) {
-  const chars = 'abcdefghjkmnpqrstuvwxyz';
+  const chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
   let out = '';
   const arr = typeof crypto !== 'undefined' && crypto.getRandomValues ? crypto.getRandomValues(new Uint8Array(len)) : null;
   for (let i = 0; i < len; i++) {

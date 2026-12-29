@@ -3045,6 +3045,19 @@ export async function adminGetSportsbookMonitoringRpc() {
   return data;
 }
 
+export async function fetchSportsbookAdminAnalyticsRpc(limit = 300) {
+  if (!supabase) return null;
+  const { data, error } = await supabase.rpc('sportsbook_admin_get_player_analytics', {
+    p_limit: Math.max(20, Math.min(1000, Number(limit || 300)))
+  });
+  if (error) {
+    const msg = String(error.message || '');
+    if (/could not find the function|does not exist|42883|PGRST202/i.test(msg)) return null;
+    throw error;
+  }
+  return data || null;
+}
+
 export async function fetchSportsbookFavorites() {
   if (!supabase) return [];
   const { data: sess } = await supabase.auth.getSession();
@@ -3085,32 +3098,49 @@ export async function toggleSportsbookFavoriteRpc({ favType = 'MATCH', refId, la
   return !error;
 }
 
-export async function saveSportsbookBookingCodeRpc(code, selections = []) {
+export async function saveSportsbookBookingCodeRpc(code, selections = [], expiresAtIso = null) {
   if (!supabase) return false;
   const { data: sess } = await supabase.auth.getSession();
   const uid = sess?.session?.user?.id;
   if (!uid || !code || !Array.isArray(selections) || !selections.length) return false;
-  const cleanCode = String(code).trim().toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12);
+  const cleanCode = String(code).trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
   if (cleanCode.length < 4) return false;
-  const { error } = await supabase
+  const expiresAt = expiresAtIso || new Date(Date.now() + 24 * 3600 * 1000).toISOString();
+  let { error } = await supabase
     .from('sportsbook_booking_codes')
     .insert({
       code: cleanCode,
       created_by: uid,
-      selections
+      selections,
+      expires_at: expiresAt
     });
+  if (error && /column.*expires_at.*does not exist/i.test(String(error.message || ''))) {
+    const retry = await supabase
+      .from('sportsbook_booking_codes')
+      .insert({ code: cleanCode, created_by: uid, selections });
+    error = retry.error;
+  }
   return !error;
 }
 
 export async function loadSportsbookBookingCodeRpc(code) {
   if (!supabase) return null;
-  const cleanCode = String(code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
-  if (cleanCode.length < 4) return null;
-  const { data, error } = await supabase
+  const cleanUpper = String(code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+  if (cleanUpper.length < 4) return null;
+  let { data, error } = await supabase
     .from('sportsbook_booking_codes')
-    .select('code, selections, expires_at')
-    .in('code', [cleanCode, cleanCode.toLowerCase()])
+    .select('code, selections, created_at, expires_at')
+    .in('code', [cleanUpper, cleanUpper.toLowerCase()])
     .maybeSingle();
+  if (error && /column.*created_at.*does not exist/i.test(String(error.message || ''))) {
+    const retry = await supabase
+      .from('sportsbook_booking_codes')
+      .select('code, selections, expires_at')
+      .in('code', [cleanUpper, cleanUpper.toLowerCase()])
+      .maybeSingle();
+    data = retry.data;
+    error = retry.error;
+  }
   if (error || !data || !Array.isArray(data.selections)) return null;
   return data;
 }

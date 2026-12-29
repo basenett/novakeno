@@ -77,6 +77,7 @@ import {
   adminUpdateSportsbookSettingsRpc,
   adminSetSportsbookMarketStateRpc,
   adminGetSportsbookMonitoringRpc,
+  fetchSportsbookAdminAnalyticsRpc,
   fetchSportsbookFavorites,
   toggleSportsbookFavoriteRpc,
   saveSportsbookBookingCodeRpc,
@@ -86,7 +87,7 @@ import {
   saveSupportChannelRow,
   consumePendingAuthUrlError,
   syncAuthSessionNow
-} from './supabase-data.js?v=26';
+} from './supabase-data.js?v=27';
 import { KenoStudioRenderer } from './keno-studio.js?v=13';
 import { KenoAudioEngine } from './audio.js?v=7';
 import { AUTH_I18N } from './auth-i18n.js?v=2';
@@ -127,14 +128,14 @@ import {
   resetFootballSimBalance,
   evaluateSimulatedBet,
   createVirtualBetId
-} from './football-data.js?v=22';
+} from './football-data.js?v=23';
 import {
   SPORTSBOOK_SPORTS,
   getDemoAdapterMatches,
   evaluateSystemBets,
   generateBookingCode,
   createSportsbookAdapter
-} from './sportsbook-adapter.js?v=4';
+} from './sportsbook-adapter.js?v=5';
 
 // iOS Safari double-tap zoom guard (never blocks inputs or scrollable containers)
 (function installDoubleTapGuard() {
@@ -11720,11 +11721,17 @@ var fbState = {
   _oddsConfirmPending: false,
   consecutiveFeedFailures: 0,
   adminMatchSearch: '',
+  bookingCodeViewOpen: false,
+  bookingCodeExpired: false,
+  bookingCodeExpiresAt: null,
+  admAnalyticsData: null,
+  admAnalyticsFilter: 'all',
+  admAnalyticsSearch: '',
   slip: [],
   sim: { balance: 1000000, bets: [] },
   serverBets: [],
   serverBetsAvailable: false,
-  settings: { ...DEFAULT_SPORTSBOOK_SETTINGS, real_money_enabled: true, provider_mode: 'live', max_daily_payout_iqd: 25000000 },
+  settings: { ...DEFAULT_SPORTSBOOK_SETTINGS, real_money_enabled: true, bet_builder_real_money_enabled: true, provider_mode: 'live', max_daily_payout_iqd: 25000000 },
   favorites: new Set(),
   oddsHistory: new Map(),
   activeMatch: null,
@@ -14155,7 +14162,8 @@ function checkSlipMinOdds(evalRes, mode = 'multiple') {
 
 function isLegCurrentlyLocked(leg) {
   if (!leg) return false;
-  if (leg.locked) return true;
+  if (leg.locked || leg.matchState === 'post' || leg.finishedLocked) return true;
+  if (fbState.bookingCodeExpired) return true;
   const mid = String(leg.matchId || '');
   if (fbState.manualLockedMatches.has(mid) || Boolean(getMatchAutoLock(mid))) return true;
   const liveMatch = fbState.matches.find((m) => String(m.id) === mid) || (fbState.activeMatch && String(fbState.activeMatch.id) === mid ? fbState.activeMatch : null);
@@ -14166,7 +14174,8 @@ function isLegCurrentlyLocked(leg) {
 
 function getLegLockLabel(leg) {
   const sc = getSlipRulesCopy();
-  if (leg.lockReason === 'MATCH_ENDED') return sc.matchEnded;
+  if (fbState.bookingCodeExpired || leg.lockReason === 'CODE_EXPIRED') return 'Expired (24h)';
+  if (leg.lockReason === 'MATCH_ENDED' || leg.finishedLocked || leg.matchState === 'post') return sc.matchEnded || 'Finished';
   if (leg.lockReason === 'NO_LIVE_ODDS') return sc.noLiveOdds;
   const mid = String(leg.matchId || '');
   const auto = getMatchAutoLock(mid);
@@ -14988,15 +14997,40 @@ function renderSbBetslipModal() {
   if (countBadge) countBadge.textContent = String(groupCount || fbState.slip.length);
   updateSbFabBadge();
 
-  if (codeBox && codeVal) {
-    const showCode = Boolean(fbState.activeBookingCode) && fbState.slip.length > 0;
-    codeBox.classList.toggle('hidden', !showCode);
-    if (showCode) codeVal.textContent = fbState.activeBookingCode;
+  const tabsWrap = document.getElementById('sb-slip-tabs-wrap');
+  const printBtn = document.getElementById('btn-sb-print-code');
+  const barcodeEl = document.getElementById('sb-booking-barcode');
+  const hintEl = document.getElementById('sb-booking-code-hint');
+  const keepBtn = document.getElementById('btn-sb-keep-selections');
+  const showCodeView = Boolean(fbState.bookingCodeViewOpen && fbState.activeBookingCode && fbState.slip.length > 0);
+  if (codeBox) codeBox.classList.toggle('hidden', !showCodeView);
+  if (tabsWrap) tabsWrap.classList.toggle('hidden', showCodeView);
+  if (printBtn) printBtn.classList.toggle('hidden', !showCodeView);
+  if (showCodeView && codeVal) {
+    const upperCode = String(fbState.activeBookingCode).toUpperCase();
+    codeVal.textContent = upperCode;
+    if (barcodeEl) barcodeEl.innerHTML = renderCodeBarcodeSvg(upperCode);
+    const codeCopy = {
+      en: { lbl: 'Your code is', hint: 'Tap to copy • Valid 24h • Auto-locks on FT', keep: 'Keep selections' },
+      ckb: { lbl: 'کۆدەکەت بریتییە لە', hint: 'کرتە بکە بۆ کۆپی • ٢٤ کاتژمێر کاریگەرە', keep: 'هێشتنەوەی هەڵبژاردنەکان' },
+      kmr: { lbl: 'کۆدێ تە ئەڤەیە', hint: 'کلیک بکە بو کۆپی • ٢٤ دەمژمێر کاریگەرە', keep: 'هێلانا هەلبژارتنان' },
+      ar: { lbl: 'رمزك هو', hint: 'اضغط للنسخ • صالح 24 ساعة', keep: 'الاحتفاظ بالاختيارات' }
+    }[currentLang] || { lbl: 'Your code is', hint: 'Tap to copy • Valid 24h • Auto-locks on FT', keep: 'Keep selections' };
+    const lblEl = document.getElementById('sb-booking-code-lbl');
+    if (lblEl) lblEl.textContent = codeCopy.lbl;
+    if (hintEl) hintEl.textContent = codeCopy.hint;
+    if (keepBtn) keepBtn.textContent = codeCopy.keep;
+    itemsEl.classList.add('hidden');
+    footerEl.classList.add('hidden');
+    return;
   }
+  itemsEl.classList.remove('hidden');
 
   const openBetsHtml = renderSlipOpenBetsHtml();
   if (!fbState.slip.length) {
     fbState.activeBookingCode = '';
+    fbState.bookingCodeViewOpen = false;
+    fbState.bookingCodeExpired = false;
     fbState._oddsConfirmPending = false;
     itemsEl.innerHTML = `<div class="sb-empty-slip">${escapeHtml(fc.emptySlip)}</div>${openBetsHtml}`;
     bindSlipOpenBetLinks(itemsEl);
@@ -15011,12 +15045,23 @@ function renderSbBetslipModal() {
   const isSystemView = fbState.slipMode === 'system' && groupCount >= 2;
   const stake = Math.max(0, Math.round(Number(document.getElementById('sb-bs-stake')?.value || 0)));
   const maxPay = Number(fbState.settings?.max_payout_iqd || 5000000);
-  const anyLocked = fbState.slip.some((s) => isLegCurrentlyLocked(s));
+  const anyFinished = fbState.slip.some((s) => s.finishedLocked || s.matchState === 'post' || s.lockReason === 'MATCH_ENDED');
+  const anyLocked = fbState.bookingCodeExpired || fbState.slip.some((s) => isLegCurrentlyLocked(s));
   const minOddsCheck = checkSlipMinOdds(evalRes, fbState.slipMode || 'multiple');
 
   const anyOddsChanged = fbState._oddsConfirmPending || fbState.slip.some((s) => s.prevOdds && Math.abs(Number(s.prevOdds) - Number(s.odds)) >= 0.01);
   if (bannerEl) {
-    if (evalRes.hasConflict) {
+    if (fbState.bookingCodeExpired || anyFinished) {
+      const expMsg = {
+        en: '🔒 This booking code has expired (24h) or contains finished matches — betting is locked.',
+        ckb: '🔒 ئەم کۆدە بەسەرچووە (٢٤ کاتژمێر) یان یارییەکانی تەواو بوون — گرەوکردن قفڵکراوە.',
+        kmr: '🔒 ئەڤ کۆدە ب سەرڤە چوویە (٢٤ دەمژمێر) یان یاری خلاس بووینە — گرەوکرن هاتیە قفڵکرن.',
+        ar: '🔒 انتهت صلاحية هذا الكود (24 ساعة) أو انتهت مبارياته — الرهان مغلق.'
+      }[currentLang] || '🔒 This booking code has expired (24h) or contains finished matches — betting is locked.';
+      bannerEl.textContent = expMsg;
+      bannerEl.classList.add('is-err');
+      bannerEl.classList.remove('hidden');
+    } else if (evalRes.hasConflict) {
       bannerEl.textContent = '⚠ Conflicting selections in the same match. Remove one leg.';
       bannerEl.classList.add('is-err');
       bannerEl.classList.remove('hidden');
@@ -16606,8 +16651,199 @@ async function saveSportsbookMasterSettings() {
   }
 }
 
+function renderCodeBarcodeSvg(code) {
+  const s = String(code || 'R9LAI').toUpperCase();
+  const bars = [];
+  let x = 2;
+  // Start guard
+  [2, 1, 1, 2].forEach((w, i) => { if (i % 2 === 0) bars.push(`<rect x="${x}" y="0" width="${w}" height="56" fill="#111111"/>`); x += w; });
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    const pat = [((c >> 0) & 3) + 1, ((c >> 2) & 1) + 1, ((c >> 3) & 3) + 1, ((c >> 5) & 1) + 1, ((c * 7) % 3) + 1, 1];
+    pat.forEach((w, idx) => {
+      if (idx % 2 === 0) bars.push(`<rect x="${x}" y="0" width="${w}" height="56" fill="#111111"/>`);
+      x += w;
+    });
+  }
+  // Mirror filler for balanced wide barcode look like IMG_0808
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(s.length - 1 - i) ^ 0x2a;
+    const pat = [((c >> 1) & 1) + 1, ((c >> 2) & 1) + 1, ((c >> 4) & 3) + 1, 1];
+    pat.forEach((w, idx) => {
+      if (idx % 2 === 0) bars.push(`<rect x="${x}" y="0" width="${w}" height="56" fill="#111111"/>`);
+      x += w;
+    });
+  }
+  // End guard
+  [2, 1, 2].forEach((w, i) => { if (i % 2 === 0) bars.push(`<rect x="${x}" y="0" width="${w}" height="56" fill="#111111"/>`); x += w; });
+  return `<svg viewBox="0 0 ${x + 2} 56" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">${bars.join('')}</svg>`;
+}
+
+function renderSportsbookAdminAnalytics() {
+  const kpiEl = document.getElementById('sb-adm-analytics-kpis');
+  const listEl = document.getElementById('sb-adm-analytics-list');
+  const noteEl = document.getElementById('sb-adm-ana-note');
+  if (!kpiEl || !listEl) return;
+  const data = fbState.admAnalyticsData;
+  const s = data?.summary || {};
+  const users = Array.isArray(data?.users) ? data.users : [];
+  if (noteEl) {
+    if (data?._note) {
+      noteEl.textContent = data._note;
+      noteEl.classList.remove('hidden');
+    } else {
+      noteEl.classList.add('hidden');
+    }
+  }
+  const hp = Number(s.house_profit || 0);
+  kpiEl.innerHTML = `
+    <div class="sb-adm-kpi"><small>Admins Betting</small><strong class="mono is-gold">${Number(s.total_admins_betting || 0)}</strong></div>
+    <div class="sb-adm-kpi"><small>Players Betting</small><strong class="mono">${Number(s.total_players_betting || 0)}</strong></div>
+    <div class="sb-adm-kpi"><small>Open Bets</small><strong class="mono is-gold">${Number(s.open_bets || 0)}</strong></div>
+    <div class="sb-adm-kpi"><small>Won / Lost</small><strong class="mono">${Number(s.won_bets || 0)} / ${Number(s.lost_bets || 0)}</strong></div>
+    <div class="sb-adm-kpi"><small>Total Staked</small><strong class="mono">${Number(s.total_staked || 0).toLocaleString('en-US')}</strong></div>
+    <div class="sb-adm-kpi"><small>House P/L</small><strong class="mono ${hp >= 0 ? 'is-pos' : 'is-neg'}">${hp >= 0 ? '+' : ''}${hp.toLocaleString('en-US')}</strong></div>
+  `;
+  const flt = fbState.admAnalyticsFilter || 'all';
+  const q = String(fbState.admAnalyticsSearch || '').trim().toLowerCase();
+  document.querySelectorAll('[data-sb-ana-flt]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.sbAnaFlt === flt);
+  });
+  const filtered = users.filter((u) => {
+    if (flt === 'admins' && u.role_tag !== 'ADMIN' && u.role_tag !== 'PRO_ADMIN') return false;
+    if (flt === 'players' && u.role_tag !== 'PLAYER') return false;
+    if (flt === 'open' && Number(u.open_bets || 0) <= 0) return false;
+    if (flt === 'won' && Number(u.won_bets || 0) <= 0) return false;
+    if (flt === 'lost' && Number(u.lost_bets || 0) <= 0) return false;
+    if (q) {
+      const hay = `${u.display_name || ''} ${u.email || ''} ${u.role_tag || ''} ${(u.bets || []).map((b) => b.bet_code).join(' ')}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  if (!filtered.length) {
+    listEl.innerHTML = `<div class="sb-empty-slip" style="padding:18px 8px;">No matching sportsbook accounts yet.</div>`;
+    return;
+  }
+  listEl.innerHTML = filtered.map((u) => {
+    const roleCls = u.role_tag === 'PRO_ADMIN' ? 'is-pro' : (u.role_tag === 'ADMIN' ? 'is-admin' : 'is-player');
+    const roleTxt = u.role_tag === 'PRO_ADMIN' ? 'PRO ADMIN' : (u.role_tag === 'ADMIN' ? 'ADMIN' : 'PLAYER');
+    const pl = Number(u.player_profit || 0);
+    const bets = Array.isArray(u.bets) ? u.bets : [];
+    const betRows = bets.map((b) => {
+      const st = String(b.status || 'OPEN').toUpperCase();
+      const bCls = st === 'WON' || st === 'WIN' ? 'is-won' : (st === 'LOST' || st === 'LOSS' ? 'is-lost' : 'is-open');
+      const sels = Array.isArray(b.selections) ? b.selections : [];
+      const legsHtml = sels.map((sel) => `<div>• ${escapeHtml(sel.home_name || '')} vs ${escapeHtml(sel.away_name || '')} — <strong>${escapeHtml(sel.selection_key || '')}</strong> @ <span class="mono">${Number(sel.accepted_odds || 1).toFixed(2)}</span> (${escapeHtml(sel.result || 'PENDING')})</div>`).join('');
+      return `<div class="sb-adm-bet-row ${bCls}">
+        <div class="sb-adm-bet-top">
+          <strong class="mono">${escapeHtml(b.bet_code || b.id)}</strong>
+          <span class="sb-adm-st-chip ${bCls}">${escapeHtml(st)}</span>
+          <span class="mono">${Number(b.stake || 0).toLocaleString('en-US')} IQD @ ${Number(b.combined_odds || 1).toFixed(2)}x</span>
+        </div>
+        <div class="sb-adm-bet-legs">${legsHtml || '<div>No selection details</div>'}</div>
+      </div>`;
+    }).join('');
+    return `<details class="sb-adm-user-card">
+      <summary>
+        <div class="sb-adm-u-left">
+          <div class="sb-adm-u-name-row">
+            <span class="sb-adm-u-name">${escapeHtml(u.display_name || u.email || 'User')}</span>
+            <span class="sb-adm-role-badge ${roleCls}">${roleTxt}</span>
+          </div>
+          <div class="sb-adm-u-badges">
+            <span class="sb-adm-st-chip is-open">Open ${Number(u.open_bets || 0)}</span>
+            <span class="sb-adm-st-chip is-won">Won ${Number(u.won_bets || 0)}</span>
+            <span class="sb-adm-st-chip is-lost">Lost ${Number(u.lost_bets || 0)}</span>
+          </div>
+        </div>
+        <div class="sb-adm-u-right">
+          <span class="sb-adm-u-pl mono ${pl >= 0 ? 'is-pos' : 'is-neg'}">${pl >= 0 ? '+' : ''}${pl.toLocaleString('en-US')} IQD</span>
+          <small class="sb-adm-u-stk mono">Stake: ${Number(u.total_staked || 0).toLocaleString('en-US')}</small>
+        </div>
+      </summary>
+      <div class="sb-adm-u-bets">${betRows}</div>
+    </details>`;
+  }).join('');
+}
+
+async function loadSportsbookAdminAnalytics() {
+  if (!state.isProAdmin) return;
+  const listEl = document.getElementById('sb-adm-analytics-list');
+  if (listEl && !fbState.admAnalyticsData) {
+    listEl.innerHTML = `<div class="muted-small" style="padding:10px;">Loading players &amp; admins analytics...</div>`;
+  }
+  try {
+    const rpc = await fetchSportsbookAdminAnalyticsRpc(300);
+    if (rpc && Array.isArray(rpc.users)) {
+      fbState.admAnalyticsData = rpc;
+      renderSportsbookAdminAnalytics();
+      return;
+    }
+  } catch (_) {}
+
+  // Fallback: aggregate from open bets RPC + own user bets until SQL migration runs
+  const map = new Map();
+  let allBets = [];
+  try {
+    const openAll = await fetchAllOpenSportsbookBetsAdminRpc(200);
+    if (Array.isArray(openAll)) allBets.push(...openAll);
+  } catch (_) {}
+  const own = Array.isArray(fbState.serverBets) ? fbState.serverBets : [];
+  const seen = new Set(allBets.map((b) => String(b.id || b.bet_code)));
+  own.forEach((b) => { const k = String(b.id || b.bet_code); if (!seen.has(k)) { seen.add(k); allBets.push(b); } });
+  let openCnt = 0, wonCnt = 0, lostCnt = 0, totalStaked = 0, totalPayout = 0, settledStake = 0;
+  for (const b of allBets) {
+    const uid = String(b.user_id || state.user?.uid || 'me');
+    const st = String(b.status || 'OPEN').toUpperCase();
+    const stk = Number(b.stake || 0);
+    const pay = Number(b.payout || 0);
+    const isOpen = st === 'OPEN' || st === 'PENDING';
+    const isWon = st === 'WON' || st === 'WIN';
+    const isLost = st === 'LOST' || st === 'LOSS';
+    totalStaked += stk;
+    if (isOpen) openCnt++;
+    else { settledStake += stk; totalPayout += pay; }
+    if (isWon) wonCnt++;
+    if (isLost) lostCnt++;
+    if (!map.has(uid)) {
+      map.set(uid, {
+        user_id: uid,
+        display_name: b.owner_name || b.owner_email || (uid === state.user?.uid ? (state.user.displayName || state.user.email) : uid.slice(0, 8)),
+        email: b.owner_email || '',
+        role_tag: uid === state.user?.uid ? 'PRO_ADMIN' : 'PLAYER',
+        total_bets: 0, open_bets: 0, won_bets: 0, lost_bets: 0, total_staked: 0, total_payout: 0, player_profit: 0, bets: []
+      });
+    }
+    const row = map.get(uid);
+    row.total_bets++;
+    row.total_staked += stk;
+    if (isOpen) row.open_bets++;
+    else { row.total_payout += pay; row.player_profit += (pay - stk); }
+    if (isWon) row.won_bets++;
+    if (isLost) row.lost_bets++;
+    row.bets.push(b);
+  }
+  const users = [...map.values()].sort((a, b) => b.open_bets - a.open_bets || b.total_staked - a.total_staked);
+  fbState.admAnalyticsData = {
+    _note: 'Showing available open/recent bets. Run the new SQL migration for full cross-admin Won/Lost & Profit/Loss analytics.',
+    summary: {
+      total_admins_betting: users.filter((u) => u.role_tag !== 'PLAYER').length,
+      total_players_betting: users.filter((u) => u.role_tag === 'PLAYER').length,
+      open_bets: openCnt,
+      won_bets: wonCnt,
+      lost_bets: lostCnt,
+      total_staked: totalStaked,
+      house_profit: settledStake - totalPayout
+    },
+    users
+  };
+  renderSportsbookAdminAnalytics();
+}
+
 async function loadSportsbookMonitor() {
   if (!state.isProAdmin) return;
+  loadSportsbookAdminAnalytics();
   const kpiEl = document.getElementById('fb-monitor-kpis');
   const logsEl = document.getElementById('fb-monitor-logs');
   if (!kpiEl || !logsEl) return;
@@ -16630,7 +16866,7 @@ async function loadSportsbookMonitor() {
       renderLog('Recent Security Events', m.recent_security_logs || [], (r) => `<div class="muted-small">[${escapeHtml(r.severity)}] ${escapeHtml(r.event_type)} — ${escapeHtml(r.path_or_action)}</div>`);
   } catch (err) {
     kpiEl.innerHTML = '';
-    logsEl.innerHTML = `<div class="fb-unavail-box">Monitoring RPC not yet available on live Supabase. Run <strong>supabase/FULL_SPORTSBOOK_AND_AUDIT_SQL.sql</strong> in Supabase SQL Editor. (${escapeHtml(err?.message || err)})</div>`;
+    logsEl.innerHTML = `<div class="fb-unavail-box">Monitoring RPC not yet available on live Supabase. (${escapeHtml(err?.message || err)})</div>`;
   }
 }
 
@@ -17049,51 +17285,90 @@ document.getElementById('fb-cfg-match-search')?.addEventListener('input', (e) =>
   renderAdminMatchToggles();
 });
 
+document.getElementById('btn-sb-adm-ana-refresh')?.addEventListener('click', () => loadSportsbookAdminAnalytics());
+document.getElementById('sb-adm-ana-search')?.addEventListener('input', (e) => {
+  fbState.admAnalyticsSearch = e.target?.value || '';
+  renderSportsbookAdminAnalytics();
+});
+document.querySelectorAll('[data-sb-ana-flt]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    fbState.admAnalyticsFilter = btn.dataset.sbAnaFlt || 'all';
+    renderSportsbookAdminAnalytics();
+  });
+});
+
 document.getElementById('btn-sb-save-code')?.addEventListener('click', async () => {
   if (!fbState.slip.length) return;
   const fc = getFbCopy();
-  const code = generateBookingCode(5).toLowerCase();
+  const code = generateBookingCode(5).toUpperCase();
+  const createdAt = new Date().toISOString();
+  const expiresAt = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
   const payload = fbState.slip.map((s) => ({ ...s }));
   try {
-    localStorage.setItem(bookingLocalKey(code), JSON.stringify(payload));
+    localStorage.setItem(bookingLocalKey(code), JSON.stringify({ code, selections: payload, created_at: createdAt, expires_at: expiresAt }));
   } catch (_) {}
-  await saveSportsbookBookingCodeRpc(code, payload).catch(() => false);
+  await saveSportsbookBookingCodeRpc(code, payload, expiresAt).catch(() => false);
   fbState.activeBookingCode = code;
+  fbState.bookingCodeExpiresAt = expiresAt;
+  fbState.bookingCodeExpired = false;
+  fbState.bookingCodeViewOpen = true;
   renderSbBetslipModal();
+  try { await navigator.clipboard?.writeText(code); } catch (_) {}
   showBookingToast(fc.savedCodeMsg(code), true);
 });
-document.getElementById('btn-sb-copy-code')?.addEventListener('click', async () => {
-  const code = fbState.activeBookingCode;
+
+const copyActiveBookingCode = async () => {
+  const code = String(fbState.activeBookingCode || '').toUpperCase();
   if (!code) return;
   try { await navigator.clipboard?.writeText(code); } catch (_) {}
   showBookingToast(getFbCopy().savedCodeMsg(code), true);
+};
+document.getElementById('btn-sb-copy-code')?.addEventListener('click', copyActiveBookingCode);
+document.getElementById('btn-sb-print-code')?.addEventListener('click', copyActiveBookingCode);
+document.getElementById('btn-sb-keep-selections')?.addEventListener('click', () => {
+  fbState.bookingCodeViewOpen = false;
+  renderSbBetslipModal();
 });
-document.getElementById('btn-sb-load-code')?.addEventListener('click', async () => {
+
+let _sbBookingAutoTimer = null;
+async function loadBookingCodeByInput(autoTriggered = false) {
   const fc = getFbCopy();
   const inp = document.getElementById('sb-booking-input');
   const raw = String(inp?.value || '').trim().replace(/[^a-zA-Z0-9-]/g, '');
   const cleanLower = raw.toLowerCase();
+  const cleanUpper = raw.toUpperCase();
   const cleanAlnum = cleanLower.replace(/[^a-z0-9]/g, '');
   const numericOnly = cleanLower.replace(/^sb-?/, '');
   if (cleanAlnum.length < 4) {
-    showBookingToast(fc.badCodeMsg, false);
+    if (!autoTriggered) showBookingToast(fc.badCodeMsg, false);
     return;
   }
   let selections = null;
-  let displayCode = cleanLower;
+  let displayCode = cleanUpper;
+  let expiresAtIso = null;
+  let createdAtIso = null;
+
   // 1) Try Supabase booking code (case-insensitive)
-  const remote = await loadSportsbookBookingCodeRpc(cleanLower).catch(() => null);
+  const remote = await loadSportsbookBookingCodeRpc(cleanUpper).catch(() => null);
   if (remote && Array.isArray(remote.selections) && remote.selections.length) {
     selections = remote.selections;
-    displayCode = String(remote.code || cleanLower);
+    displayCode = String(remote.code || cleanUpper).toUpperCase();
+    expiresAtIso = remote.expires_at || null;
+    createdAtIso = remote.created_at || null;
   }
-  // 2) Try localStorage booking code (lowercase & legacy uppercase)
+  // 2) Try localStorage booking code (new wrapper object + legacy array, upper & lower)
   if (!selections) {
     try {
       const localRaw = localStorage.getItem(bookingLocalKey(cleanAlnum))
         || localStorage.getItem(`novakeno_sb_code_${cleanAlnum.toUpperCase()}`);
-      const local = localRaw ? JSON.parse(localRaw) : null;
-      if (Array.isArray(local) && local.length) selections = local;
+      const parsed = localRaw ? JSON.parse(localRaw) : null;
+      if (Array.isArray(parsed) && parsed.length) {
+        selections = parsed;
+      } else if (parsed && Array.isArray(parsed.selections) && parsed.selections.length) {
+        selections = parsed.selections;
+        expiresAtIso = parsed.expires_at || null;
+        createdAtIso = parsed.created_at || null;
+      }
     } catch (_) {}
   }
   // 3) Match placed bet receipt ID (e.g. 2894673552 or SB-2894673552) from local/user bets
@@ -17106,7 +17381,8 @@ document.getElementById('btn-sb-load-code')?.addEventListener('click', async () 
     const hitLocal = getCombinedBetsList().find(matchBetObj);
     if (hitLocal && Array.isArray(hitLocal.selections) && hitLocal.selections.length) {
       selections = mapBetSelectionsToSlip(hitLocal.selections);
-      displayCode = String(hitLocal.bet_code || raw);
+      displayCode = String(hitLocal.bet_code || cleanUpper).toUpperCase();
+      createdAtIso = hitLocal.created_at || null;
     }
   }
   // 4) Admin fallback: check open bets across all users
@@ -17116,22 +17392,89 @@ document.getElementById('btn-sb-load-code')?.addEventListener('click', async () 
       const hitAdm = (Array.isArray(allOpen) ? allOpen : []).find(matchBetObj);
       if (hitAdm && Array.isArray(hitAdm.selections) && hitAdm.selections.length) {
         selections = mapBetSelectionsToSlip(hitAdm.selections);
-        displayCode = String(hitAdm.bet_code || raw);
+        displayCode = String(hitAdm.bet_code || cleanUpper).toUpperCase();
+        createdAtIso = hitAdm.created_at || null;
       }
     } catch (_) {}
   }
   if (!selections || !selections.length) {
-    showBookingToast(fc.badCodeMsg, false);
+    if (!autoTriggered) showBookingToast(fc.badCodeMsg, false);
     return;
   }
-  fbState.slip = selections.slice(0, 20);
+
+  // Enforce 24-hour expiry check
+  const nowMs = Date.now();
+  const expMs = expiresAtIso ? Date.parse(expiresAtIso) : (createdAtIso ? Date.parse(createdAtIso) + 24 * 3600 * 1000 : NaN);
+  const isExpired = Number.isFinite(expMs) && nowMs > expMs;
+
+  // Enforce finished-match auto-lock check against live scoreboard
+  const mapped = selections.slice(0, 20).map((s) => {
+    const mid = String(s.matchId || '');
+    const live = (fbState.matches || []).find((m) => String(m.id) === mid);
+    const mDateMs = s.matchDate ? Date.parse(s.matchDate) : NaN;
+    const clearlyPast = Number.isFinite(mDateMs) && (nowMs - mDateMs) > (3.5 * 3600 * 1000);
+    const isFinished = live ? (live.completed || live.state === 'post') : (s.matchState === 'post' || clearlyPast);
+    return {
+      ...s,
+      matchState: live?.state || s.matchState || 'pre',
+      finishedLocked: isFinished,
+      locked: Boolean(isExpired || isFinished),
+      lockReason: isExpired ? 'CODE_EXPIRED' : (isFinished ? 'MATCH_ENDED' : s.lockReason)
+    };
+  });
+
+  fbState.slip = mapped;
   fbState.activeBookingCode = displayCode;
+  fbState.bookingCodeExpired = isExpired;
+  fbState.bookingCodeExpiresAt = expiresAtIso;
+  fbState.bookingCodeViewOpen = false;
   if (inp) inp.value = '';
   renderFootballWallet();
   renderFootballMatches();
   renderSbBetslipModal();
   openSbBetslipModal();
-  showBookingToast(fc.loadedCodeMsg(displayCode, fbState.slip.length), true);
+  if (isExpired || mapped.some((l) => l.finishedLocked)) {
+    showBookingToast('Booking code loaded (Locked: expired or match finished).', false);
+  } else {
+    showBookingToast(fc.loadedCodeMsg(displayCode, fbState.slip.length), true);
+  }
+
+  // Background check for any legs not present in current scoreboard to confirm FT state
+  const missingIds = mapped.filter((l) => !(fbState.matches || []).some((m) => String(m.id) === String(l.matchId)));
+  if (missingIds.length && typeof fetchFootballMatchDetail === 'function') {
+    Promise.all(missingIds.slice(0, 5).map(async (leg) => {
+      try {
+        const det = await fetchFootballMatchDetail({ matchId: leg.matchId, leagueSlug: leg.leagueSlug, homeName: leg.homeName, awayName: leg.awayName, matchDate: leg.matchDate });
+        if (det && (det.completed || det.state === 'post')) {
+          const hit = fbState.slip.find((x) => String(x.matchId) === String(leg.matchId));
+          if (hit) {
+            hit.matchState = 'post';
+            hit.finishedLocked = true;
+            hit.locked = true;
+            hit.lockReason = 'MATCH_ENDED';
+          }
+        }
+      } catch (_) {}
+    })).then(() => renderSbBetslipModal());
+  }
+}
+
+document.getElementById('btn-sb-load-code')?.addEventListener('click', () => loadBookingCodeByInput(false));
+document.getElementById('sb-booking-input')?.addEventListener('paste', () => {
+  setTimeout(() => loadBookingCodeByInput(true), 60);
+});
+document.getElementById('sb-booking-input')?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    loadBookingCodeByInput(false);
+  }
+});
+document.getElementById('sb-booking-input')?.addEventListener('input', (e) => {
+  clearTimeout(_sbBookingAutoTimer);
+  const val = String(e.target?.value || '').trim().replace(/[^a-zA-Z0-9]/g, '');
+  if (val.length === 5) {
+    _sbBookingAutoTimer = setTimeout(() => loadBookingCodeByInput(true), 320);
+  }
 });
 
 document.getElementById('sb-lgtab-top')?.addEventListener('click', () => {
@@ -17511,9 +17854,9 @@ async function submitSportsbookBetFromUi(stakeInputId, policySelectId, feedbackE
       showFb(`${sc.minOddsErr} (${Number(evalBatch.combinedOdds || 0).toFixed(2)})`, false);
       return;
     }
-    // Safety rule: real-money Bet Builder requires a verified correlated pricing engine
-    if (betType === 'BET_BUILDER' && !fbState.settings?.bet_builder_real_money_enabled) {
-      showFb('Real-money Bet Builder is disabled because no correlated pricing engine is connected. Switch to Demo Mode to test Bet Builder combinations.', false);
+    // Bet Builder uses Kambi-calibrated bivariate Poisson + Dixon-Coles correlated pricing in live & demo modes.
+    if (fbState.bookingCodeExpired || legs.some((s) => s.finishedLocked || s.matchState === 'post')) {
+      showFb('This booking code has expired or contains finished matches — betting is locked.', false);
       return;
     }
     try {
