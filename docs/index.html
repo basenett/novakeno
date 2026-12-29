@@ -21,7 +21,7 @@
   <link rel="preload" as="image" href="./assets/studio_bg.jpg" />
   <link rel="preload" as="audio" href="./assets/keno_music.mp3?v=5" />
   <link rel="preload" as="audio" href="./assets/keno_voices_en.mp3?v=1" />
-  <link rel="stylesheet" href="./styles.css?v=35" />
+  <link rel="stylesheet" href="./styles.css?v=36" />
 </head>
 <body class="auth-active">
   <div id="app-root">
@@ -625,9 +625,10 @@
                 <div id="sb-featured-carousel" class="sb-featured-carousel"></div>
               </div>
 
-              <!-- Booking Code Bar (matching video "Search bets / Enter Booking Code") -->
+              <!-- Booking Code Bar (exact video "Search bets" block) -->
+              <div class="sb-search-section-head">Search bets</div>
               <div class="sb-booking-bar">
-                <div class="sb-booking-label" id="sb-booking-lbl">Bet Code</div>
+                <div class="sb-booking-label" id="sb-booking-lbl">Bet Code <span style="opacity:.75;font-size:10px;">▾</span></div>
                 <input id="sb-booking-input" type="text" maxlength="10" class="sb-booking-input mono" placeholder="Enter Booking Code" autocapitalize="characters" />
                 <button type="button" id="btn-sb-load-code" class="sb-booking-btn">Load</button>
               </div>
@@ -661,7 +662,7 @@
                 </div>
               </details>
 
-              <!-- Match Odds Header: By League | By Time + Market Selector Dropdown (matching video) -->
+              <!-- Match Odds Header: By League | By Time + Market Selector Dropdown (100% video) -->
               <div class="sb-section-bar">
                 <div class="sb-section-title-row">
                   <h2 id="fb-page-title" class="sb-section-title">Match odds</h2>
@@ -677,14 +678,14 @@
                   <div class="sb-group-toggle">
                     <button type="button" class="sb-gt-btn active" data-sb-group="league" id="btn-sb-group-league">By League</button>
                     <button type="button" class="sb-gt-btn" data-sb-group="time" id="btn-sb-group-time">By Time</button>
-                    <button type="button" class="sb-gt-btn" data-sb-group="featured" id="btn-sb-group-featured">Featured</button>
+                    <button type="button" class="sb-gt-btn hidden" data-sb-group="featured" id="btn-sb-group-featured">Featured</button>
                   </div>
                   <select id="sb-market-select" class="sb-mkt-select" aria-label="Market type">
                     <option value="1x2">1x2</option>
-                    <option value="total">Total (O/U)</option>
-                    <option value="btts">Both Teams Score</option>
-                    <option value="dc">Double Chance</option>
-                    <option value="dnb">Draw No Bet</option>
+                    <option value="total">Total</option>
+                    <option value="dc">Double chance</option>
+                    <option value="btts">Both teams to score</option>
+                    <option value="dnb">Draw no bet</option>
                   </select>
                 </div>
               </div>
@@ -757,55 +758,34 @@
               <div id="fb-bets-list" class="sb-bh-list"></div>
             </div>
 
-            <!-- VIEW: ADMIN PRO SPORTSBOOK SETTINGS (PROVIDER KEYS SERVER-SIDE ONLY) -->
+            <!-- VIEW: CLEAN SPORTSBOOK SETTINGS (Zero proxy, zero API keys — Direct Kambi CDN) -->
             <div id="fb-view-control" class="hidden" data-pro-only="true" style="padding:10px;">
-              <!-- Server-side API-Football v3 Config (STRICTLY Supabase Secrets — NO browser API key input!) -->
               <div class="fb-ctrl-section sb-secret-section">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
-                  <h3 class="section-subtitle" style="margin:0;">API-Football (API-SPORTS v3) — Server Proxy</h3>
+                  <h3 class="section-subtitle" style="margin:0;">Direct Keyless Odds Feed</h3>
                   <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-                    <span id="sb-provider-status-badge" class="fb-status-chip model">NOT CHECKED</span>
-                    <span id="sb-admin-mode-badge" class="fb-status-chip live">LIVE MODE</span>
+                    <span id="sb-provider-status-badge" class="fb-status-chip live">DIRECT LIVE</span>
+                    <span id="sb-admin-mode-badge" class="fb-status-chip live">KEYLESS</span>
                   </div>
                 </div>
                 <div class="muted-small" style="margin-bottom:8px;line-height:1.45;">
-                  <strong>Zero API Key Required.</strong> Live &amp; Upcoming matches with real odds load automatically from <strong>Unibet (Kambi)</strong>, <strong>Pinnacle Global</strong>, <strong>Paf</strong> &amp; <strong>BetRivers</strong>. Finished matches are strictly hidden.
+                  Old <strong>sportsbook-proxy</strong> &amp; API-Football v3 are completely removed. All live &amp; upcoming matches with real odds (1X2, Total, Double Chance, BTTS, DNB, Handicap, Corners, Cards, Shots) load directly from <strong>Unibet / Kambi CDN</strong> (auto-failover: Paf &rarr; Unibet UK &rarr; ATG).
                 </div>
                 <div class="fb-num-grid">
-                  <label class="fb-num-field"><span>Data Mode (Admin Only)</span>
+                  <label class="fb-num-field"><span>Feed Mode</span>
                     <select id="fb-cfg-provider-mode" class="apple-input">
-                      <option value="live">Keyless Live &amp; Upcoming (Unibet + Pinnacle)</option>
-                      <option value="demo">Demo Sample Adapter</option>
+                      <option value="live">Direct Keyless Live (Unibet / Kambi)</option>
+                      <option value="demo">Demo Sample Mode</option>
                     </select>
                   </label>
-                  <label class="fb-num-field"><span>Primary Provider</span>
-                    <select id="fb-cfg-provider-type" class="apple-input">
-                      <option value="keyless_multi">Unibet (Kambi) + Pinnacle + Paf + BetRivers</option>
-                    </select>
+                  <label class="fb-num-field"><span>Feed Source</span>
+                    <input id="fb-cfg-sports-url" type="text" readonly class="apple-input mono" value="eu-offering-api.kambicdn.com (ub/paf/atg)" />
                   </label>
-                  <label class="fb-num-field"><span>Unibet (Kambi) Feed URL</span>
-                    <input id="fb-cfg-sports-url" type="text" readonly class="apple-input mono" value="https://eu-offering-api.kambicdn.com/offering/v2018/ub" />
-                  </label>
-                  <label class="fb-num-field"><span>Pinnacle Global Feed (CORS *)</span>
-                    <input id="fb-cfg-live-url" type="text" readonly class="apple-input mono" value="https://guest.api.arcadia.pinnacle.com/0.1" />
-                  </label>
-                  <label class="fb-num-field"><span>API Key Status <small id="sb-key-sports-status" class="sb-key-hint">NO KEY NEEDED</small></span>
-                    <input id="fb-cfg-secret-status-display" type="text" readonly class="apple-input mono" value="KEYLESS ACTIVE — No API Key Required" />
-                  </label>
-                  <label class="fb-num-field"><span>Match Filter <small id="sb-key-live-status" class="sb-key-hint">Live + Upcoming</small></span>
-                    <input id="fb-cfg-endpoints-summary" type="text" readonly class="apple-input mono" value="Finished matches hidden • Real odds only" />
-                  </label>
-                </div>
-                <div id="sb-af-endpoints-box" class="muted-small mono" dir="ltr" style="margin-top:8px;padding:8px 10px;border-radius:10px;background:rgba(15,23,42,0.45);border:1px solid rgba(148,163,184,0.2);line-height:1.55;overflow-wrap:anywhere;">
-                  1. Unibet (Kambi): eu-offering-api.kambicdn.com/offering/v2018/ub<br />
-                  2. Paf &amp; BetRivers (Kambi): paf | rsiusil<br />
-                  3. Pinnacle Global (CORS *): guest.api.arcadia.pinnacle.com/0.1/sports/29/leagues?all=false
                 </div>
                 <div id="sb-provider-feedback" class="promo-feedback hidden" style="margin-top:8px;"></div>
                 <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">
-                  <button type="button" id="btn-sb-save-keys" class="mini-action-btn emerald" style="padding:9px 14px;">Save Mode &amp; Regions</button>
-                  <button type="button" id="btn-sb-check-keys" class="mini-action-btn blue" style="padding:9px 14px;">Check Config &amp; Quota</button>
-                  <button type="button" id="btn-sb-fallback-espn" class="mini-action-btn" style="padding:9px 14px;">Refresh Endpoints</button>
+                  <button type="button" id="btn-sb-save-keys" class="mini-action-btn emerald" style="padding:9px 14px;">Save Mode</button>
+                  <button type="button" id="btn-sb-check-keys" class="mini-action-btn blue" style="padding:9px 14px;">Test Live Feed</button>
                 </div>
               </div>
 
@@ -816,17 +796,13 @@
                   <label class="fb-toggle-card"><input type="checkbox" id="fb-cfg-enabled" /> <span>Sportsbook Enabled</span></label>
                   <label class="fb-toggle-card"><input type="checkbox" id="fb-cfg-visible" /> <span>Visible to Users</span></label>
                   <label class="fb-toggle-card"><input type="checkbox" id="fb-cfg-live-enabled" checked /> <span>Live Sports Enabled</span></label>
-                  <label class="fb-toggle-card"><input type="checkbox" id="fb-cfg-upcoming-enabled" checked /> <span>Upcoming / Overview Enabled</span></label>
+                  <label class="fb-toggle-card"><input type="checkbox" id="fb-cfg-upcoming-enabled" checked /> <span>Upcoming Enabled</span></label>
                   <label class="fb-toggle-card"><input type="checkbox" id="fb-cfg-real-money" checked /> <span>Real IQD Wallet Mode</span></label>
                   <label class="fb-toggle-card"><input type="checkbox" id="fb-cfg-maintenance" /> <span>Maintenance Mode</span></label>
                 </div>
                 <div class="fb-num-grid" style="margin-top:8px;">
-                  <label class="fb-num-field"><span>Refresh Interval (sec)</span><input id="fb-cfg-refresh-sec" type="number" min="5" max="300" value="20" class="apple-input mono" /></label>
-                  <label class="fb-num-field"><span>Featured Match IDs (CSV)</span><input id="fb-cfg-featured-ids" type="text" class="apple-input mono" placeholder="e.g. d-fb-101, d-fb-103" /></label>
-                </div>
-                <div class="fb-field-row" style="margin-top:8px;">
-                  <label for="fb-cfg-maint-note">Maintenance Note</label>
-                  <input id="fb-cfg-maint-note" type="text" maxlength="240" class="apple-input" placeholder="Optional notice..." />
+                  <label class="fb-num-field"><span>Refresh Interval (sec)</span><input id="fb-cfg-refresh-sec" type="number" min="10" max="300" value="25" class="apple-input mono" /></label>
+                  <label class="fb-num-field"><span>Maintenance Note</span><input id="fb-cfg-maint-note" type="text" maxlength="240" class="apple-input" placeholder="Optional notice..." /></label>
                 </div>
                 <div class="fb-field-row" style="margin-top:8px;">
                   <label id="fb-cfg-dis-sports-lbl">Disabled Sports</label>
@@ -836,8 +812,6 @@
                     <label class="fb-toggle-card"><input type="checkbox" data-fb-dis-sport="tennis" /> <span>Tennis</span></label>
                     <label class="fb-toggle-card"><input type="checkbox" data-fb-dis-sport="volleyball" /> <span>Volleyball</span></label>
                     <label class="fb-toggle-card"><input type="checkbox" data-fb-dis-sport="hockey" /> <span>Hockey</span></label>
-                    <label class="fb-toggle-card"><input type="checkbox" data-fb-dis-sport="american_football" /> <span>American Football</span></label>
-                    <label class="fb-toggle-card"><input type="checkbox" data-fb-dis-sport="cricket" /> <span>Cricket</span></label>
                     <label class="fb-toggle-card"><input type="checkbox" data-fb-dis-sport="table_tennis" /> <span>Table Tennis</span></label>
                   </div>
                 </div>
@@ -871,79 +845,12 @@
               </div>
 
               <div class="fb-ctrl-section">
-                <h3 class="section-subtitle" style="margin:0 0 8px;">Auto-Suspension &amp; Feed Safety</h3>
-                <div class="fb-toggle-grid">
-                  <label class="fb-toggle-card"><input type="checkbox" id="fb-cfg-susp-goal" /> <span>Suspend on Goal</span></label>
-                  <label class="fb-toggle-card"><input type="checkbox" id="fb-cfg-susp-var" /> <span>Suspend on VAR</span></label>
-                  <label class="fb-toggle-card"><input type="checkbox" id="fb-cfg-susp-red" /> <span>Suspend on Red Card</span></label>
-                  <label class="fb-toggle-card"><input type="checkbox" id="fb-cfg-susp-pen" /> <span>Suspend on Penalty</span></label>
-                </div>
-                <div class="fb-num-grid" style="margin-top:8px;">
-                  <label class="fb-num-field"><span>Cooldown (sec)</span><input id="fb-cfg-cooldown" type="number" min="10" max="300" class="apple-input mono" /></label>
-                  <label class="fb-num-field"><span>Stale Feed Pause (sec)</span><input id="fb-cfg-stale" type="number" min="15" max="600" class="apple-input mono" /></label>
-                </div>
-              </div>
-
-              <div class="fb-ctrl-section">
                 <h3 class="section-subtitle" style="margin:0 0 8px;">Disabled Filters (comma-separated)</h3>
                 <div class="fb-num-grid">
                   <label class="fb-num-field"><span>Countries</span><input id="fb-cfg-dis-countries" type="text" class="apple-input" placeholder="e.g. Russia" /></label>
-                  <label class="fb-num-field"><span>Leagues (slugs)</span><input id="fb-cfg-dis-leagues" type="text" class="apple-input" placeholder="e.g. rus.1, chn.1" /></label>
-                  <label class="fb-num-field"><span>Match IDs</span><input id="fb-cfg-dis-matches" type="text" class="apple-input" placeholder="e.g. 740821" /></label>
-                  <label class="fb-num-field"><span>Market Keys</span><input id="fb-cfg-dis-markets" type="text" class="apple-input" placeholder="e.g. OFFSIDES_OU" /></label>
-                </div>
-              </div>
-
-              <div class="fb-ctrl-section">
-                <h3 class="section-subtitle" style="margin:0 0 8px;">Active Regions &amp; Allowed League IDs (API-Football v3)</h3>
-                <div class="fb-toggle-grid" id="fb-cfg-regions-grid">
-                  <label class="fb-toggle-card"><input type="checkbox" data-fb-region="middle_east" checked /> <span>Middle East</span></label>
-                  <label class="fb-toggle-card"><input type="checkbox" data-fb-region="asia" checked /> <span>Asia</span></label>
-                  <label class="fb-toggle-card"><input type="checkbox" data-fb-region="europe" checked /> <span>Europe</span></label>
-                  <label class="fb-toggle-card"><input type="checkbox" data-fb-region="england" checked /> <span>England</span></label>
-                  <label class="fb-toggle-card"><input type="checkbox" data-fb-region="brazil" checked /> <span>Brazil</span></label>
-                  <label class="fb-toggle-card"><input type="checkbox" data-fb-region="usa" checked /> <span>USA (MLS)</span></label>
-                  <label class="fb-toggle-card"><input type="checkbox" data-fb-region="colombia" checked /> <span>Colombia</span></label>
-                </div>
-                <div class="fb-field-row" style="margin-top:8px;">
-                  <label for="fb-cfg-allowed-league-ids">Pinned API-Football League IDs (optional filter — 140 La Liga, 542 Iraq included)</label>
-                  <input id="fb-cfg-allowed-league-ids" type="text" class="apple-input mono" placeholder="140, 542, 39, 135, 78, 61, 2, 307, 71, 253, 239" />
-                </div>
-                <div class="muted-small" style="margin-top:6px;line-height:1.45;">
-                  Note: Smaller leagues may have fixtures and live scores without live odds depending on API-Football <code>coverage</code>.
-                </div>
-              </div>
-
-              <div class="fb-ctrl-section sb-lgmgr-card">
-                <div class="sb-admin-card-head">
-                  <div>
-                    <h3 class="section-subtitle" style="margin:0;">API-Football Leagues &amp; Coverage Manager</h3>
-                    <small class="sb-admin-card-sub">Validated live against /leagues • smaller leagues may show fixtures without live odds</small>
-                  </div>
-                  <button type="button" id="btn-sb-load-leagues" class="mini-action-btn emerald">Load API Leagues</button>
-                </div>
-                <div class="sb-lgmgr-kpis">
-                  <div class="sb-mini-kpi"><small>Total in Key</small><strong id="sb-lgmgr-total" class="mono">—</strong></div>
-                  <div class="sb-mini-kpi ok"><small>Enabled</small><strong id="sb-lgmgr-enabled" class="mono">—</strong></div>
-                  <div class="sb-mini-kpi warn"><small>Disabled</small><strong id="sb-lgmgr-disabled" class="mono">—</strong></div>
-                </div>
-                <div class="sb-lgmgr-controls">
-                  <input id="sb-lgmgr-search" type="search" autocomplete="off" class="apple-input" placeholder="Search league or country..." />
-                  <select id="sb-lgmgr-filter" class="apple-input" aria-label="Filter leagues">
-                    <option value="all">All Leagues</option>
-                    <option value="odds">Odds Coverage ✓</option>
-                    <option value="today">Playing Today</option>
-                    <option value="enabled">Enabled Only</option>
-                    <option value="disabled">Disabled Only</option>
-                  </select>
-                </div>
-                <div class="sb-lgmgr-bulk">
-                  <button type="button" id="btn-sb-lgmgr-enable-all" class="mini-action-btn blue">Enable All</button>
-                  <button type="button" id="btn-sb-lgmgr-disable-shown" class="mini-action-btn coral">Disable Shown</button>
-                </div>
-                <div id="sb-lgmgr-feedback" class="promo-feedback hidden" style="margin-top:6px;"></div>
-                <div id="sb-lgmgr-list" class="sb-lgmgr-list">
-                  <div class="muted-small" style="padding:10px;text-align:center;">Tap &ldquo;Load API Leagues&rdquo; to inspect every league inside your API key.</div>
+                  <label class="fb-num-field"><span>Leagues (slugs)</span><input id="fb-cfg-dis-leagues" type="text" class="apple-input" placeholder="e.g. other" /></label>
+                  <label class="fb-num-field"><span>Match IDs</span><input id="fb-cfg-dis-matches" type="text" class="apple-input" placeholder="e.g. kb_10299" /></label>
+                  <label class="fb-num-field"><span>Market Keys</span><input id="fb-cfg-dis-markets" type="text" class="apple-input" placeholder="e.g. KB_OTHER" /></label>
                 </div>
               </div>
 
@@ -952,47 +859,24 @@
                 <button type="button" id="btn-fb-save-cfg" class="apple-pill-btn gold" style="flex:1;">Save Master Settings</button>
                 <button type="button" id="btn-fb-reload-cfg" class="mini-action-btn blue" style="padding:10px 14px;">Reload</button>
               </div>
-
-              <!-- Admin-only Provider Status Matrix (removed from player view!) -->
               <details id="fb-api-matrix-details" class="fb-matrix-details">
-                <summary id="fb-api-matrix-summary">Admin Provider Status Matrix</summary>
+                <summary id="fb-api-matrix-summary">Feed Status</summary>
                 <div id="fb-api-matrix-body" class="fb-matrix-body"></div>
               </details>
             </div>
 
-            <!-- VIEW: ADMIN PRO MONITORING DASHBOARD -->
+            <!-- VIEW: CLEAN LIVE FEED STATUS MONITOR -->
             <div id="fb-view-monitor" class="hidden" data-pro-only="true" style="padding:10px;">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
-                <h3 class="section-subtitle" style="margin:0;">Sportsbook Telemetry &amp; Audit Logs</h3>
+                <h3 class="section-subtitle" style="margin:0;">Direct Odds Feed Monitor</h3>
                 <div style="display:flex;gap:6px;">
-                  <button type="button" id="btn-fb-check-health" class="mini-action-btn blue">Check Proxy Health</button>
-                  <button type="button" id="btn-fb-refresh-monitor" class="mini-action-btn emerald">Refresh Monitor</button>
+                  <button type="button" id="btn-fb-check-health" class="mini-action-btn blue">Test Kambi Feed</button>
+                  <button type="button" id="btn-fb-refresh-monitor" class="mini-action-btn emerald">Refresh</button>
                 </div>
               </div>
               <div id="fb-monitor-health-box" class="fb-matrix-details hidden" style="margin-bottom:10px;"></div>
               <div id="fb-monitor-kpis" class="fb-kpi-grid"></div>
               <div id="fb-monitor-logs" class="fb-monitor-logs"></div>
-
-              <div class="fb-ctrl-section sb-odds-insp-card" style="margin-top:12px;">
-                <div class="sb-admin-card-head">
-                  <div>
-                    <h3 class="section-subtitle" style="margin:0;">Live API Odds Inspector</h3>
-                    <small class="sb-admin-card-sub">Real matches &amp; real bookmaker odds pulled directly from your API key</small>
-                  </div>
-                  <button type="button" id="btn-sb-inspect-odds" class="mini-action-btn blue">Load API Odds</button>
-                </div>
-                <div id="sb-odds-insp-kpis" class="sb-lgmgr-kpis">
-                  <div class="sb-mini-kpi"><small>Fixtures Cached</small><strong class="mono">—</strong></div>
-                  <div class="sb-mini-kpi ok"><small>Live Odds</small><strong class="mono">—</strong></div>
-                  <div class="sb-mini-kpi"><small>Prematch Odds</small><strong class="mono">—</strong></div>
-                  <div class="sb-mini-kpi"><small>With Odds</small><strong class="mono">—</strong></div>
-                </div>
-                <input id="sb-odds-insp-search" type="search" autocomplete="off" class="apple-input" placeholder="Search team, league, or fixture ID..." style="margin-bottom:8px;" />
-                <div id="sb-odds-insp-list" class="sb-odds-insp-list">
-                  <div class="muted-small" style="padding:10px;text-align:center;">Tap &ldquo;Load API Odds&rdquo; to inspect live and prematch odds directly inside the site.</div>
-                </div>
-              </div>
-
             </div>
             </div> <!-- /#sb-desktop-main -->
 
@@ -3315,6 +3199,6 @@
     </section>
   </div>
 
-  <script type="module" src="./app.js?v=65"></script>
+  <script type="module" src="./app.js?v=66"></script>
 </body>
 </html>
