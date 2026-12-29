@@ -668,8 +668,8 @@
                   <div class="filter-group sb-compact-filters" id="fb-status-filters">
                     <button type="button" class="filter-pill active" data-fb-status="all" id="fb-flt-all">All</button>
                     <button type="button" class="filter-pill" data-fb-status="in" id="fb-flt-live"><span class="fb-live-dot" aria-hidden="true"></span> Live</button>
-                    <button type="button" class="filter-pill" data-fb-status="pre" id="fb-flt-pre">Today</button>
-                    <button type="button" class="filter-pill" data-fb-status="post" id="fb-flt-post">FT</button>
+                    <button type="button" class="filter-pill" data-fb-status="pre" id="fb-flt-pre">Upcoming</button>
+                    <button type="button" class="filter-pill hidden" data-fb-status="post" id="fb-flt-post" aria-hidden="true">FT</button>
                     <button type="button" class="filter-pill" data-fb-status="fav" id="fb-flt-fav">★</button>
                   </div>
                 </div>
@@ -769,37 +769,37 @@
                   </div>
                 </div>
                 <div class="muted-small" style="margin-bottom:8px;line-height:1.45;">
-                  API key is read strictly on the server from Supabase Edge Function Secrets (<code>API_FOOTBALL_KEY</code>, fallback <code>APISPORTS_KEY</code>) and sent via <code>x-apisports-key</code>. Never stored in browser code or public database tables.
+                  <strong>Zero API Key Required.</strong> Live &amp; Upcoming matches with real odds load automatically from <strong>Unibet (Kambi)</strong>, <strong>Pinnacle Global</strong>, <strong>Paf</strong> &amp; <strong>BetRivers</strong>. Finished matches are strictly hidden.
                 </div>
                 <div class="fb-num-grid">
                   <label class="fb-num-field"><span>Data Mode (Admin Only)</span>
                     <select id="fb-cfg-provider-mode" class="apple-input">
-                      <option value="live">Live Provider Feed (API-Football v3)</option>
+                      <option value="live">Keyless Live &amp; Upcoming (Unibet + Pinnacle)</option>
                       <option value="demo">Demo Sample Adapter</option>
                     </select>
                   </label>
                   <label class="fb-num-field"><span>Primary Provider</span>
                     <select id="fb-cfg-provider-type" class="apple-input">
-                      <option value="api_football">API-Football v3 (api-sports.io)</option>
+                      <option value="keyless_multi">Unibet (Kambi) + Pinnacle + Paf + BetRivers</option>
                     </select>
                   </label>
-                  <label class="fb-num-field"><span>Pre-match / General Base URL</span>
-                    <input id="fb-cfg-sports-url" type="text" readonly class="apple-input mono" value="https://v3.football.api-sports.io" />
+                  <label class="fb-num-field"><span>Unibet (Kambi) Feed URL</span>
+                    <input id="fb-cfg-sports-url" type="text" readonly class="apple-input mono" value="https://eu-offering-api.kambicdn.com/offering/v2018/ub" />
                   </label>
-                  <label class="fb-num-field"><span>Live Base URL</span>
-                    <input id="fb-cfg-live-url" type="text" readonly class="apple-input mono" value="https://v3.football.api-sports.io" />
+                  <label class="fb-num-field"><span>Pinnacle Global Feed (CORS *)</span>
+                    <input id="fb-cfg-live-url" type="text" readonly class="apple-input mono" value="https://guest.api.arcadia.pinnacle.com/0.1" />
                   </label>
-                  <label class="fb-num-field"><span>Server Secret Status <small id="sb-key-sports-status" class="sb-key-hint">Checking...</small></span>
-                    <input id="fb-cfg-secret-status-display" type="text" readonly class="apple-input mono" value="Managed in Supabase Secrets (API_FOOTBALL_KEY)" />
+                  <label class="fb-num-field"><span>API Key Status <small id="sb-key-sports-status" class="sb-key-hint">NO KEY NEEDED</small></span>
+                    <input id="fb-cfg-secret-status-display" type="text" readonly class="apple-input mono" value="KEYLESS ACTIVE — No API Key Required" />
                   </label>
-                  <label class="fb-num-field"><span>Live Feed Secret <small id="sb-key-live-status" class="sb-key-hint">Checking...</small></span>
-                    <input id="fb-cfg-endpoints-summary" type="text" readonly class="apple-input mono" value="/fixtures?live=all • /odds/live • /odds?fixture={id}" />
+                  <label class="fb-num-field"><span>Match Filter <small id="sb-key-live-status" class="sb-key-hint">Live + Upcoming</small></span>
+                    <input id="fb-cfg-endpoints-summary" type="text" readonly class="apple-input mono" value="Finished matches hidden • Real odds only" />
                   </label>
                 </div>
                 <div id="sb-af-endpoints-box" class="muted-small mono" dir="ltr" style="margin-top:8px;padding:8px 10px;border-radius:10px;background:rgba(15,23,42,0.45);border:1px solid rgba(148,163,184,0.2);line-height:1.55;overflow-wrap:anywhere;">
-                  Base: https://v3.football.api-sports.io<br />
-                  Live Fixtures: /fixtures?live=all | Fixtures by Date: /fixtures?date=YYYY-MM-DD<br />
-                  Leagues: /leagues | Pre-match Odds: /odds?fixture={fixtureId} | Live Odds: /odds/live
+                  1. Unibet (Kambi): eu-offering-api.kambicdn.com/offering/v2018/ub<br />
+                  2. Paf &amp; BetRivers (Kambi): paf | rsiusil<br />
+                  3. Pinnacle Global (CORS *): guest.api.arcadia.pinnacle.com/0.1/sports/29/leagues?all=false
                 </div>
                 <div id="sb-provider-feedback" class="promo-feedback hidden" style="margin-top:8px;"></div>
                 <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">
@@ -3315,6 +3315,6 @@
     </section>
   </div>
 
-  <script type="module" src="./app.js?v=64"></script>
+  <script type="module" src="./app.js?v=65"></script>
 </body>
 </html>

@@ -1,143 +1,124 @@
-// NovaKeno / novvabet.com — Secure API-Football (API-SPORTS v3) Proxy
+// NovaKeno / novvabet.com — Keyless Global Sportsbook Proxy (Unibet/Kambi + Pinnacle + Paf/BetRivers)
 // Supabase Edge Function slug: sportsbook-proxy
 //
 // Deploy CLI:       supabase functions deploy sportsbook-proxy --no-verify-jwt
 // Deploy Dashboard: Paste this ENTIRE single file into Edge Function "sportsbook-proxy" -> Deploy
-// Required Secret:  APIFOOTBALL_KEY (also accepts API_FOOTBALL_KEY or APISPORTS_KEY)
+// API Key Needed:   NONE! 100% keyless public live & upcoming odds feeds.
 //
-// Security Guarantees:
-// - API key is read strictly on the server from Supabase Secrets (APIFOOTBALL_KEY / API_FOOTBALL_KEY / APISPORTS_KEY).
-// - Key is sent ONLY in the `x-apisports-key` request header to https://v3.football.api-sports.io.
-// - Key is NEVER read from browser input, NEVER saved in database tables, NEVER returned or logged.
+// Integrated Keyless Sources (Live + Upcoming ONLY — Finished matches strictly excluded):
+//   1. Unibet (Kambi Offering v2018 `ub`)      — https://eu-offering-api.kambicdn.com/offering/v2018/ub
+//   2. Paf (Kambi `paf`) & BetRivers (`rsiusil`) — failover + extra global/Americas coverage
+//   3. Pinnacle (Arcadia Guest API v0.1)       — https://guest.api.arcadia.pinnacle.com/0.1
 //
-// Supported actions (JSON POST body OR GET query param `?action=...`):
-//   config     -> Non-secret base URLs, endpoint map, regions, league IDs & key_configured boolean
-//   health     -> API-Football /status quota check (cached 60s) + proxy cache stats
-//   leagues    -> Validated /leagues catalog with coverage flags & region mapping (cached 6h)
-//   fixtures   -> /fixtures?date=YYYY-MM-DD merged with all live fixtures (cached 60s)
-//   live       -> /fixtures?live=all merged with cached /odds/live — ALL live matches worldwide (cached 20s)
-//   odds       -> /odds?fixture={fixtureId} pre-match odds (cached 90s)
-//   live-odds  -> /odds/live or /odds/live?fixture={fixtureId} (cached 15s)
-//   summary    -> Fixture detail + stats/events/lineups + pre-match/live odds (cached 20s/5m)
-//   standings  -> /standings?league={id}&season={year} (cached 10m)
-//   (Aliases: check_config, get_config, proxy_config, endpoints, list_endpoints, get_provider_status,
-//    provider_status, info, quota, check_quota, usage, check_key, status, test_api_football,
-//    test_connection, ping, scoreboard, list_leagues, list_odds_preview, live_odds, odds_live,
-//    save_provider_config, save_keys)
+// Security & Reliability Guarantees:
+//   - Pinned `?target=deno` import for Supabase JS.
+//   - Strict outer try/catch + per-call AbortController/withTimeout guards (never raw 502).
+//   - Strict CORS headers for https://novvabet.com.
+//   - Strictly filters OUT finished/closed/cancelled matches and esports simulation matches.
+//   - Zero API keys stored, logged, or returned.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2?target=deno';
 
-const PROXY_VERSION = '2026-12-28-af-only-v4.1';
-const API_FOOTBALL_BASE = 'https://v3.football.api-sports.io';
+const PROXY_VERSION = '2026-12-29-keyless-v5';
 const BOOTSTRAP_PRO_EMAIL = 'rayanitawfiq@gmail.com';
 const ALLOWED_ORIGINS = new Set(['https://novvabet.com', 'https://www.novvabet.com']);
 
-const API_FOOTBALL_ENDPOINTS = {
-  base_url: API_FOOTBALL_BASE,
-  live_base_url: API_FOOTBALL_BASE,
-  status: `${API_FOOTBALL_BASE}/status`,
-  leagues: `${API_FOOTBALL_BASE}/leagues`,
-  fixtures_by_date: `${API_FOOTBALL_BASE}/fixtures?date=YYYY-MM-DD`,
-  live_fixtures: `${API_FOOTBALL_BASE}/fixtures?live=all`,
-  prematch_odds: `${API_FOOTBALL_BASE}/odds?fixture={fixtureId}`,
-  live_odds: `${API_FOOTBALL_BASE}/odds/live`,
-  live_odds_by_fixture: `${API_FOOTBALL_BASE}/odds/live?fixture={fixtureId}`
+const KAMBI_BASES = {
+  unibet: 'https://eu-offering-api.kambicdn.com/offering/v2018/ub',
+  paf: 'https://eu-offering-api.kambicdn.com/offering/v2018/paf',
+  betrivers: 'https://eu-offering-api.kambicdn.com/offering/v2018/rsiusil'
+};
+const PINNACLE_BASE = 'https://guest.api.arcadia.pinnacle.com/0.1';
+
+const KEYLESS_ENDPOINTS = {
+  provider: 'kambi_unibet_pinnacle',
+  base_url: KAMBI_BASES.unibet,
+  live_base_url: `${KAMBI_BASES.unibet}/listView/football/all/all/all/in-play.json`,
+  unibet_matches: `${KAMBI_BASES.unibet}/listView/football/all/all/all/matches.json`,
+  unibet_live: `${KAMBI_BASES.unibet}/listView/football/all/all/all/in-play.json`,
+  unibet_groups: `${KAMBI_BASES.unibet}/group/1000093190.json`,
+  paf_matches: `${KAMBI_BASES.paf}/listView/football/all/all/all/matches.json`,
+  betrivers_matches: `${KAMBI_BASES.betrivers}/listView/football/all/all/all/matches.json`,
+  pinnacle_leagues: `${PINNACLE_BASE}/sports/29/leagues?all=false`,
+  pinnacle_live_matchups: `${PINNACLE_BASE}/sports/29/matchups/live?withSpecials=false`,
+  pinnacle_live_markets: `${PINNACLE_BASE}/sports/29/markets/live/straight`
 };
 
-// Server-side cache TTLs (ms) tuned to protect API-Football Free plan (100 req/day)
 const CACHE_TTL = {
-  config: 60_000,                // 1 minute
-  health: 5 * 60_000,            // 5 minutes
-  leagues: 24 * 60 * 60_000,     // 24 hours
-  fixtures: 5 * 60_000,          // 5 minutes
-  live: 60_000,                  // 60 seconds
-  odds: 5 * 60_000,              // 5 minutes
-  liveOdds: 60_000,              // 60 seconds
-  summaryLive: 60_000,           // 60 seconds
-  summaryDone: 30 * 60_000,      // 30 minutes
-  standings: 6 * 60 * 60_000     // 6 hours
+  boardLive: 30_000,       // 30s live + upcoming merged board
+  boardAll: 60_000,        // 60s full upcoming + live board
+  kambiGroup: 30 * 60_000, // 30m country ID map
+  pinnacleLeagues: 10 * 60_000,
+  pinnacleLeagueData: 90_000,
+  summaryLive: 25_000,
+  summaryPre: 90_000
 };
 
-const DEFAULT_ACTIVE_REGIONS = ['middle_east', 'asia', 'europe', 'england', 'brazil', 'usa', 'colombia'];
+// Priority countries explicitly requested by the user (always deep-fetched when available!)
+const PRIORITY_COUNTRY_KEYS = [
+  'iraq', 'sri_lanka', 'israel', 'algeria', 'saudi_arabia', 'turkey',
+  'china', 'india', 'russia', 'vietnam', 'south_korea', 'korea',
+  'egypt', 'united_arab_emirates', 'uae', 'jordan', 'qatar', 'bahrain', 'oman', 'kuwait', 'morocco', 'tunisia', 'iran',
+  'japan', 'thailand', 'hong_kong', 'myanmar', 'indonesia', 'malaysia', 'australia',
+  'usa', 'brazil', 'argentina', 'colombia', 'mexico',
+  'england', 'spain', 'italy', 'germany', 'france', 'netherlands', 'portugal', 'scotland', 'belgium', 'greece', 'romania', 'switzerland', 'austria', 'denmark', 'sweden', 'poland', 'hungary', 'bulgaria', 'czech_republic', 'northern_ireland', 'wales',
+  'champions_league', 'europa_league', 'conference_league', 'uefa_nations_league'
+];
+
 const REGIONS_CATALOG = [
   { key: 'middle_east', label: 'Middle East' },
   { key: 'asia', label: 'Asia' },
   { key: 'europe', label: 'Europe' },
   { key: 'england', label: 'England' },
   { key: 'brazil', label: 'Brazil' },
+  { key: 'argentina', label: 'Argentina' },
   { key: 'usa', label: 'USA (MLS)' },
-  { key: 'colombia', label: 'Colombia' }
+  { key: 'colombia', label: 'Colombia' },
+  { key: 'africa', label: 'Africa' }
 ];
-
-// Optional slug -> common API-Football ID hint (ALWAYS validated against live /leagues before use!)
-const SLUG_ID_HINTS: Record<string, number> = {
-  'eng.1': 39, 'eng.2': 40, 'eng.3': 41, 'eng.4': 42, 'eng.fa': 45,
-  'esp.1': 140, 'esp.2': 141, 'ita.1': 135, 'ita.2': 136,
-  'ger.1': 78, 'ger.2': 79, 'fra.1': 61, 'fra.2': 62,
-  'uefa.champions': 2, 'uefa.europa': 3, 'uefa.europa.conf': 848,
-  'ned.1': 88, 'por.1': 94, 'sco.1': 179, 'bel.1': 144, 'tur.1': 203,
-  'irq.1': 542, 'ksa.1': 307, 'qat.1': 305, 'uae.1': 301, 'egy.1': 233, 'mar.1': 200,
-  'jpn.1': 98, 'kor.1': 292, 'chn.1': 169, 'afc.champions': 17,
-  'bra.1': 71, 'bra.2': 72, 'usa.1': 253, 'col.1': 239, 'arg.1': 128, 'mex.1': 262
-};
-const ID_TO_SLUG = new Map<number, string>(Object.entries(SLUG_ID_HINTS).map(([s, id]) => [id, s]));
-
-const DEFAULT_ALLOWED_LEAGUE_IDS = [
-  39, 40, 41, 42, 45,
-  140, 141, 135, 136, 78, 79, 61, 62, 2, 3, 848, 88, 94, 179, 144, 203,
-  542, 307, 305, 301, 233, 200,
-  98, 292, 169, 17,
-  71, 72, 253, 239
-];
+const DEFAULT_ACTIVE_REGIONS = REGIONS_CATALOG.map((r) => r.key);
 
 const MIDDLE_EAST_COUNTRIES = new Set([
-  'iraq', 'saudi-arabia', 'saudi arabia', 'qatar', 'united-arab-emirates', 'united arab emirates', 'uae',
+  'iraq', 'israel', 'saudi arabia', 'saudi-arabia', 'qatar', 'united arab emirates', 'uae',
   'egypt', 'jordan', 'kuwait', 'bahrain', 'oman', 'syria', 'lebanon', 'palestine', 'yemen', 'iran',
   'morocco', 'algeria', 'tunisia', 'libya', 'sudan'
 ]);
 const ASIA_COUNTRIES = new Set([
-  'japan', 'south-korea', 'south korea', 'china', 'australia', 'thailand', 'vietnam', 'indonesia',
-  'malaysia', 'india', 'uzbekistan', 'tajikistan', 'kazakhstan', 'singapore', 'philippines', 'hong-kong',
-  'hong kong', 'asia'
+  'sri lanka', 'sri-lanka', 'china', 'india', 'vietnam', 'south korea', 'south-korea', 'korea',
+  'japan', 'australia', 'thailand', 'indonesia', 'malaysia', 'myanmar', 'hong kong', 'hong-kong',
+  'uzbekistan', 'tajikistan', 'kazakhstan', 'singapore', 'philippines', 'bangladesh', 'cambodia', 'asia'
 ]);
 const EUROPE_COUNTRIES = new Set([
   'spain', 'italy', 'germany', 'france', 'netherlands', 'portugal', 'scotland', 'belgium', 'turkey',
-  'turkiye', 'greece', 'switzerland', 'austria', 'denmark', 'sweden', 'norway', 'poland', 'czech-republic',
-  'czech republic', 'croatia', 'serbia', 'romania', 'ukraine', 'hungary', 'ireland', 'wales',
-  'northern-ireland', 'northern ireland', 'finland', 'slovakia', 'slovenia', 'bulgaria', 'europe'
+  'turkiye', 'russia', 'greece', 'switzerland', 'austria', 'denmark', 'sweden', 'norway', 'poland',
+  'czech republic', 'czech-republic', 'croatia', 'serbia', 'romania', 'ukraine', 'hungary',
+  'ireland', 'northern ireland', 'wales', 'finland', 'slovakia', 'slovenia', 'bulgaria', 'europe', 'uefa'
 ]);
 
 const COUNTRY_FLAGS: Record<string, string> = {
-  england: '🏴󠁧󠁢󠁥󠁮󠁧󠁿', scotland: '🏴󠁧󠁢󠁳󠁣󠁴󠁿', wales: '🏴󠁧󠁢󠁷󠁬󠁳󠁿', spain: '🇪🇸', italy: '🇮🇹', germany: '🇩🇪',
-  france: '🇫🇷', netherlands: '🇳🇱', portugal: '🇵🇹', belgium: '🇧🇪', turkey: '🇹🇷', turkiye: '🇹🇷',
-  greece: '🇬🇷', switzerland: '🇨🇭', austria: '🇦🇹', denmark: '🇩🇰', sweden: '🇸🇪', norway: '🇳🇴',
-  iraq: '🇮🇶', 'saudi arabia': '🇸🇦', 'saudi-arabia': '🇸🇦', qatar: '🇶🇦', uae: '🇦🇪',
-  'united arab emirates': '🇦🇪', 'united-arab-emirates': '🇦🇪', egypt: '🇪🇬', morocco: '🇲🇦',
-  jordan: '🇯🇴', kuwait: '🇰🇼', bahrain: '🇧🇭', oman: '🇴🇲', iran: '🇮🇷',
-  japan: '🇯🇵', 'south korea': '🇰🇷', 'south-korea': '🇰🇷', china: '🇨🇳', australia: '🇦🇺',
-  usa: '🇺🇸', brazil: '🇧🇷', colombia: '🇨🇴', argentina: '🇦🇷', mexico: '🇲🇽', world: '🌍', europe: '🇪🇺'
+  england: '🏴󠁧󠁢󠁥󠁮󠁧󠁿', scotland: '🏴󠁧󠁢󠁳󠁣󠁴󠁿', wales: '🏴󠁧󠁢󠁷󠁬󠁳󠁿', 'northern ireland': '🇬🇧',
+  iraq: '🇮🇶', 'sri lanka': '🇱🇰', israel: '🇮🇱', algeria: '🇩🇿',
+  'saudi arabia': '🇸🇦', qatar: '🇶🇦', 'united arab emirates': '🇦🇪', uae: '🇦🇪',
+  egypt: '🇪🇬', jordan: '🇯🇴', kuwait: '🇰🇼', bahrain: '🇧🇭', oman: '🇴🇲', iran: '🇮🇷',
+  morocco: '🇲🇦', tunisia: '🇹🇳', libya: '🇱🇾', lebanon: '🇱🇧', palestine: '🇵🇸', syria: '🇸🇾',
+  china: '🇨🇳', india: '🇮🇳', vietnam: '🇻🇳', 'south korea': '🇰🇷', korea: '🇰🇷',
+  japan: '🇯🇵', thailand: '🇹🇭', 'hong kong': '🇭🇰', myanmar: '🇲🇲', indonesia: '🇮🇩',
+  malaysia: '🇲🇾', australia: '🇦🇺', russia: '🇷🇺', turkey: '🇹🇷', turkiye: '🇹🇷',
+  spain: '🇪🇸', italy: '🇮🇹', germany: '🇩🇪', france: '🇫🇷', netherlands: '🇳🇱',
+  portugal: '🇵🇹', belgium: '🇧🇪', greece: '🇬🇷', romania: '🇷🇴', switzerland: '🇨🇭',
+  austria: '🇦🇹', denmark: '🇩🇰', sweden: '🇸🇪', norway: '🇳🇴', poland: '🇵🇱',
+  hungary: '🇭🇺', bulgaria: '🇧🇬', 'czech republic': '🇨🇿', croatia: '🇭🇷', serbia: '🇷🇸',
+  ukraine: '🇺🇦', usa: '🇺🇸', 'united states': '🇺🇸', mexico: '🇲🇽', 'costa rica': '🇨🇷',
+  jamaica: '🇯🇲', 'trinidad & tobago': '🇹🇹', brazil: '🇧🇷', argentina: '🇦🇷', colombia: '🇨🇴',
+  chile: '🇨🇱', uruguay: '🇺🇾', peru: '🇵🇪', ecuador: '🇪🇨', paraguay: '🇵🇾',
+  'south africa': '🇿🇦', tanzania: '🇹🇿', uganda: '🇺🇬', rwanda: '🇷🇼', ethiopia: '🇪🇹',
+  cameroon: '🇨🇲', gambia: '🇬🇲', mauritania: '🇲🇷', zambia: '🇿🇲', ghana: '🇬🇭',
+  senegal: '🇸🇳', nigeria: '🇳🇬', europe: '🇪🇺', uefa: '🇪🇺', world: '🌍', international: '🌍'
 };
 
-type ValidatedLeague = {
-  id: number;
-  slug: string;
-  name: string;
-  country: string;
-  region: string;
-  flag: string;
-  logo: string;
-  type: string;
-  season: number | null;
-  coverage_odds: boolean;
-  coverage_fixtures: boolean;
-  coverage_standings: boolean;
-  coverage_statistics: boolean;
-  coverage_lineups: boolean;
-  coverage_events: boolean;
-  today_fixtures?: number;
-};
+const ESPORTS_RE = /esports|esoccer|e-soccer|ebattle|virtual|simulated|\bsrl\b|\(2x\d+min\)|cyber|fifa\s*\d+/i;
 
-type CacheEntry = { data: unknown; exp: number; ts: number };
+type CacheEntry = { data: unknown; exp: number };
 const memCache = new Map<string, CacheEntry>();
 
 function getCache<T>(k: string): T | null {
@@ -151,19 +132,11 @@ function getCache<T>(k: string): T | null {
 }
 
 function setCache(k: string, data: unknown, ttlMs: number) {
-  if (memCache.size > 400) {
+  if (memCache.size > 300) {
     const first = memCache.keys().next().value;
     if (first) memCache.delete(first);
   }
-  memCache.set(k, { data, exp: Date.now() + ttlMs, ts: Date.now() });
-}
-
-function cleanSecret(raw: unknown): string {
-  let s = String(raw ?? '').trim();
-  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
-    s = s.slice(1, -1).trim();
-  }
-  return s;
+  memCache.set(k, { data, exp: Date.now() + ttlMs });
 }
 
 function withTimeout<T>(task: PromiseLike<T> | (() => PromiseLike<T>), ms: number, label = 'TIMEOUT'): Promise<T> {
@@ -200,24 +173,6 @@ function getEnvSafe(name: string): string {
   }
 }
 
-function getApiFootballKey(): { key: string; source: string } {
-  const k1 = cleanSecret(getEnvSafe('API_FOOTBALL_KEY'));
-  if (k1.length >= 8) return { key: k1, source: 'env:API_FOOTBALL_KEY' };
-  const k2 = cleanSecret(getEnvSafe('APIFOOTBALL_KEY'));
-  if (k2.length >= 8) return { key: k2, source: 'env:APIFOOTBALL_KEY' };
-  const k3 = cleanSecret(getEnvSafe('APISPORTS_KEY'));
-  if (k3.length >= 8) return { key: k3, source: 'env:APISPORTS_KEY' };
-  return { key: '', source: 'none' };
-}
-
-function redactSecret(msg: string, secret: string): string {
-  let out = String(msg || '');
-  if (secret && secret.length >= 6) {
-    out = out.split(secret).join('[REDACTED]');
-  }
-  return out.slice(0, 320);
-}
-
 function corsHeaders(req: Request): Record<string, string> {
   let origin = '';
   try {
@@ -239,18 +194,9 @@ function corsHeaders(req: Request): Record<string, string> {
 function jsonRes(req: Request, body: Record<string, unknown>, status = 200, maxAge = 0) {
   let payload = '{}';
   try {
-    payload = JSON.stringify({
-      proxy_version: PROXY_VERSION,
-      http_status: status,
-      ...body
-    });
+    payload = JSON.stringify({ proxy_version: PROXY_VERSION, http_status: status, ...body });
   } catch (_) {
-    payload = JSON.stringify({
-      proxy_version: PROXY_VERSION,
-      http_status: 200,
-      ok: false,
-      error: 'SERIALIZATION_ERROR'
-    });
+    payload = JSON.stringify({ proxy_version: PROXY_VERSION, http_status: 200, ok: false, error: 'SERIALIZATION_ERROR' });
   }
   return new Response(payload, {
     status,
@@ -262,430 +208,835 @@ function jsonRes(req: Request, body: Record<string, unknown>, status = 200, maxA
   });
 }
 
-function toIsoDate(raw: unknown): string {
-  const s = String(raw ?? '').trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-  if (/^\d{8}$/.test(s)) return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`;
-  return new Date().toISOString().slice(0, 10);
-}
-
-function parseLeagueIdList(raw: unknown): number[] {
-  const arr = Array.isArray(raw) ? raw : String(raw ?? '').split(',');
-  const out = new Set<number>();
-  for (const x of arr) {
-    const n = Number(String(x ?? '').trim());
-    if (Number.isInteger(n) && n > 0 && n < 100_000) out.add(n);
-  }
-  return [...out];
-}
-
-function parseRegionList(raw: unknown): string[] {
-  const allowed = new Set(REGIONS_CATALOG.map((r) => r.key));
-  const arr = Array.isArray(raw) ? raw : String(raw ?? '').split(',');
-  const out = new Set<string>();
-  for (const x of arr) {
-    const k = String(x ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_');
-    if (allowed.has(k)) out.add(k);
-  }
-  return [...out];
+function getFlag(country: string): string {
+  const k = String(country || '').trim().toLowerCase().replace(/-/g, ' ');
+  return COUNTRY_FLAGS[k] || '🌍';
 }
 
 function detectRegion(countryName: string, leagueName = ''): string {
-  const c = String(countryName || '').trim().toLowerCase();
+  const c = String(countryName || '').trim().toLowerCase().replace(/-/g, ' ');
   const l = String(leagueName || '').trim().toLowerCase();
   if (c === 'england') return 'england';
   if (c === 'brazil') return 'brazil';
+  if (c === 'argentina') return 'argentina';
   if (c === 'usa' || c === 'united states') return 'usa';
   if (c === 'colombia') return 'colombia';
-  if (MIDDLE_EAST_COUNTRIES.has(c) || /\b(arab|gulf|iraq|saudi|qatar|uae|egypt|morocco)\b/.test(l)) return 'middle_east';
-  if (ASIA_COUNTRIES.has(c) || /\b(afc|asian|j1|k league|chinese super)\b/.test(l)) return 'asia';
-  if (EUROPE_COUNTRIES.has(c) || /\b(uefa|champions league|europa|conference league|nations league|euro)\b/.test(l)) return 'europe';
+  if (MIDDLE_EAST_COUNTRIES.has(c) || /\b(iraq|israel|algeria|saudi|qatar|uae|egypt|jordan|oman|bahrain|kuwait|arab|gulf|morocco|tunisia)\b/.test(l)) return 'middle_east';
+  if (ASIA_COUNTRIES.has(c) || /\b(sri lanka|china|india|vietnam|korea|japan|afc|asian|thai|hong kong|myanmar|indonesia|malaysia|australia)\b/.test(l)) return 'asia';
+  if (EUROPE_COUNTRIES.has(c) || /\b(uefa|champions league|europa|conference league|nations league|super lig|la liga|serie a|bundesliga|ligue 1|premier league)\b/.test(l)) return 'europe';
+  if (/\b(south africa|tanzania|uganda|rwanda|ethiopia|cameroon|gambia|mauritania|zambia|nigeria|ghana|senegal|caf)\b/.test(`${c} ${l}`)) return 'africa';
   return 'other';
 }
 
-function getFlag(country: string): string {
-  return COUNTRY_FLAGS[String(country || '').trim().toLowerCase()] || '🌍';
+function americanToDecimal(raw: unknown): number | null {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n === 0) return null;
+  if (n >= 100) return Number((1 + n / 100).toFixed(2));
+  if (n <= -100) return Number((1 + 100 / Math.abs(n)).toFixed(2));
+  return null;
 }
 
-function extractAfErrors(payload: any): string {
-  const errs = payload?.errors;
-  if (!errs) return '';
-  if (Array.isArray(errs)) return errs.map((x) => String(x)).filter(Boolean).join(' | ');
-  if (typeof errs === 'object') {
-    return Object.entries(errs).map(([k, v]) => `${k}: ${String(v)}`).filter(Boolean).join(' | ');
-  }
-  return String(errs);
+function kambiToDecimal(raw: unknown): number | null {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 1000) return null;
+  return Number((n / 1000).toFixed(2));
 }
 
-async function fetchApiFootball(path: string, apiKey: string, timeoutMs = 12_000) {
-  if (!apiKey) {
-    return { ok: false, status: 401, latencyMs: 0, json: {} as any, error: 'API_FOOTBALL_KEY_NOT_CONFIGURED' };
-  }
-  const cleanPath = path.startsWith('/') ? path : `/${path}`;
+function normTeamToken(name: string): string {
+  return String(name || '')
+    .toLowerCase()
+    .replace(/\b(fc|sc|ac|cf|afc|cd|ca|ud|sd|fk|sk|bk|nk|if|club|sporting|athletic|united|city|al|el|de|la|the)\b/g, ' ')
+    .replace(/\(w\)|\bwomen\b|\bfeminino\b|\bfem\b/g, ' w ')
+    .replace(/[^a-z0-9]/g, '')
+    .trim();
+}
+
+function matchDedupeKey(home: string, away: string, isoStart: string): string {
+  const h = normTeamToken(home).slice(0, 12);
+  const a = normTeamToken(away).slice(0, 12);
+  const ts = Date.parse(isoStart || '');
+  // 6-hour bucket so slight timezone/kickoff shifts across Unibet & Pinnacle still merge cleanly
+  const bucket = Number.isFinite(ts) ? Math.floor(ts / (6 * 3600_000)) : 'na';
+  return `${h}|${a}|${bucket}`;
+}
+
+function slugifyCountry(country: string): string {
+  return String(country || 'world').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'world';
+}
+
+function isRealFootball(country: string, league: string, home: string, away: string): boolean {
+  const blob = `${country} ${league} ${home} ${away}`;
+  return !ESPORTS_RE.test(blob);
+}
+
+function isFinishedOrOld(state: string, startIso: string): boolean {
+  if (state === 'post') return true;
+  const ts = Date.parse(startIso || '');
+  if (!Number.isFinite(ts)) return false;
+  const ageMin = (Date.now() - ts) / 60_000;
+  // Drop any non-live match that already kicked off > 15 min ago, or live match stuck > 220 min
+  if (state === 'pre' && ageMin > 15) return true;
+  if (state === 'in' && ageMin > 220) return true;
+  return false;
+}
+
+async function fetchJsonSafe(url: string, timeoutMs = 8_500): Promise<{ ok: boolean; status: number; json: any; error: string }> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  const t0 = Date.now();
   try {
-    const res = await fetch(`${API_FOOTBALL_BASE}${cleanPath}`, {
+    const res = await fetch(url, {
       method: 'GET',
       headers: {
         Accept: 'application/json',
-        'x-apisports-key': apiKey
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'
       },
       signal: ctrl.signal
     });
-    const latencyMs = Math.max(1, Date.now() - t0);
-    const data = await res.json().catch(() => ({} as any));
-    const apiErr = extractAfErrors(data);
-    if (!res.ok) {
-      return {
-        ok: false,
-        status: res.status,
-        latencyMs,
-        json: data,
-        error: redactSecret(apiErr || `API_FOOTBALL_HTTP_${res.status}`, apiKey)
-      };
-    }
-    if (apiErr) {
-      return {
-        ok: false,
-        status: res.status === 200 ? 400 : res.status,
-        latencyMs,
-        json: data,
-        error: redactSecret(apiErr, apiKey)
-      };
-    }
-    return { ok: true, status: res.status, latencyMs, json: data, error: '' };
+    if (!res.ok) return { ok: false, status: res.status, json: null, error: `HTTP_${res.status}` };
+    const json = await res.json().catch(() => null);
+    if (!json) return { ok: false, status: 502, json: null, error: 'INVALID_JSON' };
+    return { ok: true, status: res.status, json, error: '' };
   } catch (e) {
-    return {
-      ok: false,
-      status: 502,
-      latencyMs: Math.max(1, Date.now() - t0),
-      json: {} as any,
-      error: redactSecret(String((e as Error)?.message || e), apiKey)
-    };
+    return { ok: false, status: 502, json: null, error: String((e as Error)?.message || e).slice(0, 120) };
   } finally {
     clearTimeout(timer);
   }
 }
 
-async function loadValidatedLeaguesCatalog(apiKey: string, forceFresh = false): Promise<{
-  ok: boolean;
-  leagues: ValidatedLeague[];
-  byId: Map<number, ValidatedLeague>;
-  cached: boolean;
-  status: number;
-  latencyMs: number;
-  error: string;
-}> {
-  const ck = 'af:leagues:catalog';
-  if (!forceFresh) {
-    const hit = getCache<{ leagues: ValidatedLeague[] }>(ck);
-    if (hit && Array.isArray(hit.leagues) && hit.leagues.length) {
-      const byId = new Map<number, ValidatedLeague>(hit.leagues.map((l) => [l.id, l]));
-      return { ok: true, leagues: hit.leagues, byId, cached: true, status: 200, latencyMs: 1, error: '' };
+async function runPool<T, R>(items: T[], concurrency: number, worker: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = [];
+  let idx = 0;
+  const runners = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (idx < items.length) {
+      const i = idx++;
+      try {
+        out.push(await worker(items[i]));
+      } catch (_) {}
     }
-  }
-  const res = await fetchApiFootball('/leagues', apiKey, 15_000);
-  if (!res.ok) {
-    return { ok: false, leagues: [], byId: new Map(), cached: false, status: res.status, latencyMs: res.latencyMs, error: res.error };
-  }
-  const raw = Array.isArray(res.json?.response) ? res.json.response : [];
-  const leagues: ValidatedLeague[] = raw.map((row: any) => {
-    const lg = row?.league || {};
-    const ct = row?.country || {};
-    const seasons = Array.isArray(row?.seasons) ? row.seasons : [];
-    const curSeason = seasons.find((s: any) => s?.current) || seasons[seasons.length - 1] || null;
-    const cov = curSeason?.coverage || {};
-    const fxCov = cov?.fixtures || {};
-    const id = Number(lg.id || 0);
-    const countryName = String(ct.name || 'World').trim();
-    const leagueName = String(lg.name || `League ${id}`).trim();
-    return {
-      id,
-      slug: ID_TO_SLUG.get(id) || `af.${id}`,
-      name: leagueName,
-      country: countryName,
-      region: detectRegion(countryName, leagueName),
-      flag: getFlag(countryName),
-      logo: String(lg.logo || ''),
-      type: String(lg.type || 'League'),
-      season: curSeason?.year ? Number(curSeason.year) : null,
-      coverage_odds: Boolean(cov?.odds),
-      coverage_fixtures: Boolean(fxCov?.events || fxCov?.statistics_fixtures || curSeason),
-      coverage_standings: Boolean(cov?.standings),
-      coverage_statistics: Boolean(fxCov?.statistics_fixtures),
-      coverage_lineups: Boolean(fxCov?.lineups),
-      coverage_events: Boolean(fxCov?.events)
-    };
-  }).filter((l: ValidatedLeague) => l.id > 0);
-
-  setCache(ck, { leagues }, CACHE_TTL.leagues);
-  const byId = new Map<number, ValidatedLeague>(leagues.map((l) => [l.id, l]));
-  return { ok: true, leagues, byId, cached: false, status: res.status, latencyMs: res.latencyMs, error: '' };
+  });
+  await Promise.all(runners);
+  return out;
 }
 
-function mapFixtureStatus(shortCode: string): { state: 'pre' | 'in' | 'post'; completed: boolean } {
-  const s = String(shortCode || '').toUpperCase();
-  if (['1H', 'HT', '2H', 'ET', 'BT', 'P', 'LIVE', 'INT'].includes(s)) return { state: 'in', completed: false };
-  if (['FT', 'AET', 'PEN', 'AWD', 'WO', 'ABD', 'CANC', 'PST', 'SUSP'].includes(s)) return { state: 'post', completed: ['FT', 'AET', 'PEN', 'AWD', 'WO'].includes(s) };
-  return { state: 'pre', completed: false };
-}
+// ----------------------------------------------------------------------------
+// NORMALIZED INTERNAL EVENT RECORD
+// ----------------------------------------------------------------------------
+type BookmakerSummary = {
+  key: string;
+  name: string;
+  isExchange: boolean;
+  home: number | null;
+  draw: number | null;
+  away: number | null;
+  over25: number | null;
+  under25: number | null;
+  bttsYes: number | null;
+  bttsNo: number | null;
+  marketCount: number;
+};
 
-function parsePreMatchOddsPayload(responseArr: any[]) {
-  const entry = Array.isArray(responseArr) ? responseArr[0] : null;
-  if (!entry) return null;
-  const books = Array.isArray(entry.bookmakers) ? entry.bookmakers : [];
-  if (!books.length) return null;
+type NormFixture = {
+  id: string;
+  dedupeKey: string;
+  source: string;
+  sourceEventId: string;
+  kambiBrand?: string;
+  pinnacleMatchupId?: string;
+  date: string;
+  state: 'in' | 'pre';
+  clock: string;
+  statusDetail: string;
+  leagueId: string;
+  leagueSlug: string;
+  leagueName: string;
+  country: string;
+  region: string;
+  flag: string;
+  homeName: string;
+  awayName: string;
+  homeScore: number | null;
+  awayScore: number | null;
+  cornersHome: number | null;
+  cornersAway: number | null;
+  yellowHome: number | null;
+  yellowAway: number | null;
+  redHome: number | null;
+  redAway: number | null;
+  homeOdd: number | null;
+  drawOdd: number | null;
+  awayOdd: number | null;
+  ouLine: number | null;
+  overOdd: number | null;
+  underOdd: number | null;
+  spreadHomeLine: number | null;
+  spreadHomeOdd: number | null;
+  spreadAwayLine: number | null;
+  spreadAwayOdd: number | null;
+  bttsYes: number | null;
+  bttsNo: number | null;
+  extraMarkets: any[];
+  bookmakers: BookmakerSummary[];
+  updatedAt: string;
+};
 
-  const bookmakerSummaries: any[] = [];
-  let primary: any = null;
+// ----------------------------------------------------------------------------
+// PARSER 1: KAMBI (Unibet / Paf / BetRivers)
+// ----------------------------------------------------------------------------
+function parseKambiBetOffers(betOffers: any[], labelPrefix = 'Unibet') {
+  let home: number | null = null;
+  let draw: number | null = null;
+  let away: number | null = null;
+  let ouLine: number | null = null;
+  let over: number | null = null;
+  let under: number | null = null;
+  let bttsYes: number | null = null;
+  let bttsNo: number | null = null;
+  let spHomeLine: number | null = null;
+  let spHomeOdd: number | null = null;
+  let spAwayLine: number | null = null;
+  let spAwayOdd: number | null = null;
+  const extraMarkets: any[] = [];
+  const seenExtra = new Set<string>();
 
-  for (const bk of books.slice(0, 10)) {
-    const bkName = String(bk?.name || 'Bookmaker');
-    const bets = Array.isArray(bk?.bets) ? bk.bets : [];
-    const findBet = (re: RegExp, idMatch?: number) => bets.find((b: any) => (idMatch && Number(b?.id) === idMatch) || re.test(String(b?.name || '')));
-    const h2h = findBet(/match winner|1x2/i, 1);
-    const ou = findBet(/goals over\/under/i, 5);
-    const btts = findBet(/both teams score/i, 8);
-    const dc = findBet(/double chance/i, 12);
+  for (const bo of Array.isArray(betOffers) ? betOffers : []) {
+    if (!bo || bo.suspended === true) continue;
+    const crit = String(bo?.criterion?.englishLabel || bo?.criterion?.label || '').trim();
+    const critLow = crit.toLowerCase();
+    const boType = String(bo?.betOfferType?.englishName || bo?.betOfferType?.name || '').toLowerCase();
+    const outcomes = (Array.isArray(bo?.outcomes) ? bo.outcomes : []).filter((o: any) => o && o.status !== 'SUSPENDED' && Number(o.odds) > 1000);
+    if (!outcomes.length) continue;
 
-    const pickVal = (bet: any, re: RegExp) => {
-      const vals = Array.isArray(bet?.values) ? bet.values : [];
-      const hit = vals.find((v: any) => re.test(String(v?.value ?? '')));
-      const n = Number(hit?.odd);
-      return Number.isFinite(n) && n > 1.01 ? Number(n.toFixed(2)) : null;
-    };
-
-    const home = pickVal(h2h, /^home$/i);
-    const draw = pickVal(h2h, /^draw$/i);
-    const away = pickVal(h2h, /^away$/i);
-    const over25 = pickVal(ou, /^over 2\.5$/i);
-    const under25 = pickVal(ou, /^under 2\.5$/i);
-    const bttsYes = pickVal(btts, /^yes$/i);
-    const bttsNo = pickVal(btts, /^no$/i);
-
-    const extraMarkets: any[] = [];
-    if (bttsYes && bttsNo) {
-      extraMarkets.push({
-        marketKey: 'BTTS',
-        title: 'Both Teams To Score',
-        category: 'goals',
-        options: [
-          { pick: 'YES', label: 'Yes', line: null, odds: bttsYes },
-          { pick: 'NO', label: 'No', line: null, odds: bttsNo }
-        ]
-      });
+    // 1X2 Full Time
+    if (!home && (critLow === 'full time' || critLow === 'regular time' || boType === 'match') && outcomes.length >= 2) {
+      const o1 = outcomes.find((o: any) => o.type === 'OT_ONE' || o.label === '1');
+      const ox = outcomes.find((o: any) => o.type === 'OT_CROSS' || o.label === 'X');
+      const o2 = outcomes.find((o: any) => o.type === 'OT_TWO' || o.label === '2');
+      const h = o1 ? kambiToDecimal(o1.odds) : null;
+      const d = ox ? kambiToDecimal(ox.odds) : null;
+      const a = o2 ? kambiToDecimal(o2.odds) : null;
+      if (h && a) {
+        home = h;
+        draw = d;
+        away = a;
+        continue;
+      }
     }
-    if (dc && Array.isArray(dc.values) && dc.values.length) {
-      const dcOpts = dc.values.slice(0, 3).map((v: any) => {
-        const lbl = String(v?.value || '').trim();
-        const o = Number(v?.odd);
-        if (!Number.isFinite(o) || o <= 1.01) return null;
-        const pk = /home\/draw/i.test(lbl) ? '1X' : (/home\/away/i.test(lbl) ? '12' : (/draw\/away/i.test(lbl) ? 'X2' : lbl.toUpperCase()));
-        return { pick: pk, label: lbl, line: null, odds: Number(o.toFixed(2)) };
+
+    // Over/Under Goals (prefer 2.5 or main line)
+    if ((critLow === 'total goals' || critLow === 'over/under' || boType === 'over/under') && outcomes.length === 2) {
+      const ov = outcomes.find((o: any) => o.type === 'OT_OVER' || /over/i.test(String(o.label)));
+      const un = outcomes.find((o: any) => o.type === 'OT_UNDER' || /under/i.test(String(o.label)));
+      const lineNum = ov?.line !== undefined ? Number(ov.line) / 1000 : (un?.line !== undefined ? Number(un.line) / 1000 : null);
+      const ovD = ov ? kambiToDecimal(ov.odds) : null;
+      const unD = un ? kambiToDecimal(un.odds) : null;
+      if (lineNum !== null && Number.isFinite(lineNum) && (ovD || unD)) {
+        const isMain25 = Math.abs(lineNum - 2.5) < 0.01;
+        if (!over || isMain25) {
+          ouLine = lineNum;
+          over = ovD;
+          under = unD;
+        }
+        const mKey = `OU_${lineNum}`;
+        if (!seenExtra.has(mKey)) {
+          seenExtra.add(mKey);
+          extraMarkets.push({
+            marketKey: mKey,
+            title: `Total Goals ${lineNum}`,
+            category: 'goals',
+            options: [
+              ...(ovD ? [{ pick: `OVER_${lineNum}`, label: `Over ${lineNum}`, line: lineNum, odds: ovD }] : []),
+              ...(unD ? [{ pick: `UNDER_${lineNum}`, label: `Under ${lineNum}`, line: lineNum, odds: unD }] : [])
+            ]
+          });
+        }
+        continue;
+      }
+    }
+
+    // Both Teams To Score
+    if (/both teams to score/i.test(critLow) && outcomes.length === 2) {
+      const oy = outcomes.find((o: any) => o.type === 'OT_YES' || /yes/i.test(String(o.label)));
+      const on = outcomes.find((o: any) => o.type === 'OT_NO' || /no/i.test(String(o.label)));
+      const yD = oy ? kambiToDecimal(oy.odds) : null;
+      const nD = on ? kambiToDecimal(on.odds) : null;
+      if (yD && nD) {
+        if (!bttsYes) { bttsYes = yD; bttsNo = nD; }
+        if (!seenExtra.has('BTTS')) {
+          seenExtra.add('BTTS');
+          extraMarkets.push({
+            marketKey: 'BTTS',
+            title: 'Both Teams To Score',
+            category: 'goals',
+            options: [
+              { pick: 'YES', label: 'Yes', line: null, odds: yD },
+              { pick: 'NO', label: 'No', line: null, odds: nD }
+            ]
+          });
+        }
+        continue;
+      }
+    }
+
+    // Double Chance
+    if (/double chance/i.test(critLow) && !seenExtra.has('DOUBLE_CHANCE')) {
+      const opts = outcomes.map((o: any) => {
+        const dec = kambiToDecimal(o.odds);
+        if (!dec) return null;
+        const lbl = String(o.label || o.englishLabel || '').trim();
+        return { pick: lbl.toUpperCase(), label: lbl, line: null, odds: dec };
       }).filter(Boolean);
-      if (dcOpts.length) extraMarkets.push({ marketKey: 'DOUBLE_CHANCE', title: 'Double Chance', category: 'main', options: dcOpts });
+      if (opts.length) {
+        seenExtra.add('DOUBLE_CHANCE');
+        extraMarkets.push({ marketKey: 'DOUBLE_CHANCE', title: 'Double Chance', category: 'main', options: opts });
+      }
+      continue;
     }
 
-    const summary = {
-      key: String(bk?.id || bkName).toLowerCase(),
-      name: bkName,
-      isExchange: false,
-      home,
-      draw,
-      away,
-      over25,
-      under25,
-      bttsYes,
-      bttsNo,
-      marketCount: bets.length,
-      extraMarkets
-    };
-    bookmakerSummaries.push(summary);
-    if (!primary && home && draw && away) primary = summary;
+    // Handicap / Spread
+    if ((/handicap|asian/i.test(critLow) || boType.includes('handicap')) && outcomes.length === 2) {
+      const oh = outcomes[0];
+      const oa = outcomes[1];
+      const hLine = oh?.line !== undefined ? Number(oh.line) / 1000 : null;
+      const aLine = oa?.line !== undefined ? Number(oa.line) / 1000 : null;
+      const hDec = kambiToDecimal(oh?.odds);
+      const aDec = kambiToDecimal(oa?.odds);
+      if (hLine !== null && hDec && aDec && !spHomeOdd) {
+        spHomeLine = hLine;
+        spHomeOdd = hDec;
+        spAwayLine = aLine;
+        spAwayOdd = aDec;
+      }
+    }
+
+    // Additional rich markets (Corners, Cards, Half-Time, Team Totals, Odd/Even, Draw No Bet)
+    if (extraMarkets.length < 24 && crit) {
+      const cat = /corner/i.test(critLow) ? 'corners' : (/card|booking/i.test(critLow) ? 'cards' : (/half/i.test(critLow) ? 'halves' : (/goal|score/i.test(critLow) ? 'goals' : 'main')));
+      const mKey = `${labelPrefix.toUpperCase()}_${String(bo.id || critLow.replace(/[^a-z0-9]+/g, '_'))}`;
+      if (!seenExtra.has(mKey)) {
+        const opts = outcomes.slice(0, 8).map((o: any) => {
+          const dec = kambiToDecimal(o.odds);
+          if (!dec) return null;
+          const line = o.line !== undefined ? Number(o.line) / 1000 : null;
+          const lbl = String(o.label || o.englishLabel || o.participant || '').trim() + (line !== null && !String(o.label).includes(String(line)) ? ` ${line}` : '');
+          return { pick: String(o.type || lbl).toUpperCase().slice(0, 24), label: lbl.trim(), line, odds: dec };
+        }).filter(Boolean);
+        if (opts.length) {
+          seenExtra.add(mKey);
+          extraMarkets.push({ marketKey: mKey, title: crit, category: cat, options: opts });
+        }
+      }
+    }
   }
-  if (!primary) primary = bookmakerSummaries[0] || null;
-  if (!primary) return null;
 
   return {
-    provider: { displayName: `${primary.name}${bookmakerSummaries.length > 1 ? ` (+${bookmakerSummaries.length - 1})` : ''}`, name: primary.name },
-    isLive: false,
-    updatedAt: String(entry?.update || new Date().toISOString()),
-    ...(primary.home && primary.away ? {
-      moneyline: {
-        home: { close: { odds: String(primary.home) } },
-        ...(primary.draw ? { draw: { close: { odds: String(primary.draw) } } } : {}),
-        away: { close: { odds: String(primary.away) } }
-      }
-    } : {}),
-    ...(primary.over25 || primary.under25 ? {
-      total: {
-        ...(primary.over25 ? { over: { close: { line: '2.5', odds: String(primary.over25) } } } : {}),
-        ...(primary.under25 ? { under: { close: { line: '2.5', odds: String(primary.under25) } } } : {})
-      }
-    } : {}),
-    extraMarkets: primary.extraMarkets || [],
-    bookmakers: bookmakerSummaries.slice(0, 8),
-    bttsYes: primary.bttsYes || null
+    home, draw, away, ouLine, over, under, bttsYes, bttsNo,
+    spHomeLine, spHomeOdd, spAwayLine, spAwayOdd, extraMarkets,
+    marketCount: Array.isArray(betOffers) ? betOffers.length : 0
   };
 }
 
-function parseLiveOddsItems(responseArr: any[]) {
-  const list = Array.isArray(responseArr) ? responseArr : [];
-  const items: any[] = [];
-  const byFixtureId = new Map<string, any>();
+function parseKambiEvents(json: any, brandKey: string, brandLabel: string): NormFixture[] {
+  const rows = Array.isArray(json?.events) ? json.events : [];
+  const out: NormFixture[] = [];
+  for (const row of rows) {
+    const ev = row?.event;
+    if (!ev || !ev.id) continue;
+    const rawState = String(ev.state || '').toUpperCase();
+    // Strictly exclude finished/closed/cancelled matches!
+    if (rawState !== 'STARTED' && rawState !== 'NOT_STARTED') continue;
+    const state: 'in' | 'pre' = rawState === 'STARTED' ? 'in' : 'pre';
+    const path = Array.isArray(ev.path) ? ev.path : [];
+    const sportKey = String(path[0]?.termKey || '').toLowerCase();
+    if (sportKey && sportKey !== 'football') continue;
+    const country = String(path[1]?.englishName || path[1]?.name || 'International').replace(/\|/g, '').trim();
+    const leagueName = String(path[2]?.englishName || path[2]?.name || ev.group || 'Football').replace(/\|/g, '').trim();
+    const homeName = String(ev.homeName || '').trim();
+    const awayName = String(ev.awayName || '').trim();
+    if (!homeName || !awayName) continue;
+    if (!isRealFootball(country, leagueName, homeName, awayName)) continue;
+    const startIso = String(ev.start || '');
+    if (isFinishedOrOld(state, startIso)) continue;
 
-  for (const row of list) {
-    const fxId = String(row?.fixture?.id || '').trim();
-    if (!fxId) continue;
-    const status = row?.fixture?.status || {};
-    const oddsArr = Array.isArray(row?.odds) ? row.odds : [];
-    const findMkt = (re: RegExp, idMatch?: number) => oddsArr.find((m: any) => (idMatch && Number(m?.id) === idMatch) || re.test(String(m?.name || '')));
-    const h2h = findMkt(/fulltime result|match winner|1x2/i, 59);
-    const ou = findMkt(/match goals|over\/under/i, 36);
-    const btts = findMkt(/both teams to score/i, 69);
+    const ld = row?.liveData || {};
+    const mc = ld?.matchClock || {};
+    const sc = ld?.score || {};
+    const fbStats = ld?.statistics?.football || {};
+    const clock = state === 'in'
+      ? (mc?.minute !== undefined ? `${mc.minute}'${mc.periodId === 'HALF_TIME' ? ' HT' : ''}` : 'LIVE')
+      : '';
+    const statusDetail = state === 'in'
+      ? (mc?.period || clock || 'Live')
+      : 'Upcoming';
+    const homeScore = state === 'in' && sc?.home !== undefined && sc?.home !== '' ? Number(sc.home) : null;
+    const awayScore = state === 'in' && sc?.away !== undefined && sc?.away !== '' ? Number(sc.away) : null;
 
-    const pickVal = (mkt: any, re: RegExp, handicapMatch?: string) => {
-      const vals = Array.isArray(mkt?.values) ? mkt.values : [];
-      const hit = vals.find((v: any) => {
-        if (v?.suspended === true) return false;
-        const okName = re.test(String(v?.value ?? ''));
-        if (!okName) return false;
-        if (handicapMatch !== undefined) return String(v?.handicap ?? '') === handicapMatch;
-        return true;
-      });
-      const n = Number(hit?.odd);
-      return Number.isFinite(n) && n > 1.01 ? Number(n.toFixed(2)) : null;
-    };
+    const parsed = parseKambiBetOffers(row?.betOffers || [], brandLabel);
+    const hasOdds = Boolean(parsed.home || parsed.away || parsed.over || parsed.bttsYes);
+    const bk: BookmakerSummary[] = hasOdds ? [{
+      key: brandKey,
+      name: brandLabel,
+      isExchange: false,
+      home: parsed.home,
+      draw: parsed.draw,
+      away: parsed.away,
+      over25: parsed.ouLine === 2.5 ? parsed.over : parsed.over,
+      under25: parsed.ouLine === 2.5 ? parsed.under : parsed.under,
+      bttsYes: parsed.bttsYes,
+      bttsNo: parsed.bttsNo,
+      marketCount: parsed.marketCount
+    }] : [];
 
-    const home = pickVal(h2h, /^home$/i);
-    const draw = pickVal(h2h, /^draw$/i);
-    const away = pickVal(h2h, /^away$/i);
-    const over25 = pickVal(ou, /^over$/i, '2.5');
-    const under25 = pickVal(ou, /^under$/i, '2.5');
-    const bttsYes = pickVal(btts, /^yes$/i);
-    const bttsNo = pickVal(btts, /^no$/i);
-
-    const normalized = {
-      fixture_id: fxId,
-      stopped: Boolean(status?.stopped),
-      blocked: Boolean(status?.blocked),
-      finished: Boolean(status?.finished),
-      elapsed: status?.elapsed ?? null,
-      seconds: status?.seconds ?? null,
-      updated_at: String(row?.update || new Date().toISOString()),
-      market_count: oddsArr.length,
-      home_odd: home,
-      draw_odd: draw,
-      away_odd: away,
-      ou_line: '2.5',
-      over_odd: over25,
-      under_odd: under25,
-      btts_yes: bttsYes,
-      btts_no: bttsNo,
-      provider_entry: (home || draw || away || over25 || under25 || bttsYes) ? {
-        provider: { displayName: 'API-Football Live', name: 'API-Football Live' },
-        isLive: !Boolean(status?.stopped || status?.blocked || status?.finished),
-        updatedAt: String(row?.update || new Date().toISOString()),
-        ...(home && away ? {
-          moneyline: {
-            home: { close: { odds: String(home) } },
-            ...(draw ? { draw: { close: { odds: String(draw) } } } : {}),
-            away: { close: { odds: String(away) } }
-          }
-        } : {}),
-        ...(over25 || under25 ? {
-          total: {
-            ...(over25 ? { over: { close: { line: '2.5', odds: String(over25) } } } : {}),
-            ...(under25 ? { under: { close: { line: '2.5', odds: String(under25) } } } : {})
-          }
-        } : {}),
-        extraMarkets: (bttsYes && bttsNo) ? [{
-          marketKey: 'BTTS',
-          title: 'Both Teams To Score',
-          category: 'goals',
-          options: [
-            { pick: 'YES', label: 'Yes', line: null, odds: bttsYes },
-            { pick: 'NO', label: 'No', line: null, odds: bttsNo }
-          ]
-        }] : []
-      } : null
-    };
-    items.push(normalized);
-    byFixtureId.set(fxId, normalized);
+    const cSlug = slugifyCountry(country);
+    const lgSlug = `kb.${cSlug}.${ev.groupId || slugifyCountry(leagueName)}`;
+    out.push({
+      id: `kb_${ev.id}`,
+      dedupeKey: matchDedupeKey(homeName, awayName, startIso),
+      source: brandKey,
+      sourceEventId: String(ev.id),
+      kambiBrand: brandKey === 'paf' ? 'paf' : (brandKey === 'betrivers' ? 'betrivers' : 'unibet'),
+      date: startIso,
+      state,
+      clock,
+      statusDetail,
+      leagueId: String(ev.groupId || lgSlug),
+      leagueSlug: lgSlug,
+      leagueName: `${country} — ${leagueName}`,
+      country,
+      region: detectRegion(country, leagueName),
+      flag: getFlag(country),
+      homeName,
+      awayName,
+      homeScore: Number.isFinite(homeScore) ? homeScore : null,
+      awayScore: Number.isFinite(awayScore) ? awayScore : null,
+      cornersHome: fbStats?.home?.corners !== undefined ? Number(fbStats.home.corners) : null,
+      cornersAway: fbStats?.away?.corners !== undefined ? Number(fbStats.away.corners) : null,
+      yellowHome: fbStats?.home?.yellowCards !== undefined ? Number(fbStats.home.yellowCards) : null,
+      yellowAway: fbStats?.away?.yellowCards !== undefined ? Number(fbStats.away.yellowCards) : null,
+      redHome: fbStats?.home?.redCards !== undefined ? Number(fbStats.home.redCards) : null,
+      redAway: fbStats?.away?.redCards !== undefined ? Number(fbStats.away.redCards) : null,
+      homeOdd: parsed.home,
+      drawOdd: parsed.draw,
+      awayOdd: parsed.away,
+      ouLine: parsed.ouLine,
+      overOdd: parsed.over,
+      underOdd: parsed.under,
+      spreadHomeLine: parsed.spHomeLine,
+      spreadHomeOdd: parsed.spHomeOdd,
+      spreadAwayLine: parsed.spAwayLine,
+      spreadAwayOdd: parsed.spAwayOdd,
+      bttsYes: parsed.bttsYes,
+      bttsNo: parsed.bttsNo,
+      extraMarkets: parsed.extraMarkets,
+      bookmakers: bk,
+      updatedAt: new Date().toISOString()
+    });
   }
-  return { items, byFixtureId };
+  return out;
 }
 
-function mapFixtureToEvent(fx: any, validatedById: Map<number, ValidatedLeague>, liveOddsById?: Map<string, any>) {
-  const f = fx?.fixture || {};
-  const lg = fx?.league || {};
-  const tm = fx?.teams || {};
-  const gl = fx?.goals || {};
-  const st = f?.status || {};
-  const id = String(f.id || '');
-  const leagueId = Number(lg.id || 0);
-  const vMeta = validatedById.get(leagueId);
-  const country = String(lg.country || vMeta?.country || 'World').trim();
-  const leagueName = String(lg.name || vMeta?.name || `League ${leagueId}`).trim();
-  const region = vMeta?.region || detectRegion(country, leagueName);
-  const slug = vMeta?.slug || ID_TO_SLUG.get(leagueId) || `af.${leagueId}`;
-  const { state, completed } = mapFixtureStatus(st.short || '');
-  const clock = st.elapsed ? `${st.elapsed}'` : String(st.short || '');
-  const liveOdds = liveOddsById?.get(id);
-  const oddsEntry = liveOdds?.provider_entry || null;
+async function fetchKambiCountryMap(): Promise<Record<string, number>> {
+  const ck = 'kb:country:map';
+  const hit = getCache<Record<string, number>>(ck);
+  if (hit) return hit;
+  const r = await fetchJsonSafe(`${KAMBI_BASES.unibet}/group/1000093190.json?lang=en_GB&market=GB&client_id=2&channel_id=1&depth=3`, 7_500);
+  const map: Record<string, number> = {};
+  if (r.ok && Array.isArray(r.json?.group?.groups)) {
+    for (const g of r.json.group.groups) {
+      const tk = String(g?.termKey || '').toLowerCase();
+      if (tk && Number(g?.id) > 0 && tk !== 'esports_football') map[tk] = Number(g.id);
+    }
+    setCache(ck, map, CACHE_TTL.kambiGroup);
+  }
+  return map;
+}
+
+// ----------------------------------------------------------------------------
+// PARSER 2: PINNACLE ARCADIA GUEST API (Keyless, sharp global odds!)
+// ----------------------------------------------------------------------------
+function splitPinnacleLeagueName(rawName: string, groupHint = ''): { country: string; league: string } {
+  const full = String(rawName || '').trim();
+  const parts = full.split(/\s+-\s+/);
+  if (parts.length >= 2) {
+    return { country: parts[0].trim(), league: parts.slice(1).join(' - ').trim() };
+  }
+  return { country: String(groupHint || 'International').trim(), league: full || 'Football' };
+}
+
+function parsePinnacleMarketsForMatchup(markets: any[], participants: any[]) {
+  let home: number | null = null;
+  let draw: number | null = null;
+  let away: number | null = null;
+  let ouLine: number | null = null;
+  let over: number | null = null;
+  let under: number | null = null;
+  let spHomeLine: number | null = null;
+  let spHomeOdd: number | null = null;
+  let spAwayLine: number | null = null;
+  let spAwayOdd: number | null = null;
+  const extraMarkets: any[] = [];
+  const seen = new Set<string>();
+
+  const homePartId = participants.find((p: any) => p.alignment === 'home')?.id;
+  const awayPartId = participants.find((p: any) => p.alignment === 'away')?.id;
+
+  for (const mk of markets) {
+    if (!mk || mk.status === 'closed' || mk.status === 'suspended' || Number(mk.period) !== 0) continue;
+    const prices = Array.isArray(mk.prices) ? mk.prices : [];
+    if (!prices.length) continue;
+
+    if (mk.type === 'moneyline' && !home) {
+      let h: number | null = null;
+      let d: number | null = null;
+      let a: number | null = null;
+      for (const p of prices) {
+        const dec = americanToDecimal(p.price);
+        if (!dec) continue;
+        if (p.designation === 'home' || (homePartId && p.participantId === homePartId)) h = dec;
+        else if (p.designation === 'away' || (awayPartId && p.participantId === awayPartId)) a = dec;
+        else if (p.designation === 'draw') d = dec;
+      }
+      if (h && a) { home = h; draw = d; away = a; }
+    } else if (mk.type === 'total') {
+      const ovP = prices.find((p: any) => p.designation === 'over');
+      const unP = prices.find((p: any) => p.designation === 'under');
+      const line = Number(ovP?.points ?? unP?.points);
+      const ovD = americanToDecimal(ovP?.price);
+      const unD = americanToDecimal(unP?.price);
+      if (Number.isFinite(line) && (ovD || unD)) {
+        if (!mk.isAlternate && (!over || Math.abs(line - 2.5) < 0.01)) {
+          ouLine = line; over = ovD; under = unD;
+        }
+        const mKey = `PIN_OU_${line}`;
+        if (!seen.has(mKey) && extraMarkets.length < 18) {
+          seen.add(mKey);
+          extraMarkets.push({
+            marketKey: mKey,
+            title: `Total Goals ${line}`,
+            category: 'goals',
+            options: [
+              ...(ovD ? [{ pick: `OVER_${line}`, label: `Over ${line}`, line, odds: ovD }] : []),
+              ...(unD ? [{ pick: `UNDER_${line}`, label: `Under ${line}`, line, odds: unD }] : [])
+            ]
+          });
+        }
+      }
+    } else if (mk.type === 'spread' && !mk.isAlternate && !spHomeOdd) {
+      const hP = prices.find((p: any) => p.designation === 'home' || (homePartId && p.participantId === homePartId));
+      const aP = prices.find((p: any) => p.designation === 'away' || (awayPartId && p.participantId === awayPartId));
+      const hL = Number(hP?.points);
+      const aL = Number(aP?.points);
+      const hD = americanToDecimal(hP?.price);
+      const aD = americanToDecimal(aP?.price);
+      if (Number.isFinite(hL) && hD && aD) {
+        spHomeLine = hL; spHomeOdd = hD;
+        spAwayLine = Number.isFinite(aL) ? aL : -hL;
+        spAwayOdd = aD;
+      }
+    } else if (mk.type === 'team_total' && !mk.isAlternate && extraMarkets.length < 18) {
+      const ovP = prices.find((p: any) => p.designation === 'over');
+      const unP = prices.find((p: any) => p.designation === 'under');
+      const line = Number(ovP?.points ?? unP?.points);
+      const side = mk.side === 'away' ? 'Away' : 'Home';
+      const ovD = americanToDecimal(ovP?.price);
+      const unD = americanToDecimal(unP?.price);
+      const mKey = `PIN_TT_${side.toUpperCase()}_${line}`;
+      if (Number.isFinite(line) && (ovD || unD) && !seen.has(mKey)) {
+        seen.add(mKey);
+        extraMarkets.push({
+          marketKey: mKey,
+          title: `${side} Team Total ${line}`,
+          category: 'goals',
+          options: [
+            ...(ovD ? [{ pick: `OVER_${line}`, label: `Over ${line}`, line, odds: ovD }] : []),
+            ...(unD ? [{ pick: `UNDER_${line}`, label: `Under ${line}`, line, odds: unD }] : [])
+          ]
+        });
+      }
+    }
+  }
+
+  return { home, draw, away, ouLine, over, under, spHomeLine, spHomeOdd, spAwayLine, spAwayOdd, extraMarkets, marketCount: markets.length };
+}
+
+function parsePinnacleMatchupsAndMarkets(matchups: any[], markets: any[], forceLive = false): NormFixture[] {
+  const mktByMatchup = new Map<number, any[]>();
+  for (const mk of Array.isArray(markets) ? markets : []) {
+    const id = Number(mk?.matchupId || 0);
+    if (!id) continue;
+    if (!mktByMatchup.has(id)) mktByMatchup.set(id, []);
+    mktByMatchup.get(id)!.push(mk);
+  }
+  const out: NormFixture[] = [];
+  for (const m of Array.isArray(matchups) ? matchups : []) {
+    if (!m || m.type !== 'matchup' || !Array.isArray(m.participants) || m.participants.length !== 2) continue;
+    const statusLow = String(m.status || '').toLowerCase();
+    if (statusLow === 'closed' || statusLow === 'settled' || statusLow === 'cancelled') continue;
+    const homeP = m.participants.find((p: any) => p.alignment === 'home') || m.participants[0];
+    const awayP = m.participants.find((p: any) => p.alignment === 'away') || m.participants[1];
+    const homeName = String(homeP?.name || '').trim();
+    const awayName = String(awayP?.name || '').trim();
+    if (!homeName || !awayName) continue;
+
+    const { country, league } = splitPinnacleLeagueName(m?.league?.name || '', m?.league?.group || '');
+    if (!isRealFootball(country, league, homeName, awayName)) continue;
+
+    const isLive = Boolean(forceLive || m.isLive || m.liveMode);
+    const state: 'in' | 'pre' = isLive ? 'in' : 'pre';
+    const startIso = String(m.startTime || '');
+    if (isFinishedOrOld(state, startIso)) continue;
+
+    const mins = m?.state?.minutes;
+    const clock = state === 'in' ? (Number.isFinite(Number(mins)) ? `${mins}'` : 'LIVE') : '';
+    const mktList = mktByMatchup.get(Number(m.id)) || [];
+    const parsed = parsePinnacleMarketsForMatchup(mktList, m.participants);
+    const hasOdds = Boolean(parsed.home || parsed.away || parsed.over);
+    const bk: BookmakerSummary[] = hasOdds ? [{
+      key: 'pinnacle',
+      name: 'Pinnacle',
+      isExchange: false,
+      home: parsed.home,
+      draw: parsed.draw,
+      away: parsed.away,
+      over25: parsed.ouLine === 2.5 ? parsed.over : parsed.over,
+      under25: parsed.ouLine === 2.5 ? parsed.under : parsed.under,
+      bttsYes: null,
+      bttsNo: null,
+      marketCount: parsed.marketCount
+    }] : [];
+
+    const cSlug = slugifyCountry(country);
+    const lgSlug = `pn.${cSlug}.${m?.league?.id || slugifyCountry(league)}`;
+    out.push({
+      id: `pn_${m.id}`,
+      dedupeKey: matchDedupeKey(homeName, awayName, startIso),
+      source: 'pinnacle',
+      sourceEventId: String(m.id),
+      pinnacleMatchupId: String(m.id),
+      date: startIso,
+      state,
+      clock,
+      statusDetail: state === 'in' ? (clock || 'Live') : 'Upcoming',
+      leagueId: String(m?.league?.id || lgSlug),
+      leagueSlug: lgSlug,
+      leagueName: `${country} — ${league}`,
+      country,
+      region: detectRegion(country, league),
+      flag: getFlag(country),
+      homeName,
+      awayName,
+      homeScore: Number.isFinite(Number(homeP?.state?.score)) ? Number(homeP.state.score) : null,
+      awayScore: Number.isFinite(Number(awayP?.state?.score)) ? Number(awayP.state.score) : null,
+      cornersHome: null,
+      cornersAway: null,
+      yellowHome: null,
+      yellowAway: null,
+      redHome: null,
+      redAway: null,
+      homeOdd: parsed.home,
+      drawOdd: parsed.draw,
+      awayOdd: parsed.away,
+      ouLine: parsed.ouLine,
+      overOdd: parsed.over,
+      underOdd: parsed.under,
+      spreadHomeLine: parsed.spHomeLine,
+      spreadHomeOdd: parsed.spHomeOdd,
+      spreadAwayLine: parsed.spAwayLine,
+      spreadAwayOdd: parsed.spAwayOdd,
+      bttsYes: null,
+      bttsNo: null,
+      extraMarkets: parsed.extraMarkets,
+      bookmakers: bk,
+      updatedAt: new Date().toISOString()
+    });
+  }
+  return out;
+}
+
+async function fetchPinnacleLeaguesCached(): Promise<Array<{ id: number; name: string; country: string; region: string; matchupCount: number }>> {
+  const ck = 'pn:leagues';
+  const hit = getCache<any[]>(ck);
+  if (hit) return hit;
+  const r = await fetchJsonSafe(`${PINNACLE_BASE}/sports/29/leagues?all=false`, 7_500);
+  if (!r.ok || !Array.isArray(r.json)) return [];
+  const out = r.json
+    .map((l: any) => {
+      const { country, league } = splitPinnacleLeagueName(l?.name || '', l?.group?.name || '');
+      return {
+        id: Number(l?.id || 0),
+        name: league,
+        fullName: String(l?.name || ''),
+        country,
+        region: detectRegion(country, league),
+        matchupCount: Number(l?.matchupCount || 0)
+      };
+    })
+    .filter((l: any) => l.id > 0 && l.matchupCount > 0 && !ESPORTS_RE.test(l.fullName));
+  setCache(ck, out, CACHE_TTL.pinnacleLeagues);
+  return out;
+}
+
+// ----------------------------------------------------------------------------
+// MERGE + CONVERT TO EXISTING FRONTEND EVENT CONTRACT
+// ----------------------------------------------------------------------------
+function mergeFixtures(allLists: NormFixture[][]): NormFixture[] {
+  const byKey = new Map<string, NormFixture>();
+  for (const list of allLists) {
+    for (const fx of list) {
+      if (isFinishedOrOld(fx.state, fx.date)) continue;
+      const existing = byKey.get(fx.dedupeKey);
+      if (!existing) {
+        byKey.set(fx.dedupeKey, { ...fx, bookmakers: [...fx.bookmakers], extraMarkets: [...fx.extraMarkets] });
+        continue;
+      }
+      // Prefer live state & live scores/stats from whichever feed has them
+      if (fx.state === 'in' && existing.state !== 'in') {
+        existing.state = 'in';
+        existing.clock = fx.clock || existing.clock;
+        existing.statusDetail = fx.statusDetail || existing.statusDetail;
+      }
+      if (fx.clock && (!existing.clock || existing.clock === 'LIVE')) existing.clock = fx.clock;
+      if (fx.homeScore !== null && existing.homeScore === null) existing.homeScore = fx.homeScore;
+      if (fx.awayScore !== null && existing.awayScore === null) existing.awayScore = fx.awayScore;
+      if (fx.cornersHome !== null && existing.cornersHome === null) existing.cornersHome = fx.cornersHome;
+      if (fx.cornersAway !== null && existing.cornersAway === null) existing.cornersAway = fx.cornersAway;
+      if (fx.yellowHome !== null && existing.yellowHome === null) existing.yellowHome = fx.yellowHome;
+      if (fx.yellowAway !== null && existing.yellowAway === null) existing.yellowAway = fx.yellowAway;
+      if (fx.redHome !== null && existing.redHome === null) existing.redHome = fx.redHome;
+      if (fx.redAway !== null && existing.redAway === null) existing.redAway = fx.redAway;
+
+      // Remember both IDs so the detail modal can fetch full markets from Unibet OR Pinnacle
+      if (!existing.kambiBrand && fx.kambiBrand) {
+        existing.kambiBrand = fx.kambiBrand;
+        existing.id = fx.id;
+        existing.sourceEventId = fx.sourceEventId;
+      }
+      if (!existing.pinnacleMatchupId && fx.pinnacleMatchupId) {
+        existing.pinnacleMatchupId = fx.pinnacleMatchupId;
+      }
+
+      // Take best (highest) 1X2 / O/U / BTTS odds across Unibet + Pinnacle + Paf/BetRivers
+      if (fx.homeOdd && (!existing.homeOdd || fx.homeOdd > existing.homeOdd)) existing.homeOdd = fx.homeOdd;
+      if (fx.drawOdd && (!existing.drawOdd || fx.drawOdd > existing.drawOdd)) existing.drawOdd = fx.drawOdd;
+      if (fx.awayOdd && (!existing.awayOdd || fx.awayOdd > existing.awayOdd)) existing.awayOdd = fx.awayOdd;
+      if (fx.overOdd && (!existing.overOdd || (fx.ouLine === 2.5 && existing.ouLine !== 2.5))) {
+        existing.ouLine = fx.ouLine;
+        existing.overOdd = fx.overOdd;
+        existing.underOdd = fx.underOdd;
+      }
+      if (fx.spreadHomeOdd && !existing.spreadHomeOdd) {
+        existing.spreadHomeLine = fx.spreadHomeLine;
+        existing.spreadHomeOdd = fx.spreadHomeOdd;
+        existing.spreadAwayLine = fx.spreadAwayLine;
+        existing.spreadAwayOdd = fx.spreadAwayOdd;
+      }
+      if (fx.bttsYes && !existing.bttsYes) { existing.bttsYes = fx.bttsYes; existing.bttsNo = fx.bttsNo; }
+
+      // Merge unique bookmakers
+      for (const bk of fx.bookmakers) {
+        if (!existing.bookmakers.some((b) => b.key === bk.key)) existing.bookmakers.push(bk);
+      }
+      // Merge unique extra markets
+      const exKeys = new Set(existing.extraMarkets.map((m) => m.marketKey));
+      for (const em of fx.extraMarkets) {
+        if (!exKeys.has(em.marketKey) && existing.extraMarkets.length < 24) {
+          exKeys.add(em.marketKey);
+          existing.extraMarkets.push(em);
+        }
+      }
+    }
+  }
+  return [...byKey.values()];
+}
+
+function toFrontendEvent(fx: NormFixture) {
+  const hasMoneyline = Boolean(fx.homeOdd && fx.awayOdd);
+  const hasTotal = Boolean(fx.ouLine !== null && (fx.overOdd || fx.underOdd));
+  const hasSpread = Boolean(fx.spreadHomeLine !== null && fx.spreadHomeOdd);
+  const hasAnyOdds = hasMoneyline || hasTotal || hasSpread || fx.extraMarkets.length > 0;
+  const provLabel = fx.bookmakers.length > 1
+    ? `${fx.bookmakers[0].name} (+${fx.bookmakers.length - 1})`
+    : (fx.bookmakers[0]?.name || 'Unibet / Pinnacle');
+
+  const oddsEntry = hasAnyOdds ? {
+    provider: { displayName: provLabel, name: provLabel },
+    isLive: fx.state === 'in',
+    updatedAt: fx.updatedAt,
+    ...(hasMoneyline ? {
+      moneyline: {
+        home: { close: { odds: String(fx.homeOdd) } },
+        ...(fx.drawOdd ? { draw: { close: { odds: String(fx.drawOdd) } } } : {}),
+        away: { close: { odds: String(fx.awayOdd) } }
+      }
+    } : {}),
+    ...(hasTotal ? {
+      total: {
+        ...(fx.overOdd ? { over: { close: { line: String(fx.ouLine), odds: String(fx.overOdd) } } } : {}),
+        ...(fx.underOdd ? { under: { close: { line: String(fx.ouLine), odds: String(fx.underOdd) } } } : {})
+      }
+    } : {}),
+    ...(hasSpread ? {
+      pointSpread: {
+        home: { close: { line: String(fx.spreadHomeLine), odds: String(fx.spreadHomeOdd) } },
+        ...(fx.spreadAwayOdd ? { away: { close: { line: String(fx.spreadAwayLine ?? -fx.spreadHomeLine!), odds: String(fx.spreadAwayOdd) } } } : {})
+      }
+    } : {}),
+    extraMarkets: fx.extraMarkets,
+    bookmakers: fx.bookmakers,
+    bttsYes: fx.bttsYes
+  } : null;
 
   return {
-    id,
-    date: String(f.date || ''),
+    id: fx.id,
+    date: fx.date,
     _sport: 'football',
     _sportKey: 'football',
-    _provider: 'api_football',
-    _leagueId: leagueId,
-    _leagueSlug: slug,
-    _leagueName: leagueName,
-    _leagueCountry: country,
-    _leagueRegion: region,
-    _leagueFlag: getFlag(country),
-    _leagueLogo: String(lg.logo || vMeta?.logo || ''),
-    _coverageOdds: Boolean(vMeta?.coverage_odds || oddsEntry),
-    _hasLiveOdds: Boolean(state === 'in' && oddsEntry),
-    _oddsStatus: oddsEntry ? (state === 'in' ? 'live_odds' : 'pre_odds') : 'score_only',
+    _provider: fx.source,
+    _leagueId: fx.leagueId,
+    _leagueSlug: fx.leagueSlug,
+    _leagueName: fx.leagueName,
+    _leagueCountry: fx.country,
+    _leagueRegion: fx.region,
+    _leagueFlag: fx.flag,
+    _leagueLogo: '',
+    _coverageOdds: hasAnyOdds,
+    _hasLiveOdds: Boolean(fx.state === 'in' && hasAnyOdds),
+    _oddsStatus: hasAnyOdds ? (fx.state === 'in' ? 'live_odds' : 'pre_odds') : 'score_only',
+    _kambiBrand: fx.kambiBrand || null,
+    _pinnacleMatchupId: fx.pinnacleMatchupId || null,
     status: {
-      displayClock: state === 'in' ? clock : '',
+      displayClock: fx.state === 'in' ? fx.clock : '',
       type: {
-        state,
-        completed,
-        shortDetail: state === 'in' ? (clock || 'LIVE') : (completed ? 'FT' : String(st.short || 'NS')),
-        detail: String(st.long || st.short || '')
+        state: fx.state,
+        completed: false,
+        shortDetail: fx.state === 'in' ? (fx.clock || 'LIVE') : 'PRE',
+        detail: fx.statusDetail
       }
     },
     competitions: [{
-      id,
-      date: String(f.date || ''),
-      venue: { fullName: String(f?.venue?.name || '') },
+      id: fx.id,
+      date: fx.date,
+      venue: { fullName: '' },
       competitors: [
         {
           homeAway: 'home',
-          score: gl.home !== null && gl.home !== undefined ? String(gl.home) : '',
+          score: fx.homeScore !== null ? String(fx.homeScore) : '',
           team: {
-            id: String(tm.home?.id || `${id}-h`),
-            displayName: String(tm.home?.name || 'Home'),
-            shortDisplayName: String(tm.home?.name || 'Home').slice(0, 14),
-            abbreviation: String(tm.home?.name || 'HOM').slice(0, 3).toUpperCase(),
-            logo: String(tm.home?.logo || '')
+            id: `${fx.id}-h`,
+            displayName: fx.homeName,
+            shortDisplayName: fx.homeName.slice(0, 14),
+            abbreviation: fx.homeName.slice(0, 3).toUpperCase(),
+            logo: ''
           }
         },
         {
           homeAway: 'away',
-          score: gl.away !== null && gl.away !== undefined ? String(gl.away) : '',
+          score: fx.awayScore !== null ? String(fx.awayScore) : '',
           team: {
-            id: String(tm.away?.id || `${id}-a`),
-            displayName: String(tm.away?.name || 'Away'),
-            shortDisplayName: String(tm.away?.name || 'Away').slice(0, 14),
-            abbreviation: String(tm.away?.name || 'AWY').slice(0, 3).toUpperCase(),
-            logo: String(tm.away?.logo || '')
+            id: `${fx.id}-a`,
+            displayName: fx.awayName,
+            shortDisplayName: fx.awayName.slice(0, 14),
+            abbreviation: fx.awayName.slice(0, 3).toUpperCase(),
+            logo: ''
           }
         }
       ],
@@ -694,94 +1045,135 @@ function mapFixtureToEvent(fx: any, validatedById: Map<number, ValidatedLeague>,
   };
 }
 
-function getEffectiveFilterConfig(settingsRow: any) {
-  const dbAllowed = parseLeagueIdList(settingsRow?.allowed_league_ids);
-  const dbRegions = parseRegionList(settingsRow?.active_regions);
-  return {
-    allowedLeagueIds: dbAllowed.length ? dbAllowed : DEFAULT_ALLOWED_LEAGUE_IDS,
-    activeRegions: dbRegions.length ? dbRegions : DEFAULT_ACTIVE_REGIONS,
-    disabledLeagues: new Set(
-      (Array.isArray(settingsRow?.disabled_leagues) ? settingsRow.disabled_leagues : [])
-        .map((x: unknown) => String(x || '').trim().toLowerCase())
-        .filter(Boolean)
-    ),
-    providerMode: settingsRow?.provider_mode === 'demo' ? 'demo' : 'live'
-  };
-}
-
-async function fetchLiveOddsCached(apiKey: string, fixtureId = '', forceFresh = false) {
-  const ck = fixtureId ? `af:live_odds:${fixtureId}` : 'af:live_odds:all';
+// ----------------------------------------------------------------------------
+// UNIFIED KEYLESS GLOBAL LOADER
+// ----------------------------------------------------------------------------
+async function loadKeylessBoard(liveOnly: boolean, forceFresh: boolean): Promise<{
+  fixtures: NormFixture[];
+  sourcesOk: string[];
+  warnings: string[];
+  cached: boolean;
+}> {
+  const ck = liveOnly ? 'keyless:board:live' : 'keyless:board:all';
   if (!forceFresh) {
-    const hit = getCache<{ items: any[]; byFixtureId: Map<string, any> }>(ck);
-    if (hit) return { ok: true, cached: true, status: 200, latencyMs: 1, error: '', ...hit };
+    const hit = getCache<{ fixtures: NormFixture[]; sourcesOk: string[]; warnings: string[] }>(ck);
+    if (hit) return { ...hit, cached: true };
   }
-  const path = fixtureId ? `/odds/live?fixture=${encodeURIComponent(fixtureId)}` : '/odds/live';
-  const res = await fetchApiFootball(path, apiKey, 12_000);
-  if (!res.ok) {
-    return { ok: false, cached: false, status: res.status, latencyMs: res.latencyMs, error: res.error, items: [], byFixtureId: new Map<string, any>() };
-  }
-  const parsed = parseLiveOddsItems(Array.isArray(res.json?.response) ? res.json.response : []);
-  setCache(ck, parsed, CACHE_TTL.liveOdds);
-  return { ok: true, cached: false, status: res.status, latencyMs: res.latencyMs, error: '', ...parsed };
-}
 
-async function fetchPreMatchOddsCached(apiKey: string, fixtureId: string, forceFresh = false) {
-  const ck = `af:odds:${fixtureId}`;
-  if (!forceFresh) {
-    const hit = getCache<{ odds: any; raw_count: number }>(ck);
-    if (hit) return { ok: true, cached: true, status: 200, latencyMs: 1, error: '', ...hit };
-  }
-  const res = await fetchApiFootball(`/odds?fixture=${encodeURIComponent(fixtureId)}`, apiKey, 12_000);
-  if (!res.ok) {
-    return { ok: false, cached: false, status: res.status, latencyMs: res.latencyMs, error: res.error, odds: null, raw_count: 0 };
-  }
-  const respArr = Array.isArray(res.json?.response) ? res.json.response : [];
-  const odds = parsePreMatchOddsPayload(respArr);
-  const out = { odds, raw_count: respArr.length };
-  setCache(ck, out, CACHE_TTL.odds);
-  return { ok: true, cached: false, status: res.status, latencyMs: res.latencyMs, error: '', ...out };
-}
+  const sourcesOk: string[] = [];
+  const warnings: string[] = [];
+  const lists: NormFixture[][] = [];
 
-function validateLeagueSelection(
-  rawLeague: string,
-  rawLeagueIds: number[],
-  byId: Map<number, ValidatedLeague>
-): { ok: boolean; filterIds: Set<number>; ignoredIds: number[]; warning: string } {
-  const reqIds = new Set<number>(rawLeagueIds);
-  const ignoredTokens: string[] = [];
-  const lg = String(rawLeague || '').trim().toLowerCase();
-  if (lg && lg !== 'all' && lg !== 'all_top' && lg !== 'live') {
-    if (/^\d+$/.test(lg)) {
-      reqIds.add(Number(lg));
-    } else if (lg.startsWith('af.') && /^\d+$/.test(lg.slice(3))) {
-      reqIds.add(Number(lg.slice(3)));
-    } else if (SLUG_ID_HINTS[lg]) {
-      reqIds.add(SLUG_ID_HINTS[lg]);
-    } else {
-      ignoredTokens.push(lg);
+  if (liveOnly) {
+    const [ubLive, pafLive, pnLiveM, pnLiveMk] = await Promise.all([
+      fetchJsonSafe(`${KAMBI_BASES.unibet}/listView/football/all/all/all/in-play.json?lang=en_GB&market=GB&client_id=2&channel_id=1&useCombined=true`, 7_500),
+      fetchJsonSafe(`${KAMBI_BASES.paf}/listView/football/all/all/all/in-play.json?lang=en_GB&market=FI&client_id=2&channel_id=1&useCombined=true`, 7_500),
+      fetchJsonSafe(`${PINNACLE_BASE}/sports/29/matchups/live?withSpecials=false`, 7_500),
+      fetchJsonSafe(`${PINNACLE_BASE}/sports/29/markets/live/straight`, 7_500)
+    ]);
+    if (ubLive.ok) { sourcesOk.push('Unibet (Kambi)'); lists.push(parseKambiEvents(ubLive.json, 'unibet', 'Unibet')); }
+    else warnings.push(`Unibet live unavailable (${ubLive.error})`);
+    if (pafLive.ok) { sourcesOk.push('Paf (Kambi)'); lists.push(parseKambiEvents(pafLive.json, 'paf', 'Paf')); }
+    if (pnLiveM.ok && pnLiveMk.ok) {
+      sourcesOk.push('Pinnacle Live');
+      lists.push(parsePinnacleMatchupsAndMarkets(pnLiveM.json, pnLiveMk.json, true));
+    } else if (!pnLiveM.ok) {
+      warnings.push(`Pinnacle live unavailable (${pnLiveM.error})`);
     }
-  }
-  const validIds = new Set<number>();
-  const ignoredIds: number[] = [];
-  for (const id of reqIds) {
-    if (!Number.isFinite(id) || id <= 0) continue;
-    if (byId.size > 0 && !byId.has(id)) {
-      ignoredIds.push(id);
-    } else {
-      validIds.add(id);
+  } else {
+    // 1. Primary bulk feeds in parallel: Unibet live + Unibet upcoming, BetRivers upcoming, Pinnacle live + leagues catalog
+    const [ubLive, ubAll, brAll, pafAll, pnLiveM, pnLiveMk, pnLeagues, kCountryMap] = await Promise.all([
+      fetchJsonSafe(`${KAMBI_BASES.unibet}/listView/football/all/all/all/in-play.json?lang=en_GB&market=GB&client_id=2&channel_id=1&useCombined=true`, 8_000),
+      fetchJsonSafe(`${KAMBI_BASES.unibet}/listView/football/all/all/all/matches.json?lang=en_GB&market=GB&client_id=2&channel_id=1&useCombined=true&range_start=0&range_size=1000`, 9_000),
+      fetchJsonSafe(`${KAMBI_BASES.betrivers}/listView/football/all/all/all/matches.json?lang=en_US&market=US-IL&client_id=2&channel_id=1&useCombined=true&range_start=0&range_size=600`, 8_500),
+      fetchJsonSafe(`${KAMBI_BASES.paf}/listView/football/all/all/all/matches.json?lang=en_GB&market=FI&client_id=2&channel_id=1&useCombined=true&range_start=0&range_size=600`, 8_500),
+      fetchJsonSafe(`${PINNACLE_BASE}/sports/29/matchups/live?withSpecials=false`, 7_500),
+      fetchJsonSafe(`${PINNACLE_BASE}/sports/29/markets/live/straight`, 7_500),
+      fetchPinnacleLeaguesCached(),
+      fetchKambiCountryMap()
+    ]);
+
+    if (ubLive.ok) { sourcesOk.push('Unibet Live'); lists.push(parseKambiEvents(ubLive.json, 'unibet', 'Unibet')); }
+    if (ubAll.ok) { sourcesOk.push('Unibet (Kambi)'); lists.push(parseKambiEvents(ubAll.json, 'unibet', 'Unibet')); }
+    else warnings.push(`Unibet feed slow (${ubAll.error})`);
+    if (brAll.ok) { sourcesOk.push('BetRivers (Kambi)'); lists.push(parseKambiEvents(brAll.json, 'betrivers', 'BetRivers')); }
+    if (pafAll.ok) { sourcesOk.push('Paf (Kambi)'); lists.push(parseKambiEvents(pafAll.json, 'paf', 'Paf')); }
+    if (pnLiveM.ok && pnLiveMk.ok) {
+      sourcesOk.push('Pinnacle Live');
+      lists.push(parsePinnacleMatchupsAndMarkets(pnLiveM.json, pnLiveMk.json, true));
     }
+
+    // 2. Deep-fetch priority countries missing from Unibet's default window (Iraq, Israel, Algeria, Saudi, Colombia, India, Turkey, Brazil, Argentina, USA, China, Russia, Vietnam, Korea, Sri Lanka, etc.)
+    const kPriorityKeys = PRIORITY_COUNTRY_KEYS.filter((k) => Boolean(kCountryMap[k])).slice(0, 20);
+    const kDeepLists = await runPool(kPriorityKeys, 4, async (ckKey) => {
+      const dCk = `kb:country:${ckKey}`;
+      const hit = getCache<NormFixture[]>(dCk);
+      if (hit && !forceFresh) return hit;
+      const r = await fetchJsonSafe(`${KAMBI_BASES.unibet}/listView/football/${encodeURIComponent(ckKey)}/all/all/matches.json?lang=en_GB&market=GB&client_id=2&channel_id=1&useCombined=true`, 6_000);
+      if (!r.ok) return [];
+      const parsed = parseKambiEvents(r.json, 'unibet', 'Unibet');
+      setCache(dCk, parsed, CACHE_TTL.pinnacleLeagueData);
+      return parsed;
+    });
+    lists.push(...kDeepLists);
+
+    // 3. Deep-fetch top active Pinnacle leagues (covering Iraq Stars League, Iraq Div 1, India, Algeria, Saudi, Israel, Turkey, Egypt, Jordan, UAE, China, Russia, Vietnam, Korea, Sri Lanka, Brazil, Argentina, Colombia, USA, Europe!)
+    const sortedPnLeagues = [...pnLeagues].sort((a, b) => {
+      const pri = (l: any) => PRIORITY_COUNTRY_KEYS.some((pk) => l.country.toLowerCase().replace(/\s+/g, '_').includes(pk)) ? 0 : 1;
+      const pa = pri(a);
+      const pb = pri(b);
+      if (pa !== pb) return pa - pb;
+      return b.matchupCount - a.matchupCount;
+    }).slice(0, 40);
+
+    let pnAddedCount = 0;
+    const pnLists = await runPool(sortedPnLeagues, 6, async (lg) => {
+      const pCk = `pn:lg:${lg.id}`;
+      const hit = getCache<NormFixture[]>(pCk);
+      if (hit && !forceFresh) { pnAddedCount += hit.length; return hit; }
+      const [mR, mkR] = await Promise.all([
+        fetchJsonSafe(`${PINNACLE_BASE}/leagues/${lg.id}/matchups`, 6_000),
+        fetchJsonSafe(`${PINNACLE_BASE}/leagues/${lg.id}/markets/straight`, 6_000)
+      ]);
+      if (!mR.ok || !mkR.ok) return [];
+      const parsed = parsePinnacleMatchupsAndMarkets(mR.json, mkR.json, false);
+      pnAddedCount += parsed.length;
+      setCache(pCk, parsed, CACHE_TTL.pinnacleLeagueData);
+      return parsed;
+    });
+    if (pnAddedCount > 0) sourcesOk.push('Pinnacle Global');
+    lists.push(...pnLists);
   }
-  const parts: string[] = [];
-  if (ignoredIds.length) parts.push(`ignored invalid league ID(s): ${ignoredIds.join(', ')}`);
-  if (ignoredTokens.length) parts.push(`ignored unknown league filter: ${ignoredTokens.join(', ')}`);
-  return {
-    ok: true,
-    filterIds: validIds,
-    ignoredIds,
-    warning: parts.length ? `Sanitized league filter (${parts.join('; ')}) — showing unfiltered API-Football fixtures.` : ''
-  };
+
+  const merged = mergeFixtures(lists)
+    .sort((a, b) => {
+      if (a.state !== b.state) return a.state === 'in' ? -1 : 1;
+      const oa = a.homeOdd || a.overOdd ? 0 : 1;
+      const ob = b.homeOdd || b.overOdd ? 0 : 1;
+      if (oa !== ob) return oa - ob;
+      const priC = (c: string) => {
+        const low = c.toLowerCase();
+        if (low === 'iraq') return 0;
+        if (['saudi arabia', 'algeria', 'israel', 'egypt', 'jordan', 'united arab emirates', 'turkey'].includes(low)) return 1;
+        if (['england', 'spain', 'italy', 'germany', 'france', 'europe', 'uefa'].includes(low)) return 2;
+        if (['brazil', 'argentina', 'colombia', 'usa'].includes(low)) return 3;
+        if (['china', 'india', 'russia', 'vietnam', 'south korea', 'sri lanka', 'japan'].includes(low)) return 4;
+        return 5;
+      };
+      const pc = priC(a.country) - priC(b.country);
+      if (pc !== 0) return pc;
+      return String(a.date).localeCompare(String(b.date));
+    })
+    .slice(0, liveOnly ? 250 : 900);
+
+  const result = { fixtures: merged, sourcesOk: [...new Set(sourcesOk)], warnings };
+  setCache(ck, result, liveOnly ? CACHE_TTL.boardLive : CACHE_TTL.boardAll);
+  return { ...result, cached: false };
 }
 
+// ----------------------------------------------------------------------------
+// EDGE FUNCTION ENTRYPOINT (HARDENED AGAINST 502)
+// ----------------------------------------------------------------------------
 Deno.serve(async (req) => {
   try {
     if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders(req) });
@@ -793,11 +1185,7 @@ Deno.serve(async (req) => {
     const serviceKey = getEnvSafe('SUPABASE_SERVICE_ROLE_KEY');
     const anonKey = getEnvSafe('SUPABASE_ANON_KEY');
     if (!supabaseUrl || !serviceKey) {
-      return jsonRes(req, {
-        ok: false,
-        error: 'SERVER_ENV_MISSING',
-        hint: 'SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY is missing in Edge Function runtime.'
-      }, 500);
+      return jsonRes(req, { ok: false, error: 'SERVER_ENV_MISSING' }, 500);
     }
 
     const authHeader = (req.headers.get('Authorization') || req.headers.get('authorization') || '').trim();
@@ -811,22 +1199,16 @@ Deno.serve(async (req) => {
         global: { headers: { Authorization: authHeader } },
         auth: { persistSession: false, autoRefreshToken: false }
       });
-      const authRes = await withTimeout(
-        () => callerClient.auth.getUser(),
-        5_000,
-        'AUTH_GET_USER_TIMEOUT'
-      );
+      const authRes = await withTimeout(() => callerClient.auth.getUser(), 5_000, 'AUTH_TIMEOUT');
       if (authRes?.error || !authRes?.data?.user) {
         return jsonRes(req, { ok: false, error: 'UNAUTHORIZED_INVALID_SESSION' }, 401);
       }
       caller = authRes.data.user;
     } catch (authErr) {
-      const authMsg = redactSecret(String((authErr as Error)?.message || authErr), '');
       return jsonRes(req, {
         ok: false,
         error: 'AUTH_SERVICE_TIMEOUT',
-        detail: authMsg,
-        hint: 'Temporary auth lookup timeout. Retry shortly.'
+        detail: String((authErr as Error)?.message || authErr).slice(0, 160)
       }, 503);
     }
 
@@ -837,30 +1219,25 @@ Deno.serve(async (req) => {
     let isPro = (caller.email || '').toLowerCase() === BOOTSTRAP_PRO_EMAIL && Boolean(caller.email_confirmed_at);
     if (!isPro) {
       try {
-        const roleRes = await withTimeout(
+        const rr = await withTimeout(
           () => admin.from('user_roles').select('admin_tier, disabled').eq('user_id', caller.id).maybeSingle(),
           4_000,
-          'ROLE_LOOKUP_TIMEOUT'
+          'ROLE_TIMEOUT'
         );
-        const rr = roleRes?.data;
-        isPro = Boolean(rr) && !rr.disabled && rr.admin_tier === 'pro';
-      } catch (roleErr) {
-        console.warn('[sportsbook-proxy] role lookup failed:', redactSecret(String((roleErr as Error)?.message || roleErr), ''));
+        isPro = Boolean(rr?.data) && !rr.data.disabled && rr.data.admin_tier === 'pro';
+      } catch (_) {
         isPro = false;
       }
     }
 
-    // Merge GET query params & POST JSON body cleanly (never crash on invalid URL/JSON)
     let urlObj: URL;
-    try {
-      urlObj = new URL(req.url);
-    } catch (_) {
+    try { urlObj = new URL(req.url); } catch (_) {
       urlObj = new URL('https://gmwpcktgbmimtkhkllka.supabase.co/functions/v1/sportsbook-proxy');
     }
     let body: Record<string, any> = {};
     if (req.method === 'POST') {
       try {
-        const rawTxt = await withTimeout(() => req.text(), 4_000, 'BODY_READ_TIMEOUT');
+        const rawTxt = await withTimeout(() => req.text(), 4_000, 'BODY_TIMEOUT');
         if (rawTxt && rawTxt.trim()) {
           const parsed = JSON.parse(rawTxt);
           if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) body = parsed;
@@ -870,630 +1247,444 @@ Deno.serve(async (req) => {
       }
     }
     const param = (k: string, def = '') => String(body?.[k] ?? urlObj.searchParams.get(k) ?? def).trim();
-
     const rawAction = param('action', 'config').toLowerCase().replace(/_/g, '-');
     const forceFresh = Boolean(body?.forceFresh === true || urlObj.searchParams.get('forceFresh') === 'true');
 
-    // Strictly read API-Football secret from Supabase Secrets ONLY (never DB, never body)
-    const { key: afKey, source: afKeySource } = getApiFootballKey();
-    const keyConfigured = Boolean(afKey);
-
-    // Read non-secret settings row cleanly with timeout + safe fallback (never crashes into 502)
+    // Read settings safely (never throws)
     let settingsRow: Record<string, any> | null = null;
     try {
-      const sAttempt = await withTimeout(
+      const sRes = await withTimeout(
         () => admin
           .from('sportsbook_settings')
-          .select('enabled, visible_to_users, maintenance_mode, provider_mode, provider_primary, disabled_leagues, allowed_league_ids, active_regions')
+          .select('enabled, visible_to_users, maintenance_mode, provider_mode, disabled_leagues')
           .eq('id', 'default')
           .maybeSingle(),
         4_000,
-        'SETTINGS_READ_TIMEOUT'
+        'SETTINGS_TIMEOUT'
       );
-      if (!sAttempt?.error && sAttempt?.data) {
-        settingsRow = sAttempt.data;
-      } else {
-        const fb = await withTimeout(
-          () => admin
-            .from('sportsbook_settings')
-            .select('enabled, visible_to_users, maintenance_mode, provider_mode, provider_primary, disabled_leagues')
-            .eq('id', 'default')
-            .maybeSingle(),
-          3_000,
-          'SETTINGS_FB_TIMEOUT'
-        );
-        settingsRow = fb?.data || null;
-      }
-    } catch (cfgDbErr) {
-      console.warn('[sportsbook-proxy] settings lookup skipped:', redactSecret(String((cfgDbErr as Error)?.message || cfgDbErr), afKey));
+      settingsRow = sRes?.data || null;
+    } catch (_) {
       settingsRow = null;
     }
-    const effCfg = getEffectiveFilterConfig(settingsRow);
 
     const logReq = (ep: string, lg: string, code: number, ms: number, hit: boolean, liveCnt: number | null, err: string | null) => {
       try {
         void withTimeout(
           () => admin.from('sportsbook_provider_logs').insert({
-            provider: 'api_football',
+            provider: 'kambi_unibet_pinnacle',
             endpoint_action: ep,
             league_slug: lg || 'system',
             status_code: code,
             latency_ms: ms,
             cache_hit: hit,
             live_match_count: liveCnt,
-            error_msg: err ? redactSecret(err, afKey).slice(0, 290) : null
+            error_msg: err ? String(err).slice(0, 290) : null
           }),
           1_500,
-          'LOG_INSERT_TIMEOUT'
+          'LOG_TIMEOUT'
         ).catch(() => {});
       } catch (_) {}
     };
 
-  // Non-Pro users are only allowed when Sportsbook is explicitly enabled & visible to users
-  const adminOnlyActions = new Set([
-    'save-provider-config', 'save-keys', 'check-key', 'status', 'test-api-football',
-    'list-odds-preview', 'quota', 'check-quota', 'usage', 'test-connection', 'ping'
-  ]);
-  if (adminOnlyActions.has(rawAction) && !isPro) {
-    return jsonRes(req, { ok: false, error: 'FORBIDDEN_PRO_ADMIN_ONLY' }, 403);
-  }
-  const nonProAllowed = Boolean(settingsRow?.enabled && settingsRow?.visible_to_users && !settingsRow?.maintenance_mode);
-  if (!isPro && !nonProAllowed) {
-    return jsonRes(req, { ok: false, error: 'FORBIDDEN_PRO_ADMIN_ONLY' }, 403);
-  }
+    const nonProAllowed = Boolean(settingsRow?.enabled && settingsRow?.visible_to_users && !settingsRow?.maintenance_mode);
+    const adminOnlyActions = new Set(['save-provider-config', 'save-keys', 'list-odds-preview']);
+    if ((adminOnlyActions.has(rawAction) && !isPro) || (!isPro && !nonProAllowed)) {
+      return jsonRes(req, { ok: false, error: 'FORBIDDEN_PRO_ADMIN_ONLY' }, 403);
+    }
 
-  const CONFIG_ACTIONS = new Set([
-    'config', 'check-config', 'get-config', 'proxy-config', 'endpoints',
-    'list-endpoints', 'get-provider-status', 'provider-status', 'info'
-  ]);
-  const HEALTH_ACTIONS = new Set([
-    'health', 'status', 'quota', 'check-quota', 'usage', 'check-key',
-    'test-api-football', 'test-connection', 'ping'
-  ]);
+    const CONFIG_ACTIONS = new Set(['config', 'check-config', 'get-config', 'proxy-config', 'endpoints', 'list-endpoints', 'get-provider-status', 'provider-status', 'info']);
+    const HEALTH_ACTIONS = new Set(['health', 'status', 'quota', 'check-quota', 'usage', 'check-key', 'test-api-football', 'test-connection', 'ping']);
 
-  // --- ACTION: config / check_config / endpoints / get-provider-status (Non-secret metadata & endpoint URLs) ---
-  if (CONFIG_ACTIONS.has(rawAction)) {
-    return jsonRes(req, {
-      ok: true,
-      proxy_version: PROXY_VERSION,
-      provider: 'api_football',
-      provider_type: 'api_football',
-      provider_mode: effCfg.providerMode,
-      base_url: API_FOOTBALL_BASE,
-      sports_base_url: API_FOOTBALL_BASE,
-      live_base_url: API_FOOTBALL_BASE,
-      endpoints: API_FOOTBALL_ENDPOINTS,
-      key_configured: keyConfigured,
-      key_source: afKeySource,
-      sports_key_configured: keyConfigured,
-      sports_key_set: keyConfigured,
-      live_key_configured: keyConfigured,
-      live_key_set: keyConfigured,
-      api_football_ready: keyConfigured,
-      key_storage: 'supabase_edge_secrets_only',
-      regions_catalog: REGIONS_CATALOG,
-      active_regions: effCfg.activeRegions,
-      allowed_league_ids: effCfg.allowedLeagueIds,
-      coverage_note: 'Smaller leagues may return fixtures/scores without live odds depending on API-Football coverage.',
-      cache_ttl_seconds: {
-        health: Math.round(CACHE_TTL.health / 1000),
-        leagues: Math.round(CACHE_TTL.leagues / 1000),
-        fixtures: Math.round(CACHE_TTL.fixtures / 1000),
-        live: Math.round(CACHE_TTL.live / 1000),
-        odds: Math.round(CACHE_TTL.odds / 1000),
-        live_odds: Math.round(CACHE_TTL.liveOdds / 1000)
-      }
-    }, 200, 15);
-  }
-
-  // --- ACTION: save-provider-config / save-keys (metadata only — NEVER stores API keys in DB) ---
-  if (rawAction === 'save-provider-config' || rawAction === 'save-keys') {
-    const pMode = body?.provider_mode === 'demo' ? 'demo' : 'live';
-    const nextRegions = body?.active_regions !== undefined ? parseRegionList(body.active_regions) : null;
-    const nextLeagueIds = body?.allowed_league_ids !== undefined ? parseLeagueIdList(body.allowed_league_ids) : null;
-
-    const patch: Record<string, unknown> = {
-      provider_mode: pMode,
-      provider_primary: 'api_football'
-    };
-    if (nextRegions && nextRegions.length) patch.active_regions = nextRegions;
-    if (nextLeagueIds) patch.allowed_league_ids = nextLeagueIds;
-
-    let upErr: any = null;
-    try {
-      const upRes = await withTimeout(
-        () => admin.from('sportsbook_settings').update(patch).eq('id', 'default'),
-        5_000,
-        'SETTINGS_UPDATE_TIMEOUT'
-      );
-      upErr = upRes?.error || null;
-      if (upErr && /allowed_league_ids|active_regions/i.test(upErr.message || '')) {
-        const retry = await withTimeout(
-          () => admin.from('sportsbook_settings').update({ provider_mode: pMode, provider_primary: 'api_football' }).eq('id', 'default'),
-          4_000,
-          'SETTINGS_UPDATE_FB_TIMEOUT'
-        );
-        upErr = retry?.error || null;
-      }
-    } catch (saveErr) {
+    // --- ACTION: config / endpoints ---
+    if (CONFIG_ACTIONS.has(rawAction)) {
       return jsonRes(req, {
-        ok: false,
-        error: redactSecret(String((saveErr as Error)?.message || saveErr), afKey)
+        ok: true,
+        provider: 'kambi_unibet_pinnacle',
+        provider_type: 'keyless_multi',
+        provider_mode: settingsRow?.provider_mode === 'demo' ? 'demo' : 'live',
+        base_url: KAMBI_BASES.unibet,
+        sports_base_url: KAMBI_BASES.unibet,
+        live_base_url: KEYLESS_ENDPOINTS.live_base_url,
+        endpoints: KEYLESS_ENDPOINTS,
+        key_configured: true,
+        key_source: 'keyless:unibet_kambi+pinnacle+paf+betrivers',
+        sports_key_configured: true,
+        sports_key_set: true,
+        live_key_configured: true,
+        live_key_set: true,
+        api_football_ready: true,
+        key_storage: 'none_required_keyless_feeds',
+        regions_catalog: REGIONS_CATALOG,
+        active_regions: DEFAULT_ACTIVE_REGIONS,
+        allowed_league_ids: [],
+        coverage_note: 'Keyless Live & Upcoming feed combining Unibet (Kambi), Pinnacle Global, Paf & BetRivers. Finished matches excluded.'
+      }, 200, 30);
+    }
+
+    // --- ACTION: save-provider-config ---
+    if (rawAction === 'save-provider-config' || rawAction === 'save-keys') {
+      const pMode = body?.provider_mode === 'demo' ? 'demo' : 'live';
+      try {
+        await withTimeout(
+          () => admin.from('sportsbook_settings').update({ provider_mode: pMode, provider_primary: 'kambi_unibet_pinnacle' }).eq('id', 'default'),
+          4_500,
+          'SETTINGS_SAVE_TIMEOUT'
+        );
+      } catch (_) {}
+      memCache.clear();
+      return jsonRes(req, {
+        ok: true,
+        saved: true,
+        provider: 'kambi_unibet_pinnacle',
+        provider_type: 'keyless_multi',
+        provider_mode: pMode,
+        sports_base_url: KAMBI_BASES.unibet,
+        live_base_url: KEYLESS_ENDPOINTS.live_base_url,
+        endpoints: KEYLESS_ENDPOINTS,
+        key_configured: true,
+        key_source: 'keyless:unibet_kambi+pinnacle+paf+betrivers',
+        sports_key_configured: true,
+        sports_key_set: true,
+        live_key_configured: true,
+        live_key_set: true
       }, 200);
     }
-    if (upErr) return jsonRes(req, { ok: false, error: redactSecret(upErr.message || 'UPDATE_FAILED', afKey) }, 400);
-    memCache.clear();
-    return jsonRes(req, {
-      ok: true,
-      saved: true,
-      provider_type: 'api_football',
-      provider_mode: pMode,
-      sports_base_url: API_FOOTBALL_BASE,
-      live_base_url: API_FOOTBALL_BASE,
-      endpoints: API_FOOTBALL_ENDPOINTS,
-      key_configured: keyConfigured,
-      key_source: afKeySource,
-      sports_key_configured: keyConfigured,
-      sports_key_set: keyConfigured,
-      live_key_configured: keyConfigured,
-      live_key_set: keyConfigured,
-      api_football_ready: keyConfigured,
-      warnings: Object.keys(body || {}).some((k) => /key|token|secret/i.test(k))
-        ? ['Browser-submitted keys are ignored by policy. Manage API_FOOTBALL_KEY (or APIFOOTBALL_KEY / APISPORTS_KEY) strictly in Supabase Edge Function Secrets.']
-        : []
-    }, 200);
-  }
 
-  // --- ACTION: health / quota / check_quota / usage / status / check-key / test-api-football ---
-  if (HEALTH_ACTIONS.has(rawAction)) {
-    const ck = 'af:health:status';
-    let afStatus: any = !forceFresh ? getCache(ck) : null;
-    let cached = Boolean(afStatus);
-    let latencyMs = 0;
-
-    if (!afStatus && keyConfigured) {
-      const r = await fetchApiFootball('/status', afKey, 9_000);
-      latencyMs = r.latencyMs;
-      const resp = r.json?.response || {};
-      afStatus = {
-        ok: r.ok,
-        http_status: r.status,
-        latency_ms: r.latencyMs,
-        account: resp?.account ? { firstname: resp.account.firstname, email: resp.account.email ? 'configured' : null } : null,
-        subscription: resp?.subscription || null,
-        requests: resp?.requests || null,
-        error: r.error || null
-      };
-      if (r.ok) setCache(ck, afStatus, CACHE_TTL.health);
-      logReq('health', 'system', r.status, r.latencyMs, false, null, r.error || null);
-    }
-
-    return jsonRes(req, {
-      ok: keyConfigured ? Boolean(afStatus?.ok) : true,
-      proxy_version: PROXY_VERSION,
-      server_time: new Date().toISOString(),
-      provider_primary: 'api_football',
-      provider_mode: effCfg.providerMode,
-      api_football_base: API_FOOTBALL_BASE,
-      endpoints: API_FOOTBALL_ENDPOINTS,
-      key_configured: keyConfigured,
-      key_source: afKeySource,
-      optional_keys_configured: { api_football: keyConfigured },
-      allowed_leagues_count: effCfg.allowedLeagueIds.length,
-      active_regions: effCfg.activeRegions,
-      cache_entries: memCache.size,
-      cached,
-      status: keyConfigured ? (afStatus?.ok ? 'READY' : 'KEY_ERROR') : 'KEY_NOT_CONFIGURED',
-      http_status: 200,
-      upstream_http_status: afStatus?.http_status ?? null,
-      latency_ms: afStatus?.latency_ms ?? latencyMs,
-      subscription: afStatus?.subscription ?? null,
-      requests: afStatus?.requests ?? null,
-      error: keyConfigured ? (afStatus?.error || null) : 'API_FOOTBALL_KEY_NOT_CONFIGURED',
-      hint: keyConfigured ? null : 'Set APIFOOTBALL_KEY (or API_FOOTBALL_KEY / APISPORTS_KEY) in Supabase Edge Function Secrets.'
-    }, 200, 15);
-  }
-
-  // All data endpoints require APIFOOTBALL_KEY / API_FOOTBALL_KEY / APISPORTS_KEY in Supabase Secrets
-  if (!keyConfigured) {
-    return jsonRes(req, {
-      ok: false,
-      provider: 'api_football',
-      error: 'API_FOOTBALL_KEY_NOT_CONFIGURED',
-      hint: 'Set APIFOOTBALL_KEY (or API_FOOTBALL_KEY / APISPORTS_KEY) in Supabase Edge Function Secrets. Never enter keys in browser code.'
-    }, 200);
-  }
-
-  // --- ACTION: leagues / list-leagues (Validated catalog from /leagues) ---
-  if (rawAction === 'leagues' || rawAction === 'list-leagues') {
-    const cat = await loadValidatedLeaguesCatalog(afKey, forceFresh);
-    logReq('leagues', 'all', cat.status, cat.latencyMs, cat.cached, null, cat.error || null);
-    if (!cat.ok) {
-      return jsonRes(req, { ok: false, provider: 'api_football', error: cat.error, status: cat.status }, 200);
-    }
-
-    const filterRegion = param('region').toLowerCase();
-    const filterIds = parseLeagueIdList(body?.leagueIds ?? body?.league_ids ?? urlObj.searchParams.get('leagueIds') ?? urlObj.searchParams.get('league_ids'));
-    const filterSearch = param('search').toLowerCase();
-    const currentOnly = param('current') === 'true';
-
-    let list = cat.leagues;
-    if (filterRegion && filterRegion !== 'all') {
-      const rSet = new Set(parseRegionList(filterRegion));
-      list = list.filter((l) => rSet.has(l.region));
-    }
-    if (filterIds.length) {
-      const idSet = new Set(filterIds);
-      list = list.filter((l) => idSet.has(l.id));
-    }
-    if (filterSearch) {
-      list = list.filter((l) => `${l.name} ${l.country} ${l.id} ${l.slug} ${l.region}`.toLowerCase().includes(filterSearch));
-    }
-    if (currentOnly) {
-      list = list.filter((l) => l.season !== null);
-    }
-
-    // Prioritize configured allowed_league_ids & odds-covered leagues
-    const allowedSet = new Set(effCfg.allowedLeagueIds);
-    list = [...list].sort((a, b) => {
-      const pa = allowedSet.has(a.id) ? 0 : 1;
-      const pb = allowedSet.has(b.id) ? 0 : 1;
-      if (pa !== pb) return pa - pb;
-      if (a.coverage_odds !== b.coverage_odds) return a.coverage_odds ? -1 : 1;
-      return a.country.localeCompare(b.country) || a.name.localeCompare(b.name);
-    });
-
-    const capped = list.slice(0, 600);
-    return jsonRes(req, {
-      ok: true,
-      provider: 'api_football',
-      cached: cat.cached,
-      total: list.length,
-      returned: capped.length,
-      with_odds_coverage: list.filter((l) => l.coverage_odds).length,
-      regions_catalog: REGIONS_CATALOG,
-      active_regions: effCfg.activeRegions,
-      allowed_league_ids: effCfg.allowedLeagueIds,
-      coverage_note: 'Smaller leagues may have fixtures/scores without live odds depending on API-Football coverage.',
-      leagues: capped
-    }, 200, 120);
-  }
-
-  // --- ACTION: odds (Pre-match /odds?fixture={fixtureId}) ---
-  if (rawAction === 'odds') {
-    const fixtureId = param('fixtureId') || param('fixture') || param('eventId');
-    if (!/^\d+$/.test(fixtureId)) {
-      return jsonRes(req, { ok: false, error: 'INVALID_FIXTURE_ID', hint: 'Pass a numeric API-Football fixture ID.' }, 400);
-    }
-    const r = await fetchPreMatchOddsCached(afKey, fixtureId, forceFresh);
-    logReq('odds', fixtureId, r.status, r.latencyMs, r.cached, null, r.error || null);
-    if (!r.ok) return jsonRes(req, { ok: false, provider: 'api_football', fixture_id: fixtureId, error: r.error, status: r.status }, 200);
-    return jsonRes(req, {
-      ok: true,
-      provider: 'api_football',
-      fixture_id: fixtureId,
-      cached: r.cached,
-      has_odds: Boolean(r.odds),
-      odds: r.odds,
-      coverage_note: r.odds ? null : 'No pre-match odds available from API-Football for this fixture (coverage varies for smaller leagues).'
-    }, 200, 30);
-  }
-
-  // --- ACTION: live-odds (/odds/live or /odds/live?fixture={fixtureId}) ---
-  if (rawAction === 'live-odds' || rawAction === 'odds-live') {
-    const fixtureId = param('fixtureId') || param('fixture') || param('eventId');
-    if (fixtureId && !/^\d+$/.test(fixtureId)) {
-      return jsonRes(req, { ok: false, error: 'INVALID_FIXTURE_ID' }, 400);
-    }
-    const r = await fetchLiveOddsCached(afKey, fixtureId, forceFresh);
-    logReq('live-odds', fixtureId || 'all', r.status, r.latencyMs, r.cached, r.items.length, r.error || null);
-    if (!r.ok) return jsonRes(req, { ok: false, provider: 'api_football', error: r.error, status: r.status }, 200);
-    return jsonRes(req, {
-      ok: true,
-      provider: 'api_football',
-      cached: r.cached,
-      fixture_id: fixtureId || null,
-      total: r.items.length,
-      items: r.items.slice(0, 150),
-      coverage_note: r.items.length
-        ? 'Smaller leagues may have fixtures/scores without live odds depending on API-Football coverage.'
-        : 'No active live odds returned by API-Football right now.'
-    }, 200, 10);
-  }
-
-  // --- ACTION: fixtures / live / scoreboard / list-odds-preview ---
-  if (rawAction === 'fixtures' || rawAction === 'live' || rawAction === 'scoreboard' || rawAction === 'list-odds-preview') {
-    const isLiveOnly = rawAction === 'live' || param('live').toLowerCase() === 'all';
-    const includeAll = isLiveOnly || param('all').toLowerCase() === 'true' || param('includeAll').toLowerCase() === 'true';
-    const includeLive = isLiveOnly || includeAll || param('includeLive').toLowerCase() === 'true';
-
-    // Load validated leagues catalog (non-fatal fallback in live mode so live scores always work)
-    const cat = await loadValidatedLeaguesCatalog(afKey, false);
-    if (!cat.ok && !isLiveOnly) {
-      logReq(rawAction, 'leagues-validate', cat.status, cat.latencyMs, false, null, cat.error);
-      return jsonRes(req, { ok: false, provider: 'api_football', error: cat.error, status: cat.status }, 200);
-    }
-
-    const reqLeague = param('league');
-    const reqLeagueIds = parseLeagueIdList(body?.leagueIds ?? body?.league_ids ?? urlObj.searchParams.get('leagueIds') ?? urlObj.searchParams.get('league_ids'));
-    const reqRegion = param('region').toLowerCase();
-    const warnings: string[] = [];
-    let fallbackUsed = false;
-
-    const validation = validateLeagueSelection(reqLeague, reqLeagueIds, cat.byId);
-    if (validation.warning) {
-      fallbackUsed = true;
-      warnings.push(validation.warning);
-    }
-
-    const dateIso = toIsoDate(param('date'));
-    const fxPath = isLiveOnly ? '/fixtures?live=all' : `/fixtures?date=${encodeURIComponent(dateIso)}`;
-    const fxCk = isLiveOnly ? 'af:fixtures:live' : `af:fixtures:date:${dateIso}`;
-    const fxTtl = isLiveOnly ? CACHE_TTL.live : CACHE_TTL.fixtures;
-
-    let rawFixtures: any[] = !forceFresh ? (getCache<any[]>(fxCk) || []) : [];
-    let fxCached = rawFixtures.length > 0;
-    let fxLatency = 1;
-    let fxStatus = 200;
-
-    if (!fxCached) {
-      const fxRes = await fetchApiFootball(fxPath, afKey, 14_000);
-      fxLatency = fxRes.latencyMs;
-      fxStatus = fxRes.status;
-      if (!fxRes.ok) {
-        logReq(rawAction, isLiveOnly ? 'live' : dateIso, fxRes.status, fxRes.latencyMs, false, null, fxRes.error);
-        return jsonRes(req, { ok: false, provider: 'api_football', error: fxRes.error, status: fxRes.status }, 200);
-      }
-      rawFixtures = Array.isArray(fxRes.json?.response) ? fxRes.json.response : [];
-      setCache(fxCk, rawFixtures, fxTtl);
-    }
-
-    // Flashscore-style: merge ALL active live matches from /fixtures?live=all into the board
-    if (!isLiveOnly && includeLive) {
-      const liveCk = 'af:fixtures:live';
-      let liveRaw: any[] = !forceFresh ? (getCache<any[]>(liveCk) || []) : [];
-      if (!liveRaw.length) {
-        const lr = await fetchApiFootball('/fixtures?live=all', afKey, 12_000);
-        if (lr.ok && Array.isArray(lr.json?.response)) {
-          liveRaw = lr.json.response;
-          setCache(liveCk, liveRaw, CACHE_TTL.live);
+    // --- ACTION: health / quota / status ---
+    if (HEALTH_ACTIONS.has(rawAction)) {
+      const t0 = Date.now();
+      const [ub, pn, paf] = await Promise.all([
+        fetchJsonSafe(`${KAMBI_BASES.unibet}/listView/football/all/all/all/in-play.json?lang=en_GB&market=GB&client_id=2&channel_id=1&useCombined=true`, 6_000),
+        fetchJsonSafe(`${PINNACLE_BASE}/sports/29/leagues?all=false`, 6_000),
+        fetchJsonSafe(`${KAMBI_BASES.paf}/listView/football/all/all/all/in-play.json?lang=en_GB&market=FI&client_id=2&channel_id=1&useCombined=true`, 6_000)
+      ]);
+      const latencyMs = Math.max(1, Date.now() - t0);
+      const pnActive = Array.isArray(pn.json) ? pn.json.filter((l: any) => l.matchupCount > 0).length : 0;
+      const ubLiveCnt = Array.isArray(ub.json?.events) ? ub.json.events.filter((e: any) => !ESPORTS_RE.test(JSON.stringify(e?.event?.path || ''))).length : 0;
+      const anyOk = ub.ok || pn.ok || paf.ok;
+      logReq('health', 'system', anyOk ? 200 : 502, latencyMs, false, ubLiveCnt, anyOk ? null : 'ALL_FEEDS_DOWN');
+      return jsonRes(req, {
+        ok: anyOk,
+        server_time: new Date().toISOString(),
+        provider_primary: 'kambi_unibet_pinnacle',
+        provider_mode: settingsRow?.provider_mode === 'demo' ? 'demo' : 'live',
+        api_football_base: KAMBI_BASES.unibet,
+        endpoints: KEYLESS_ENDPOINTS,
+        key_configured: true,
+        key_source: 'keyless:no_api_key_required',
+        status: anyOk ? 'READY' : 'FEED_ERROR',
+        upstream_http_status: ub.ok ? ub.status : (pn.ok ? pn.status : paf.status),
+        latency_ms: latencyMs,
+        cache_entries: memCache.size,
+        allowed_leagues_count: pnActive,
+        subscription: { plan: 'Keyless Unlimited (Unibet + Pinnacle + Paf + BetRivers)', active: anyOk },
+        requests: { current: 0, limit_day: 0 },
+        feeds: {
+          unibet_kambi: { ok: ub.ok, status: ub.status, live_matches: ubLiveCnt },
+          pinnacle_global: { ok: pn.ok, status: pn.status, active_leagues: pnActive },
+          paf_kambi: { ok: paf.ok, status: paf.status }
         }
-      }
-      if (liveRaw.length) {
-        const byId = new Map<number, any>();
-        for (const fx of rawFixtures) byId.set(Number(fx?.fixture?.id || 0), fx);
-        for (const lfx of liveRaw) byId.set(Number(lfx?.fixture?.id || 0), lfx);
-        rawFixtures = [...byId.values()];
-      }
+      }, 200, 15);
     }
 
-    // Best-effort merge of live odds (never fails fixtures/scores response if live odds unavailable)
-    const liveOddsRes = await fetchLiveOddsCached(afKey, '', false);
-    const liveOddsById = liveOddsRes.ok ? liveOddsRes.byFixtureId : new Map<string, any>();
-    if (!liveOddsRes.ok) {
-      warnings.push('Live scores loaded; live odds feed temporarily unavailable.');
+    // --- ACTION: leagues ---
+    if (rawAction === 'leagues' || rawAction === 'list-leagues') {
+      const [pnLeagues, kMap] = await Promise.all([fetchPinnacleLeaguesCached(), fetchKambiCountryMap()]);
+      const leagues = [
+        ...pnLeagues.map((l) => ({
+          id: l.id,
+          slug: `pn.${slugifyCountry(l.country)}.${l.id}`,
+          name: l.name,
+          country: l.country,
+          region: l.region,
+          flag: getFlag(l.country),
+          coverage_odds: true,
+          source: 'Pinnacle',
+          match_count: l.matchupCount
+        })),
+        ...Object.entries(kMap).map(([tk, id]) => {
+          const country = tk.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+          return {
+            id,
+            slug: `kb.${tk}`,
+            name: `${country} (Unibet / Kambi)`,
+            country,
+            region: detectRegion(country, ''),
+            flag: getFlag(country),
+            coverage_odds: true,
+            source: 'Unibet (Kambi)',
+            match_count: null
+          };
+        })
+      ];
+      return jsonRes(req, {
+        ok: true,
+        provider: 'kambi_unibet_pinnacle',
+        total: leagues.length,
+        with_odds_coverage: leagues.length,
+        regions_catalog: REGIONS_CATALOG,
+        active_regions: DEFAULT_ACTIVE_REGIONS,
+        leagues: leagues.slice(0, 400)
+      }, 200, 120);
     }
 
-    // Determine region & league filters
-    const activeRegionSet = reqRegion && reqRegion !== 'all'
-      ? new Set(parseRegionList(reqRegion))
-      : new Set(effCfg.activeRegions);
-    const allowedSet = new Set(effCfg.allowedLeagueIds);
-    const hasExplicitLeagueFilter = validation.filterIds.size > 0;
+    // --- ACTION: fixtures / live / scoreboard / live-odds / list-odds-preview ---
+    if (rawAction === 'fixtures' || rawAction === 'live' || rawAction === 'scoreboard' || rawAction === 'live-odds' || rawAction === 'odds-live' || rawAction === 'list-odds-preview') {
+      const t0 = Date.now();
+      const isLiveOnly = rawAction === 'live' || rawAction === 'live-odds' || rawAction === 'odds-live' || param('live').toLowerCase() === 'all';
+      const board = await loadKeylessBoard(isLiveOnly, forceFresh);
+      const disabledSet = new Set(
+        (Array.isArray(settingsRow?.disabled_leagues) ? settingsRow.disabled_leagues : [])
+          .map((x: unknown) => String(x || '').trim().toLowerCase())
+          .filter(Boolean)
+      );
+      const reqRegion = param('region').toLowerCase();
+      const reqLeague = param('league').toLowerCase();
 
-    const filtered = rawFixtures.filter((fx: any) => {
-      const lgId = Number(fx?.league?.id || 0);
-      const slug = (cat.byId.get(lgId)?.slug || ID_TO_SLUG.get(lgId) || `af.${lgId}`).toLowerCase();
-      if (effCfg.disabledLeagues.has(slug) || effCfg.disabledLeagues.has(String(lgId))) return false;
-      if (hasExplicitLeagueFilter) return validation.filterIds.has(lgId);
-      // In Flashscore-style live/all mode, show ALL fixtures available in the API key
-      // (unless caller explicitly narrowed by a specific region).
-      if (reqRegion && reqRegion !== 'all') {
-        const country = String(fx?.league?.country || cat.byId.get(lgId)?.country || 'World');
-        const name = String(fx?.league?.name || cat.byId.get(lgId)?.name || '');
-        const region = cat.byId.get(lgId)?.region || detectRegion(country, name);
-        return activeRegionSet.has(region);
-      }
-      if (includeAll || isLiveOnly) return true;
-      const country = String(fx?.league?.country || cat.byId.get(lgId)?.country || 'World');
-      const name = String(fx?.league?.name || cat.byId.get(lgId)?.name || '');
-      const region = cat.byId.get(lgId)?.region || detectRegion(country, name);
-      return allowedSet.has(lgId) || activeRegionSet.has(region);
-    });
-
-    // Prioritize live matches -> live odds available -> configured allowed leagues -> kickoff time
-    const events = filtered
-      .map((fx: any) => mapFixtureToEvent(fx, cat.byId, liveOddsById))
-      .sort((a: any, b: any) => {
-        const la = a.status.type.state === 'in' ? 0 : (a.status.type.state === 'pre' ? 1 : 2);
-        const lb = b.status.type.state === 'in' ? 0 : (b.status.type.state === 'pre' ? 1 : 2);
-        if (la !== lb) return la - lb;
-        const oa = a._hasLiveOdds ? 0 : (a.competitions[0]?.odds?.length ? 1 : 2);
-        const ob = b._hasLiveOdds ? 0 : (b.competitions[0]?.odds?.length ? 1 : 2);
-        if (oa !== ob) return oa - ob;
-        const pa = allowedSet.has(a._leagueId) ? 0 : 1;
-        const pb = allowedSet.has(b._leagueId) ? 0 : 1;
-        if (pa !== pb) return pa - pb;
-        return String(a._leagueCountry).localeCompare(String(b._leagueCountry))
-          || String(a._leagueName).localeCompare(String(b._leagueName))
-          || String(a.date).localeCompare(String(b.date));
+      const filtered = board.fixtures.filter((fx) => {
+        if (disabledSet.has(fx.leagueSlug.toLowerCase())) return false;
+        if (reqRegion && reqRegion !== 'all' && fx.region !== reqRegion) return false;
+        if (reqLeague && reqLeague !== 'all' && reqLeague !== 'all_top' && reqLeague !== 'live') {
+          const hit = fx.leagueSlug.toLowerCase() === reqLeague || fx.country.toLowerCase().includes(reqLeague) || fx.leagueName.toLowerCase().includes(reqLeague);
+          if (!hit) return false;
+        }
+        return true;
       });
 
-    const cappedEvents = events.slice(0, isLiveOnly || includeAll ? 400 : 250);
-    const liveCount = cappedEvents.filter((e: any) => e.status.type.state === 'in').length;
-    const withOddsCount = cappedEvents.filter((e: any) => e.competitions[0]?.odds?.length).length;
-    const liveWithOddsCount = cappedEvents.filter((e: any) => e._hasLiveOdds).length;
-    const scoreOnlyLiveCount = Math.max(0, liveCount - liveWithOddsCount);
-    logReq(rawAction, isLiveOnly ? 'live' : dateIso, fxStatus, fxLatency, fxCached, liveCount, null);
+      const events = filtered.map(toFrontendEvent);
+      const liveCnt = events.filter((e) => e.status.type.state === 'in').length;
+      const liveOddsCnt = events.filter((e) => e._hasLiveOdds).length;
+      const withOddsCnt = events.filter((e) => e.competitions[0].odds.length > 0).length;
+      logReq(rawAction, isLiveOnly ? 'live' : 'all', 200, Math.max(1, Date.now() - t0), board.cached, liveCnt, null);
 
-    if (rawAction === 'list-odds-preview') {
-      const items = liveOddsRes.items.slice(0, 120).map((lo: any) => {
-        const matchEv = cappedEvents.find((e: any) => e.id === lo.fixture_id);
-        const comp = matchEv?.competitions?.[0];
-        return {
-          fixture_id: lo.fixture_id,
-          home: comp?.competitors?.[0]?.team?.displayName || `Fixture #${lo.fixture_id}`,
-          away: comp?.competitors?.[1]?.team?.displayName || '',
-          league: matchEv?._leagueName || 'Live Match',
-          country: matchEv?._leagueCountry || '',
-          flag: matchEv?._leagueFlag || '🌍',
-          is_live: !lo.finished,
-          bookmaker: 'API-Football Live',
-          market_count: lo.market_count,
-          home_odd: lo.home_odd,
-          draw_odd: lo.draw_odd,
-          away_odd: lo.away_odd,
-          ou_line: lo.ou_line,
-          over_odd: lo.over_odd,
-          under_odd: lo.under_odd,
-          btts_yes: lo.btts_yes
+      if (rawAction === 'list-odds-preview' || rawAction === 'live-odds' || rawAction === 'odds-live') {
+        const items = filtered.slice(0, 120).map((fx) => ({
+          fixture_id: fx.id,
+          home: fx.homeName,
+          away: fx.awayName,
+          league: fx.leagueName,
+          country: fx.country,
+          flag: fx.flag,
+          is_live: fx.state === 'in',
+          bookmaker: fx.bookmakers.map((b) => b.name).join(' + ') || 'Unibet / Pinnacle',
+          market_count: fx.bookmakers.reduce((s, b) => s + (b.marketCount || 0), 0),
+          home_odd: fx.homeOdd,
+          draw_odd: fx.drawOdd,
+          away_odd: fx.awayOdd,
+          ou_line: fx.ouLine ? String(fx.ouLine) : null,
+          over_odd: fx.overOdd,
+          under_odd: fx.underOdd,
+          btts_yes: fx.bttsYes
+        }));
+        return jsonRes(req, {
+          ok: true,
+          provider: 'kambi_unibet_pinnacle',
+          total_fixtures_cached: events.length,
+          live_odds_count: liveOddsCnt,
+          prematch_odds_count: Math.max(0, withOddsCnt - liveOddsCnt),
+          total_with_odds: withOddsCnt,
+          sources: board.sourcesOk,
+          items
+        }, 200, 15);
+      }
+
+      return jsonRes(req, {
+        ok: true,
+        provider: 'kambi_unibet_pinnacle',
+        sources: board.sourcesOk,
+        bulk: true,
+        cached: board.cached,
+        live_only: isLiveOnly,
+        fallback_used: false,
+        warnings: board.warnings,
+        fetched_at: new Date().toISOString(),
+        coverage_note: `Sources: ${board.sourcesOk.join(' + ') || 'Keyless feeds'} • Live & Upcoming ONLY (finished matches hidden).`,
+        data: {
+          events,
+          _provider: 'kambi_unibet_pinnacle',
+          _sources: board.sourcesOk,
+          _total_available: board.fixtures.length,
+          _filtered_count: events.length,
+          _live_count: liveCnt,
+          _live_with_odds_count: liveOddsCnt,
+          _live_score_only_count: Math.max(0, liveCnt - liveOddsCnt),
+          _with_odds_count: withOddsCnt
+        },
+        fixtures: events
+      }, 200, isLiveOnly ? 10 : 20);
+    }
+
+    // --- ACTION: summary / odds (Full live & pre-match markets from Unibet/Kambi OR Pinnacle) ---
+    if (rawAction === 'summary' || rawAction === 'odds') {
+      const rawId = param('eventId') || param('fixtureId') || param('fixture');
+      if (!rawId) return jsonRes(req, { ok: false, error: 'INVALID_FIXTURE_ID' }, 400);
+      const ck = `keyless:sum:${rawId}`;
+      if (!forceFresh) {
+        const hit = getCache<any>(ck);
+        if (hit) return jsonRes(req, { ok: true, provider: 'kambi_unibet_pinnacle', cached: true, data: hit }, 200, 15);
+      }
+
+      if (rawId.startsWith('kb_')) {
+        const kbId = rawId.slice(3);
+        const r = await fetchJsonSafe(`${KAMBI_BASES.unibet}/betoffer/event/${encodeURIComponent(kbId)}.json?lang=en_GB&market=GB&client_id=2&channel_id=1&includeParticipants=true`, 8_000);
+        if (!r.ok || !r.json) {
+          return jsonRes(req, { ok: false, error: `KAMBI_DETAIL_${r.status}`, provider: 'unibet' }, 200);
+        }
+        const ev = r.json?.events?.[0] || {};
+        const parsed = parseKambiBetOffers(r.json?.betOffers || [], 'Unibet');
+        const ld = ev?.liveData || {};
+        const st = String(ev?.state || '').toUpperCase() === 'STARTED' ? 'in' : 'pre';
+        const oddsEntry = {
+          provider: { displayName: 'Unibet (Kambi)', name: 'Unibet' },
+          isLive: st === 'in',
+          updatedAt: new Date().toISOString(),
+          ...(parsed.home && parsed.away ? {
+            moneyline: {
+              home: { close: { odds: String(parsed.home) } },
+              ...(parsed.draw ? { draw: { close: { odds: String(parsed.draw) } } } : {}),
+              away: { close: { odds: String(parsed.away) } }
+            }
+          } : {}),
+          ...(parsed.over || parsed.under ? {
+            total: {
+              ...(parsed.over ? { over: { close: { line: String(parsed.ouLine ?? 2.5), odds: String(parsed.over) } } } : {}),
+              ...(parsed.under ? { under: { close: { line: String(parsed.ouLine ?? 2.5), odds: String(parsed.under) } } } : {})
+            }
+          } : {}),
+          ...(parsed.spHomeOdd ? {
+            pointSpread: {
+              home: { close: { line: String(parsed.spHomeLine), odds: String(parsed.spHomeOdd) } },
+              ...(parsed.spAwayOdd ? { away: { close: { line: String(parsed.spAwayLine ?? -parsed.spHomeLine!), odds: String(parsed.spAwayOdd) } } } : {})
+            }
+          } : {}),
+          extraMarkets: parsed.extraMarkets,
+          bookmakers: [{
+            key: 'unibet', name: 'Unibet', isExchange: false,
+            home: parsed.home, draw: parsed.draw, away: parsed.away,
+            over25: parsed.over, under25: parsed.under,
+            bttsYes: parsed.bttsYes, bttsNo: parsed.bttsNo,
+            marketCount: parsed.marketCount
+          }]
         };
-      });
-      return jsonRes(req, {
-        ok: true,
-        provider: 'api_football',
-        total_fixtures_cached: rawFixtures.length,
-        live_odds_count: items.length,
-        prematch_odds_count: 0,
-        total_with_odds: items.length,
-        coverage_note: 'Smaller leagues show live scores even when live odds are unavailable from API-Football.',
-        items
-      }, 200, 10);
+        const fbStats = ld?.statistics?.football || {};
+        const out = {
+          header: {
+            competitions: [{
+              id: rawId,
+              status: {
+                displayClock: ld?.matchClock?.minute !== undefined ? `${ld.matchClock.minute}'` : '',
+                type: { state: st, completed: false, shortDetail: ld?.matchClock?.period || (st === 'in' ? 'LIVE' : 'PRE') }
+              },
+              competitors: [
+                { homeAway: 'home', score: ld?.score?.home !== undefined ? String(ld.score.home) : '', team: { id: `${rawId}-h`, displayName: String(ev.homeName || 'Home'), abbreviation: String(ev.homeName || 'HOM').slice(0, 3).toUpperCase() } },
+                { homeAway: 'away', score: ld?.score?.away !== undefined ? String(ld.score.away) : '', team: { id: `${rawId}-a`, displayName: String(ev.awayName || 'Away'), abbreviation: String(ev.awayName || 'AWY').slice(0, 3).toUpperCase() } }
+              ],
+              odds: [oddsEntry]
+            }]
+          },
+          odds: [oddsEntry],
+          boxscore: {
+            teams: (fbStats?.home || fbStats?.away) ? [
+              { team: { id: `${rawId}-h`, displayName: String(ev.homeName || 'Home') }, statistics: [
+                { name: 'wonCorners', displayValue: String(fbStats?.home?.corners ?? '') },
+                { name: 'yellowCards', displayValue: String(fbStats?.home?.yellowCards ?? '') },
+                { name: 'redCards', displayValue: String(fbStats?.home?.redCards ?? '') }
+              ] },
+              { team: { id: `${rawId}-a`, displayName: String(ev.awayName || 'Away') }, statistics: [
+                { name: 'wonCorners', displayValue: String(fbStats?.away?.corners ?? '') },
+                { name: 'yellowCards', displayValue: String(fbStats?.away?.yellowCards ?? '') },
+                { name: 'redCards', displayValue: String(fbStats?.away?.redCards ?? '') }
+              ] }
+            ] : []
+          },
+          keyEvents: [],
+          rosters: [],
+          _provider: 'unibet'
+        };
+        setCache(ck, out, st === 'in' ? CACHE_TTL.summaryLive : CACHE_TTL.summaryPre);
+        return jsonRes(req, { ok: true, provider: 'unibet', cached: false, data: out, odds: oddsEntry, has_odds: true }, 200, 15);
+      }
+
+      if (rawId.startsWith('pn_')) {
+        const pnId = rawId.slice(3);
+        const [mR, mkR] = await Promise.all([
+          fetchJsonSafe(`${PINNACLE_BASE}/matchups/${encodeURIComponent(pnId)}`, 7_000),
+          fetchJsonSafe(`${PINNACLE_BASE}/matchups/${encodeURIComponent(pnId)}/markets/related/straight`, 7_000)
+        ]);
+        if (!mkR.ok) return jsonRes(req, { ok: false, error: `PINNACLE_DETAIL_${mkR.status}` }, 200);
+        const m = mR.json || {};
+        const participants = Array.isArray(m.participants) ? m.participants : [];
+        const parsed = parsePinnacleMarketsForMatchup(Array.isArray(mkR.json) ? mkR.json : [], participants);
+        const homeP = participants.find((p: any) => p.alignment === 'home') || participants[0];
+        const awayP = participants.find((p: any) => p.alignment === 'away') || participants[1];
+        const st = Boolean(m.isLive || m.liveMode) ? 'in' : 'pre';
+        const oddsEntry = {
+          provider: { displayName: 'Pinnacle', name: 'Pinnacle' },
+          isLive: st === 'in',
+          updatedAt: new Date().toISOString(),
+          ...(parsed.home && parsed.away ? {
+            moneyline: {
+              home: { close: { odds: String(parsed.home) } },
+              ...(parsed.draw ? { draw: { close: { odds: String(parsed.draw) } } } : {}),
+              away: { close: { odds: String(parsed.away) } }
+            }
+          } : {}),
+          ...(parsed.over || parsed.under ? {
+            total: {
+              ...(parsed.over ? { over: { close: { line: String(parsed.ouLine ?? 2.5), odds: String(parsed.over) } } } : {}),
+              ...(parsed.under ? { under: { close: { line: String(parsed.ouLine ?? 2.5), odds: String(parsed.under) } } } : {})
+            }
+          } : {}),
+          extraMarkets: parsed.extraMarkets,
+          bookmakers: [{
+            key: 'pinnacle', name: 'Pinnacle', isExchange: false,
+            home: parsed.home, draw: parsed.draw, away: parsed.away,
+            over25: parsed.over, under25: parsed.under,
+            bttsYes: null, bttsNo: null,
+            marketCount: parsed.marketCount
+          }]
+        };
+        const out = {
+          header: {
+            competitions: [{
+              id: rawId,
+              status: { type: { state: st, completed: false, shortDetail: st === 'in' ? 'LIVE' : 'PRE' } },
+              competitors: [
+                { homeAway: 'home', score: '', team: { id: `${rawId}-h`, displayName: String(homeP?.name || 'Home'), abbreviation: String(homeP?.name || 'HOM').slice(0, 3).toUpperCase() } },
+                { homeAway: 'away', score: '', team: { id: `${rawId}-a`, displayName: String(awayP?.name || 'Away'), abbreviation: String(awayP?.name || 'AWY').slice(0, 3).toUpperCase() } }
+              ],
+              odds: [oddsEntry]
+            }]
+          },
+          odds: [oddsEntry],
+          boxscore: { teams: [] },
+          keyEvents: [],
+          rosters: [],
+          _provider: 'pinnacle'
+        };
+        setCache(ck, out, st === 'in' ? CACHE_TTL.summaryLive : CACHE_TTL.summaryPre);
+        return jsonRes(req, { ok: true, provider: 'pinnacle', cached: false, data: out, odds: oddsEntry, has_odds: true }, 200, 15);
+      }
+
+      return jsonRes(req, { ok: false, error: 'UNKNOWN_FIXTURE_SOURCE', data: { header: { competitions: [] }, odds: [] } }, 200);
     }
 
-    return jsonRes(req, {
-      ok: true,
-      proxy_version: PROXY_VERSION,
-      provider: 'api_football',
-      bulk: true,
-      cached: fxCached,
-      live_only: isLiveOnly,
-      fallback_used: fallbackUsed,
-      warnings,
-      date: isLiveOnly ? null : dateIso,
-      fetched_at: new Date().toISOString(),
-      coverage_note: 'All active fixtures shown (Flashscore-style). Smaller leagues may show live scores without live odds depending on API-Football coverage.',
-      data: {
-        events: cappedEvents,
-        _provider: 'api_football',
-        _total_available: rawFixtures.length,
-        _filtered_count: events.length,
-        _live_count: liveCount,
-        _live_with_odds_count: liveWithOddsCount,
-        _live_score_only_count: scoreOnlyLiveCount,
-        _with_odds_count: withOddsCount
-      },
-      fixtures: cappedEvents
-    }, 200, isLiveOnly ? 10 : 25);
-  }
-
-  // --- ACTION: summary (Fixture detail + stats + events + lineups + odds) ---
-  if (rawAction === 'summary') {
-    const fixtureId = param('eventId') || param('fixtureId') || param('fixture');
-    if (!/^\d+$/.test(fixtureId)) {
-      return jsonRes(req, { ok: false, error: 'INVALID_FIXTURE_ID' }, 400);
+    // --- ACTION: standings (Not included in keyless odds-only feeds) ---
+    if (rawAction === 'standings') {
+      return jsonRes(req, { ok: true, provider: 'kambi_unibet_pinnacle', cached: true, data: { response: [] } }, 200, 60);
     }
-    const ck = `af:summary:${fixtureId}`;
-    if (!forceFresh) {
-      const hit = getCache<any>(ck);
-      if (hit) return jsonRes(req, { ok: true, provider: 'api_football', cached: true, data: hit }, 200, 10);
-    }
-    const [fxRes, liveOddsRes, preOddsRes, cat] = await Promise.all([
-      fetchApiFootball(`/fixtures?id=${encodeURIComponent(fixtureId)}`, afKey, 12_000),
-      fetchLiveOddsCached(afKey, fixtureId, false),
-      fetchPreMatchOddsCached(afKey, fixtureId, false),
-      loadValidatedLeaguesCatalog(afKey, false)
-    ]);
-    if (!fxRes.ok) return jsonRes(req, { ok: false, provider: 'api_football', error: fxRes.error, status: fxRes.status }, 200);
-    const fx = Array.isArray(fxRes.json?.response) ? fxRes.json.response[0] : null;
-    if (!fx) return jsonRes(req, { ok: false, provider: 'api_football', error: 'FIXTURE_NOT_FOUND' }, 200);
-
-    const mapped = mapFixtureToEvent(fx, cat.byId, liveOddsRes.byFixtureId);
-    const oddsList: any[] = [];
-    if (liveOddsRes.byFixtureId.get(fixtureId)?.provider_entry) oddsList.push(liveOddsRes.byFixtureId.get(fixtureId).provider_entry);
-    if (preOddsRes.odds) oddsList.push(preOddsRes.odds);
-    if (oddsList.length) mapped.competitions[0].odds = [oddsList[0]];
-
-    const rawStats = Array.isArray(fx.statistics) ? fx.statistics : [];
-    const teamsBox = rawStats.map((ts: any) => ({
-      team: { id: String(ts?.team?.id || ''), displayName: String(ts?.team?.name || '') },
-      statistics: (Array.isArray(ts?.statistics) ? ts.statistics : []).map((st: any) => ({
-        name: String(st?.type || ''),
-        displayValue: st?.value === null || st?.value === undefined ? '' : String(st.value)
-      }))
-    }));
-    const keyEvents = (Array.isArray(fx.events) ? fx.events : []).map((ev: any) => ({
-      clock: { displayValue: `${ev?.time?.elapsed ?? ''}${ev?.time?.extra ? `+${ev.time.extra}` : ''}'` },
-      type: { text: String(ev?.detail || ev?.type || '') },
-      team: { id: String(ev?.team?.id || ''), displayName: String(ev?.team?.name || '') },
-      text: `${ev?.player?.name || ''} ${ev?.detail || ev?.type || ''}`.trim()
-    }));
-    const rosters = (Array.isArray(fx.lineups) ? fx.lineups : []).map((lu: any) => ({
-      team: { id: String(lu?.team?.id || ''), displayName: String(lu?.team?.name || '') },
-      formation: String(lu?.formation || ''),
-      roster: (Array.isArray(lu?.startXI) ? lu.startXI : []).map((p: any) => ({
-        starter: true,
-        jersey: String(p?.player?.number ?? ''),
-        athlete: { displayName: String(p?.player?.name || '') },
-        position: { abbreviation: String(p?.player?.pos || '') }
-      }))
-    }));
-
-    const out = {
-      header: { competitions: mapped.competitions },
-      odds: oddsList,
-      boxscore: { teams: teamsBox },
-      keyEvents,
-      rosters,
-      _provider: 'api_football',
-      _coverage_note: oddsList.length ? null : 'No live or pre-match odds available for this fixture.'
-    };
-    const ttl = mapped.status.type.state === 'post' ? CACHE_TTL.summaryDone : CACHE_TTL.summaryLive;
-    setCache(ck, out, ttl);
-    return jsonRes(req, { ok: true, provider: 'api_football', cached: false, data: out }, 200, 10);
-  }
-
-  // --- ACTION: standings ---
-  if (rawAction === 'standings') {
-    const cat = await loadValidatedLeaguesCatalog(afKey, false);
-    const val = validateLeagueSelection(param('league'), parseLeagueIdList(param('leagueId')), cat.byId);
-    if (!val.filterIds.size) {
-      return jsonRes(req, {
-        ok: true,
-        provider: 'api_football',
-        cached: false,
-        warnings: val.warning ? [val.warning] : ['No valid league ID provided for standings.'],
-        data: { response: [] }
-      }, 200, 60);
-    }
-    const leagueId = [...val.filterIds][0];
-    const season = Number(param('season')) || cat.byId.get(leagueId)?.season || new Date().getUTCFullYear();
-    const ck = `af:standings:${leagueId}:${season}`;
-    if (!forceFresh) {
-      const hit = getCache<any>(ck);
-      if (hit) return jsonRes(req, { ok: true, provider: 'api_football', cached: true, data: hit }, 200, 120);
-    }
-    const res = await fetchApiFootball(`/standings?league=${leagueId}&season=${season}`, afKey, 12_000);
-    if (!res.ok) return jsonRes(req, { ok: false, provider: 'api_football', error: res.error, status: res.status }, 200);
-    setCache(ck, res.json, CACHE_TTL.standings);
-    return jsonRes(req, { ok: true, provider: 'api_football', cached: false, data: res.json }, 200, 120);
-  }
 
     return jsonRes(req, {
       ok: false,
-      proxy_version: PROXY_VERSION,
-      error: `INVALID_ACTION: "${rawAction}". Supported actions: config, check_config, endpoints, health, quota, check_quota, usage, leagues, fixtures, live, odds, live-odds, summary, standings.`
+      error: `INVALID_ACTION: "${rawAction}". Supported: config, health, quota, leagues, fixtures, live, live-odds, odds, summary, standings.`
     }, 400);
   } catch (fatalErr) {
-    const { key: afKeySafe } = getApiFootballKey();
-    const detail = redactSecret(String((fatalErr as Error)?.message || fatalErr), afKeySafe);
+    const detail = String((fatalErr as Error)?.message || fatalErr).slice(0, 200);
     console.error('[sportsbook-proxy] unhandled safe catch:', detail);
     return jsonRes(req, {
       ok: false,
-      proxy_version: PROXY_VERSION,
       error: 'INTERNAL_SAFE_ERROR',
-      detail,
-      hint: 'Check Supabase Edge Functions -> sportsbook-proxy -> Logs for details.'
+      detail
     }, 200);
   }
 });
