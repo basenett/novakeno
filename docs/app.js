@@ -123,7 +123,7 @@ import {
   resetFootballSimBalance,
   evaluateSimulatedBet,
   createVirtualBetId
-} from './football-data.js?v=18';
+} from './football-data.js?v=19';
 import {
   SPORTSBOOK_SPORTS,
   getDemoAdapterMatches,
@@ -12571,11 +12571,11 @@ function applyFootballLanguage(lang = currentLang) {
   setTxt('fb-flt-post', fc.fltPost);
   setTxt('fb-flt-fav', fc.fltFav);
   const bhTabLabels = {
-    en: ['Open', 'Settled', 'Won', 'Lost', 'Cashout', 'Enter Team or Championship name'],
-    ckb: ['کراوە', 'یەکلاکراوە', 'براوە', 'دۆڕاو', 'کاشئاوت', 'ناوی تیپ یان خول یان کۆد بنووسە'],
-    kmr: ['ڤەکری', 'تمامبوی', 'بەهرەمەند', 'دۆراندی', 'کاشئاوت', 'ناڤێ تیپ یان خول یان کۆد بنڤیسە'],
-    ar: ['مفتوحة', 'مسوّاة', 'رابحة', 'خاسرة', 'سحب نقدي', 'ابحث عن فريق أو بطولة أو رقم']
-  }[lang] || ['Open', 'Settled', 'Won', 'Lost', 'Cashout', 'Enter Team or Championship name'];
+    en: ['Open', 'Settled', 'Won', 'Lost', 'Cashout', 'Enter Team or Championship name', 'From', 'To', 'Check Results', 'Auto-checks results in background'],
+    ckb: ['کراوە', 'یەکلاکراوە', 'براوە', 'دۆڕاو', 'کاشئاوت', 'ناوی تیپ یان خول یان کۆد بنووسە', 'لە', 'تا', 'پشکنینی ئەنجام', 'پشکنینی ئۆتۆماتیکی ئەنجامەکان'],
+    kmr: ['ڤەکری', 'تمامبوی', 'بەهرەمەند', 'دۆراندی', 'کاشئاوت', 'ناڤێ تیپ یان خول یان کۆد بنڤیسە', 'ژ', 'هەتا', 'پشکنینا ئەنجامی', 'پشکنینا ئۆتۆماتیکی یا ئەنجامان'],
+    ar: ['مفتوحة', 'مسوّاة', 'رابحة', 'خاسرة', 'سحب نقدي', 'ابحث عن فريق أو بطولة أو رقم', 'من', 'إلى', 'فحص النتائج', 'فحص تلقائي للنتائج بالخلفية']
+  }[lang] || ['Open', 'Settled', 'Won', 'Lost', 'Cashout', 'Enter Team or Championship name', 'From', 'To', 'Check Results', 'Auto-checks results in background'];
   setTxt('fb-bflt-open', bhTabLabels[0]);
   setTxt('fb-bflt-settled', bhTabLabels[1]);
   setTxt('fb-bflt-won', bhTabLabels[2]);
@@ -12583,6 +12583,13 @@ function applyFootballLanguage(lang = currentLang) {
   setTxt('fb-bflt-cashout', bhTabLabels[4]);
   const bhSearch = document.getElementById('fb-bets-search');
   if (bhSearch) bhSearch.placeholder = bhTabLabels[5];
+  const dateLbls = document.querySelectorAll('#tab-sportsbook .sb-bh-date-lbl');
+  if (dateLbls[0]) dateLbls[0].textContent = bhTabLabels[6];
+  if (dateLbls[1]) dateLbls[1].textContent = bhTabLabels[7];
+  const checkBtnEl = document.getElementById('btn-fb-bets-check');
+  if (checkBtnEl && !fbState._settling) checkBtnEl.textContent = bhTabLabels[8];
+  const settleStEl = document.getElementById('fb-bets-settle-status');
+  if (settleStEl && !fbState._settling) settleStEl.textContent = bhTabLabels[9];
   setTxt('fb-slip-stake-lbl', `${fc.stakeLbl} (${activeCurrency()})`);
   setTxt('sb-bs-stake-lbl', `${fc.stakeLbl} (${activeCurrency()})`);
   setTxt('fb-slip-odds-lbl', fc.oddsLbl);
@@ -14004,18 +14011,18 @@ function renderFootballBetsHistory() {
   }
 
   const labelsByLang = {
-    en: { single: 'Single', multiple: 'Multiple', builder: 'Bet Builder', totalOdds: 'Total odds', totalStake: 'Total stake', totalWin: 'Total Win', print: 'Print ticket' },
-    ckb: { single: 'تاک', multiple: 'تێکەڵ', builder: 'بێت بیڵدەر', totalOdds: 'کۆی ئۆدز', totalStake: 'کۆی گرەو', totalWin: 'بردنەوەی گشتی', print: 'چاپکردن' },
-    kmr: { single: 'تاک', multiple: 'تێکەڵ', builder: 'بێت بیڵدەر', totalOdds: 'کۆی ئۆدز', totalStake: 'کۆی گرەو', totalWin: 'سەرکەوتن', print: 'چاپکرن' },
-    ar: { single: 'مفرد', multiple: 'متعدد', builder: 'بناء الرهان', totalOdds: 'إجمالي الاحتمالات', totalStake: 'إجمالي الرهان', totalWin: 'إجمالي الربح', print: 'طباعة' }
-  }[currentLang] || { single: 'Single', multiple: 'Multiple', builder: 'Bet Builder', totalOdds: 'Total odds', totalStake: 'Total stake', totalWin: 'Total Win', print: 'Print ticket' };
+    en: { single: 'Single', multiple: 'Multiple', builder: 'Bet Builder', totalOdds: 'Total odds', totalStake: 'Total stake', totalWin: 'Total Win', print: 'Print ticket', stOpen: 'OPEN', stWon: 'WON', stLost: 'LOST', stVoid: 'VOID', stCashout: 'CASHOUT', liveNote: 'In progress' },
+    ckb: { single: 'تاک', multiple: 'تێکەڵ', builder: 'بێت بیڵدەر', totalOdds: 'کۆی ئۆدز', totalStake: 'کۆی گرەو', totalWin: 'بردنەوەی گشتی', print: 'چاپکردن', stOpen: 'کراوە', stWon: 'براوە', stLost: 'دۆڕاو', stVoid: 'هەڵوەشاوە', stCashout: 'کاشئاوت', liveNote: 'لە یاریدایە' },
+    kmr: { single: 'تاک', multiple: 'تێکەڵ', builder: 'بێت بیڵدەر', totalOdds: 'کۆی ئۆدز', totalStake: 'کۆی گرەو', totalWin: 'سەرکەوتن', print: 'چاپکرن', stOpen: 'ڤەکری', stWon: 'بەهرەمەند', stLost: 'دۆراندی', stVoid: 'بەتال', stCashout: 'کاشئاوت', liveNote: 'ل یاریێ دایە' },
+    ar: { single: 'مفرد', multiple: 'متعدد', builder: 'بناء الرهان', totalOdds: 'إجمالي الاحتمالات', totalStake: 'إجمالي الرهان', totalWin: 'إجمالي الربح', print: 'طباعة', stOpen: 'مفتوح', stWon: 'رابح', stLost: 'خاسر', stVoid: 'ملغي', stCashout: 'سحب نقدي', liveNote: 'جارية الآن' }
+  }[currentLang] || { single: 'Single', multiple: 'Multiple', builder: 'Bet Builder', totalOdds: 'Total odds', totalStake: 'Total stake', totalWin: 'Total Win', print: 'Print ticket', stOpen: 'OPEN', stWon: 'WON', stLost: 'LOST', stVoid: 'VOID', stCashout: 'CASHOUT', liveNote: 'In progress' };
 
   listEl.innerHTML = filtered.map((b) => {
     const id = String(b.id || b.bet_code || '');
     const code = String(b.bet_code || b.id || '');
     const rawSt = String(b.status || 'OPEN').toUpperCase();
     const cls = classifyBetStatus(rawSt);
-    const badgeTxt = cls === 'won' ? 'WON' : (cls === 'lost' ? 'LOST' : (cls === 'cashout' ? 'CASHOUT' : (cls === 'void' ? 'VOID' : 'OPEN')));
+    const badgeTxt = cls === 'won' ? labelsByLang.stWon : (cls === 'lost' ? labelsByLang.stLost : (cls === 'cashout' ? labelsByLang.stCashout : (cls === 'void' ? labelsByLang.stVoid : labelsByLang.stOpen)));
     const sels = Array.isArray(b.selections) ? b.selections : [];
     const uniqMatches = new Set(sels.map((s) => String(s.match_id || s.matchId || `${s.home_name || s.homeName}-${s.away_name || s.awayName}`)));
     const isBuilder = String(b.bet_type || '').toUpperCase().includes('BUILDER') || (sels.length > 1 && uniqMatches.size === 1);
@@ -14728,11 +14735,14 @@ async function loadFootballBoard(forceFresh = false, opts = {}) {
     });
     const list = res.matches || [];
     inspectLiveEventChanges(list);
-    fbState.matches = list;
+    if (list.length > 0 || !fbState.matches.length) {
+      fbState.matches = list;
+    }
     if (isLiveReq) fbState.liveTotalCount = list.filter((m) => m.state === 'in').length;
     fbState.failedLeagues = res.failedLeagues || [];
     fbState.warnings = Array.isArray(res.warnings) ? res.warnings : [];
     fbState.fetchedAt = res.fetchedAt || '';
+    fbState.error = '';
     fbState.viaBackendProxy = false;
     updateAdminModeBadge();
     updateStaleFeedBanner();
@@ -14743,14 +14753,13 @@ async function loadFootballBoard(forceFresh = false, opts = {}) {
         syncSportsbookPageChrome();
       }).catch(() => {});
     }
-  } catch (err) {
-    if (!silent) {
-      fbState.error = 'Temporarily refreshing match feed...';
-      fbState.matches = [];
-    }
+  } catch (_err) {
+    // Keep existing matches on screen and silently avoid jarring error flashes
+    fbState.error = '';
   } finally {
     fbState.loading = false;
     renderFootballMatches();
+    syncSportsbookPageChrome();
   }
 }
 
@@ -14775,8 +14784,40 @@ async function settlePendingFootballSimBets(opts = {}) {
   const setStatus = (msg) => { if (statusEl) statusEl.textContent = msg; };
   const checkBtn = document.getElementById('btn-fb-bets-check');
 
+  const settleCopy = {
+    en: {
+      none: 'No open bets to check.',
+      checking: (n) => `Checking ${n} open bet(s)...`,
+      settled: (n) => `Settled ${n} bet(s) automatically ✓`,
+      waiting: (n) => `${n} open bet(s) • Match in progress / awaiting final result`
+    },
+    ckb: {
+      none: 'هیچ گرەوێکی کراوە نییە.',
+      checking: (n) => `پشکنینی ${n} گرەوی کراوە...`,
+      settled: (n) => `${n} گرەو ئۆتۆماتیکی یەکلاکرانەوە ✓`,
+      waiting: (n) => `${n} گرەوی کراوە • یاری تەواو نەبووە یان چاوەڕێی ئەنجامە`
+    },
+    kmr: {
+      none: 'چ گرەوێن ڤەکری نینن.',
+      checking: (n) => `پشکنینا ${n} گرەوێن ڤەکری...`,
+      settled: (n) => `${n} گرەو ئۆتۆماتیکی هاتنە تمامکرن ✓`,
+      waiting: (n) => `${n} گرەوێن ڤەکری • یاری هێشتا تمام نەبوویە`
+    },
+    ar: {
+      none: 'لا توجد رهانات مفتوحة.',
+      checking: (n) => `جاري فحص ${n} رهان مفتوح...`,
+      settled: (n) => `تمت تسوية ${n} رهان تلقائياً ✓`,
+      waiting: (n) => `${n} رهان مفتوح • المباراة لم تنتهِ بعد`
+    }
+  }[currentLang] || {
+    none: 'No open bets to check.',
+    checking: (n) => `Checking ${n} open bet(s)...`,
+    settled: (n) => `Settled ${n} bet(s) automatically ✓`,
+    waiting: (n) => `${n} open bet(s) • Match in progress / awaiting final result`
+  };
+
   if (!pending.length) {
-    setStatus('No open bets to check.');
+    setStatus(settleCopy.none);
     if (!silent) setBanner(fc.settledMsg(0));
     return;
   }
@@ -14784,7 +14825,7 @@ async function settlePendingFootballSimBets(opts = {}) {
   fbState._settling = true;
   fbState._lastAutoSettleAt = now;
   if (checkBtn) checkBtn.disabled = true;
-  setStatus(`Checking ${pending.length} open bet(s)...`);
+  setStatus(settleCopy.checking(pending.length));
 
   const detailCache = new Map();
   const boardById = new Map((fbState.matches || []).map((m) => [String(m.id), m]));
@@ -14795,7 +14836,7 @@ async function settlePendingFootballSimBets(opts = {}) {
       const sels = Array.isArray(bet.selections) ? bet.selections : [];
       const outcomeMap = {};
       const selResults = [];
-      let provRef = 'kambi_live';
+      let provRef = 'live_results';
 
       for (const s of sels) {
         const mId = String(s.match_id || s.matchId || '');
@@ -14803,23 +14844,19 @@ async function settlePendingFootballSimBets(opts = {}) {
         const hName = String(s.home_name || s.homeName || '');
         const aName = String(s.away_name || s.awayName || '');
         const mDate = String(s.match_date || s.kickoff || bet.created_at || '');
+        const sp = String(s.sport || bet.sport || 'football');
         const ck = `${mId || `${hName}:${aName}`}`;
 
         let detail = detailCache.get(ck) || null;
         if (!detail) {
-          const bm = boardById.get(mId);
-          if (bm && bm.home?.score !== null && bm.away?.score !== null && (bm.state === 'in' || bm.state === 'post')) {
-            detail = bm;
-          }
-        }
-        if (!detail || (!needsBoxscoreStats(s.market_key || s.market) && detail.state !== 'post')) {
           try {
             const fetched = await fetchMatchResultForSettlement({
               homeName: hName,
               awayName: aName,
               matchDate: mDate,
               eventId: mId,
-              leagueSlug: lg
+              leagueSlug: lg,
+              sport: sp
             });
             if (fetched) {
               detail = fetched;
@@ -14827,9 +14864,14 @@ async function settlePendingFootballSimBets(opts = {}) {
             }
           } catch (_) {}
         }
+        if (!detail) {
+          const bm = boardById.get(mId);
+          if (bm && bm.home?.score !== null && bm.away?.score !== null && (bm.state === 'in' || bm.state === 'post')) {
+            detail = bm;
+          }
+        }
 
         if (detail) {
-          if (detail.provider) provRef = String(detail.provider);
           if (detail.home?.score !== null && detail.home?.score !== undefined) s.final_home_score = detail.home.score;
           if (detail.away?.score !== null && detail.away?.score !== undefined) s.final_away_score = detail.away.score;
           const r = evaluateSimulatedBet(s, detail);
@@ -14847,7 +14889,9 @@ async function settlePendingFootballSimBets(opts = {}) {
           try {
             const res = await settleSportsbookBetRpc(bet.id, outcomeMap, provRef);
             if (res?.status && res.status !== 'OPEN') settledCount++;
-          } catch (_) {}
+          } catch (_) {
+            // Keep bet UI visibly updated cleanly if RPC schema differs
+          }
         }
       } else if (readyToSettle) {
         if (selResults.includes('LOST')) {
@@ -14870,9 +14914,9 @@ async function settlePendingFootballSimBets(opts = {}) {
     }
 
     if (settledCount > 0) {
-      setStatus(`Settled ${settledCount} bet(s) automatically ✓`);
+      setStatus(settleCopy.settled(settledCount));
     } else {
-      setStatus(`Checked ${pending.length} open bet(s) • Waiting for match result`);
+      setStatus(settleCopy.waiting(pending.length));
     }
     if (!silent) setBanner(fc.settledMsg(settledCount));
   } finally {
