@@ -21,7 +21,7 @@
   <link rel="preload" as="image" href="./assets/studio_bg.jpg" />
   <link rel="preload" as="audio" href="./assets/keno_music.mp3?v=5" />
   <link rel="preload" as="audio" href="./assets/keno_voices_en.mp3?v=1" />
-  <link rel="stylesheet" href="./styles.css?v=36" />
+  <link rel="stylesheet" href="./styles.css?v=37" />
 </head>
 <body class="auth-active">
   <div id="app-root">
@@ -625,14 +625,16 @@
                 <div id="sb-featured-carousel" class="sb-featured-carousel"></div>
               </div>
 
-              <!-- Booking Code Bar (exact video "Search bets" block) -->
-              <div class="sb-search-section-head">Search bets</div>
-              <div class="sb-booking-bar">
-                <div class="sb-booking-label" id="sb-booking-lbl">Bet Code <span style="opacity:.75;font-size:10px;">▾</span></div>
-                <input id="sb-booking-input" type="text" maxlength="10" class="sb-booking-input mono" placeholder="Enter Booking Code" autocapitalize="characters" />
-                <button type="button" id="btn-sb-load-code" class="sb-booking-btn">Load</button>
+              <!-- Search bets + Booking Code Bar (hidden automatically on LIVE page) -->
+              <div id="sb-home-booking-wrap">
+                <div class="sb-search-section-head">Search bets</div>
+                <div class="sb-booking-bar">
+                  <div class="sb-booking-label" id="sb-booking-lbl">Bet Code <span style="opacity:.75;font-size:10px;">▾</span></div>
+                  <input id="sb-booking-input" type="text" maxlength="10" class="sb-booking-input mono" placeholder="Enter Booking Code" autocapitalize="characters" />
+                  <button type="button" id="btn-sb-load-code" class="sb-booking-btn">Load</button>
+                </div>
+                <div id="sb-booking-msg" class="sb-inline-toast hidden" role="status"></div>
               </div>
-              <div id="sb-booking-msg" class="sb-inline-toast hidden" role="status"></div>
 
               <!-- Full-Width Clean Search Input -->
               <div class="sb-search-bar-wrap">
@@ -640,37 +642,19 @@
                 <input id="fb-team-search" type="search" class="sb-search-input" placeholder="Enter Team or Championship name" />
               </div>
 
-              <!-- Collapsible TOP LEAGUES / MY LEAGUES Card -->
-              <div class="sb-top-leagues-card" id="sb-leagues-panel">
-                <div class="sb-tl-header">
-                  <div class="sb-tl-tabs">
-                    <button type="button" class="sb-tl-tab active" data-sb-lgtab="top" id="sb-lgtab-top">TOP LEAGUES</button>
-                    <button type="button" class="sb-tl-tab" data-sb-lgtab="my" id="sb-lgtab-my">MY LEAGUES <span id="sb-my-lg-count" class="sb-tl-badge">0</span></button>
-                  </div>
-                  <button type="button" id="btn-sb-tl-collapse" class="sb-tl-collapse" aria-label="Toggle leagues">−</button>
-                </div>
+              <!-- Hidden legacy panel hook kept empty so no JS crash; single unified league list renders below -->
+              <div class="sb-top-leagues-card hidden" id="sb-leagues-panel" aria-hidden="true">
                 <div id="sb-top-leagues-list" class="sb-tl-list"></div>
               </div>
 
-              <!-- Optional Country / League / Date filter row -->
-              <details class="sb-adv-filters">
-                <summary id="sb-adv-summary">Filters (Country • League • Date)</summary>
-                <div class="fb-controls-grid fb-controls-3" style="margin-top:8px;">
-                  <select id="fb-country-select" class="apple-input" aria-label="Country"></select>
-                  <select id="fb-league-select" class="apple-input" aria-label="League"></select>
-                  <input id="fb-date-input" type="date" class="apple-input" aria-label="Date" />
-                </div>
-              </details>
-
-              <!-- Match Odds Header: By League | By Time + Market Selector Dropdown (100% video) -->
+              <!-- Match Odds Header: By League | By Time + Market Selector Dropdown -->
               <div class="sb-section-bar">
                 <div class="sb-section-title-row">
                   <h2 id="fb-page-title" class="sb-section-title">Match odds</h2>
-                  <div class="filter-group sb-compact-filters" id="fb-status-filters">
+                  <div class="filter-group sb-compact-filters hidden" id="fb-status-filters" aria-hidden="true">
                     <button type="button" class="filter-pill active" data-fb-status="all" id="fb-flt-all">All</button>
-                    <button type="button" class="filter-pill" data-fb-status="in" id="fb-flt-live"><span class="fb-live-dot" aria-hidden="true"></span> Live</button>
+                    <button type="button" class="filter-pill" data-fb-status="in" id="fb-flt-live">Live</button>
                     <button type="button" class="filter-pill" data-fb-status="pre" id="fb-flt-pre">Upcoming</button>
-                    <button type="button" class="filter-pill hidden" data-fb-status="post" id="fb-flt-post" aria-hidden="true">FT</button>
                     <button type="button" class="filter-pill" data-fb-status="fav" id="fb-flt-fav">★</button>
                   </div>
                 </div>
@@ -3199,6 +3183,6 @@
     </section>
   </div>
 
-  <script type="module" src="./app.js?v=66"></script>
+  <script type="module" src="./app.js?v=67"></script>
 </body>
 </html>
