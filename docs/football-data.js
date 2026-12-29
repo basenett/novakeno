@@ -1101,20 +1101,247 @@ async function fetchSofaLiveAll(sport = 'all') {
 
 function parseSofaStatisticsMap(statsJson) {
   const h = {}; const a = {};
-  const groups = statsJson?.statistics?.[0]?.groups || [];
+  const statsList = [];
+  const allPeriods = Array.isArray(statsJson?.statistics) ? statsJson.statistics : [];
+  const overall = allPeriods.find((p) => String(p?.period || '').toUpperCase() === 'ALL') || allPeriods[0];
+  const groups = overall?.groups || [];
+  const seenRow = new Set();
+  const pushRow = (labelKey, hv, av, suffix = '') => {
+    if (seenRow.has(labelKey)) return;
+    if (!Number.isFinite(hv) && !Number.isFinite(av)) return;
+    seenRow.add(labelKey);
+    const hn = Number.isFinite(hv) ? hv : 0;
+    const an = Number.isFinite(av) ? av : 0;
+    statsList.push({ labelKey, home: String(hn), away: String(an), homeNum: hn, awayNum: an, suffix });
+  };
   for (const g of groups) {
     for (const item of (g?.statisticsItems || [])) {
-      const k = String(item.key || item.name || '').toLowerCase();
+      const k = String(item.key || '').toLowerCase();
+      const nm = String(item.name || '').toLowerCase();
       const hv = Number(String(item.homeValue ?? item.home ?? '').replace(/[^\d.]/g, ''));
       const av = Number(String(item.awayValue ?? item.away ?? '').replace(/[^\d.]/g, ''));
-      if (k.includes('corner')) { h.wonCorners = hv; a.wonCorners = av; }
-      else if (k.includes('yellowcard') || k === 'yellow cards') { h.yellowCards = hv; a.yellowCards = av; }
-      else if (k.includes('redcard') || k === 'red cards') { h.redCards = hv; a.redCards = av; }
-      else if (k.includes('shotsongoal') || k.includes('shots on target')) { h.shotsOnTarget = hv; a.shotsOnTarget = av; }
-      else if (k.includes('totalshotsongoal') || k.includes('total shots')) { h.shotsTotal = hv; a.shotsTotal = av; }
+      if (k === 'ballpossession' || nm.includes('possession')) {
+        pushRow('possession', hv, av, '%');
+      } else if (k === 'cornerkicks' || k.includes('corner') || nm.includes('corner')) {
+        h.wonCorners = hv; a.wonCorners = av;
+        pushRow('corners', hv, av);
+      } else if (k === 'yellowcards' || nm === 'yellow cards') {
+        h.yellowCards = hv; a.yellowCards = av;
+        pushRow('yellowCards', hv, av);
+      } else if (k === 'redcards' || nm === 'red cards') {
+        h.redCards = hv; a.redCards = av;
+        pushRow('redCards', hv, av);
+      } else if (k === 'shotsongoal' || nm.includes('shots on target')) {
+        h.shotsOnTarget = hv; a.shotsOnTarget = av;
+        pushRow('shotsOnTarget', hv, av);
+      } else if (k === 'totalshotsongoal' || nm === 'total shots') {
+        h.shotsTotal = hv; a.shotsTotal = av;
+        pushRow('shots', hv, av);
+      } else if (k === 'fouls' || nm === 'fouls') {
+        pushRow('fouls', hv, av);
+      } else if (k === 'offsides' || nm === 'offsides') {
+        h.offsides = hv; a.offsides = av;
+      } else if (k === 'freekicks' || nm === 'free kicks') {
+        h.freeKicks = hv; a.freeKicks = av;
+      }
     }
   }
+  return { home: h, away: a, statsList };
+}
+
+function parseSofaIncidentsToTracker(incidentsJson, homeName = '', awayName = '', flipped = false) {
+  const raw = Array.isArray(incidentsJson?.incidents) ? incidentsJson.incidents : [];
+  if (!raw.length) return { pitchEvents: [], keyEvents: [], htScore: null };
+  // SofaScore returns newest first -> reverse to chronological order
+  const ordered = [...raw].reverse();
+  const pitchEvents = [];
+  const keyEvents = [];
+  let htScore = null;
+  for (const inc of ordered) {
+    const it = String(inc?.incidentType || '').toLowerCase();
+    const ic = String(inc?.incidentClass || '').toLowerCase();
+    const min = Number.isFinite(Number(inc?.time)) ? Number(inc.time) : null;
+    const added = Number(inc?.addedTime || 0);
+    const clk = min !== null && min > 0 ? (added > 0 && added < 30 ? `${min}+${added}'` : `${min}'`) : '';
+    const isH = inc?.isHome === true ? !flipped : (inc?.isHome === false ? flipped : null);
+    const side = isH === true ? 'home' : (isH === false ? 'away' : '');
+    const player = inc?.player?.shortName || inc?.player?.name || inc?.playerIn?.shortName || '';
+    const teamLbl = side === 'home' ? (homeName || 'Home') : (side === 'away' ? (awayName || 'Away') : '');
+
+    if (it === 'period') {
+      const pTxt = String(inc?.text || '').trim();
+      if (/^ht$/i.test(pTxt) && Number.isFinite(Number(inc?.homeScore)) && Number.isFinite(Number(inc?.awayScore))) {
+        htScore = flipped
+          ? { home: Number(inc.awayScore), away: Number(inc.homeScore) }
+          : { home: Number(inc.homeScore), away: Number(inc.awayScore) };
+      }
+      if (pTxt) {
+        keyEvents.push({ clock: clk || pTxt, type: 'period', text: `${pTxt}${Number.isFinite(Number(inc?.homeScore)) ? ` (${flipped ? inc.awayScore : inc.homeScore}-${flipped ? inc.homeScore : inc.awayScore})` : ''}`, team: '' });
+      }
+      continue;
+    }
+
+    let type = 'play';
+    let label = 'Event';
+    let x = 50; let y = 50;
+    let desc = '';
+
+    if (it === 'goal') {
+      type = 'goal';
+      label = ic === 'penalty' ? 'PENALTY GOAL!' : (ic === 'owngoal' ? 'OWN GOAL!' : 'GOAL!');
+      x = 92; y = 50;
+      desc = `${label}${player ? ` — ${player}` : ''}${teamLbl ? ` (${teamLbl})` : ''}`;
+    } else if (it === 'card') {
+      if (ic === 'red' || ic === 'yellowred') {
+        type = 'red'; label = ic === 'yellowred' ? '2nd Yellow / Red' : 'Red Card'; x = 52; y = 66;
+      } else {
+        type = 'yellow'; label = 'Yellow Card'; x = 48; y = 62;
+      }
+      desc = `${label}${player ? ` — ${player}` : ''}${teamLbl ? ` (${teamLbl})` : ''}`;
+    } else if (it === 'var' || it === 'vardecision') {
+      type = 'var'; label = 'VAR Check'; x = 50; y = 30;
+      desc = `VAR${inc?.reason ? ` — ${inc.reason}` : ''}`;
+    } else if (it === 'penalty' || it === 'inGamePenalty') {
+      type = 'penalty'; label = 'Penalty!'; x = 84; y = 50;
+      desc = `Penalty${player ? ` — ${player}` : ''}`;
+    } else if (it === 'substitution') {
+      type = 'sub'; label = 'Substitution'; x = 50; y = 86;
+      const pOut = inc?.playerOut?.shortName || inc?.playerOut?.name || '';
+      const pIn = inc?.playerIn?.shortName || inc?.playerIn?.name || '';
+      desc = `Sub: ${pIn || 'IN'}${pOut ? ` ↔ ${pOut}` : ''}`;
+    } else if (it === 'injurytime') {
+      type = 'play'; label = `+${inc?.length || 0}' Added Time`; x = 50; y = 50;
+      desc = `${inc?.length || 0} min added time`;
+    } else {
+      continue;
+    }
+
+    if (side === 'away' && type !== 'sub' && type !== 'var') x = 100 - x;
+    const evObj = { clock: clk, type, label, text: desc || label, side, x, y, player, minute: min };
+    keyEvents.push({ clock: clk, type, text: desc || label, team: teamLbl });
+    if (type !== 'sub') pitchEvents.push(evObj);
+  }
+  return { pitchEvents: pitchEvents.slice(-24), keyEvents: keyEvents.slice(-24), htScore };
+}
+
+function parseSofaLineups(lineupsJson, flipped = false) {
+  const empty = { home: { formation: '', starters: [], bench: [] }, away: { formation: '', starters: [], bench: [] } };
+  if (!lineupsJson) return empty;
+  const mapSide = (obj) => {
+    const players = Array.isArray(obj?.players) ? obj.players : [];
+    const starters = players.filter((p) => !p.substitute).slice(0, 11).map((p) => ({
+      name: p?.player?.shortName || p?.player?.name || '',
+      jersey: String(p?.shirtNumber ?? p?.player?.jerseyNumber ?? ''),
+      pos: p?.position || p?.player?.position || ''
+    }));
+    const bench = players.filter((p) => p.substitute).slice(0, 12).map((p) => ({
+      name: p?.player?.shortName || p?.player?.name || '',
+      jersey: String(p?.shirtNumber ?? p?.player?.jerseyNumber ?? ''),
+      pos: p?.position || p?.player?.position || ''
+    }));
+    return { formation: String(obj?.formation || ''), starters, bench };
+  };
+  const h = mapSide(flipped ? lineupsJson.away : lineupsJson.home);
+  const a = mapSide(flipped ? lineupsJson.home : lineupsJson.away);
   return { home: h, away: a };
+}
+
+async function fetchSofaTrackerData(sofaEventId, homeName = '', awayName = '', flipped = false) {
+  if (!sofaEventId) return null;
+  const ck = `sf_trk_${sofaEventId}`;
+  const hit = getCached(ck);
+  if (hit) return hit;
+  const [incJ, stJ, luJ] = await Promise.all([
+    fetchSofaJson(`/event/${sofaEventId}/incidents`, 4500),
+    fetchSofaJson(`/event/${sofaEventId}/statistics`, 4500),
+    fetchSofaJson(`/event/${sofaEventId}/lineups`, 3500)
+  ]);
+  if (!incJ && !stJ && !luJ) return null;
+  const parsedStats = stJ ? parseSofaStatisticsMap(stJ) : { home: {}, away: {}, statsList: [] };
+  const parsedInc = incJ ? parseSofaIncidentsToTracker(incJ, homeName, awayName, flipped) : { pitchEvents: [], keyEvents: [], htScore: null };
+  const lineups = luJ ? parseSofaLineups(luJ, flipped) : { home: { formation: '', starters: [], bench: [] }, away: { formation: '', starters: [], bench: [] } };
+  const stats = parsedStats.statsList.map((row) => flipped ? { ...row, home: row.away, away: row.home, homeNum: row.awayNum, awayNum: row.homeNum } : row);
+  const rawStatsMap = flipped ? { home: parsedStats.away, away: parsedStats.home } : { home: parsedStats.home, away: parsedStats.away };
+  const out = { stats, rawStatsMap, pitchEvents: parsedInc.pitchEvents, keyEvents: parsedInc.keyEvents, lineups, htScore: parsedInc.htScore };
+  setCached(ck, out, SOFA_LIVE_TTL_MS);
+  return out;
+}
+
+async function findSofaEventId(homeName = '', awayName = '', sport = 'football', matchDate = '') {
+  if (!homeName || !awayName) return null;
+  const matchPair = (ev) => {
+    const h = ev?.homeTeam?.name || '';
+    const a = ev?.awayTeam?.name || '';
+    return (teamsMatchFuzzy(h, homeName) && teamsMatchFuzzy(a, awayName)) ||
+           (teamsMatchFuzzy(h, awayName) && teamsMatchFuzzy(a, homeName));
+  };
+  const spSlug = sofaSportSlug(sport);
+  const liveCk = `sf_raw_live_${spSlug}`;
+  let liveRaw = getCached(liveCk);
+  if (!liveRaw) {
+    const j = await fetchSofaJson(`/sport/${spSlug}/events/live`, 5500);
+    liveRaw = Array.isArray(j?.events) ? j.events : [];
+    if (liveRaw.length) setCached(liveCk, liveRaw, SOFA_LIVE_TTL_MS);
+  }
+  const liveHit = liveRaw.find(matchPair);
+  if (liveHit) {
+    const flipped = liveHit.homeTeam?.name && !teamsMatchFuzzy(liveHit.homeTeam.name, homeName) && teamsMatchFuzzy(liveHit.homeTeam.name, awayName);
+    return { ev: liveHit, flipped };
+  }
+  const found = await searchSofaPairFromTeam(homeName, awayName, matchDate, matchPair) ||
+                await searchSofaPairFromTeam(awayName, homeName, matchDate, matchPair);
+  if (!found) return null;
+  const flipped = found.homeTeam?.name && !teamsMatchFuzzy(found.homeTeam.name, homeName) && teamsMatchFuzzy(found.homeTeam.name, awayName);
+  return { ev: found, flipped };
+}
+
+async function searchSofaPairFromTeam(primaryTeam, _secondaryTeam, matchDate, matchPair) {
+  const qNorm = normTeamMatchToken(primaryTeam) || primaryTeam;
+  const searchCk = `sf_team_${slugify(qNorm)}`;
+  let teamId = getCached(searchCk);
+  if (!teamId) {
+    const qClean = String(primaryTeam || '').replace(/\b(fc|sc|cf|ac|afc|club|u19|u20|u21|u23)\b/gi, '').replace(/[^\w\s-]/g, ' ').trim();
+    const sj = await fetchSofaJson(`/search/all?q=${encodeURIComponent(qClean || primaryTeam)}`, 5500);
+    const tHit = (sj?.results || []).find((r) => r?.type === 'team' && teamsMatchFuzzy(r?.entity?.name || '', primaryTeam));
+    teamId = tHit?.entity?.id || null;
+    if (teamId) setCached(searchCk, teamId, GROUPS_CACHE_TTL_MS);
+  }
+  if (!teamId) return null;
+  const [lastJ, nextJ] = await Promise.all([
+    fetchSofaJson(`/team/${teamId}/events/last/0`, 5500),
+    fetchSofaJson(`/team/${teamId}/events/next/0`, 4500)
+  ]);
+  const pool = [
+    ...(Array.isArray(lastJ?.events) ? lastJ.events : []),
+    ...(Array.isArray(nextJ?.events) ? nextJ.events : [])
+  ].filter(matchPair);
+  if (!pool.length) return null;
+  const targetMs = matchDate ? Date.parse(String(matchDate)) : NaN;
+  const hasTarget = Number.isFinite(targetMs);
+  const nowSec = Date.now() / 1000;
+  // Rank: 1) inprogress or finished closest to target date (NEVER pick a future unplayed return leg over a finished/live match!)
+  const scoreEvent = (ev) => {
+    const st = String(ev?.status?.type || '').toLowerCase();
+    const ts = Number(ev?.startTimestamp || 0);
+    const isFinOrLive = st === 'finished' || st === 'inprogress';
+    const isCloseToTarget = hasTarget && ts > 0 && Math.abs(ts * 1000 - targetMs) <= 36 * 3600 * 1000;
+    const isFutureUnplayed = !isFinOrLive && ts > nowSec + 3600;
+    let rank = 0;
+    if (isCloseToTarget && isFinOrLive) rank = 1000;
+    else if (st === 'inprogress') rank = 900;
+    else if (st === 'finished' && (!isFutureUnplayed)) rank = 800;
+    else if (isCloseToTarget) rank = 600;
+    else if (st === 'finished') rank = 500;
+    else rank = 100;
+    return { rank, ts, dist: hasTarget && ts > 0 ? Math.abs(ts * 1000 - targetMs) : Math.abs(ts - nowSec) * 1000 };
+  };
+  pool.sort((a, b) => {
+    const sa = scoreEvent(a); const sb = scoreEvent(b);
+    if (sa.rank !== sb.rank) return sb.rank - sa.rank;
+    if (hasTarget) return sa.dist - sb.dist;
+    return sb.ts - sa.ts;
+  });
+  return pool[0];
 }
 
 async function formatSofaSettlementDetail(ev, homeName, awayName) {
@@ -1130,7 +1357,10 @@ async function formatSofaSettlementDetail(ev, homeName, awayName) {
   let rawStatsMap = { home: {}, away: {} };
   try {
     const stJ = await fetchSofaJson(`/event/${ev.id}/statistics`, 4500);
-    if (stJ) rawStatsMap = parseSofaStatisticsMap(stJ);
+    if (stJ) {
+      const ps = parseSofaStatisticsMap(stJ);
+      rawStatsMap = { home: ps.home, away: ps.away };
+    }
   } catch (_) {}
   const evHome = ev.homeTeam?.name || '';
   const flipped = evHome && !teamsMatchFuzzy(evHome, homeName) && teamsMatchFuzzy(evHome, awayName);
@@ -1147,12 +1377,12 @@ async function formatSofaSettlementDetail(ev, homeName, awayName) {
     periodId: desc || (isPost ? 'FT' : ''),
     home: {
       name: homeName || ev.homeTeam?.name || 'Home',
-      score: Number.isFinite(Number(fH)) ? Number(fH) : null,
+      score: fH !== undefined && fH !== null && Number.isFinite(Number(fH)) ? Number(fH) : null,
       htScore: fHtH
     },
     away: {
       name: awayName || ev.awayTeam?.name || 'Away',
-      score: Number.isFinite(Number(fA)) ? Number(fA) : null,
+      score: fA !== undefined && fA !== null && Number.isFinite(Number(fA)) ? Number(fA) : null,
       htScore: fHtA
     },
     provider: 'live_results',
@@ -1161,53 +1391,11 @@ async function formatSofaSettlementDetail(ev, homeName, awayName) {
   };
 }
 
-async function findSofaEventResult({ homeName = '', awayName = '', sport = 'football' } = {}) {
+async function findSofaEventResult({ homeName = '', awayName = '', sport = 'football', matchDate = '' } = {}) {
   if (!homeName || !awayName) return null;
-  const matchPair = (ev) => {
-    const h = ev?.homeTeam?.name || '';
-    const a = ev?.awayTeam?.name || '';
-    return (teamsMatchFuzzy(h, homeName) && teamsMatchFuzzy(a, awayName)) ||
-           (teamsMatchFuzzy(h, awayName) && teamsMatchFuzzy(a, homeName));
-  };
-
-  // 1. Live events feed (instant, cached 12s)
-  const spSlug = sofaSportSlug(sport);
-  const liveCk = `sf_raw_live_${spSlug}`;
-  let liveRaw = getCached(liveCk);
-  if (!liveRaw) {
-    const j = await fetchSofaJson(`/sport/${spSlug}/events/live`, 5500);
-    liveRaw = Array.isArray(j?.events) ? j.events : [];
-    if (liveRaw.length) setCached(liveCk, liveRaw, SOFA_LIVE_TTL_MS);
-  }
-  const liveHit = liveRaw.find(matchPair);
-  if (liveHit) {
-    const full = (await fetchSofaJson(`/event/${liveHit.id}`, 4500))?.event || liveHit;
-    return await formatSofaSettlementDetail(full, homeName, awayName);
-  }
-
-  // 2. Team search -> recent/next events (finds finished & lower-league matches like Saudi Div 2 / Iraq!)
-  const qNorm = normTeamMatchToken(homeName) || homeName;
-  const searchCk = `sf_team_${slugify(qNorm)}`;
-  let teamId = getCached(searchCk);
-  if (!teamId) {
-    const sj = await fetchSofaJson(`/search/all?q=${encodeURIComponent(homeName.replace(/\b(fc|sc|cf|ac|afc)\b/gi, '').trim())}`, 5500);
-    const tHit = (sj?.results || []).find((r) => r?.type === 'team' && teamsMatchFuzzy(r?.entity?.name || '', homeName));
-    teamId = tHit?.entity?.id || null;
-    if (teamId) setCached(searchCk, teamId, GROUPS_CACHE_TTL_MS);
-  }
-  if (!teamId) return null;
-
-  const [lastJ, nextJ] = await Promise.all([
-    fetchSofaJson(`/team/${teamId}/events/last/0`, 5500),
-    fetchSofaJson(`/team/${teamId}/events/next/0`, 4500)
-  ]);
-  const pool = [
-    ...(Array.isArray(lastJ?.events) ? lastJ.events : []),
-    ...(Array.isArray(nextJ?.events) ? nextJ.events : [])
-  ];
-  const hit = pool.filter(matchPair).sort((a, b) => Number(b.startTimestamp || 0) - Number(a.startTimestamp || 0))[0];
-  if (!hit) return null;
-  const full = (await fetchSofaJson(`/event/${hit.id}`, 4500))?.event || hit;
+  const pair = await findSofaEventId(homeName, awayName, sport, matchDate);
+  if (!pair?.ev?.id) return null;
+  const full = (await fetchSofaJson(`/event/${pair.ev.id}`, 4500))?.event || pair.ev;
   return await formatSofaSettlementDetail(full, homeName, awayName);
 }
 
@@ -1323,44 +1511,47 @@ function parseEspnRichTracker(summary, homeName, awayName) {
 }
 
 export async function fetchMatchDetail(_leagueSlug, eventId, forceFresh = false, hintMatch = null) {
-  const rawId = String(eventId || '').replace(/^kb_/, '').trim();
+  const rawId = String(eventId || '').replace(/^(kb_|sf_)/, '').trim();
+  const isSofaOnlyId = String(eventId || '').startsWith('sf_');
   if (!rawId) throw new Error('Invalid event ID');
-  const ck = `kb_detail:${rawId}`;
+  const ck = `kb_detail:${isSofaOnlyId ? 'sf_' : ''}${rawId}`;
   if (!forceFresh) {
     const hit = getCached(ck);
     if (hit) return hit;
   }
 
-  let data = null; let operator = KAMBI_OPERATORS[_activeOperatorIdx] || KAMBI_OPERATORS[0];
-  try {
-    const res = await fetchKambiJson(`betoffer/event/${encodeURIComponent(rawId)}.json?includeParticipants=true`);
-    data = res.data;
-    operator = res.operator;
-  } catch (err) {
-    // Graceful fallback: if Kambi removed a finished event, try ESPN settlement lookup
-    if (hintMatch?.home?.name && hintMatch?.away?.name) {
-      const settled = await fetchMatchResultForSettlement({
-        homeName: hintMatch.home.name,
-        awayName: hintMatch.away.name,
-        matchDate: hintMatch.date,
-        eventId: rawId
-      });
-      if (settled) return settled;
+  let data = null;
+  let operator = KAMBI_OPERATORS[_activeOperatorIdx] || KAMBI_OPERATORS[0];
+  let kambiFailed = isSofaOnlyId;
+  if (!isSofaOnlyId) {
+    try {
+      const res = await fetchKambiJson(`betoffer/event/${encodeURIComponent(rawId)}.json?includeParticipants=true`);
+      data = res.data;
+      operator = res.operator;
+    } catch (err) {
+      kambiFailed = true;
+      // Never throw when hintMatch is already available (e.g. Iraq Stars League / mobile Safari timeout)
+      if (!hintMatch?.home?.name || !hintMatch?.away?.name) {
+        throw err;
+      }
     }
-    throw err;
   }
 
   const ev = data?.events?.[0] || {};
   const offers = Array.isArray(data?.betOffers) ? data.betOffers : [];
   const rawState = String(ev.state || '').toUpperCase();
-  const isPost = rawState === 'FINISHED';
-  const isLive = rawState === 'STARTED';
+  const isPost = rawState === 'FINISHED' || Boolean(hintMatch?.completed || hintMatch?.state === 'post');
+  const isLive = rawState === 'STARTED' || (!isPost && hintMatch?.state === 'in');
   const sportKey = mapKambiSport(ev.sport || hintMatch?.sport || 'football');
   const homeName = String(ev.homeName || hintMatch?.home?.name || '').trim() || String(ev.name || '').split(/\s+-\s+/)[0]?.trim() || 'Home';
   const awayName = String(ev.awayName || hintMatch?.away?.name || '').trim() || String(ev.name || '').split(/\s+-\s+/)[1]?.trim() || 'Away';
 
-  const odds = extractKambiBetOffers(offers, homeName, awayName, sportKey, isLive);
-  if (odds) odds.provider = operator.name;
+  let odds = offers.length ? extractKambiBetOffers(offers, homeName, awayName, sportKey, isLive) : null;
+  if (!odds && hintMatch?.odds) {
+    odds = hintMatch.odds;
+  } else if (odds) {
+    odds.provider = operator.name;
+  }
 
   const ld = data?.liveData || ev.liveData || null;
   let { stats, rawStatsMap } = extractKambiStats(ld);
@@ -1369,12 +1560,61 @@ export async function fetchMatchDetail(_leagueSlug, eventId, forceFresh = false,
   let lineups = { home: { formation: '', starters: [], bench: [] }, away: { formation: '', starters: [], bench: [] } };
   let hScore = ld?.score?.home !== undefined && Number.isFinite(Number(ld.score.home)) ? Number(ld.score.home) : (hintMatch?.home?.score ?? null);
   let aScore = ld?.score?.away !== undefined && Number.isFinite(Number(ld.score.away)) ? Number(ld.score.away) : (hintMatch?.away?.score ?? null);
-  let clock = isLive ? formatKambiClock(ld, ev.start || hintMatch?.date, sportKey) : '';
+  let hHtScore = hintMatch?.home?.htScore ?? null;
+  let aHtScore = hintMatch?.away?.htScore ?? null;
+  let clock = isLive ? (formatKambiClock(ld, ev.start || hintMatch?.date, sportKey) || hintMatch?.clock || '') : '';
   let periodId = String(ld?.matchClock?.periodId || hintMatch?.periodId || '');
-  let statusDetail = isPost ? 'FT' : (isLive ? (ld?.matchClock?.period || clock || 'LIVE') : (ev.start ? new Date(ev.start).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'PRE'));
+  let statusDetail = isPost ? 'FT' : (isLive ? (ld?.matchClock?.period || clock || hintMatch?.statusDetail || 'LIVE') : (ev.start ? new Date(ev.start).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : (hintMatch?.statusDetail || 'PRE')));
 
-  // Enrich football match with ESPN public live stats/commentary/lineups when available
-  if (sportKey === 'football' && (isLive || isPost || !stats.length)) {
+  // Primary rich live tracker (covers Oman, Iraq, Saudi, Algeria, Europe, etc.!)
+  if (sportKey === 'football' && (isLive || isPost || isSofaOnlyId || kambiFailed)) {
+    try {
+      let sfEvId = isSofaOnlyId ? rawId : null;
+      let sfFlipped = false;
+      if (!sfEvId && homeName && awayName) {
+        const pair = await findSofaEventId(homeName, awayName, sportKey, ev.start || hintMatch?.date || '');
+        if (pair?.ev?.id) {
+          sfEvId = pair.ev.id;
+          sfFlipped = pair.flipped;
+          const evH = pair.ev.homeScore?.current;
+          const evA = pair.ev.awayScore?.current;
+          if (evH !== undefined && Number.isFinite(Number(evH)) && (hScore === null || isSofaOnlyId || kambiFailed)) hScore = Number(sfFlipped ? evA : evH);
+          if (evA !== undefined && Number.isFinite(Number(evA)) && (aScore === null || isSofaOnlyId || kambiFailed)) aScore = Number(sfFlipped ? evH : evA);
+          const p1h = pair.ev.homeScore?.period1;
+          const p1a = pair.ev.awayScore?.period1;
+          if (Number.isFinite(Number(p1h))) hHtScore = Number(sfFlipped ? p1a : p1h);
+          if (Number.isFinite(Number(p1a))) aHtScore = Number(sfFlipped ? p1h : p1a);
+          if (!clock && pair.ev.status?.description) clock = String(pair.ev.status.description);
+        }
+      }
+      if (isSofaOnlyId && (hScore === null || aScore === null)) {
+        const evJ = await fetchSofaJson(`/event/${rawId}`, 4500);
+        const sev = evJ?.event;
+        if (sev) {
+          if (hScore === null && Number.isFinite(Number(sev.homeScore?.current))) hScore = Number(sev.homeScore.current);
+          if (aScore === null && Number.isFinite(Number(sev.awayScore?.current))) aScore = Number(sev.awayScore.current);
+          if (hHtScore === null && Number.isFinite(Number(sev.homeScore?.period1))) hHtScore = Number(sev.homeScore.period1);
+          if (aHtScore === null && Number.isFinite(Number(sev.awayScore?.period1))) aHtScore = Number(sev.awayScore.period1);
+          if (!clock && sev.status?.description) clock = String(sev.status.description);
+        }
+      }
+      if (sfEvId) {
+        const trk = await fetchSofaTrackerData(sfEvId, homeName, awayName, sfFlipped);
+        if (trk) {
+          if (trk.stats?.length) stats = trk.stats;
+          if (trk.rawStatsMap?.home && Object.keys(trk.rawStatsMap.home).length) rawStatsMap = trk.rawStatsMap;
+          else if (trk.rawStatsMap?.away && Object.keys(trk.rawStatsMap.away).length) rawStatsMap = trk.rawStatsMap;
+          if (trk.pitchEvents?.length) pitchEvents = trk.pitchEvents;
+          if (trk.keyEvents?.length) keyEvents = trk.keyEvents;
+          if (trk.lineups?.home?.starters?.length || trk.lineups?.away?.starters?.length) lineups = trk.lineups;
+          if (trk.htScore) { hHtScore = trk.htScore.home; aHtScore = trk.htScore.away; }
+        }
+      }
+    } catch (_) {}
+  }
+
+  // Secondary enrichment: ESPN public live stats/commentary/lineups when still missing
+  if (sportKey === 'football' && (isLive || isPost) && (!stats.length || !pitchEvents.length || (!lineups.home.starters.length && !lineups.away.starters.length))) {
     try {
       const ymd = String(ev.start || hintMatch?.date || '').slice(0, 10).replace(/-/g, '');
       const espnEvents = await fetchEspnAllBoard(ymd);
@@ -1399,16 +1639,16 @@ export async function fetchMatchDetail(_leagueSlug, eventId, forceFresh = false,
         const lgSlug = hitEv.season?.slug || comp?.league?.slug || hitEv.competitions?.[0]?.notes?.[0]?.slug || 'all';
         const sum = await fetchEspnEventSummary(lgSlug, hitEv.id);
         const rich = parseEspnRichTracker(sum, homeName, awayName);
-        if (rich.stats.length) { stats = rich.stats; rawStatsMap = rich.rawStatsMap; }
-        if (rich.pitchEvents.length) pitchEvents = rich.pitchEvents;
-        if (rich.keyEvents.length) keyEvents = rich.keyEvents;
-        if (rich.lineups.home.starters.length || rich.lineups.away.starters.length) lineups = rich.lineups;
+        if (!stats.length && rich.stats.length) { stats = rich.stats; rawStatsMap = rich.rawStatsMap; }
+        if (!pitchEvents.length && rich.pitchEvents.length) pitchEvents = rich.pitchEvents;
+        if (!keyEvents.length && rich.keyEvents.length) keyEvents = rich.keyEvents;
+        if (!lineups.home.starters.length && !lineups.away.starters.length && (rich.lineups.home.starters.length || rich.lineups.away.starters.length)) lineups = rich.lineups;
       }
     } catch (_) {}
   }
 
   const detail = {
-    id: `kb_${rawId}`,
+    id: isSofaOnlyId ? `sf_${rawId}` : `kb_${rawId}`,
     rawEventId: rawId,
     sport: sportKey,
     state: isPost ? 'post' : (isLive ? 'in' : 'pre'),
@@ -1416,9 +1656,10 @@ export async function fetchMatchDetail(_leagueSlug, eventId, forceFresh = false,
     clock,
     periodId,
     statusDetail,
-    home: { id: `h_${rawId}`, name: homeName, shortName: shortTeamName(homeName), logo: '', score: hScore },
-    away: { id: `a_${rawId}`, name: awayName, shortName: shortTeamName(awayName), logo: '', score: aScore },
-    provider: `Kambi (${operator.name})`,
+    home: { id: `h_${rawId}`, name: homeName, shortName: shortTeamName(homeName), logo: '', score: hScore, htScore: hHtScore },
+    away: { id: `a_${rawId}`, name: awayName, shortName: shortTeamName(awayName), logo: '', score: aScore, htScore: aHtScore },
+    provider: kambiFailed ? (hintMatch?.provider || 'Live Feed') : `Kambi (${operator.name})`,
+    fallbackLoaded: kambiFailed && Boolean(hintMatch),
     stats,
     rawStatsMap,
     halfCorners: { available: false },
@@ -1439,7 +1680,7 @@ export async function fetchMatchResultForSettlement({ homeName = '', awayName = 
   // 1. Silent primary results resolver (covers live, HT period1, finished, and lower leagues worldwide!)
   if (homeName && awayName) {
     try {
-      const sfRes = await findSofaEventResult({ homeName, awayName, sport });
+      const sfRes = await findSofaEventResult({ homeName, awayName, sport, matchDate });
       if (sfRes && sfRes.home?.score !== null && sfRes.away?.score !== null) return sfRes;
     } catch (_) {}
   }
@@ -1876,7 +2117,10 @@ export function evaluateSimulatedBet(bet, detailOrMatch) {
   if (!Number.isFinite(hs) || !Number.isFinite(as)) return 'PENDING';
 
   const market = String(bet.market || bet.market_key || '').toUpperCase().trim();
-  const pick = String(bet.pick || bet.selection_key || '').replace(/^\d{6,}[\s_-]+/, '').toUpperCase().trim();
+  const marketLabel = String(bet.market_label || bet.marketLabel || '').toUpperCase().trim();
+  const marketAll = `${market} ${marketLabel}`.trim();
+  const rawPick = String(bet.pick || bet.selection_key || bet.selection_label || '').replace(/^\d{6,}[\s_-]+/, '').toUpperCase().trim();
+  const pick = rawPick;
   const line = parseBetLine(bet, pick);
   const hS = detailOrMatch.rawStatsMap?.home || {};
   const aS = detailOrMatch.rawStatsMap?.away || {};
@@ -1884,12 +2128,16 @@ export function evaluateSimulatedBet(bet, detailOrMatch) {
   const is1HOver = isPost || /\b(HT|HALF|2ND|2H|SECOND|FT)\b/.test(pText) || (Number.parseInt(detailOrMatch.clock, 10) >= 46 && !pText.includes('1ST'));
   const totGoals = hs + as;
 
-  // Real-time 1st Half Total Goals (e.g. Kb Total Goals 1st Half OVER 0.5)
   const hHt = Number(detailOrMatch.home?.htScore);
   const aHt = Number(detailOrMatch.away?.htScore);
   const hasExactHt = Number.isFinite(hHt) && Number.isFinite(aHt) && detailOrMatch.home?.htScore !== null && detailOrMatch.away?.htScore !== null;
   const isAtHT = !isPost && /\b(HT|HALF\s*TIME|HALFTIME)\b/.test(pText);
-  if (market.includes('1ST_HALF') && (market.includes('TOTAL') || market.includes('GOAL'))) {
+  const is1HMarket = /(1ST[_\s]*HALF|FIRST[_\s]*HALF|\bHT[_\s]|_1H\b|\b1H[_\s])/.test(marketAll);
+  const is2HMarket = /(2ND[_\s]*HALF|SECOND[_\s]*HALF|_2H\b|\b2H[_\s])/.test(marketAll);
+  const isGoalsMarket = /(TOTAL|GOAL|OU\b|OVER[_\s]*UNDER)/.test(marketAll) && !/(CORNER|CARD|SHOT|OFFSIDE|FOUL|HOME[_\s]*TEAM|AWAY[_\s]*TEAM|BY[_\s]*)/.test(marketAll);
+
+  // Real-time 1st Half Total Goals (handles ALL key/label variants!)
+  if (is1HMarket && isGoalsMarket) {
     if (hasExactHt && Number.isFinite(line)) {
       const htTot = hHt + aHt;
       if (is1HOver || isAtHT || isPost) return evalOverUnder(htTot, pick, line, true);
@@ -1907,41 +2155,93 @@ export function evaluateSimulatedBet(bet, detailOrMatch) {
     return 'PENDING';
   }
 
+  // Real-time 2nd Half Total Goals (when HT score is known and FT finished)
+  if (is2HMarket && isGoalsMarket && isPost && hasExactHt && Number.isFinite(line)) {
+    const shTot = Math.max(0, (hs - hHt) + (as - aHt));
+    return evalOverUnder(shTot, pick, line, true);
+  }
+
+  // 1st Half 1X2 / Result
+  if (is1HMarket && /(1X2|RESULT|FULL[_\s]*TIME|WINNER|HALF[_\s]*TIME)/.test(marketAll) && !marketAll.includes('BTTS') && !marketAll.includes('BOTH')) {
+    if (!hasExactHt || !(is1HOver || isAtHT || isPost)) return 'PENDING';
+    if (pick === 'HOME' || pick === '1') return hHt > aHt ? 'WIN' : 'LOST';
+    if (pick === 'DRAW' || pick === 'X') return hHt === aHt ? 'WIN' : 'LOST';
+    if (pick === 'AWAY' || pick === '2') return aHt > hHt ? 'WIN' : 'LOST';
+  }
+
+  // 1st Half BTTS
+  if (is1HMarket && (marketAll.includes('BTTS') || marketAll.includes('BOTH'))) {
+    if (!hasExactHt) return 'PENDING';
+    if (hHt > 0 && aHt > 0) return pick.includes('YES') ? 'WIN' : 'LOST';
+    if (!(is1HOver || isAtHT || isPost)) return 'PENDING';
+    return pick.includes('YES') ? 'LOST' : 'WIN';
+  }
+
   // Real-time Total Goals Over/Under
-  if (market === 'OU' || market === 'GOALS_OU' || market === 'TOTAL' || market === 'KB_TOTAL_GOALS') {
+  if (market === 'OU' || market === 'GOALS_OU' || market === 'TOTAL' || market === 'KB_TOTAL_GOALS' || (isGoalsMarket && !is1HMarket && !is2HMarket && (pick.includes('OVER') || pick.includes('UNDER')))) {
     return evalOverUnder(totGoals, pick, line, isPost);
   }
   // Real-time BTTS
-  if (market === 'BTTS' || market === 'KB_BOTH_TEAMS_TO_SCORE') {
+  if (market === 'BTTS' || market === 'KB_BOTH_TEAMS_TO_SCORE' || (marketAll.includes('BOTH') && marketAll.includes('SCORE') && !is1HMarket && !is2HMarket)) {
     const both = hs > 0 && as > 0;
     if (both) return pick.includes('YES') ? 'WIN' : 'LOST';
     if (!isPost) return 'PENDING';
     return pick.includes('YES') ? 'LOST' : 'WIN';
   }
   // Real-time Corners / Cards / Shots
-  if ((market === 'CORNERS_OU' || market === 'KB_TOTAL_CORNERS') && Number.isFinite(hS.wonCorners) && Number.isFinite(aS.wonCorners)) {
+  if ((market === 'CORNERS_OU' || market === 'KB_TOTAL_CORNERS' || marketAll.includes('CORNER')) && Number.isFinite(hS.wonCorners) && Number.isFinite(aS.wonCorners) && (pick.includes('OVER') || pick.includes('UNDER'))) {
     return evalOverUnder(hS.wonCorners + aS.wonCorners, pick, line, isPost);
   }
-  if ((market === 'CARDS_OU' || market === 'KB_TOTAL_CARDS') && (Number.isFinite(hS.yellowCards) || Number.isFinite(aS.yellowCards))) {
+  if ((market === 'CARDS_OU' || market === 'KB_TOTAL_CARDS' || marketAll.includes('CARD')) && (Number.isFinite(hS.yellowCards) || Number.isFinite(aS.yellowCards)) && (pick.includes('OVER') || pick.includes('UNDER'))) {
     return evalOverUnder((hS.yellowCards || 0) + (aS.yellowCards || 0) + ((hS.redCards || 0) + (aS.redCards || 0)) * 2, pick, line, isPost);
   }
-  if ((market === 'SOT_OU' || market === 'KB_TOTAL_SHOTS_ON_TARGET') && Number.isFinite(hS.shotsOnTarget) && Number.isFinite(aS.shotsOnTarget)) {
+  if ((market === 'SOT_OU' || market === 'KB_TOTAL_SHOTS_ON_TARGET' || marketAll.includes('SHOT')) && Number.isFinite(hS.shotsOnTarget) && Number.isFinite(aS.shotsOnTarget) && (pick.includes('OVER') || pick.includes('UNDER'))) {
     return evalOverUnder(hS.shotsOnTarget + aS.shotsOnTarget, pick, line, isPost);
+  }
+
+  // Team Total Goals (Home / Away)
+  const hNameTok = normTeamMatchToken(bet.home_name || bet.homeName || detailOrMatch.home?.name || '').split(' ')[0];
+  const aNameTok = normTeamMatchToken(bet.away_name || bet.awayName || detailOrMatch.away?.name || '').split(' ')[0];
+  if (marketAll.includes('TOTAL_GOALS_BY') || marketAll.includes('HOME_TOTAL') || marketAll.includes('AWAY_TOTAL') || marketAll.includes('TEAM_TOTAL')) {
+    if (pick.includes('OVER') || pick.includes('UNDER')) {
+      const mNorm = normTeamMatchToken(marketAll);
+      if (marketAll.includes('HOME') || (hNameTok && hNameTok.length >= 3 && mNorm.includes(hNameTok))) {
+        return evalOverUnder(hs, pick, line, isPost);
+      }
+      if (marketAll.includes('AWAY') || (aNameTok && aNameTok.length >= 3 && mNorm.includes(aNameTok))) {
+        return evalOverUnder(as, pick, line, isPost);
+      }
+    }
   }
 
   // Full-time only markets
   if (!isPost) return 'PENDING';
-  if (market === '1X2' || market === 'MATCH_WINNER') {
+  if (market === '1X2' || market === 'MATCH_WINNER' || market === 'KB_FULL_TIME' || marketAll === 'FULL TIME' || marketAll === 'MATCH ODDS') {
     if (pick === 'HOME' || pick === '1') return hs > as ? 'WIN' : 'LOST';
     if (pick === 'DRAW' || pick === 'X') return hs === as ? 'WIN' : 'LOST';
     if (pick === 'AWAY' || pick === '2') return as > hs ? 'WIN' : 'LOST';
-  } else if (market === 'DOUBLE_CHANCE' || market === 'DC') {
-    if (pick === '1X') return hs >= as ? 'WIN' : 'LOST';
-    if (pick === '12') return hs !== as ? 'WIN' : 'LOST';
-    if (pick === 'X2') return as >= hs ? 'WIN' : 'LOST';
-  } else if (market === 'DRAW_NO_BET' || market === 'DNB') {
+    if (hNameTok && normTeamMatchToken(pick).includes(hNameTok)) return hs > as ? 'WIN' : 'LOST';
+    if (aNameTok && normTeamMatchToken(pick).includes(aNameTok)) return as > hs ? 'WIN' : 'LOST';
+  } else if (market === 'DOUBLE_CHANCE' || market === 'DC' || marketAll.includes('DOUBLE CHANCE') || marketAll.includes('DOUBLE_CHANCE')) {
+    if (pick === '1X' || pick.includes('HOME OR DRAW')) return hs >= as ? 'WIN' : 'LOST';
+    if (pick === '12' || pick.includes('HOME OR AWAY')) return hs !== as ? 'WIN' : 'LOST';
+    if (pick === 'X2' || pick.includes('DRAW OR AWAY') || pick.includes('AWAY OR DRAW')) return as >= hs ? 'WIN' : 'LOST';
+  } else if (market === 'DRAW_NO_BET' || market === 'DNB' || marketAll.includes('DRAW NO BET') || marketAll.includes('DRAW_NO_BET')) {
     if (hs === as) return 'VOID';
-    return pick === 'HOME' ? (hs > as ? 'WIN' : 'LOST') : (as > hs ? 'WIN' : 'LOST');
+    return (pick === 'HOME' || pick === '1') ? (hs > as ? 'WIN' : 'LOST') : (as > hs ? 'WIN' : 'LOST');
+  } else if (marketAll.includes('ODD') && marketAll.includes('EVEN')) {
+    const isEven = (totGoals % 2) === 0;
+    if (pick.includes('EVEN')) return isEven ? 'WIN' : 'LOST';
+    if (pick.includes('ODD')) return !isEven ? 'WIN' : 'LOST';
+  } else if ((marketAll.includes('HANDICAP') || marketAll.includes('SPREAD')) && Number.isFinite(line)) {
+    const isAwayPick = pick === 'AWAY' || pick === '2' || (aNameTok && normTeamMatchToken(pick).includes(aNameTok));
+    const adj = isAwayPick ? (as + line) - hs : (hs + line) - as;
+    if (adj > 0) return 'WIN';
+    if (adj < 0) return 'LOST';
+    return 'VOID';
+  } else if (marketAll.includes('CORRECT_SCORE') || marketAll.includes('CORRECT SCORE')) {
+    const cm = pick.match(/(\d+)\s*[-:]\s*(\d+)/);
+    if (cm) return (Number(cm[1]) === hs && Number(cm[2]) === as) ? 'WIN' : 'LOST';
   }
   return 'PENDING';
 }

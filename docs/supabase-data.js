@@ -2961,7 +2961,7 @@ export async function settleSportsbookBetRpc(betId, outcomeMap, providerRef = ''
   });
   if (error) throw error;
   if (data?.balance_after !== undefined && data?.balance_after !== null) {
-    await balanceStore.refresh();
+    try { await balanceStore.refresh(); } catch (_) {}
   }
   return data;
 }
@@ -2972,6 +2972,19 @@ export async function fetchUserSportsbookBetsRpc(limit = 50) {
     p_limit: Math.max(1, Math.min(100, Number(limit || 50)))
   });
   if (error) throw error;
+  return Array.isArray(data) ? data : [];
+}
+
+export async function fetchAllOpenSportsbookBetsAdminRpc(limit = 100) {
+  if (!supabase) return null;
+  const { data, error } = await supabase.rpc('sportsbook_admin_get_open_bets', {
+    p_limit: Math.max(1, Math.min(200, Number(limit || 100)))
+  });
+  if (error) {
+    const msg = String(error.message || '');
+    if (/could not find the function|does not exist|42883|PGRST202/i.test(msg)) return null;
+    throw error;
+  }
   return Array.isArray(data) ? data : [];
 }
 

@@ -15625,7 +15625,48 @@ body.light-mode #fb-match-detail-modal .db-detail-score { color: #0f172a; }
   0% { r: 2; opacity: 0.95; }
   100% { r: 6; opacity: 0; }
 }
+@keyframes dbBallRoam {
+  0% { transform: translate(0px, 0px); }
+  25% { transform: translate(7px, -4px); }
+  50% { transform: translate(-6px, 3px); }
+  75% { transform: translate(5px, 4px); }
+  100% { transform: translate(0px, 0px); }
+}
+@keyframes dbAttackPulse {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.92; }
+}
+@keyframes dbLiveBlink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
 .fb-ball-pulse { animation: dbBallPulse 1.5s ease-out infinite; }
+.fb-ball-roam { animation: dbBallRoam 7.5s ease-in-out infinite; }
+.fb-attack-cone.is-live { animation: dbAttackPulse 2.4s ease-in-out infinite; }
+.fb-live-dot-svg { animation: dbLiveBlink 1.15s ease-in-out infinite; }
+.fb-pitch-pill.attack { background: rgba(15, 23, 42, 0.9); border-color: rgba(250, 204, 21, 0.65); }
+.fb-pitch-stats-strip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 6px 10px;
+  background: rgba(9, 17, 24, 0.92);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.fb-pitch-stats-strip b { color: #f8fafc; font-weight: 800; }
+.fb-mini-yc {
+  display: inline-block;
+  width: 7px;
+  height: 10px;
+  border-radius: 1.5px;
+  background: #facc15;
+  vertical-align: -1px;
+}
 
 .db-tracker-icons {
   display: grid;

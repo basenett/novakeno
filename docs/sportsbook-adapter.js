@@ -664,7 +664,7 @@ export function createSportsbookAdapter({
       const res = await liveFetchBoard(params);
       return { ...res, adapter: 'live', isDemo: false };
     },
-    async fetchMatchDetail(leagueSlug, matchId, forceFresh = false) {
+    async fetchMatchDetail(leagueSlug, matchId, forceFresh = false, hintMatch = null) {
       const mode = typeof getMode === 'function' ? getMode() : 'live';
       if (mode === 'demo' && String(matchId).startsWith('d-')) {
         const allDemo = getDemoAdapterMatches('all');
@@ -737,7 +737,7 @@ export function createSportsbookAdapter({
           odds: m.odds
         };
       }
-      return liveFetchDetail(leagueSlug, matchId, forceFresh);
+      return liveFetchDetail(leagueSlug, matchId, forceFresh, hintMatch);
     }
   };
 }
