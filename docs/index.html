@@ -21,7 +21,7 @@
   <link rel="preload" as="image" href="./assets/studio_bg.jpg" />
   <link rel="preload" as="audio" href="./assets/keno_music.mp3?v=5" />
   <link rel="preload" as="audio" href="./assets/keno_voices_en.mp3?v=1" />
-  <link rel="stylesheet" href="./styles.css?v=43" />
+  <link rel="stylesheet" href="./styles.css?v=44" />
 </head>
 <body class="auth-active">
   <div id="app-root">
@@ -912,13 +912,6 @@
             </aside>
             </div> <!-- /#sb-desktop-grid -->
           </div>
-
-          <!-- Floating Bottom-Center Circular Betslip FAB (exact video position!) -->
-          <button type="button" id="btn-sb-fab-slip" class="sb-fab-slip sb-fab-center hidden" aria-label="Open Betslip">
-            <span id="sb-fab-badge" class="sb-fab-badge hidden">0</span>
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16l-3-2-3 2-2-2-2 2-3-2-3 2V4z"></path><path d="M8 9h8"></path><path d="M8 13h5"></path></svg>
-            <small id="sb-fab-label">Betslip</small>
-          </button>
         </div>
       </main>
 
@@ -2148,6 +2141,21 @@
       </div>
     </div>
 
+    <!-- FLOATING VIEWPORT-ANCHORED BETSLIP BAR (ALWAYS ABOVE BOTTOM NAV ON SPORTSBOOK) -->
+    <button type="button" id="btn-sb-fab-slip" class="sb-fab-slip sb-fab-bar is-empty hidden" aria-label="Open Betslip">
+      <span class="sb-fab-left">
+        <span id="sb-fab-badge" class="sb-fab-badge">0</span>
+        <span class="sb-fab-text-col">
+          <strong id="sb-fab-label">Betslip</strong>
+          <small id="sb-fab-sub" class="sb-fab-sub hidden"></small>
+        </span>
+      </span>
+      <span class="sb-fab-right">
+        <span id="sb-fab-odds" class="sb-fab-odds mono hidden">1.00x</span>
+        <span class="sb-fab-arrow" aria-hidden="true">›</span>
+      </span>
+    </button>
+
     <!-- FLOATING BETSLIP BOTTOM-SHEET DRAWER (SINGLE / MULTIPLE / SYSTEM + BOOKING CODE) -->
     <div id="fb-betslip-modal" class="modal-backdrop sb-slip-backdrop hidden" role="dialog" aria-modal="true" aria-label="Betslip">
       <div class="bet-slip-sheet sb-slip-drawer">
@@ -3183,6 +3191,6 @@
     </section>
   </div>
 
-  <script type="module" src="./app.js?v=76"></script>
+  <script type="module" src="./app.js?v=77"></script>
 </body>
 </html>
