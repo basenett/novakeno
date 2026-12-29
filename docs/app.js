@@ -12701,9 +12701,10 @@ function applyFootballLanguage(lang = currentLang) {
   if (dateLbls[0]) dateLbls[0].textContent = bhTabLabels[6];
   if (dateLbls[1]) dateLbls[1].textContent = bhTabLabels[7];
   const checkBtnEl = document.getElementById('btn-fb-bets-check');
-  if (checkBtnEl && !fbState._settling) checkBtnEl.textContent = bhTabLabels[8];
+  const isSettlingNow = typeof fbState !== 'undefined' && Boolean(fbState?._settling);
+  if (checkBtnEl && !isSettlingNow) checkBtnEl.textContent = bhTabLabels[8];
   const settleStEl = document.getElementById('fb-bets-settle-status');
-  if (settleStEl && !fbState._settling) settleStEl.textContent = bhTabLabels[9];
+  if (settleStEl && !isSettlingNow) settleStEl.textContent = bhTabLabels[9];
   setTxt('fb-slip-stake-lbl', `${fc.stakeLbl} (${activeCurrency()})`);
   setTxt('sb-bs-stake-lbl', `${fc.stakeLbl} (${activeCurrency()})`);
   setTxt('fb-slip-odds-lbl', fc.oddsLbl);
