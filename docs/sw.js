@@ -1,4 +1,4 @@
-const CACHE_NAME = 'novakeno-pwa-v57';
+const CACHE_NAME = 'novakeno-pwa-v58';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
@@ -26,7 +26,8 @@ self.addEventListener('fetch', (event) => {
   const isFreshAsset =
     req.mode === 'navigate' ||
     /\.(?:html|js|mjs|css)$/i.test(url.pathname) ||
-    url.pathname === '/';
+    url.pathname === '/' ||
+    /\/(?:overview|livefootbalsport)\/?$/i.test(url.pathname);
   const netReq = isFreshAsset ? new Request(req, { cache: 'no-store' }) : req;
   event.respondWith(
     fetch(netReq).catch(() => caches.match(req).then((r) => r || Response.error()))

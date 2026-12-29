@@ -18,13 +18,69 @@ import { DEFAULT_GAME_CONFIG, normalizeGameConfig, normalizeSupportChannel } fro
 
 export { SUPABASE_URL, BOOTSTRAP_ADMIN_EMAIL, USERNAME_SYNTHETIC_DOMAIN, isSupabaseConfigured };
 
+// --- DEADLOCK-PROOF IN-PROCESS AUTH LOCK (Fixes Safari iOS navigator.locks hangs) ---
+function createSafeAuthLock(timeoutMs = 4500) {
+  const queues = new Map();
+  return async (name, _acquireTimeout, fn) => {
+    const prev = queues.get(name) || Promise.resolve();
+    let release;
+    const next = new Promise((resolve) => { release = resolve; });
+    queues.set(name, prev.then(() => next, () => next));
+
+    // Wait for prior holder, capped so a stalled lock can never permanently freeze login
+    await Promise.race([
+      prev.catch(() => {}),
+      new Promise((resolve) => setTimeout(resolve, timeoutMs))
+    ]);
+
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (queues.get(name) === next) {
+        queues.delete(name);
+      }
+    }
+  };
+}
+
+// Wrap localStorage safely for strict Safari private/quota edge cases
+const safeAuthStorage = (() => {
+  const mem = new Map();
+  return {
+    getItem(key) {
+      try {
+        if (typeof localStorage !== 'undefined') return localStorage.getItem(key);
+      } catch (_) {}
+      return mem.has(key) ? mem.get(key) : null;
+    },
+    setItem(key, value) {
+      try {
+        if (typeof localStorage !== 'undefined') localStorage.setItem(key, value);
+      } catch (_) {}
+      mem.set(key, String(value));
+    },
+    removeItem(key) {
+      try {
+        if (typeof localStorage !== 'undefined') localStorage.removeItem(key);
+      } catch (_) {}
+      mem.delete(key);
+    }
+  };
+})();
+
+const EXPLICIT_SIGNOUT_KEY = 'novakeno_explicit_signout_v1';
+
 // Main browser Supabase client (persists Auth JWT session only — NEVER caches balance)
+// Preserves default storageKey (`sb-gmwpcktgbmimtkhkllka-auth-token`) so existing users stay signed in.
 export const supabase = isSupabaseConfigured()
   ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
       auth: {
         persistSession: true,
         autoRefreshToken: true,
-        detectSessionInUrl: true
+        detectSessionInUrl: true,
+        storage: safeAuthStorage,
+        lock: createSafeAuthLock(4500)
       },
       realtime: {
         params: { eventsPerSecond: 5 }
@@ -39,7 +95,8 @@ const workerClient = isSupabaseConfigured()
         persistSession: false,
         autoRefreshToken: false,
         detectSessionInUrl: false,
-        storageKey: 'novakeno_admin_worker_ephemeral'
+        storageKey: 'novakeno_admin_worker_ephemeral',
+        lock: createSafeAuthLock(4500)
       }
     })
   : null;
@@ -639,63 +696,262 @@ export function subscribeConfigOnce(onUpdate) {
 }
 
 // --- AUTH OPERATIONS ---
+const authSessionListeners = new Set();
+
+function readStoredAuthSessionFallback() {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    if (safeAuthStorage.getItem(EXPLICIT_SIGNOUT_KEY) === '1') return null;
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const k = localStorage.key(i);
+      if (!k || !/^sb-.*-auth-token$/.test(k)) continue;
+      const raw = safeAuthStorage.getItem(k);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw);
+      const sess = parsed?.currentSession || parsed;
+      const userObj = sess?.user || parsed?.user || null;
+      const token = sess?.access_token || parsed?.access_token || '';
+      if (userObj?.id && typeof userObj.id === 'string' && token) {
+        return { user: userObj, access_token: token, refresh_token: sess?.refresh_token || parsed?.refresh_token || '' };
+      }
+    }
+  } catch (_) {}
+  return null;
+}
+
+function getCleanAuthRedirectUrl() {
+  try {
+    const origin = String(window.location?.origin || '');
+    let pathname = String(window.location?.pathname || '/');
+    // Strip client-side sportsbook sub-routes so OAuth/reset redirects always match allowed root URL
+    if (/\/(overview|livefootbalsport|sportsbook)\/?$/i.test(pathname)) {
+      pathname = pathname.replace(/\/(overview|livefootbalsport|sportsbook)\/?$/i, '/') || '/';
+    }
+    return `${origin}${pathname || '/'}`;
+  } catch (_) {
+    return 'https://novvabet.com/';
+  }
+}
+
+export function consumePendingAuthUrlError() {
+  try {
+    if (typeof window === 'undefined') return null;
+    const url = new URL(window.location.href);
+    const searchErr = url.searchParams.get('error_description') || url.searchParams.get('error');
+    const rawHash = String(url.hash || '').replace(/^#/, '');
+    const hashParams = rawHash.includes('=') && !rawHash.startsWith('/') ? new URLSearchParams(rawHash) : null;
+    const hashErr = hashParams ? (hashParams.get('error_description') || hashParams.get('error')) : '';
+    const msg = String(searchErr || hashErr || '').replace(/\+/g, ' ').trim();
+    if (!msg) return null;
+    let changed = false;
+    ['error', 'error_code', 'error_description'].forEach((k) => {
+      if (url.searchParams.has(k)) {
+        url.searchParams.delete(k);
+        changed = true;
+      }
+    });
+    if (hashErr) {
+      url.hash = '';
+      changed = true;
+    }
+    if (changed && window.history?.replaceState) {
+      window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+    }
+    return msg;
+  } catch (_) {
+    return null;
+  }
+}
+
+function withAuthTimeout(promise, timeoutMs = 15000, errorCode = 'AUTH_TIMEOUT') {
+  let timer = null;
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const err = new Error(errorCode);
+      err.code = errorCode;
+      reject(err);
+    }, timeoutMs);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
+function broadcastAuthSession(sessionOrUser, { force = false } = {}) {
+  const rawUser = sessionOrUser?.user || (sessionOrUser?.id ? sessionOrUser : null);
+  const mapped = rawUser ? (rawUser.uid ? rawUser : mapAuthUser(rawUser)) : null;
+  authSessionListeners.forEach((entry) => {
+    try {
+      entry.emit(mapped, force);
+    } catch (_) {}
+  });
+}
+
+export function syncAuthSessionNow(sessionOrUser) {
+  if (sessionOrUser) {
+    safeAuthStorage.removeItem(EXPLICIT_SIGNOUT_KEY);
+  }
+  broadcastAuthSession(sessionOrUser, { force: true });
+}
+
+function isAuthInvalidSessionError(err) {
+  const msg = String(err?.message || err || '').toLowerCase();
+  return /invalid refresh token|refresh token not found|jwt expired|session not found|user banned|invalid grant/.test(msg);
+}
+
 export function onAuthSessionChanged(callback) {
   if (!supabase) {
     callback(null);
     return () => {};
   }
-  let lastUid = undefined;
-  const emitUser = (session) => {
-    const mapped = mapAuthUser(session?.user || null);
-    const nextUid = mapped?.uid || null;
-    if (nextUid === lastUid) return;
-    lastUid = nextUid;
-    callback(mapped);
-  };
 
-  supabase.auth.getSession().then(({ data }) => {
-    emitUser(data?.session || null);
-  }).catch(() => emitUser(null));
+  let lastUid = undefined;
+  let lastForceTs = 0;
+  let settledFromServer = false;
+
+  const entry = {
+    emit(mapped, force = false) {
+      const nextUid = mapped?.uid || null;
+      const now = Date.now();
+      if (!force && nextUid === lastUid) return;
+      if (force && nextUid === lastUid && now - lastForceTs < 150) return;
+      lastUid = nextUid;
+      if (force) lastForceTs = now;
+      callback(mapped);
+    }
+  };
+  authSessionListeners.add(entry);
+
+  // Instant frame-0 recovery from stored session token if user did not explicitly sign out
+  const storedFallback = readStoredAuthSessionFallback();
+  if (storedFallback?.user) {
+    const mappedStored = mapAuthUser(storedFallback.user);
+    if (mappedStored?.uid) {
+      queueMicrotask(() => {
+        if (lastUid === undefined) {
+          entry.emit(mappedStored, false);
+        }
+      });
+    }
+  }
+
+  // Reconcile with Supabase auth state, capped so a slow/stalled request can never trap the user on Sign In
+  withAuthTimeout(supabase.auth.getSession(), 6000, 'GET_SESSION_TIMEOUT')
+    .then(({ data, error }) => {
+      settledFromServer = true;
+      const session = data?.session || null;
+      if (session?.user) {
+        safeAuthStorage.removeItem(EXPLICIT_SIGNOUT_KEY);
+        entry.emit(mapAuthUser(session.user), false);
+        return;
+      }
+      if (error && !isAuthInvalidSessionError(error) && storedFallback?.user) {
+        // Transient network/server glitch: preserve valid stored session instead of dumping to Sign In
+        entry.emit(mapAuthUser(storedFallback.user), false);
+        return;
+      }
+      entry.emit(null, false);
+    })
+    .catch((err) => {
+      settledFromServer = true;
+      if (storedFallback?.user && !isAuthInvalidSessionError(err) && safeAuthStorage.getItem(EXPLICIT_SIGNOUT_KEY) !== '1') {
+        entry.emit(mapAuthUser(storedFallback.user), false);
+      } else {
+        entry.emit(null, false);
+      }
+    });
+
+  // Safety guard: if neither getSession nor onAuthStateChange resolved within 6.5s and no stored user exists, show Sign In cleanly
+  const fallbackTimer = setTimeout(() => {
+    if (!settledFromServer && lastUid === undefined) {
+      const latestStored = readStoredAuthSessionFallback();
+      entry.emit(latestStored?.user ? mapAuthUser(latestStored.user) : null, false);
+    }
+  }, 6500);
 
   const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
-    if (event === 'TOKEN_REFRESHED') return; // Never tear down listeners on token refresh
-    emitUser(session || null);
+    settledFromServer = true;
+    clearTimeout(fallbackTimer);
+    if (event === 'TOKEN_REFRESHED') {
+      if (session?.user) safeAuthStorage.removeItem(EXPLICIT_SIGNOUT_KEY);
+      return; // Never tear down listeners on token refresh
+    }
+    if (event === 'SIGNED_OUT') {
+      lastUid = undefined;
+      entry.emit(null, true);
+      return;
+    }
+    if (session?.user) {
+      safeAuthStorage.removeItem(EXPLICIT_SIGNOUT_KEY);
+      entry.emit(mapAuthUser(session.user), event === 'SIGNED_IN');
+      return;
+    }
+    if (event === 'INITIAL_SESSION' && storedFallback?.user && safeAuthStorage.getItem(EXPLICIT_SIGNOUT_KEY) !== '1') {
+      // Wait for getSession() or explicit SIGNED_OUT before clearing a valid stored session
+      return;
+    }
+    entry.emit(null, false);
   });
 
-  return () => sub?.subscription?.unsubscribe?.();
+  return () => {
+    clearTimeout(fallbackTimer);
+    authSessionListeners.delete(entry);
+    sub?.subscription?.unsubscribe?.();
+  };
 }
 
 export async function signInWithGoogleOAuth() {
   if (!supabase) throw new Error('Supabase client is not configured yet.');
-  const redirectTo = `${window.location.origin}${window.location.pathname}`;
-  const { error } = await supabase.auth.signInWithOAuth({
-    provider: 'google',
-    options: {
-      redirectTo,
-      queryParams: { prompt: 'select_account' }
-    }
-  });
+  safeAuthStorage.removeItem(EXPLICIT_SIGNOUT_KEY);
+  const redirectTo = getCleanAuthRedirectUrl();
+  const { error } = await withAuthTimeout(
+    supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo,
+        queryParams: { prompt: 'select_account' }
+      }
+    }),
+    15000,
+    'AUTH_TIMEOUT'
+  );
   if (error) throw error;
 }
 
 export async function signInWithEmailPassword(email, password) {
   if (!supabase) throw new Error('Supabase client is not configured yet.');
-  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+  const { data, error } = await withAuthTimeout(
+    supabase.auth.signInWithPassword({ email, password }),
+    15000,
+    'AUTH_TIMEOUT'
+  );
   if (error) throw error;
-  return mapAuthUser(data.user);
+  safeAuthStorage.removeItem(EXPLICIT_SIGNOUT_KEY);
+  const mapped = mapAuthUser(data?.user || data?.session?.user || null);
+  if (mapped) {
+    broadcastAuthSession(mapped, { force: true });
+  }
+  return mapped;
 }
 
 export async function signOutSession() {
+  safeAuthStorage.setItem(EXPLICIT_SIGNOUT_KEY, '1');
   balanceStore.reset();
-  if (!supabase) return;
-  await supabase.auth.signOut().catch(() => {});
+  if (supabase) {
+    await withAuthTimeout(supabase.auth.signOut({ scope: 'local' }), 4000, 'SIGNOUT_TIMEOUT').catch(() => {});
+  }
+  broadcastAuthSession(null, { force: true });
 }
 
 export async function sendPasswordReset(email) {
   if (!supabase) throw new Error('Supabase client is not configured yet.');
-  const { error } = await supabase.auth.resetPasswordForEmail(email, {
-    redirectTo: `${window.location.origin}${window.location.pathname}`
-  });
+  const { error } = await withAuthTimeout(
+    supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: getCleanAuthRedirectUrl()
+    }),
+    15000,
+    'AUTH_TIMEOUT'
+  );
   if (error) throw error;
 }
 
@@ -704,21 +960,30 @@ export async function signUpWithEmailPassword({ email, password, fullName = '', 
   const cleanEmail = String(email || '').trim().toLowerCase();
   const cleanName = String(fullName || '').trim().slice(0, 50);
   const cleanUsername = String(username || '').trim().toLowerCase().slice(0, 32);
-  const { data, error } = await supabase.auth.signUp({
-    email: cleanEmail,
-    password,
-    options: {
-      emailRedirectTo: `${window.location.origin}${window.location.pathname}`,
-      data: {
-        display_name: cleanName || cleanUsername || cleanEmail.split('@')[0],
-        full_name: cleanName || cleanUsername || cleanEmail.split('@')[0],
-        username: cleanUsername || null
+  const { data, error } = await withAuthTimeout(
+    supabase.auth.signUp({
+      email: cleanEmail,
+      password,
+      options: {
+        emailRedirectTo: getCleanAuthRedirectUrl(),
+        data: {
+          display_name: cleanName || cleanUsername || cleanEmail.split('@')[0],
+          full_name: cleanName || cleanUsername || cleanEmail.split('@')[0],
+          username: cleanUsername || null
+        }
       }
-    }
-  });
+    }),
+    15000,
+    'AUTH_TIMEOUT'
+  );
   if (error) throw error;
+  const mapped = mapAuthUser(data?.user || data?.session?.user || null);
+  if (data?.session && mapped) {
+    safeAuthStorage.removeItem(EXPLICIT_SIGNOUT_KEY);
+    broadcastAuthSession(mapped, { force: true });
+  }
   return {
-    user: mapAuthUser(data?.user || null),
+    user: mapped,
     hasSession: Boolean(data?.session),
     needsEmailConfirm: !data?.session
   };
@@ -726,14 +991,23 @@ export async function signUpWithEmailPassword({ email, password, fullName = '', 
 
 export async function verifyEmailOtp(email, token, type = 'signup') {
   if (!supabase) throw new Error('Supabase client is not configured yet.');
-  const { data, error } = await supabase.auth.verifyOtp({
-    email: String(email || '').trim().toLowerCase(),
-    token: String(token || '').trim(),
-    type
-  });
+  const { data, error } = await withAuthTimeout(
+    supabase.auth.verifyOtp({
+      email: String(email || '').trim().toLowerCase(),
+      token: String(token || '').trim(),
+      type
+    }),
+    15000,
+    'AUTH_TIMEOUT'
+  );
   if (error) throw error;
+  const mapped = mapAuthUser(data?.user || data?.session?.user || null);
+  if (data?.session && mapped) {
+    safeAuthStorage.removeItem(EXPLICIT_SIGNOUT_KEY);
+    broadcastAuthSession(mapped, { force: true });
+  }
   return {
-    user: mapAuthUser(data?.user || null),
+    user: mapped,
     hasSession: Boolean(data?.session)
   };
 }

@@ -82,8 +82,10 @@ import {
   loadSportsbookBookingCodeRpc,
   normalizeHttpsBaseUrl,
   newRequestId,
-  saveSupportChannelRow
-} from './supabase-data.js?v=23';
+  saveSupportChannelRow,
+  consumePendingAuthUrlError,
+  syncAuthSessionNow
+} from './supabase-data.js?v=24';
 import { KenoStudioRenderer } from './keno-studio.js?v=13';
 import { KenoAudioEngine } from './audio.js?v=7';
 import { AUTH_I18N } from './auth-i18n.js?v=2';
@@ -2935,7 +2937,7 @@ function formatFriendlyError(err, fallbackKey = 'generic', customFallback = '') 
   if (code === 'auth/unauthorized-domain' || low.includes('unauthorized-domain')) {
     return dict.unauthorizedDomain;
   }
-  if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found' || code === 'auth/invalid-email' || code === 'auth/invalid-login-credentials') {
+  if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found' || code === 'auth/invalid-email' || code === 'auth/invalid-login-credentials' || low.includes('invalid login credentials') || low.includes('invalid email or password')) {
     return dict.invalidCredentials;
   }
   if (code === 'auth/email-already-in-use') {
@@ -2963,7 +2965,7 @@ function formatFriendlyError(err, fallbackKey = 'generic', customFallback = '') 
   if (low.includes('insufficient_balance')) {
     return 'Player does not have enough balance for this deduction.';
   }
-  if (code === 'deadline-exceeded' || low.includes('deadline-exceeded') || low.includes('timed out')) {
+  if (code === 'deadline-exceeded' || code === 'auth_timeout' || code === 'get_session_timeout' || low.includes('deadline-exceeded') || low.includes('timed out') || low.includes('auth_timeout')) {
     return dict.timeout;
   }
 
@@ -3277,8 +3279,8 @@ document.getElementById('btn-google-signin')?.addEventListener('click', () => {
 document.getElementById('btn-close-bonus')?.addEventListener('click', () => document.getElementById('bonus-modal')?.classList.add('hidden'));
 document.getElementById('btn-google-signup')?.addEventListener('click', () => handleGoogleLogin(true));
 
-// Sign In submit (supports username or email)
-document.getElementById('btn-signin-submit')?.addEventListener('click', async () => {
+// Sign In submit (supports username or email, Enter key, and deterministic home-screen transition)
+async function performSignInSubmit() {
   setAuthPill('auth-signin-error', '', false);
   setAuthPill('auth-signin-success', '', false);
   const rawUser = document.getElementById('login-username-input')?.value.trim() || '';
@@ -3288,20 +3290,44 @@ document.getElementById('btn-signin-submit')?.addEventListener('click', async ()
     return;
   }
   const btn = document.getElementById('btn-signin-submit');
-  if (btn) btn.disabled = true;
+  const prevLabel = btn ? btn.textContent : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = currentLang === 'kmr' ? 'چاڤەرێ بە...' : currentLang === 'ckb' ? 'چاوەڕێ بە...' : currentLang === 'ar' ? 'جارٍ الدخول...' : 'Signing in...';
+  }
   try {
     let email = normalizeUsernameToEmail(rawUser);
     if (!rawUser.includes('@') && AUTH_API_BASE) {
       const resolved = await postAuthApi('/auth/resolve-username', { username: rawUser });
       if (resolved.ok && resolved.email) email = resolved.email;
     }
-    await signInWithEmailPassword(email, pass);
+    const signedInUser = await signInWithEmailPassword(email, pass);
     hideAllAuthModals();
+    if (signedInUser?.uid) {
+      // Deterministic shell entry even if an auth event was delayed or dropped by Safari iOS
+      syncAuthSessionNow(signedInUser);
+      if (state.user?.uid !== signedInUser.uid || !document.getElementById('auth-view')?.classList.contains('hidden')) {
+        handleAuthSessionTransition(signedInUser);
+      }
+    }
   } catch (err) {
     setAuthPill('auth-signin-error', formatAuthError(err), true);
   } finally {
-    if (btn) btn.disabled = false;
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = prevLabel || aTr().signInTitle;
+    }
   }
+}
+
+document.getElementById('btn-signin-submit')?.addEventListener('click', performSignInSubmit);
+['login-username-input', 'login-password-input'].forEach((inpId) => {
+  document.getElementById(inpId)?.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') {
+      ev.preventDefault();
+      performSignInSubmit();
+    }
+  });
 });
 
 // Create Account -> Validate 18+ DOB -> Supabase Auth signUp (or external OTP API if configured)
@@ -3352,6 +3378,10 @@ document.getElementById('btn-register-submit')?.addEventListener('click', async 
         }).catch(() => {});
         authFlow.regPending = null;
         hideAllAuthModals();
+        syncAuthSessionNow(result.user);
+        if (!document.getElementById('auth-view')?.classList.contains('hidden')) {
+          handleAuthSessionTransition(result.user);
+        }
         return;
       }
       authFlow.regPending = { fullName, username, email, dateOfBirth, password, promoCode, viaSupabase: true };
@@ -3412,6 +3442,12 @@ document.getElementById('btn-otp-verify-submit')?.addEventListener('click', asyn
       }
       authFlow.regPending = null;
       hideAllAuthModals();
+      if (verified.user?.uid) {
+        syncAuthSessionNow(verified.user);
+        if (!document.getElementById('auth-view')?.classList.contains('hidden')) {
+          handleAuthSessionTransition(verified.user);
+        }
+      }
       return;
     }
     const res = await postAuthApi('/auth/register/verify-otp', {
@@ -3423,9 +3459,15 @@ document.getElementById('btn-otp-verify-submit')?.addEventListener('click', asyn
       setAuthPill('auth-otp-error', mapAuthApiError(res.error, res), true);
       return;
     }
-    await signInWithEmailPassword(authFlow.regPending.email, authFlow.regPending.password);
+    const signedInUser = await signInWithEmailPassword(authFlow.regPending.email, authFlow.regPending.password);
     authFlow.regPending = null;
     hideAllAuthModals();
+    if (signedInUser?.uid) {
+      syncAuthSessionNow(signedInUser);
+      if (!document.getElementById('auth-view')?.classList.contains('hidden')) {
+        handleAuthSessionTransition(signedInUser);
+      }
+    }
   } catch (err) {
     setAuthPill('auth-otp-error', formatAuthError(err), true);
   } finally {
@@ -3864,121 +3906,182 @@ function forceKickBlockedUser(reasonText) {
 let authInitializedForAd = false;
 let prevAuthUidForAd = null;
 
-onAuthSessionChanged(async (user) => {
+function transitionToShellView() {
+  const authView = document.getElementById('auth-view');
+  const shellView = document.getElementById('shell-view');
+  try { hideAllAuthModals(); } catch (_) {}
+  const errBox = document.getElementById('auth-error-box');
+  if (errBox) {
+    errBox.textContent = '';
+    errBox.classList.add('hidden');
+  }
+  if (authView) authView.classList.add('hidden');
+  if (shellView) shellView.classList.remove('hidden');
+  document.documentElement.classList.remove('auth-active');
+  document.body?.classList.remove('auth-active');
+  try { updateChromeThemeState(); } catch (_) {}
+}
+
+function transitionToAuthView() {
+  const authView = document.getElementById('auth-view');
+  const shellView = document.getElementById('shell-view');
+  if (authView) authView.classList.remove('hidden');
+  if (shellView) shellView.classList.add('hidden');
+  document.documentElement.classList.add('auth-active');
+  document.body?.classList.add('auth-active');
+  try { updateChromeThemeState(); } catch (_) {}
+}
+
+// Surface any OAuth redirect error cleanly on the auth screen instead of failing silently
+try {
+  const pendingOAuthErr = consumePendingAuthUrlError();
+  if (pendingOAuthErr) {
+    const errBox = document.getElementById('auth-error-box');
+    if (errBox) {
+      errBox.textContent = formatAuthError(pendingOAuthErr);
+      errBox.classList.remove('hidden');
+    }
+  }
+} catch (_) {}
+
+// Recover cleanly if Safari iOS restores from bfcache or resumes from background with stale auth screen visible
+function recoverShellVisibilityIfSignedIn() {
+  if (!state.user) return;
+  const authView = document.getElementById('auth-view');
+  const shellView = document.getElementById('shell-view');
+  const stuckOnAuth = (authView && !authView.classList.contains('hidden')) || (shellView && shellView.classList.contains('hidden'));
+  if (stuckOnAuth) {
+    transitionToShellView();
+    try { renderMaintenanceUi(); } catch (_) {}
+  }
+}
+window.addEventListener('pageshow', recoverShellVisibilityIfSignedIn);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') recoverShellVisibilityIfSignedIn();
+});
+
+async function handleAuthSessionTransition(user) {
   const myGen = ++activeSessionGen;
-  state.unsubs.forEach((u) => { try { u(); } catch (_) {} });
-  state.unsubs = [];
-  state.adminUnsubs.forEach((u) => { try { u(); } catch (_) {} });
-  state.adminUnsubs = [];
-  state.adminListenersAttached = false;
-  balanceStore.reset();
-  state.user = user;
-  state.profile = null;
-  state.isAdmin = false;
-  state.isProAdmin = false;
-  state.isNormalAdmin = false;
-  state.adminBalance = 0;
-  state.adminDoc = null;
-  state.adminMembers = [];
-  state.adminUsers = [];
-  state.adminWalletRequests = [];
-  state.balanceLogs = [];
-  state.adminListenerMode = '';
-  state.adminPage = 'hub';
-  state.tickets = [];
-  state.walletRequests = [];
-  state.userBalanceLogs = [];
-  state.userRedeemedPromos = [];
-  state.isDrawing = false;
-  state.drawingRoundNumber = null;
-  state.queueBalls = [];
-  state.revealedBalls = [];
-  state.lastPopBall = null;
-  state.userNotificationsOwn = [];
-  state.userNotificationsAll = [];
-  state.notifications = [];
-  state.adminNotifications = [];
-  state.notificationsSyncedOwn = false;
-  state.notificationsSyncedAll = false;
-  if (state.notifToastTimer) {
-    clearTimeout(state.notifToastTimer);
-    state.notifToastTimer = null;
+  try {
+    state.unsubs.forEach((u) => { try { u(); } catch (_) {} });
+    state.unsubs = [];
+    state.adminUnsubs.forEach((u) => { try { u(); } catch (_) {} });
+    state.adminUnsubs = [];
+    state.adminListenersAttached = false;
+    try { balanceStore.reset(); } catch (_) {}
+    state.user = user || null;
+    state.profile = null;
+    state.isAdmin = false;
+    state.isProAdmin = false;
+    state.isNormalAdmin = false;
+    state.adminBalance = 0;
+    state.adminDoc = null;
+    state.adminMembers = [];
+    state.adminUsers = [];
+    state.adminWalletRequests = [];
+    state.balanceLogs = [];
+    state.adminListenerMode = '';
+    state.adminPage = 'hub';
+    state.tickets = [];
+    state.walletRequests = [];
+    state.userBalanceLogs = [];
+    state.userRedeemedPromos = [];
+    state.isDrawing = false;
+    state.drawingRoundNumber = null;
+    state.queueBalls = [];
+    state.revealedBalls = [];
+    state.lastPopBall = null;
+    state.userNotificationsOwn = [];
+    state.userNotificationsAll = [];
+    state.notifications = [];
+    state.adminNotifications = [];
+    state.notificationsSyncedOwn = false;
+    state.notificationsSyncedAll = false;
+    if (state.notifToastTimer) {
+      clearTimeout(state.notifToastTimer);
+      state.notifToastTimer = null;
+    }
+    if (typeof state.supportThreadUnsub === 'function') {
+      try { state.supportThreadUnsub(); } catch (_) {}
+      state.supportThreadUnsub = null;
+    }
+    if (typeof state.adminThreadUnsub === 'function') {
+      try { state.adminThreadUnsub(); } catch (_) {}
+      state.adminThreadUnsub = null;
+    }
+    if (typeof state.userSupportUnsub === 'function') {
+      try { state.userSupportUnsub(); } catch (_) {}
+      state.userSupportUnsub = null;
+    }
+    state.supportChat = null;
+    state.supportMessages = [];
+    state.supportClearedAtMs = 0;
+    state.supportClearedIds = [];
+    state.supportSessionCleared = false;
+    state.adminSupportChats = [];
+    state.selectedAdminChatId = '';
+    state.adminSupportMessages = [];
+    document.getElementById('app-live-notif-toast')?.classList.add('hidden');
+    document.getElementById('support-chat-modal')?.classList.add('hidden');
+  } catch (cleanupErr) {
+    console.warn('Auth transition cleanup warning:', cleanupErr?.message || cleanupErr);
   }
-  if (typeof state.supportThreadUnsub === 'function') {
-    state.supportThreadUnsub();
-    state.supportThreadUnsub = null;
-  }
-  if (typeof state.adminThreadUnsub === 'function') {
-    state.adminThreadUnsub();
-    state.adminThreadUnsub = null;
-  }
-  if (typeof state.userSupportUnsub === 'function') {
-    state.userSupportUnsub();
-    state.userSupportUnsub = null;
-  }
-  state.supportChat = null;
-  state.supportMessages = [];
-  state.supportClearedAtMs = 0;
-  state.supportClearedIds = [];
-  state.supportSessionCleared = false;
-  state.adminSupportChats = [];
-  state.selectedAdminChatId = '';
-  state.adminSupportMessages = [];
-  document.getElementById('app-live-notif-toast')?.classList.add('hidden');
-  document.getElementById('support-chat-modal')?.classList.add('hidden');
-  resetAdminSessionStateAndDom();
-  if (typeof switchDashboardPage === 'function') switchDashboardPage('overview');
-  switchNavTab('arena');
 
   const isFreshSignIn = authInitializedForAd && Boolean(user) && user.uid !== prevAuthUidForAd;
   const signedOutUid = !user ? prevAuthUidForAd : null;
   authInitializedForAd = true;
   prevAuthUidForAd = user ? user.uid : null;
 
-  const authView = document.getElementById('auth-view');
-  const shellView = document.getElementById('shell-view');
-
   if (!user) {
-    clearUserSnapshot(signedOutUid);
-    setDashboardHydrating(false);
-    resetAdminSessionStateAndDom();
-    switchNavTab('arena');
-    syncAudioState();
-    authView.classList.remove('hidden');
-    shellView.classList.add('hidden');
-    updateChromeThemeState();
-    renderMaintenanceUi();
+    try { clearUserSnapshot(signedOutUid); } catch (_) {}
+    try { setDashboardHydrating(false); } catch (_) {}
+    try { resetAdminSessionStateAndDom(); } catch (_) {}
+    try { if (typeof switchDashboardPage === 'function') switchDashboardPage('overview'); } catch (_) {}
+    try { switchNavTab('arena'); } catch (_) {}
+    try { syncAudioState(); } catch (_) {}
+    transitionToAuthView();
+    try { renderMaintenanceUi(); } catch (_) {}
     return;
   }
 
-  // Always start on Live Keno on sign-in / account switch
-  switchNavTab('arena');
+  // IMMEDIATELY switch to the authenticated Home Screen so NO secondary UI error can ever trap users on Sign In!
+  transitionToShellView();
+
+  try { resetAdminSessionStateAndDom(); } catch (err) { console.warn('resetAdminSessionStateAndDom warning:', err?.message || err); }
+  try { if (typeof switchDashboardPage === 'function') switchDashboardPage('overview'); } catch (_) {}
+  try { switchNavTab('arena'); } catch (_) {}
 
   // Instant per-user cache-first hydration (zero 0-IQD / Nova Player / missing Admin Pro flash on reload)
-  const cachedSnap = readUserSnapshot(user.uid);
-  if (cachedSnap) {
-    applyUserSnapshotToUi(cachedSnap);
-  } else {
-    setDashboardHydrating(true);
-    document.getElementById('nav-tab-admin')?.classList.add('hidden');
+  try {
+    const cachedSnap = readUserSnapshot(user.uid);
+    if (cachedSnap) {
+      applyUserSnapshotToUi(cachedSnap);
+    } else {
+      setDashboardHydrating(true);
+      document.getElementById('nav-tab-admin')?.classList.add('hidden');
+    }
+  } catch (snapErr) {
+    console.warn('Snapshot hydration warning:', snapErr?.message || snapErr);
+    try { setDashboardHydrating(false); } catch (_) {}
   }
 
   // Instant recognition for bootstrap Pro Admin so they never see a flash of Maintenance or hidden Admin tab
-  if ((user.email || '').toLowerCase() === BOOTSTRAP_ADMIN_EMAIL && user.emailVerified) {
-    state.isAdmin = true;
-    state.isProAdmin = true;
-    document.getElementById('nav-tab-admin')?.classList.remove('hidden');
-    if (typeof applyAdminRoleUi === 'function') applyAdminRoleUi();
-  }
+  try {
+    if ((user.email || '').toLowerCase() === BOOTSTRAP_ADMIN_EMAIL && user.emailVerified) {
+      state.isAdmin = true;
+      state.isProAdmin = true;
+      document.getElementById('nav-tab-admin')?.classList.remove('hidden');
+      if (typeof applyAdminRoleUi === 'function') applyAdminRoleUi();
+    }
+  } catch (_) {}
 
-  authView.classList.add('hidden');
-  shellView.classList.remove('hidden');
-  renderMaintenanceUi();
-  updateChromeThemeState();
-  syncAudioState();
-  updateAudioToggleUi();
+  // Guarantee shell remains visible even if any helper toggled classes
+  transitionToShellView();
+  try { renderMaintenanceUi(); } catch (_) {}
+  try { syncAudioState(); } catch (_) {}
+  try { updateAudioToggleUi(); } catch (_) {}
   if (isFreshSignIn) {
-    showInstallAdBanner();
+    try { showInstallAdBanner(); } catch (_) {}
   }
 
   if (!studioRenderer) {
@@ -4025,18 +4128,29 @@ onAuthSessionChanged(async (user) => {
       console.warn('Studio canvas init skipped safely:', err?.message || err);
     }
   } else {
-    studioRenderer.setActive?.(state.activeNavTab === 'arena');
+    try { studioRenderer.setActive?.(state.activeNavTab === 'arena'); } catch (_) {}
   }
-  updateStudioDockUi();
+  try { updateStudioDockUi(); } catch (_) {}
 
   // Reconcile server clock & profile/role/wallet in parallel for fastest cold-start hydration
-  const [, allowed] = await Promise.all([
-    syncServerClock(true).catch(() => {}),
-    ensureUserProfile(user)
-  ]);
-  if (!allowed || myGen !== activeSessionGen) return;
-  attachListeners(user);
-  syncLiveClockTick();
+  try {
+    const [, allowed] = await Promise.all([
+      syncServerClock(true).catch(() => {}),
+      ensureUserProfile(user)
+    ]);
+    if (!allowed || myGen !== activeSessionGen) return;
+    attachListeners(user);
+    syncLiveClockTick();
+  } catch (syncErr) {
+    console.warn('Session sync warning:', syncErr?.message || syncErr);
+  }
+}
+
+onAuthSessionChanged((user) => {
+  handleAuthSessionTransition(user).catch((err) => {
+    console.warn('Auth session transition caught:', err?.message || err);
+    if (user) transitionToShellView();
+  });
 });
 
 async function ensureUserProfile(user) {
