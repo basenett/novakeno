@@ -136,6 +136,16 @@ import {
   generateBookingCode,
   createSportsbookAdapter
 } from './sportsbook-adapter.js?v=5';
+import {
+  initCasinoEngine,
+  isCasinoVisibleToUsers,
+  refreshCasinoSettings,
+  refreshCasinoAnalytics,
+  fetchCasinoHistory,
+  renderCasinoLobby,
+  syncCasinoBalanceUi,
+  renderCasinoAdminCard
+} from './casino-engine.js?v=1';
 
 // iOS Safari double-tap zoom guard (never blocks inputs or scrollable containers)
 (function installDoubleTapGuard() {
@@ -2455,13 +2465,20 @@ function applyLanguage(lang) {
 
   const navArena = document.querySelector('[data-nav="arena"]');
   const navSports = document.getElementById('nav-tab-sportsbook');
+  const navCasino = document.getElementById('nav-tab-casino');
   const navDash = document.querySelector('[data-nav="dashboard"]');
   const navAdminLabel = document.getElementById('nav-tab-admin-label');
+  const drawerAdminLabel = document.getElementById('drawer-lbl-admin-pro');
+  const casinoLabels = { en: 'Casino', kmr: 'کاسینو', ckb: 'کاسینۆ', ar: 'كازينو' };
   if (navArena) navArena.textContent = t.navArena;
   if (navSports && typeof getFbCopy === 'function') navSports.textContent = getFbCopy(currentLang).navSportsbook || 'Sportsbook';
+  if (navCasino) navCasino.textContent = casinoLabels[currentLang] || 'Casino';
   if (navDash) navDash.textContent = t.navDashboard;
   if (navAdminLabel) navAdminLabel.textContent = t.navAdmin;
+  if (drawerAdminLabel) drawerAdminLabel.textContent = t.navAdmin || 'Admin Pro';
   setText('admin-back-label', t.navAdmin);
+  if (typeof renderCasinoAdminCard === 'function' && state.isAdmin && state.isProAdmin) renderCasinoAdminCard();
+  if (state.activeNavTab === 'casino' && typeof renderCasinoLobby === 'function') renderCasinoLobby();
 
   // Arena, Studio, Grid & Slip localization
   setText('arena-bal-label', t.balancePrefix);
@@ -4482,13 +4499,35 @@ function setSportsbookNavHidden(hide) {
   applyAdminRoleUi();
 }
 
+function syncCasinoNavLayout() {
+  const isAdmin = Boolean(state.isAdmin);
+  const isPro = Boolean(isAdmin && state.isProAdmin);
+  const casinoVisible = typeof isCasinoVisibleToUsers === 'function' && isCasinoVisibleToUsers();
+  document.body.classList.toggle('casino-nav-active', casinoVisible);
+  document.getElementById('nav-tab-casino')?.classList.toggle('hidden', !casinoVisible);
+  // Keep Admin Pro accessible inside Menu ☰ when Casino occupies the 4th bottom slot
+  document.getElementById('drawer-item-admin-pro')?.classList.toggle('hidden', !(isAdmin && casinoVisible));
+  document.getElementById('nav-tab-admin')?.classList.toggle('hidden', !isAdmin || casinoVisible);
+  const drawerAdminLabel = document.getElementById('drawer-lbl-admin-pro');
+  if (drawerAdminLabel) {
+    const tr = I18N[currentLang] || I18N.en;
+    drawerAdminLabel.textContent = (isAdmin && !isPro && state.isNormalAdmin)
+      ? (tr.roleAdminNormal || 'Normal Admin')
+      : (tr.navAdmin || 'Admin Pro');
+  }
+  if (!casinoVisible && !isPro && state.activeNavTab === 'casino') {
+    document.getElementById('tab-casino')?.classList.add('hidden');
+    if (typeof switchNavTab === 'function') switchNavTab('arena');
+  }
+}
+
 function applyAdminRoleUi() {
   const isAdmin = Boolean(state.isAdmin);
   const isPro = Boolean(isAdmin && state.isProAdmin);
   const isNormal = Boolean(isAdmin && state.isNormalAdmin && !isPro);
   const sbHidden = isSportsbookNavHidden();
   const canShowSb = isPro && !sbHidden;
-  document.getElementById('nav-tab-admin')?.classList.toggle('hidden', !isAdmin);
+  syncCasinoNavLayout();
   document.getElementById('nav-tab-sportsbook')?.classList.toggle('hidden', !canShowSb);
   syncSportsbookNavToggleUi();
   if (!isAdmin) {
@@ -4507,6 +4546,8 @@ function applyAdminRoleUi() {
   document.querySelectorAll('[data-pro-only="true"]').forEach((el) => {
     if (el.id === 'pro-finance-boxes') {
       el.classList.toggle('hidden', !(isPro && state.adminPage === 'hub'));
+    } else if (el.id === 'pro-casino-admin-wrap') {
+      el.classList.toggle('hidden', !(isPro && state.adminPage === 'hub'));
     } else if (el.id === 'nav-tab-sportsbook') {
       el.classList.toggle('hidden', !canShowSb);
     } else if (el.id === 'tab-sportsbook') {
@@ -4524,6 +4565,7 @@ function applyAdminRoleUi() {
       el.classList.toggle('hidden', !isPro);
     }
   });
+  if (isPro && typeof renderCasinoAdminCard === 'function') renderCasinoAdminCard();
   if (typeof syncSbSlipFabVisibility === 'function') syncSbSlipFabVisibility();
   else document.getElementById('btn-sb-fab-slip')?.classList.toggle('hidden', !(canShowSb && state.activeNavTab === 'sportsbook'));
   // Enforce direct URL guard ONLY on initial boot or hashchange — NEVER bounce Admin Pro back to Sportsbook!
@@ -4607,6 +4649,10 @@ async function refreshAdminPageData(page = 'hub') {
         if (typeof renderProFinanceBoxes === 'function') renderProFinanceBoxes();
         renderAdminNormalAdmins();
       }
+      if (page === 'hub') {
+        if (typeof refreshCasinoSettings === 'function') refreshCasinoSettings().catch(() => {});
+        if (typeof refreshCasinoAnalytics === 'function') refreshCasinoAnalytics().catch(() => {});
+      }
       if (page === 'hub' || page === 'profit') {
         const profitData = await loadAdminProfitAnalytics().catch(() => null);
         if (profitData) state.adminProfitAnalytics = profitData;
@@ -4677,6 +4723,7 @@ function attachListeners(user) {
       }
       animateDisplayedBalance(snap.balance);
       renderBetSlipControls();
+      if (typeof syncCasinoBalanceUi === 'function') syncCasinoBalanceUi();
       if (state.user?.uid && snap.version >= 0) {
         writeUserSnapshot(state.user.uid);
       }
@@ -6627,9 +6674,11 @@ function switchAdminPage(page = 'hub') {
 
   const hubEl = document.getElementById('admin-hub-grid');
   const finBoxesEl = document.getElementById('pro-finance-boxes');
+  const casAdminEl = document.getElementById('pro-casino-admin-wrap');
   const backBtn = document.getElementById('btn-admin-back-hub');
   if (hubEl) hubEl.classList.toggle('hidden', state.adminPage !== 'hub');
   if (finBoxesEl) finBoxesEl.classList.toggle('hidden', !(state.isProAdmin && state.adminPage === 'hub'));
+  if (casAdminEl) casAdminEl.classList.toggle('hidden', !(state.isProAdmin && state.adminPage === 'hub'));
   if (backBtn) backBtn.classList.toggle('hidden', state.adminPage === 'hub');
   const isSupportPage = state.adminPage === 'support-open' || state.adminPage === 'support-closed';
   ['deposit', 'withdraw', 'payments', 'users', 'balance', 'game', 'promos', 'telegram', 'notify', 'notif-logs', 'normal-admins', 'profit'].forEach((p) => {
@@ -8540,11 +8589,15 @@ function switchDashboardPage(page, skipUrl = false) {
 }
 
 function switchNavTab(requestedTab = 'arena', skipUrl = false) {
-  const validTabs = ['arena', 'sportsbook', 'dashboard', 'admin'];
+  const validTabs = ['arena', 'sportsbook', 'casino', 'dashboard', 'admin'];
   let tab = validTabs.includes(requestedTab) ? requestedTab : 'arena';
   const isPro = Boolean(state.isAdmin && state.isProAdmin);
   const canShowSb = isPro && (typeof isSportsbookNavHidden !== 'function' || !isSportsbookNavHidden());
+  const canShowCasino = isPro || (typeof isCasinoVisibleToUsers === 'function' && isCasinoVisibleToUsers());
   if (tab === 'sportsbook' && !canShowSb) {
+    tab = 'arena';
+  }
+  if (tab === 'casino' && !canShowCasino) {
     tab = 'arena';
   }
   if (tab === 'admin' && !state.isAdmin) {
@@ -8554,7 +8607,7 @@ function switchNavTab(requestedTab = 'arena', skipUrl = false) {
   document.querySelectorAll('[data-nav]').forEach((b) => {
     b.classList.toggle('active', b.dataset.nav === tab);
   });
-  ['arena', 'sportsbook', 'dashboard', 'admin'].forEach((t) => {
+  ['arena', 'sportsbook', 'casino', 'dashboard', 'admin'].forEach((t) => {
     document.getElementById(`tab-${t}`)?.classList.toggle('hidden', t !== tab);
   });
   if (tab !== 'sportsbook') {
@@ -8576,6 +8629,10 @@ function switchNavTab(requestedTab = 'arena', skipUrl = false) {
   if (tab === 'sportsbook' && canShowSb) {
     if (typeof openFootballHub === 'function') openFootballHub();
     if (typeof startFootballAutoRefresh === 'function') startFootballAutoRefresh();
+  } else if (tab === 'casino' && canShowCasino) {
+    if (typeof renderCasinoLobby === 'function') renderCasinoLobby();
+    if (typeof refreshCasinoSettings === 'function') refreshCasinoSettings().catch(() => {});
+    if (typeof fetchCasinoHistory === 'function') fetchCasinoHistory(25).catch(() => {});
   } else if (tab === 'dashboard' && typeof refreshDashboardData === 'function') {
     refreshDashboardData();
   } else if (tab === 'admin' && state.isAdmin && typeof refreshAdminPageData === 'function') {
@@ -10097,6 +10154,10 @@ sideDrawerEl?.addEventListener('touchend', (e) => {
 }, { passive: true });
 
 // Drawer menu item actions
+document.getElementById('drawer-item-admin-pro')?.addEventListener('click', () => {
+  closeSideDrawer();
+  if (state.isAdmin) switchNavTab('admin');
+});
 document.getElementById('drawer-item-profile')?.addEventListener('click', () => {
   closeSideDrawer();
   openProfilePage();
@@ -12648,6 +12709,9 @@ function parseAppHashRoute(rawHash = '', rawPath = '', rawSearch = '') {
     if (lower.startsWith('match/') && matchId) {
       return { tab: 'sportsbook', sbView: 'live', sbTab: 'matches', betFilter: '', dashPage: '', matchId };
     }
+    if (lower.startsWith('casino')) {
+      return { tab: 'casino', sbView: '', sbTab: '', betFilter: '', dashPage: '', matchId: '' };
+    }
     if (lower.startsWith('admin')) {
       return { tab: 'admin', sbView: '', sbTab: '', betFilter: '', dashPage: '', matchId: '' };
     }
@@ -12693,6 +12757,7 @@ function buildCurrentRouteHash() {
     const p = state.dashPage || 'overview';
     return p === 'overview' ? '#/dashboard' : `#/dashboard/${p}`;
   }
+  if (tab === 'casino') return '#/casino';
   if (tab === 'admin') return '#/admin';
   return '#/keno';
 }
@@ -18276,6 +18341,30 @@ document.getElementById('btn-sb-bs-place')?.addEventListener('click', () => {
 });
 
 applyFootballLanguage(currentLang);
+initCasinoEngine({
+  getLang: () => currentLang,
+  getBalance: () => Math.max(0, Math.round(Number(balanceStore.balance || 0))),
+  isProAdmin: () => Boolean(state.isAdmin && state.isProAdmin),
+  onBalanceUpdate: (nextBal) => {
+    const clean = Math.max(0, Math.round(Number(nextBal || 0)));
+    if (state.profile) state.profile.balance = clean;
+    animateDisplayedBalance(clean);
+    syncCasinoBalanceUi();
+    if (typeof balanceStore.refresh === 'function') {
+      balanceStore.refresh().catch(() => {});
+    }
+  },
+  onSettingsChange: () => {
+    syncCasinoNavLayout();
+  },
+  onOpenPreview: () => {
+    switchNavTab('casino');
+  },
+  onOpenAdmin: () => {
+    if (state.isAdmin) switchNavTab('admin');
+  }
+});
+syncCasinoNavLayout();
 
 
 

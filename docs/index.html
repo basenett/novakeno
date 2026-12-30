@@ -21,7 +21,8 @@
   <link rel="preload" as="image" href="./assets/studio_bg.jpg" />
   <link rel="preload" as="audio" href="./assets/keno_music.mp3?v=5" />
   <link rel="preload" as="audio" href="./assets/keno_voices_en.mp3?v=1" />
-  <link rel="stylesheet" href="./styles.css?v=49" />
+  <link rel="stylesheet" href="./styles.css?v=50" />
+  <link rel="stylesheet" href="./casino.css?v=1" />
   <style>
     html,body{background:#0b0d12;color:#f8fafc;margin:0}
     .hidden{display:none!important}
@@ -245,6 +246,7 @@
       <nav class="nav-tabs" id="main-nav-tabs" aria-label="Primary navigation">
         <button class="nav-tab active" data-nav="arena">Live Keno</button>
         <button class="nav-tab hidden" id="nav-tab-sportsbook" data-nav="sportsbook" data-pro-only="true">Sportsbook</button>
+        <button class="nav-tab hidden" id="nav-tab-casino" data-nav="casino">Casino</button>
         <button class="nav-tab" data-nav="dashboard">Dashboard</button>
         <button class="nav-tab hidden" id="nav-tab-admin" data-nav="admin">
           <span id="nav-tab-admin-label">Admin Pro</span>
@@ -955,6 +957,9 @@
         </div>
       </main>
 
+      <!-- CASINO VIEW (DraggonBet-matched Lobby — Hidden by default until Pro Admin enables) -->
+      <main id="tab-casino" class="tab-content hidden"></main>
+
       <!-- DASHBOARD VIEW -->
       <main id="tab-dashboard" class="tab-content hidden">
         <!-- Modern Top Balance Box -->
@@ -1539,6 +1544,7 @@
               <span id="pro-sb-nav-status">Visible</span>
             </button>
           </div>
+          <div id="pro-casino-admin-wrap" class="fb-bento-wide hidden" data-pro-only="true"></div>
         </section>
 
         <!-- SUBPAGE: DEPOSIT REQUESTS -->
@@ -2840,6 +2846,14 @@
       </div>
 
       <div class="side-drawer-scroll">
+        <button id="drawer-item-admin-pro" class="drawer-item hidden" type="button">
+          <span class="drawer-item-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><path d="m9 12 2 2 4-4"></path></svg>
+          </span>
+          <span id="drawer-lbl-admin-pro" class="drawer-item-label">Admin Pro</span>
+          <span class="drawer-item-chevron" aria-hidden="true">›</span>
+        </button>
+
         <button id="drawer-item-profile" class="drawer-item" type="button">
           <span class="drawer-item-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
@@ -3245,6 +3259,29 @@
     </section>
   </div>
 
-  <script type="module" src="./app.js?v=82"></script>
+  <!-- FULL-SCREEN CASINO GAME PLAYER MODAL -->
+  <div id="casino-player-modal" class="cas-player-modal hidden" role="dialog" aria-modal="true" aria-labelledby="cas-player-title">
+    <div class="cas-player-head">
+      <div class="cas-player-head-left">
+        <strong id="cas-player-title" class="cas-player-title">Casino Game</strong>
+        <span id="cas-player-sub" class="cas-player-sub">Nova Originals • REAL IQD</span>
+      </div>
+      <div class="cas-player-head-right">
+        <span id="cas-player-bal" class="cas-player-bal mono">0 IQD</span>
+        <button id="btn-cas-fullscreen-player" class="cas-player-icon-btn" type="button" aria-label="Fullscreen">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="15 3 21 3 21 9"></polyline>
+            <polyline points="9 21 3 21 3 15"></polyline>
+            <line x1="21" y1="3" x2="14" y2="10"></line>
+            <line x1="3" y1="21" x2="10" y2="14"></line>
+          </svg>
+        </button>
+        <button id="btn-cas-close-player" class="cas-player-icon-btn is-close" type="button" aria-label="Close game">✕</button>
+      </div>
+    </div>
+    <div id="cas-player-body" class="cas-player-body"></div>
+  </div>
+
+  <script type="module" src="./app.js?v=83"></script>
 </body>
 </html>
