@@ -21,13 +21,23 @@
   <link rel="preload" as="image" href="./assets/studio_bg.jpg" />
   <link rel="preload" as="audio" href="./assets/keno_music.mp3?v=5" />
   <link rel="preload" as="audio" href="./assets/keno_voices_en.mp3?v=1" />
-  <link rel="stylesheet" href="./styles.css?v=46" />
+  <link rel="stylesheet" href="./styles.css?v=47" />
+  <style>
+    html,body{background:#0b0d12;color:#f8fafc;margin:0}
+    .hidden{display:none!important}
+    #maintenance-overlay{display:none}
+    #maintenance-overlay.maint-is-open{display:flex!important}
+    #pro-admin-maint-banner{display:none}
+    #pro-admin-maint-banner.maint-is-open{display:flex!important}
+    .maint-gear-svg{width:44px;height:44px;display:block}
+    .maint-brand-logo{width:24px;height:24px;border-radius:6px;object-fit:cover}
+  </style>
 </head>
 <body class="auth-active">
   <div id="app-root">
     <!-- MINIMAL APPLE-STYLE AUTH / HOME VIEW -->
     <!-- PRO ADMIN ACTIVE MAINTENANCE BANNER (visible ONLY to Pro Admin when maintenance is ON) -->
-    <div id="pro-admin-maint-banner" class="pro-maint-banner hidden" role="status">
+    <div id="pro-admin-maint-banner" class="pro-maint-banner hidden" style="display:none" role="status">
       <div class="pro-maint-banner-info">
         <span class="pro-maint-dot"></span>
         <span id="pro-maint-banner-text">Maintenance Mode is ON — visible only to Pro Admin</span>
@@ -36,7 +46,7 @@
     </div>
 
     <!-- GLOBAL FULL-SCREEN MAINTENANCE OVERLAY (blocks everyone except Pro Admin) -->
-    <div id="maintenance-overlay" class="maint-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="maint-title">
+    <div id="maintenance-overlay" class="maint-overlay hidden" style="display:none" role="dialog" aria-modal="true" aria-labelledby="maint-title">
       <div class="maint-bg-orb maint-orb-1" aria-hidden="true"></div>
       <div class="maint-bg-orb maint-orb-2" aria-hidden="true"></div>
       <div class="maint-card">
@@ -50,7 +60,7 @@
         <div class="maint-emblem-wrap" aria-hidden="true">
           <div class="maint-emblem-ring"></div>
           <div class="maint-emblem-core">
-            <svg viewBox="0 0 24 24" class="maint-gear-svg" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <svg viewBox="0 0 24 24" width="44" height="44" class="maint-gear-svg" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="3"></circle>
               <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
             </svg>
@@ -72,7 +82,7 @@
         <div id="maint-wait-label" class="maint-wait-label">Please wait...</div>
 
         <div class="maint-brand-row">
-          <img src="./assets/novakeno-logo.png" alt="NovaKeno" class="maint-brand-logo" />
+          <img src="./assets/app_icon_192.png" alt="NovaKeno" width="24" height="24" class="maint-brand-logo" />
           <span>NovaKeno • novvabet.com</span>
         </div>
 
@@ -2209,11 +2219,11 @@
         </div>
         <!-- 100% DraggonBet Saved Booking Code Barcode View (IMG_0808) -->
         <div id="sb-booking-code-box" class="sb-db-code-view hidden">
-          <button type="button" id="btn-sb-copy-code" class="sb-db-code-card" title="Tap to copy code">
+          <button type="button" id="btn-sb-copy-code" class="sb-db-code-card" aria-label="Copy booking code">
             <span class="sb-db-code-lbl" id="sb-booking-code-lbl">Your code is</span>
             <strong id="sb-booking-code-val" class="sb-db-code-val mono">R9LAI</strong>
             <div id="sb-booking-barcode" class="sb-db-barcode" aria-hidden="true"></div>
-            <span class="sb-db-code-hint" id="sb-booking-code-hint">Tap to copy • Valid 24h</span>
+            <span class="sb-db-copied-pill hidden" id="sb-booking-copied-pill">✓ Copied</span>
           </button>
           <button type="button" id="btn-sb-keep-selections" class="sb-db-keep-btn">Keep selections</button>
         </div>
@@ -3234,6 +3244,6 @@
     </section>
   </div>
 
-  <script type="module" src="./app.js?v=79"></script>
+  <script type="module" src="./app.js?v=80"></script>
 </body>
 </html>

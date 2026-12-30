@@ -16860,12 +16860,33 @@ body.light-mode .sb-bh-prog-pill {
 .db-odd-arr.up { color: #16a34a; }
 .db-odd-arr.down { color: #dc2626; }
 .db-odd-btn.odds-up {
-  box-shadow: inset 0 0 0 1.5px rgba(22, 163, 74, 0.72) !important;
-  background: rgba(22, 163, 74, 0.14) !important;
+  box-shadow: inset 0 0 0 2px #16a34a !important;
+  background: #ecfdf5 !important;
+  color: #111827 !important;
+}
+.db-odd-btn.odds-up .db-odd-lbl,
+.db-odd-btn.odds-up .db-odd-val {
+  color: #111827 !important;
 }
 .db-odd-btn.odds-down {
-  box-shadow: inset 0 0 0 1.5px rgba(220, 38, 38, 0.72) !important;
-  background: rgba(220, 38, 38, 0.14) !important;
+  box-shadow: inset 0 0 0 2px #dc2626 !important;
+  background: #fef2f2 !important;
+  color: #111827 !important;
+}
+.db-odd-btn.odds-down .db-odd-lbl,
+.db-odd-btn.odds-down .db-odd-val {
+  color: #111827 !important;
+}
+.db-odd-btn.selected.odds-up,
+.db-odd-btn.selected.odds-down {
+  background: #f5b800 !important;
+  color: #111827 !important;
+}
+.db-odd-btn.selected.odds-up .db-odd-lbl,
+.db-odd-btn.selected.odds-up .db-odd-val,
+.db-odd-btn.selected.odds-down .db-odd-lbl,
+.db-odd-btn.selected.odds-down .db-odd-val {
+  color: #111827 !important;
 }
 body.light-mode .db-odd-btn.odds-up {
   background: #dcfce7 !important;
@@ -18451,6 +18472,216 @@ body.light-mode .sb-adm-bet-row { background: #ffffff; border: 1px solid #e2e8f0
   gap: 2px;
 }
 body.light-mode .sb-adm-bet-legs { color: #334155; }
+
+/* ============================================================================
+   V47 — Instant Match Markets, 3D Tracker Live Stats Strip, Clickable Slip
+         Matches, Pure DraggonBet Saved Code Card & Bet Leg Result Icons
+   ============================================================================ */
+
+/* Prevent score overlap inside match detail banner (IMG_0826) */
+#fb-match-detail-modal .db-detail-banner {
+  padding-bottom: 14px !important;
+  margin-bottom: 10px !important;
+  overflow: visible !important;
+}
+#fb-match-detail-modal .db-detail-mid {
+  gap: 4px !important;
+  min-width: 78px !important;
+}
+#fb-match-detail-modal .db-detail-score {
+  line-height: 1.15 !important;
+  font-size: 21px !important;
+  padding: 2px 0 !important;
+}
+
+/* Crisp loading skeleton while extra markets load */
+.db-mkt-skel-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 8px 0;
+}
+.db-mkt-skel-card {
+  background: #1b1b1e;
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.db-mkt-skel-bar {
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #27272c 25%, #34343b 50%, #27272c 75%);
+  background-size: 200% 100%;
+  animation: dbSkelShimmer 1.1s linear infinite;
+}
+.db-mkt-skel-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.db-mkt-skel-btn {
+  height: 40px;
+  border-radius: 8px;
+  background: linear-gradient(90deg, #26262b 25%, #33333a 50%, #26262b 75%);
+  background-size: 200% 100%;
+  animation: dbSkelShimmer 1.1s linear infinite;
+}
+@keyframes dbSkelShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+/* 3D Isometric Pitch Live Stats Mini-Strip (Corners / Cards / Shots) */
+.db-pitch-pro {
+  border-radius: 10px 10px 0 0 !important;
+  overflow: hidden !important;
+  box-shadow: inset 0 -10px 24px rgba(0, 0, 0, 0.28);
+}
+.db-tracker-live-hud {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: #14171d;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 11px;
+  font-weight: 800;
+  color: #e5e7eb;
+}
+body.light-mode .db-tracker-live-hud {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+.db-tlh-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.db-tlh-lbl {
+  color: #9ca3af;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+body.light-mode .db-tlh-lbl { color: #475569; }
+.db-tlh-ico {
+  display: inline-block;
+  width: 8px;
+  height: 11px;
+  border-radius: 1.5px;
+}
+.db-tlh-ico.yellow { background: #facc15; }
+.db-tlh-ico.red { background: #ef4444; }
+
+/* Clickable Match Name Link in Betslip */
+.sb-db-match-btn {
+  background: none !important;
+  border: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  text-align: start !important;
+  color: #f3f4f6 !important;
+  font-size: 12.5px !important;
+  font-weight: 800 !important;
+  cursor: pointer !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  min-width: 0 !important;
+  flex: 1 !important;
+  text-decoration: none !important;
+}
+.sb-db-match-btn:hover,
+.sb-db-match-btn:active {
+  color: #f5b800 !important;
+  text-decoration: underline !important;
+}
+.sb-db-match-btn .sb-db-match-txt {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sb-db-match-ext {
+  font-size: 10.5px;
+  opacity: 0.7;
+  flex-shrink: 0;
+}
+body.light-mode .sb-db-match-btn {
+  color: #0f172a !important;
+}
+
+/* 100% DraggonBet Non-Selectable Tap-to-Copy Saved Code Card */
+.sb-db-code-card,
+.sb-db-code-card * {
+  -webkit-user-select: none !important;
+  user-select: none !important;
+  -webkit-touch-callout: none !important;
+}
+.sb-db-code-card {
+  position: relative !important;
+  padding: 24px 18px 22px !important;
+}
+.sb-db-copied-pill {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  background: #16a34a;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 900;
+  padding: 3px 9px;
+  border-radius: 999px;
+  box-shadow: 0 3px 10px rgba(22, 163, 74, 0.35);
+}
+.sb-db-copied-pill.hidden {
+  display: none !important;
+}
+
+/* Small ✅ / ❌ Result Icon inside Bet History Legs */
+.sb-bh-leg-res-ico {
+  font-size: 12px;
+  line-height: 1;
+  margin-inline-end: 4px;
+  flex-shrink: 0;
+}
+.sb-bh-leg-pick-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+.sb-bh-card-icons {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 10.5px;
+  margin-inline-start: 6px;
+}
+
+/* System 2-leg quick switch button */
+.sb-slip-switch-mult {
+  margin-inline-start: 6px;
+  background: #111827;
+  color: #f5b800;
+  border: none;
+  border-radius: 5px;
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+/* Maintenance overlay hard-safe CSS */
+#maintenance-overlay.hidden { display: none !important; }
+#maintenance-overlay.maint-is-open { display: flex !important; }
+#pro-admin-maint-banner.hidden { display: none !important; }
+#pro-admin-maint-banner.maint-is-open { display: flex !important; }
+
 
 
 

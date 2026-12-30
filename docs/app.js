@@ -128,7 +128,7 @@ import {
   resetFootballSimBalance,
   evaluateSimulatedBet,
   createVirtualBetId
-} from './football-data.js?v=23';
+} from './football-data.js?v=24';
 import {
   SPORTSBOOK_SPORTS,
   getDemoAdapterMatches,
@@ -2198,6 +2198,8 @@ function renderMaintenanceUi() {
   const shellView = document.getElementById('shell-view');
   if (overlay) {
     overlay.classList.toggle('hidden', !lockAll);
+    overlay.classList.toggle('maint-is-open', lockAll);
+    overlay.style.display = lockAll ? 'flex' : 'none';
     overlay.dir = (I18N[currentLang] || I18N.en).dir;
   }
   if (authView) authView.style.visibility = lockAll ? 'hidden' : '';
@@ -2239,7 +2241,10 @@ function renderMaintenanceUi() {
   const proBanner = document.getElementById('pro-admin-maint-banner');
   const anyMaint = fullOn || depOn || wdOn || kenoOn;
   if (proBanner) {
-    proBanner.classList.toggle('hidden', !(isPro && anyMaint));
+    const showProBanner = Boolean(isPro && anyMaint);
+    proBanner.classList.toggle('hidden', !showProBanner);
+    proBanner.classList.toggle('maint-is-open', showProBanner);
+    proBanner.style.display = showProBanner ? 'flex' : 'none';
     setText('pro-maint-banner-text', fullOn ? mc.proBannerFull : mc.proBannerPartial);
     setText('btn-pro-maint-turn-off', mc.turnOffBtn);
   }
@@ -12569,7 +12574,7 @@ function startFootballLiveModalPolling() {
     } finally {
       busy = false;
     }
-  }, 3500);
+  }, 2400);
 }
 
 function updateFootballOfflineBanner() {
@@ -12728,6 +12733,15 @@ function buildMatchStubForRoute(matchId, hint = null) {
   const cleanId = String(matchId || '').trim();
   const hit = (fbState.matches || []).find((m) => String(m.id) === cleanId);
   if (hit) return hit;
+  // Recover cached match snapshot saved when modal was opened (prevents "Home vs Away" on refresh!)
+  let ssHint = null;
+  try {
+    const raw = sessionStorage.getItem(`nk_last_match_${cleanId}`);
+    if (raw) ssHint = JSON.parse(raw);
+  } catch (_) {}
+  if (ssHint && ssHint.home?.name && ssHint.away?.name) {
+    return { ...ssHint, id: cleanId };
+  }
   // Also search user's bets for rich team names & league metadata
   let betSel = null;
   try {
@@ -14136,7 +14150,16 @@ function checkSlipMinOdds(evalRes, mode = 'multiple') {
   }
   if (mode === 'system' && evalRes.groups.length >= 2) {
     const grps = evalRes.groups;
-    const k = grps.length >= 3 ? grps.length - 1 : 1;
+    // With 2 selections, System splits into 2 separate Singles (k=1) — suggest Multiple when combined >= 1.70
+    if (grps.length === 2) {
+      const low = grps.find((g) => Number(g.odds || 0) < MIN_BET_ODDS);
+      const combOk = Number(evalRes.combinedOdds || 0) >= MIN_BET_ODDS;
+      if (low) {
+        return { ok: false, failingOdds: Number(low.odds || 0), needsMultiple: combOk, combinedOdds: Number(evalRes.combinedOdds || 0) };
+      }
+      return { ok: true, failingOdds: null };
+    }
+    const k = grps.length - 1;
     let minCombo = Infinity;
     const rec = (start, cur) => {
       if (cur.length === k) {
@@ -14590,7 +14613,10 @@ function startBetsScorePolling() {
       return;
     }
     refreshBetCardsLiveScores({ force: false });
-  }, 12000);
+    if (onBetsTab && typeof settlePendingFootballSimBets === 'function') {
+      settlePendingFootballSimBets({ silent: true }).catch(() => {});
+    }
+  }, 10000);
 }
 
 async function refreshBetCardsLiveScores(opts = {}) {
@@ -14766,13 +14792,21 @@ function renderBetBuilderCardHtml(group, oddsFmt, stakePerTicket, maxPay, showIn
     return `<span class="sb-db-odds" dir="ltr">${escapeHtml(curStr)}</span>`;
   };
 
+  const renderClickableMatchTitle = () => {
+    const firstLeg = group.legs[0] || {};
+    const mid = String(group.matchId || firstLeg.matchId || '').trim();
+    const label = `${group.homeName} vs. ${group.awayName}`;
+    if (!mid) return `<span class="sb-db-match">${escapeHtml(label)}</span>`;
+    return `<button type="button" class="sb-db-match-btn" data-bh-open-match="${escapeHtml(mid)}" data-bh-home="${escapeHtml(group.homeName)}" data-bh-away="${escapeHtml(group.awayName)}" data-bh-league="${escapeHtml(firstLeg.leagueSlug || '')}" data-bh-date="${escapeHtml(firstLeg.matchDate || '')}" data-bh-state="${escapeHtml(firstLeg.matchState || 'in')}" title="Open match"><span class="sb-db-match-txt">${escapeHtml(label)}</span><span class="sb-db-match-ext" aria-hidden="true">↗</span></button>`;
+  };
+
   if (!isBuilder) {
     const leg = group.legs[0];
     const legLocked = isLegCurrentlyLocked(leg);
     const live = isLegLive(leg);
     return `<div class="sb-bb-card sb-db-row single ${legLocked ? 'is-locked' : ''}">
       <div class="sb-db-top">
-        <span class="sb-db-match">${escapeHtml(group.homeName)} vs. ${escapeHtml(group.awayName)}</span>
+        ${renderClickableMatchTitle()}
         <button type="button" class="sb-db-x" ${rmAttr}="${leg._origIdx}" aria-label="Remove selection">×</button>
       </div>
       <div class="sb-db-mkt">${escapeHtml(humanMarketTitle(leg.market))}${legLocked ? ` • 🔒 ${escapeHtml(getLegLockLabel(leg))}` : (showInlineStake && isLowSingle ? ` • ${escapeHtml(sc.lowOddsBadge)}` : '')}</div>
@@ -14793,7 +14827,7 @@ function renderBetBuilderCardHtml(group, oddsFmt, stakePerTicket, maxPay, showIn
   const anyLive = group.legs.some((l) => isLegLive(l));
   return `<div class="sb-bb-card sb-db-row ${group.conflict ? 'conflict' : ''} ${anyLegLocked ? 'is-locked' : ''}">
     <div class="sb-db-top">
-      <span class="sb-db-match">${escapeHtml(group.homeName)} vs. ${escapeHtml(group.awayName)}</span>
+      ${renderClickableMatchTitle()}
       <button type="button" class="sb-db-x" ${rmGroupAttr}="${escapeHtml(group.matchId)}" aria-label="Remove Bet Builder">×</button>
     </div>
     <div class="sb-db-bb-hdr">
@@ -15011,14 +15045,13 @@ function renderSbBetslipModal() {
     codeVal.textContent = upperCode;
     if (barcodeEl) barcodeEl.innerHTML = renderCodeBarcodeSvg(upperCode);
     const codeCopy = {
-      en: { lbl: 'Your code is', hint: 'Tap to copy • Valid 24h • Auto-locks on FT', keep: 'Keep selections' },
-      ckb: { lbl: 'کۆدەکەت بریتییە لە', hint: 'کرتە بکە بۆ کۆپی • ٢٤ کاتژمێر کاریگەرە', keep: 'هێشتنەوەی هەڵبژاردنەکان' },
-      kmr: { lbl: 'کۆدێ تە ئەڤەیە', hint: 'کلیک بکە بو کۆپی • ٢٤ دەمژمێر کاریگەرە', keep: 'هێلانا هەلبژارتنان' },
-      ar: { lbl: 'رمزك هو', hint: 'اضغط للنسخ • صالح 24 ساعة', keep: 'الاحتفاظ بالاختيارات' }
-    }[currentLang] || { lbl: 'Your code is', hint: 'Tap to copy • Valid 24h • Auto-locks on FT', keep: 'Keep selections' };
+      en: { lbl: 'Your code is', keep: 'Keep selections' },
+      ckb: { lbl: 'کۆدەکەت بریتییە لە', keep: 'هێشتنەوەی هەڵبژاردنەکان' },
+      kmr: { lbl: 'کۆدێ تە ئەڤەیە', keep: 'هێلانا هەلبژارتنان' },
+      ar: { lbl: 'رمزك هو', keep: 'الاحتفاظ بالاختيارات' }
+    }[currentLang] || { lbl: 'Your code is', keep: 'Keep selections' };
     const lblEl = document.getElementById('sb-booking-code-lbl');
     if (lblEl) lblEl.textContent = codeCopy.lbl;
-    if (hintEl) hintEl.textContent = codeCopy.hint;
     if (keepBtn) keepBtn.textContent = codeCopy.keep;
     itemsEl.classList.add('hidden');
     footerEl.classList.add('hidden');
@@ -15026,14 +15059,13 @@ function renderSbBetslipModal() {
   }
   itemsEl.classList.remove('hidden');
 
-  const openBetsHtml = renderSlipOpenBetsHtml();
+  // Keep Betslip 100% pure DraggonBet — NEVER inject Open Bets list inside Betslip modal
   if (!fbState.slip.length) {
     fbState.activeBookingCode = '';
     fbState.bookingCodeViewOpen = false;
     fbState.bookingCodeExpired = false;
     fbState._oddsConfirmPending = false;
-    itemsEl.innerHTML = `<div class="sb-empty-slip">${escapeHtml(fc.emptySlip)}</div>${openBetsHtml}`;
-    bindSlipOpenBetLinks(itemsEl);
+    itemsEl.innerHTML = `<div class="sb-empty-slip">${escapeHtml(fc.emptySlip)}</div>`;
     footerEl.classList.add('hidden');
     bannerEl?.classList.add('hidden');
     codeBox?.classList.add('hidden');
@@ -15070,7 +15102,15 @@ function renderSbBetslipModal() {
       bannerEl.classList.add('is-err');
       bannerEl.classList.remove('hidden');
     } else if (!minOddsCheck.ok) {
-      bannerEl.textContent = `⚠ ${sc.minOddsErr} (${Number(minOddsCheck.failingOdds || 0).toFixed(2)})`;
+      if (minOddsCheck.needsMultiple) {
+        bannerEl.innerHTML = `<span>⚠ System splits 2 picks into singles (${Number(minOddsCheck.failingOdds || 0).toFixed(2)} &lt; 1.70).</span> <button type="button" class="sb-slip-switch-mult" id="btn-sb-switch-mult">Use Multiple (${Number(minOddsCheck.combinedOdds || 1).toFixed(2)}x)</button>`;
+        bannerEl.querySelector('#btn-sb-switch-mult')?.addEventListener('click', () => {
+          fbState.slipMode = 'multiple';
+          renderSbBetslipModal();
+        });
+      } else {
+        bannerEl.textContent = `⚠ ${sc.minOddsErr} (${Number(minOddsCheck.failingOdds || 0).toFixed(2)})`;
+      }
       bannerEl.classList.add('is-err');
       bannerEl.classList.remove('hidden');
     } else if (anyOddsChanged) {
@@ -15100,7 +15140,7 @@ function renderSbBetslipModal() {
     stakeLblEl.textContent = isSystemView ? fc.systemMode : (isSingleView ? fc.singleMode : 'Combo');
   }
   const showInlineCardStake = isSingleView;
-  itemsEl.innerHTML = evalRes.groups.map((g) => renderBetBuilderCardHtml(g, oddsFmt, stake, maxPay, showInlineCardStake, 'data-sb-rm-slip')).join('') + openBetsHtml;
+  itemsEl.innerHTML = evalRes.groups.map((g) => renderBetBuilderCardHtml(g, oddsFmt, stake, maxPay, showInlineCardStake, 'data-sb-rm-slip')).join('');
   bindSlipOpenBetLinks(itemsEl);
 
   itemsEl.querySelectorAll('[data-sb-rm-slip]').forEach((btn) => {
@@ -15247,10 +15287,8 @@ function renderSbDesktopSlip() {
   const evalRes = getSlipEvalResult();
   const groupCount = evalRes.groups.length;
   if (countEl) countEl.textContent = String(groupCount || fbState.slip.length);
-  const openBetsHtml = renderSlipOpenBetsHtml();
   if (!fbState.slip.length) {
-    itemsEl.innerHTML = `<div class="sb-empty-slip">${escapeHtml(fc.emptySlip)}</div>${openBetsHtml}`;
-    bindSlipOpenBetLinks(itemsEl);
+    itemsEl.innerHTML = `<div class="sb-empty-slip">${escapeHtml(fc.emptySlip)}</div>`;
     footerEl.classList.add('hidden');
     bannerEl?.classList.add('hidden');
     return;
@@ -15268,7 +15306,16 @@ function renderSbDesktopSlip() {
       bannerEl.textContent = `🔒 ${sc.lockedErr}`;
       bannerEl.classList.remove('hidden');
     } else if (!minOddsCheck.ok) {
-      bannerEl.textContent = `⚠ ${sc.minOddsErr} (${Number(minOddsCheck.failingOdds || 0).toFixed(2)})`;
+      if (minOddsCheck.needsMultiple) {
+        bannerEl.innerHTML = `<span>⚠ System splits 2 picks into singles (${Number(minOddsCheck.failingOdds || 0).toFixed(2)} &lt; 1.70).</span> <button type="button" class="sb-slip-switch-mult" id="btn-sb-dswitch-mult">Use Multiple (${Number(minOddsCheck.combinedOdds || 1).toFixed(2)}x)</button>`;
+        bannerEl.querySelector('#btn-sb-dswitch-mult')?.addEventListener('click', () => {
+          fbState.slipMode = 'multiple';
+          renderSbDesktopSlip();
+          renderSbBetslipModal();
+        });
+      } else {
+        bannerEl.textContent = `⚠ ${sc.minOddsErr} (${Number(minOddsCheck.failingOdds || 0).toFixed(2)})`;
+      }
       bannerEl.classList.remove('hidden');
     } else if (isDemoSportsbookMode()) {
       bannerEl.textContent = `${fc.demoBadge} • ${fc.virtualWalletLbl}`;
@@ -15277,7 +15324,7 @@ function renderSbDesktopSlip() {
       bannerEl.classList.add('hidden');
     }
   }
-  itemsEl.innerHTML = evalRes.groups.map((g) => renderBetBuilderCardHtml(g, oddsFmt, stake, maxPay, mode === 'single' || groupCount === 1, 'data-sb-drm-slip')).join('') + openBetsHtml;
+  itemsEl.innerHTML = evalRes.groups.map((g) => renderBetBuilderCardHtml(g, oddsFmt, stake, maxPay, mode === 'single' || groupCount === 1, 'data-sb-drm-slip')).join('');
   bindSlipOpenBetLinks(itemsEl);
   itemsEl.querySelectorAll('[data-sb-drm-slip]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -15465,6 +15512,7 @@ function renderFootballBetsHistory() {
       ${sels.map((s) => {
         const legRes = classifyBetStatus(s.result || (cls === 'won' ? 'WON' : (cls === 'open' ? 'OPEN' : '')));
         const legCls = (legRes === 'won' || legRes === 'lost' || legRes === 'void') ? legRes : 'open';
+        const legResIco = legCls === 'won' ? '<span class="sb-bh-leg-res-ico" aria-label="Won">✅</span>' : (legCls === 'lost' ? '<span class="sb-bh-leg-res-ico" aria-label="Lost">❌</span>' : '');
         const home = s.home_name || s.homeName || '';
         const away = s.away_name || s.awayName || '';
         const scoreInfo = getBetSelectionScoreInfo(s, b);
@@ -15478,7 +15526,7 @@ function renderFootballBetsHistory() {
         const matchHref = legMatchId ? `#/${scoreInfo.state === 'in' ? 'livefootbalsport' : 'overview'}/match/${encodeURIComponent(legMatchId)}` : '';
         return `<div class="sb-bh-leg is-${legCls}">
           <div class="sb-bh-leg-top">
-            <span class="sb-bh-leg-pick">${escapeHtml(humanPickLabel(s))}</span>
+            <span class="sb-bh-leg-pick-wrap">${legResIco}<span class="sb-bh-leg-pick">${escapeHtml(humanPickLabel(s))}</span></span>
             <strong class="sb-bh-leg-odds mono" dir="ltr">${legOdds.toFixed(2)}</strong>
           </div>
           <div class="sb-bh-leg-mkt">${escapeHtml(humanMarketTitle(s.market_key || s.market))}</div>
@@ -15496,11 +15544,22 @@ function renderFootballBetsHistory() {
       }).join('')}
     </div>` : '';
 
+    const legIconsSummary = sels.length >= 2
+      ? (() => {
+          const icons = sels.map((s) => {
+            const lr = classifyBetStatus(s.result || (cls === 'won' ? 'WON' : ''));
+            return lr === 'won' ? '✅' : (lr === 'lost' ? '❌' : '');
+          }).filter(Boolean);
+          return icons.length ? `<span class="sb-bh-card-icons">${icons.join('')}</span>` : '';
+        })()
+      : '';
+
     return `<article class="sb-bh-card ${isExpanded ? 'is-expanded' : ''}" data-bh-card-id="${escapeHtml(id)}">
       <div class="sb-bh-card-head" data-bh-toggle="${escapeHtml(id)}" role="button" tabindex="0" aria-expanded="${isExpanded ? 'true' : 'false'}">
         <div class="sb-bh-card-type">
           <span class="sb-bh-caret" aria-hidden="true">${isExpanded ? '−' : '▾'}</span>
           <span>${escapeHtml(typeLabel)}</span>
+          ${legIconsSummary}
         </div>
         <span class="sb-bh-status ${cls}">${escapeHtml(badgeTxt)}</span>
       </div>
@@ -15925,8 +15984,8 @@ function renderLivePitchSvg(detail, match) {
 
   const subLabel = activeEv?.player || activeTeamName;
   const showCardBadge = Boolean(activeEv && ['red', 'yellow', 'sub', 'var', 'throw_in', 'free_kick', 'shot_on_target', 'shot_off_target', 'offside'].includes(activeEv.type));
-  const isRightHalfText = dotX < 58;
-  const tx = isRightHalfText ? Math.min(60, dotX + 4.5) : Math.max(5.5, dotX - 36);
+  const isRightHalfText = dotX < 54;
+  const tx = isRightHalfText ? Math.min(62, dotX + 4.2) : Math.max(4.5, dotX - 36);
   const cardX = Math.max(4, Math.min(66, dotX - 15));
   const cardY = dotY > 36 ? dotY - 14.5 : dotY + 4;
 
@@ -15949,12 +16008,12 @@ function renderLivePitchSvg(detail, match) {
       const cone = isHomeLead
         ? `M ${dotX} ${dotY} L 96.5 14 L 96.5 44 Z`
         : `M ${dotX} ${dotY} L 3.5 14 L 3.5 44 Z`;
-      return `<path d="${cone}" fill="rgba(239,68,68,0.24)" stroke="rgba(255,255,255,0.38)" stroke-width="0.3" />`;
+      return `<path d="${cone}" fill="rgba(239,68,68,0.26)" stroke="rgba(255,255,255,0.42)" stroke-width="0.32" />`;
     }
     if (!activeEv && isLive && momPhase === 'attack') {
       const tipX = isHomeLead ? Math.min(86, dotX + 12) : Math.max(14, dotX - 12);
       const wingX = isHomeLead ? tipX - 3.2 : tipX + 3.2;
-      return `<g opacity="0.88">
+      return `<g opacity="0.9">
         <line x1="${dotX}" y1="${dotY}" x2="${tipX}" y2="${dotY}" stroke="#ffffff" stroke-width="0.65" stroke-dasharray="1.6,1" />
         <polyline points="${wingX},${dotY - 2.3} ${tipX},${dotY} ${wingX},${dotY + 2.3}" fill="none" stroke="#ffffff" stroke-width="0.65" stroke-linecap="round" stroke-linejoin="round" />
       </g>`;
@@ -15964,20 +16023,21 @@ function renderLivePitchSvg(detail, match) {
 
   const eventLabelHtml = showCardBadge
     ? `<g transform="translate(${cardX.toFixed(1)},${cardY.toFixed(1)})">
-        <rect x="0" y="0" width="30" height="10.4" rx="1.6" fill="rgba(12,18,16,0.86)" />
+        <rect x="0" y="0" width="31" height="10.6" rx="1.7" fill="rgba(10,16,22,0.88)" stroke="rgba(255,255,255,0.16)" stroke-width="0.25" />
         ${activeEv.type === 'red' ? `<rect x="2.1" y="2.4" width="3.4" height="5.2" rx="0.45" fill="#ef4444" transform="rotate(-10 3.8 5)" />` : ''}
         ${activeEv.type === 'yellow' ? `<rect x="2.1" y="2.4" width="3.4" height="5.2" rx="0.45" fill="#facc15" transform="rotate(-10 3.8 5)" />` : ''}
         ${activeEv.type === 'sub' ? `<text x="2" y="6.8" fill="#22c55e" font-size="4.4" font-weight="900">↑</text><text x="4.4" y="6.8" fill="#ef4444" font-size="4.4" font-weight="900">↓</text>` : ''}
-        <text x="${['red', 'yellow', 'sub'].includes(activeEv.type) ? '7.2' : '2.2'}" y="4.3" fill="#ffffff" font-size="2.8" font-weight="800" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(titleLabel)}</text>
-        <text x="${['red', 'yellow', 'sub'].includes(activeEv.type) ? '7.2' : '2.2'}" y="8" fill="rgba(255,255,255,0.76)" font-size="2.15" font-weight="600" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(String(subLabel || '').slice(0, 15))}</text>
-        ${minBadge ? `<rect x="22.2" y="1.9" width="6.2" height="6.6" rx="1.1" fill="${dotCol}" />
-        <text x="25.3" y="6.2" text-anchor="middle" fill="#ffffff" font-size="2.45" font-weight="900" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(minBadge)}</text>` : ''}
+        <text x="${['red', 'yellow', 'sub'].includes(activeEv.type) ? '7.2' : '2.2'}" y="4.3" fill="#ffffff" font-size="2.75" font-weight="800" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(titleLabel)}</text>
+        <text x="${['red', 'yellow', 'sub'].includes(activeEv.type) ? '7.2' : '2.2'}" y="8" fill="rgba(255,255,255,0.78)" font-size="2.15" font-weight="600" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(String(subLabel || '').slice(0, 16))}</text>
+        ${minBadge ? `<rect x="23" y="1.9" width="6.2" height="6.6" rx="1.1" fill="${dotCol}" />
+        <text x="26.1" y="6.2" text-anchor="middle" fill="#ffffff" font-size="2.4" font-weight="900" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(minBadge)}</text>` : ''}
       </g>`
     : (titleLabel
-        ? `<g transform="translate(${tx.toFixed(1)},${(dotY - 2.6).toFixed(1)})">
-            <rect x="0" y="-1" width="0.7" height="7.4" fill="${dotCol}" rx="0.3" />
-            <text x="2.2" y="2.2" fill="#ffffff" font-size="3.15" font-weight="800" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(titleLabel)}</text>
-            <text x="2.2" y="5.8" fill="rgba(255,255,255,0.76)" font-size="2.4" font-weight="600" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(String(subLabel || '').slice(0, 22))}</text>
+        ? `<g transform="translate(${tx.toFixed(1)},${(dotY - 4.8).toFixed(1)})">
+            <rect x="0" y="0" width="32" height="9.4" rx="1.6" fill="rgba(10,16,22,0.82)" stroke="rgba(255,255,255,0.16)" stroke-width="0.25" />
+            <rect x="0" y="0" width="1.1" height="9.4" fill="${dotCol}" rx="0.5" />
+            <text x="2.8" y="4.1" fill="#ffffff" font-size="2.7" font-weight="800" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(titleLabel)}</text>
+            <text x="2.8" y="7.5" fill="rgba(255,255,255,0.82)" font-size="2.2" font-weight="600" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(String(subLabel || '').slice(0, 19))}</text>
           </g>`
         : '');
 
@@ -16105,12 +16165,27 @@ function renderLiveTrackerBlock(match, d, isLive, autoLock) {
       : `<div class="db-tracker-empty">Lineups not published yet.</div>`;
   }
 
+  const hudStats = Array.isArray(d?.stats) ? d.stats : [];
+  const hudFind = (k) => hudStats.find((x) => x.labelKey === k) || { homeNum: 0, awayNum: 0 };
+  const hudCor = hudFind('corners');
+  const hudYel = hudFind('yellowCards');
+  const hudRed = hudFind('redCards');
+  const hudSot = hudFind('shotsOnTarget');
+  const showHud = isLive && tab === 'pitch' && hudStats.length > 0;
+  const liveHudHtml = showHud ? `<div class="db-tracker-live-hud mono" dir="ltr">
+    <span class="db-tlh-item"><span class="db-tlh-lbl">⚑ COR</span>${hudCor.homeNum}-${hudCor.awayNum}</span>
+    <span class="db-tlh-item"><span class="db-tlh-ico yellow"></span>${hudYel.homeNum}-${hudYel.awayNum}</span>
+    <span class="db-tlh-item"><span class="db-tlh-ico red"></span>${hudRed.homeNum}-${hudRed.awayNum}</span>
+    <span class="db-tlh-item"><span class="db-tlh-lbl">SOT</span>${hudSot.homeNum}-${hudSot.awayNum}</span>
+  </div>` : '';
+
   return `<div class="db-tracker-wrap">
     ${autoLock ? `<button type="button" class="db-period-bar is-locked" data-fb-ttab="${tab === 'hide' ? 'pitch' : 'hide'}">
       <span>🔒 ${escapeHtml(autoLock.reason)}</span>
       <span aria-hidden="true">${tab === 'hide' ? '▾' : '▴'}</span>
     </button>` : ''}
     ${tab === 'hide' ? '' : panelHtml}
+    ${liveHudHtml}
     <div class="db-tracker-icons">
       <button type="button" class="db-tico-btn ${tab === 'pitch' ? 'active' : ''}" data-fb-ttab="pitch" aria-label="Live Pitch">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="5" width="20" height="14" rx="2"></rect><line x1="12" y1="5" x2="12" y2="19"></line><circle cx="12" cy="12" r="2.8"></circle></svg>
@@ -16205,8 +16280,12 @@ function renderFootballLiveModal() {
     : '';
 
   let contentHtml = '';
-  if (!d) {
-    contentHtml = `<div class="db-inline-loading" style="padding:24px 12px;">Loading match markets...</div>`;
+  // Render instant markets immediately from match.odds even before Kambi detail finishes loading!
+  if (!d && !allGroups.length) {
+    contentHtml = `<div class="db-mkt-skel-wrap" aria-label="Loading markets">
+      <div class="db-mkt-skel-card"><div class="db-mkt-skel-bar" style="width:36%"></div><div class="db-mkt-skel-grid"><div class="db-mkt-skel-btn"></div><div class="db-mkt-skel-btn"></div><div class="db-mkt-skel-btn"></div></div></div>
+      <div class="db-mkt-skel-card"><div class="db-mkt-skel-bar" style="width:44%"></div><div class="db-mkt-skel-grid"><div class="db-mkt-skel-btn"></div><div class="db-mkt-skel-btn"></div><div class="db-mkt-skel-btn"></div></div></div>
+    </div>`;
   } else {
     const visGroups = fbState.marketCat === 'all'
       ? allGroups
@@ -16319,6 +16398,9 @@ async function openFootballMatchDetail(match) {
   const modal = document.getElementById('fb-match-detail-modal');
   if (!modal) return;
   fbState.activeMatch = match;
+  try {
+    sessionStorage.setItem(`nk_last_match_${match.id}`, JSON.stringify(match));
+  } catch (_) {}
   fbState.activeDetail = null;
   fbState.activeStandings = null;
   fbState.activeInsights = null;
@@ -16970,7 +17052,7 @@ async function settlePendingFootballSimBets(opts = {}) {
   const force = Boolean(opts?.force);
   const now = Date.now();
   if (fbState._settling) return;
-  if (!force && silent && fbState._lastAutoSettleAt && (now - fbState._lastAutoSettleAt) < 25000) return;
+  if (!force && silent && fbState._lastAutoSettleAt && (now - fbState._lastAutoSettleAt) < 9000) return;
 
   ensureFootballSimLoaded();
   const fc = getFbCopy();
@@ -17297,7 +17379,7 @@ document.querySelectorAll('[data-sb-ana-flt]').forEach((btn) => {
   });
 });
 
-document.getElementById('btn-sb-save-code')?.addEventListener('click', async () => {
+document.getElementById('btn-sb-save-code')?.addEventListener('click', () => {
   if (!fbState.slip.length) return;
   const fc = getFbCopy();
   const code = generateBookingCode(5).toUpperCase();
@@ -17307,20 +17389,64 @@ document.getElementById('btn-sb-save-code')?.addEventListener('click', async () 
   try {
     localStorage.setItem(bookingLocalKey(code), JSON.stringify({ code, selections: payload, created_at: createdAt, expires_at: expiresAt }));
   } catch (_) {}
-  await saveSportsbookBookingCodeRpc(code, payload, expiresAt).catch(() => false);
   fbState.activeBookingCode = code;
   fbState.bookingCodeExpiresAt = expiresAt;
   fbState.bookingCodeExpired = false;
   fbState.bookingCodeViewOpen = true;
   renderSbBetslipModal();
-  try { await navigator.clipboard?.writeText(code); } catch (_) {}
+  const copied = syncCopyText(code);
+  if (!copied) {
+    try { navigator.clipboard?.writeText(code)?.catch?.(() => {}); } catch (_) {}
+  }
+  const pill = document.getElementById('sb-booking-copied-pill');
+  if (pill && copied) {
+    pill.textContent = '✓ Copied';
+    pill.classList.remove('hidden');
+    clearTimeout(fbState._copiedPillTimer);
+    fbState._copiedPillTimer = setTimeout(() => pill.classList.add('hidden'), 1800);
+  }
   showBookingToast(fc.savedCodeMsg(code), true);
+  saveSportsbookBookingCodeRpc(code, payload, expiresAt).catch(() => false);
 });
+
+const syncCopyText = (text) => {
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '-9999px';
+    ta.style.left = '-9999px';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch (_) {
+    return false;
+  }
+};
 
 const copyActiveBookingCode = async () => {
   const code = String(fbState.activeBookingCode || '').toUpperCase();
   if (!code) return;
-  try { await navigator.clipboard?.writeText(code); } catch (_) {}
+  let copied = syncCopyText(code);
+  if (!copied) {
+    try {
+      await navigator.clipboard?.writeText(code);
+      copied = true;
+    } catch (_) {}
+  }
+  const pill = document.getElementById('sb-booking-copied-pill');
+  if (pill) {
+    pill.textContent = copied ? '✓ Copied' : code;
+    pill.classList.remove('hidden');
+    clearTimeout(fbState._copiedPillTimer);
+    fbState._copiedPillTimer = setTimeout(() => pill.classList.add('hidden'), 1800);
+  }
   showBookingToast(getFbCopy().savedCodeMsg(code), true);
 };
 document.getElementById('btn-sb-copy-code')?.addEventListener('click', copyActiveBookingCode);
