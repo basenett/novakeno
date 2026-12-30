@@ -11797,7 +11797,7 @@ function getFbCopy(lang = currentLang) {
       tabHome: 'Home',
       tabMatches: 'Home',
       tabSlip: (n) => `Slip (${n})`,
-      tabBets: (n) => `Bets (${n})`,
+      tabBets: () => 'Bets',
       tabControl: 'Settings',
       tabMonitor: 'Monitor',
       allTopLeagues: 'Top Leagues',
@@ -11915,7 +11915,7 @@ function getFbCopy(lang = currentLang) {
       tabHome: 'سەرەکی',
       tabMatches: 'سەرەکی',
       tabSlip: (n) => `سلیپ (${n})`,
-      tabBets: (n) => `گرەوەکان (${n})`,
+      tabBets: () => 'گرەوەکان',
       tabControl: 'ڕێکخستن',
       tabMonitor: 'چاودێری',
       allTopLeagues: 'خولە بەناوبانگەکان',
@@ -12033,7 +12033,7 @@ function getFbCopy(lang = currentLang) {
       tabHome: 'سەرەکی',
       tabMatches: 'سەرەکی',
       tabSlip: (n) => `سلیپ (${n})`,
-      tabBets: (n) => `گرەو (${n})`,
+      tabBets: () => 'گرەو',
       tabControl: 'ڕێکخستن',
       tabMonitor: 'چاودێری',
       allTopLeagues: 'لیگێن سەرەکی',
@@ -12151,7 +12151,7 @@ function getFbCopy(lang = currentLang) {
       tabHome: 'الرئيسية',
       tabMatches: 'الرئيسية',
       tabSlip: (n) => `القسيمة (${n})`,
-      tabBets: (n) => `رهاناتي (${n})`,
+      tabBets: () => 'رهاناتي',
       tabControl: 'الإعدادات',
       tabMonitor: 'المراقبة',
       allTopLeagues: 'أبرز الدوريات',
@@ -13038,7 +13038,7 @@ function applyFootballLanguage(lang = currentLang) {
   const homeLbl = document.getElementById('fb-tab-btn-matches')?.querySelector('span');
   if (homeLbl) homeLbl.textContent = fc.tabHome;
   const betsTab = document.getElementById('fb-tab-btn-bets')?.querySelector('.sb-top-lbl');
-  if (betsTab) betsTab.innerHTML = fc.tabBets(`<span id="fb-bets-count">${getCombinedBetsList().length}</span>`);
+  if (betsTab) betsTab.textContent = fc.tabBets();
   setTxt('fb-flt-all', fc.fltAll);
   const liveBtn = document.getElementById('fb-flt-live');
   if (liveBtn) liveBtn.innerHTML = `<span class="fb-live-dot" aria-hidden="true"></span> ${escapeHtml(fc.fltLive)}`;
@@ -13082,7 +13082,6 @@ function applyFootballLanguage(lang = currentLang) {
   if (codeEl) codeEl.placeholder = fc.betCodePh;
   const slipCount = (typeof fbState !== 'undefined' && Array.isArray(fbState?.slip)) ? fbState.slip.length : 0;
   setTxt('fb-slip-count', String(slipCount));
-  setTxt('fb-bets-count', String(getCombinedBetsList().length));
   setTxt('sb-bs-count-pill', String(slipCount));
   if (typeof fbState !== 'undefined' && fbState) {
     updateAdminModeBadge();
@@ -13178,8 +13177,6 @@ function updateSbFabBadge(triggerPop = false) {
   if (bsCount) bsCount.textContent = String(slipCount);
   const slipCntSpan = document.getElementById('fb-slip-count');
   if (slipCntSpan) slipCntSpan.textContent = String(slipCount);
-  const betsCntSpan = document.getElementById('fb-bets-count');
-  if (betsCntSpan) betsCntSpan.textContent = String(getCombinedBetsList().length);
 }
 
 function renderFootballWallet() {
@@ -14972,7 +14969,9 @@ function closeSbBetslipModal() {
   stopSbBetslipPolling();
   if (fbState.tab !== 'bets') stopBetsScorePolling();
   fbState._oddsConfirmPending = false;
-  document.getElementById('fb-betslip-modal')?.classList.add('hidden');
+  const slipModal = document.getElementById('fb-betslip-modal');
+  slipModal?.classList.remove('is-code-only');
+  slipModal?.classList.add('hidden');
   syncSbSlipFabVisibility();
 }
 
@@ -15031,15 +15030,19 @@ function renderSbBetslipModal() {
   if (countBadge) countBadge.textContent = String(groupCount || fbState.slip.length);
   updateSbFabBadge();
 
+  const modalEl = document.getElementById('fb-betslip-modal');
   const tabsWrap = document.getElementById('sb-slip-tabs-wrap');
   const printBtn = document.getElementById('btn-sb-print-code');
+  const closeXBtn = document.getElementById('btn-sb-close-x');
   const barcodeEl = document.getElementById('sb-booking-barcode');
   const hintEl = document.getElementById('sb-booking-code-hint');
   const keepBtn = document.getElementById('btn-sb-keep-selections');
   const showCodeView = Boolean(fbState.bookingCodeViewOpen && fbState.activeBookingCode && fbState.slip.length > 0);
+  if (modalEl) modalEl.classList.toggle('is-code-only', showCodeView);
   if (codeBox) codeBox.classList.toggle('hidden', !showCodeView);
   if (tabsWrap) tabsWrap.classList.toggle('hidden', showCodeView);
   if (printBtn) printBtn.classList.toggle('hidden', !showCodeView);
+  if (closeXBtn) closeXBtn.classList.toggle('hidden', !showCodeView);
   if (showCodeView && codeVal) {
     const upperCode = String(fbState.activeBookingCode).toUpperCase();
     codeVal.textContent = upperCode;
@@ -15055,6 +15058,7 @@ function renderSbBetslipModal() {
     if (keepBtn) keepBtn.textContent = codeCopy.keep;
     itemsEl.classList.add('hidden');
     footerEl.classList.add('hidden');
+    bannerEl?.classList.add('hidden');
     return;
   }
   itemsEl.classList.remove('hidden');
@@ -15065,6 +15069,8 @@ function renderSbBetslipModal() {
     fbState.bookingCodeViewOpen = false;
     fbState.bookingCodeExpired = false;
     fbState._oddsConfirmPending = false;
+    modalEl?.classList.remove('is-code-only');
+    closeXBtn?.classList.add('hidden');
     itemsEl.innerHTML = `<div class="sb-empty-slip">${escapeHtml(fc.emptySlip)}</div>`;
     footerEl.classList.add('hidden');
     bannerEl?.classList.add('hidden');
@@ -15975,52 +15981,104 @@ function renderLivePitchSvg(detail, match) {
     : (activeEv?.type === 'var' ? 'VAR Check'
     : (activeEv?.type === 'throw_in' ? 'Throw-In'
     : (activeEv?.type === 'free_kick' ? 'Free Kick'
+    : (activeEv?.type === 'goal_kick' ? 'Goal Kick'
     : (activeEv?.type === 'shot_on_target' ? 'Shot on Target'
     : (activeEv?.type === 'shot_off_target' ? 'Shot off Target'
     : (activeEv?.type === 'offside' ? 'Offside'
     : (isLive
       ? (momPhase === 'dangerous_attack' ? 'Dangerous Attack' : (momPhase === 'attack' ? 'Attack' : 'In Possession'))
-      : (isPost ? 'Full Time' : ''))))))))));
+      : (isPost ? 'Full Time' : '')))))))))));
 
   const subLabel = activeEv?.player || activeTeamName;
-  const showCardBadge = Boolean(activeEv && ['red', 'yellow', 'sub', 'var', 'throw_in', 'free_kick', 'shot_on_target', 'shot_off_target', 'offside'].includes(activeEv.type));
-  const isRightHalfText = dotX < 54;
-  const tx = isRightHalfText ? Math.min(62, dotX + 4.2) : Math.max(4.5, dotX - 36);
-  const cardX = Math.max(4, Math.min(66, dotX - 15));
+  const showCardBadge = Boolean(activeEv && ['red', 'yellow', 'sub', 'var', 'throw_in', 'free_kick', 'goal_kick', 'shot_on_target', 'shot_off_target', 'offside'].includes(activeEv.type));
+  // Smart text placement: NEVER clip "In Possession" or team name on either half
+  const placeTextRight = dotX < 52;
+  const txtX = placeTextRight ? Math.min(60, dotX + 4.8) : Math.max(40, dotX - 4.8);
+  const txtAnchor = placeTextRight ? 'start' : 'end';
+  const barX = placeTextRight ? txtX - 1.5 : txtX + 0.9;
+  const cardX = Math.max(4, Math.min(65, dotX - 15.5));
   const cardY = dotY > 36 ? dotY - 14.5 : dotY + 4;
 
   const extraOverlay = (() => {
+    if (activeEv?.type === 'goal_kick') {
+      const startX = isHomeLead ? 8.5 : 91.5;
+      const endX = isHomeLead ? 46 : 54;
+      const ctrlX = isHomeLead ? 27 : 73;
+      return `<g class="db-goalkick-grp">
+        <path d="M ${startX} 29 Q ${ctrlX} 12 ${endX} 27" fill="none" stroke="rgba(255,255,255,0.92)" stroke-width="0.65" stroke-dasharray="2.1,1.4" stroke-linecap="round" class="db-goalkick-arc" />
+        <circle cx="${startX}" cy="29" r="3.4" fill="rgba(255,255,255,0.16)" stroke="rgba(255,255,255,0.72)" stroke-width="0.4" />
+        <circle cx="${endX}" cy="27" r="1.4" fill="#ffffff" stroke="rgba(15,23,42,0.5)" stroke-width="0.35" />
+      </g>`;
+    }
     if (activeEv?.type === 'throw_in') {
-      return `<path d="M ${dotX} 54 L ${Math.max(4, dotX - 12)} 42 A 16 16 0 0 1 ${Math.min(96, dotX + 12)} 42 Z" fill="rgba(15,23,20,0.45)" stroke="rgba(255,255,255,0.6)" stroke-width="0.35" />`;
+      return `<path d="M ${dotX} 54 L ${Math.max(4, dotX - 12)} 42 A 16 16 0 0 1 ${Math.min(96, dotX + 12)} 42 Z" fill="rgba(15,23,20,0.36)" stroke="rgba(255,255,255,0.68)" stroke-width="0.38" />`;
     }
     if (activeEv?.type === 'free_kick') {
-      return `<circle cx="${dotX}" cy="${dotY}" r="5.5" fill="rgba(15,23,20,0.34)" stroke="rgba(255,255,255,0.7)" stroke-width="0.4" stroke-dasharray="1.3,1" />`;
+      return `<g>
+        <circle cx="${dotX}" cy="${dotY}" r="5.8" fill="rgba(15,23,20,0.28)" stroke="rgba(255,255,255,0.75)" stroke-width="0.42" stroke-dasharray="1.4,1" />
+        <path d="M ${dotX} ${dotY} Q ${(dotX + (isHomeLead ? 88 : 12)) / 2} ${Math.max(8, dotY - 12)} ${isHomeLead ? 92 : 8} 29" fill="none" stroke="rgba(255,255,255,0.8)" stroke-width="0.55" stroke-dasharray="1.8,1.3" class="db-arc-dash" />
+      </g>`;
     }
     if (activeEv?.type === 'shot_on_target' || activeEv?.type === 'shot_off_target') {
       const targetX = isHomeLead ? 96.5 : 3.5;
       const targetY = activeEv.type === 'shot_on_target' ? 29 : (dotY > 29 ? 16 : 42);
-      return `<line x1="${dotX}" y1="${dotY}" x2="${targetX}" y2="${targetY}" stroke="${dotCol}" stroke-width="0.65" stroke-dasharray="1.6,1.1" stroke-linecap="round" opacity="0.9" />`;
+      return `<line x1="${dotX}" y1="${dotY}" x2="${targetX}" y2="${targetY}" stroke="${dotCol}" stroke-width="0.7" stroke-dasharray="1.7,1.1" stroke-linecap="round" opacity="0.95" class="db-arc-dash" />`;
     }
     if (activeEv?.type === 'offside') {
-      return `<line x1="${dotX}" y1="2" x2="${dotX}" y2="56" stroke="#f97316" stroke-width="0.6" stroke-dasharray="1.8,1.2" opacity="0.85" />`;
+      return `<line x1="${dotX}" y1="2" x2="${dotX}" y2="56" stroke="#f97316" stroke-width="0.6" stroke-dasharray="1.8,1.2" opacity="0.88" />`;
     }
     if (!activeEv && isLive && momPhase === 'dangerous_attack') {
-      const cone = isHomeLead
-        ? `M ${dotX} ${dotY} L 96.5 14 L 96.5 44 Z`
-        : `M ${dotX} ${dotY} L 3.5 14 L 3.5 44 Z`;
-      return `<path d="${cone}" fill="rgba(239,68,68,0.26)" stroke="rgba(255,255,255,0.42)" stroke-width="0.32" />`;
+      const passStartX = isHomeLead ? Math.max(46, dotX - 22) : Math.min(54, dotX + 22);
+      const passCtrlY = dotY < 29 ? dotY + 9 : dotY - 9;
+      if (isHomeLead) {
+        return `<g class="db-danger-zone">
+          <defs>
+            <linearGradient id="dbDangerGradR" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="#ef4444" stop-opacity="0.08" />
+              <stop offset="65%" stop-color="#ef4444" stop-opacity="0.34" />
+              <stop offset="100%" stop-color="#dc2626" stop-opacity="0.58" />
+            </linearGradient>
+          </defs>
+          <path d="M ${dotX} 12 L 96.5 14 L 96.5 44 L ${dotX} 46 Z" fill="url(#dbDangerGradR)" />
+          <path d="M ${passStartX} ${dotY + 2} Q ${(passStartX + dotX) / 2} ${passCtrlY} ${dotX} ${dotY}" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="0.55" stroke-dasharray="1.7,1.2" class="db-arc-dash" />
+          <polyline class="db-chev-r1" points="82,21 86,29 82,37" fill="none" stroke="#ff3b30" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" />
+          <polyline class="db-chev-r2" points="86.5,20 90.8,29 86.5,38" fill="none" stroke="#ff3b30" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" />
+          <polyline class="db-chev-r3" points="91,19 95.5,29 91,39" fill="none" stroke="#ffffff" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" opacity="0.92" />
+        </g>`;
+      }
+      return `<g class="db-danger-zone">
+        <defs>
+          <linearGradient id="dbDangerGradL" x1="1" y1="0" x2="0" y2="0">
+            <stop offset="0%" stop-color="#ef4444" stop-opacity="0.08" />
+            <stop offset="65%" stop-color="#ef4444" stop-opacity="0.34" />
+            <stop offset="100%" stop-color="#dc2626" stop-opacity="0.58" />
+          </linearGradient>
+        </defs>
+        <path d="M ${dotX} 12 L 3.5 14 L 3.5 44 L ${dotX} 46 Z" fill="url(#dbDangerGradL)" />
+        <path d="M ${passStartX} ${dotY + 2} Q ${(passStartX + dotX) / 2} ${passCtrlY} ${dotX} ${dotY}" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="0.55" stroke-dasharray="1.7,1.2" class="db-arc-dash" />
+        <polyline class="db-chev-l1" points="18,21 14,29 18,37" fill="none" stroke="#ff3b30" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" />
+        <polyline class="db-chev-l2" points="13.5,20 9.2,29 13.5,38" fill="none" stroke="#ff3b30" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" />
+        <polyline class="db-chev-l3" points="9,19 4.5,29 9,39" fill="none" stroke="#ffffff" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" opacity="0.92" />
+      </g>`;
     }
     if (!activeEv && isLive && momPhase === 'attack') {
-      const tipX = isHomeLead ? Math.min(86, dotX + 12) : Math.max(14, dotX - 12);
-      const wingX = isHomeLead ? tipX - 3.2 : tipX + 3.2;
-      return `<g opacity="0.9">
-        <line x1="${dotX}" y1="${dotY}" x2="${tipX}" y2="${dotY}" stroke="#ffffff" stroke-width="0.65" stroke-dasharray="1.6,1" />
-        <polyline points="${wingX},${dotY - 2.3} ${tipX},${dotY} ${wingX},${dotY + 2.3}" fill="none" stroke="#ffffff" stroke-width="0.65" stroke-linecap="round" stroke-linejoin="round" />
+      const tipX = isHomeLead ? Math.min(86, dotX + 14) : Math.max(14, dotX - 14);
+      const wingX = isHomeLead ? tipX - 3.6 : tipX + 3.6;
+      const tailX = isHomeLead ? Math.max(36, dotX - 14) : Math.min(64, dotX + 14);
+      return `<g opacity="0.94">
+        <path d="M ${tailX} ${dotY + 3} Q ${(tailX + dotX) / 2} ${dotY - 6} ${dotX} ${dotY}" fill="none" stroke="rgba(255,255,255,0.72)" stroke-width="0.48" stroke-dasharray="1.5,1.2" class="db-arc-dash" />
+        <line x1="${dotX}" y1="${dotY}" x2="${tipX}" y2="${dotY}" stroke="#ffffff" stroke-width="0.72" stroke-dasharray="1.7,1.1" class="db-arc-dash" />
+        <polyline points="${wingX},${dotY - 2.6} ${tipX},${dotY} ${wingX},${dotY + 2.6}" fill="none" stroke="#ffffff" stroke-width="0.75" stroke-linecap="round" stroke-linejoin="round" />
       </g>`;
+    }
+    if (!activeEv && isLive) {
+      const passFromX = isHomeLead ? Math.max(18, dotX - 16) : Math.min(82, dotX + 16);
+      return `<path d="M ${passFromX} ${dotY + 4} Q ${(passFromX + dotX) / 2} ${dotY - 4} ${dotX} ${dotY}" fill="none" stroke="rgba(255,255,255,0.52)" stroke-width="0.45" stroke-dasharray="1.4,1.3" class="db-arc-dash" />`;
     }
     return '';
   })();
 
+  // DraggonBet sleek borderless floating label for Possession / Attack / Dangerous Attack (no clunky dark box!)
   const eventLabelHtml = showCardBadge
     ? `<g transform="translate(${cardX.toFixed(1)},${cardY.toFixed(1)})">
         <rect x="0" y="0" width="31" height="10.6" rx="1.7" fill="rgba(10,16,22,0.88)" stroke="rgba(255,255,255,0.16)" stroke-width="0.25" />
@@ -16028,16 +16086,15 @@ function renderLivePitchSvg(detail, match) {
         ${activeEv.type === 'yellow' ? `<rect x="2.1" y="2.4" width="3.4" height="5.2" rx="0.45" fill="#facc15" transform="rotate(-10 3.8 5)" />` : ''}
         ${activeEv.type === 'sub' ? `<text x="2" y="6.8" fill="#22c55e" font-size="4.4" font-weight="900">↑</text><text x="4.4" y="6.8" fill="#ef4444" font-size="4.4" font-weight="900">↓</text>` : ''}
         <text x="${['red', 'yellow', 'sub'].includes(activeEv.type) ? '7.2' : '2.2'}" y="4.3" fill="#ffffff" font-size="2.75" font-weight="800" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(titleLabel)}</text>
-        <text x="${['red', 'yellow', 'sub'].includes(activeEv.type) ? '7.2' : '2.2'}" y="8" fill="rgba(255,255,255,0.78)" font-size="2.15" font-weight="600" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(String(subLabel || '').slice(0, 16))}</text>
+        <text x="${['red', 'yellow', 'sub'].includes(activeEv.type) ? '7.2' : '2.2'}" y="8" fill="rgba(255,255,255,0.78)" font-size="2.15" font-weight="600" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(String(subLabel || '').slice(0, 18))}</text>
         ${minBadge ? `<rect x="23" y="1.9" width="6.2" height="6.6" rx="1.1" fill="${dotCol}" />
         <text x="26.1" y="6.2" text-anchor="middle" fill="#ffffff" font-size="2.4" font-weight="900" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(minBadge)}</text>` : ''}
       </g>`
     : (titleLabel
-        ? `<g transform="translate(${tx.toFixed(1)},${(dotY - 4.8).toFixed(1)})">
-            <rect x="0" y="0" width="32" height="9.4" rx="1.6" fill="rgba(10,16,22,0.82)" stroke="rgba(255,255,255,0.16)" stroke-width="0.25" />
-            <rect x="0" y="0" width="1.1" height="9.4" fill="${dotCol}" rx="0.5" />
-            <text x="2.8" y="4.1" fill="#ffffff" font-size="2.7" font-weight="800" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(titleLabel)}</text>
-            <text x="2.8" y="7.5" fill="rgba(255,255,255,0.82)" font-size="2.2" font-weight="600" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(String(subLabel || '').slice(0, 19))}</text>
+        ? `<g>
+            <rect x="${barX.toFixed(1)}" y="${(dotY - 4.1).toFixed(1)}" width="0.72" height="7.9" fill="${dotCol}" rx="0.36" />
+            <text x="${txtX.toFixed(1)}" y="${(dotY - 0.8).toFixed(1)}" text-anchor="${txtAnchor}" fill="#ffffff" font-size="3.1" font-weight="900" font-family="system-ui,-apple-system,sans-serif" class="db-pitch-text-shadow">${escapeHtml(titleLabel)}</text>
+            <text x="${txtX.toFixed(1)}" y="${(dotY + 3.0).toFixed(1)}" text-anchor="${txtAnchor}" fill="rgba(255,255,255,0.92)" font-size="2.45" font-weight="700" font-family="system-ui,-apple-system,sans-serif" class="db-pitch-sub-shadow">${escapeHtml(String(subLabel || '').slice(0, 24))}</text>
           </g>`
         : '');
 
@@ -16049,32 +16106,32 @@ function renderLivePitchSvg(detail, match) {
         <defs>
           <linearGradient id="dbGrassMain" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stop-color="#4e8a2c" />
-            <stop offset="50%" stop-color="#5d9d34" />
-            <stop offset="100%" stop-color="#4e8a2c" />
+            <stop offset="50%" stop-color="#5fa135" />
+            <stop offset="100%" stop-color="#4b852a" />
           </linearGradient>
         </defs>
         <rect x="0" y="0" width="100" height="58" fill="url(#dbGrassMain)" />
         ${[0, 14, 28, 42, 56, 70, 84].map((sx) => `<rect x="${sx}" y="0" width="7" height="58" fill="rgba(255,255,255,0.055)" />`).join('')}
-        ${!showHtOverlay && hasHomeShade ? `<rect x="50" y="2" width="46.5" height="54" fill="rgba(8,22,12,0.22)" />` : ''}
-        ${!showHtOverlay && hasAwayShade ? `<rect x="3.5" y="2" width="46.5" height="54" fill="rgba(8,22,12,0.22)" />` : ''}
+        ${!showHtOverlay && hasHomeShade ? `<rect x="50" y="2" width="46.5" height="54" fill="rgba(8,22,12,0.2)" />` : ''}
+        ${!showHtOverlay && hasAwayShade ? `<rect x="3.5" y="2" width="46.5" height="54" fill="rgba(8,22,12,0.2)" />` : ''}
         <!-- Crisp White Pitch Markings -->
-        <g fill="none" stroke="rgba(255,255,255,0.72)" stroke-width="0.4">
+        <g fill="none" stroke="rgba(255,255,255,0.78)" stroke-width="0.4">
           <rect x="3.5" y="2" width="93" height="54" />
           <line x1="50" y1="2" x2="50" y2="56" />
           <circle cx="50" cy="29" r="7.8" />
-          <circle cx="50" cy="29" r="0.65" fill="rgba(255,255,255,0.85)" stroke="none" />
+          <circle cx="50" cy="29" r="0.65" fill="rgba(255,255,255,0.9)" stroke="none" />
           <!-- Left penalty & 6-yd box + arc + goal -->
           <rect x="3.5" y="13" width="13.5" height="32" />
           <rect x="3.5" y="21" width="5" height="16" />
           <path d="M17,24 A6.2,6.2 0 0,1 17,34" />
-          <circle cx="13.5" cy="29" r="0.55" fill="rgba(255,255,255,0.85)" stroke="none" />
-          <rect x="1.8" y="24.5" width="1.7" height="9" stroke="#ffffff" stroke-width="0.5" fill="rgba(255,255,255,0.14)" />
+          <circle cx="13.5" cy="29" r="0.55" fill="rgba(255,255,255,0.9)" stroke="none" />
+          <rect x="1.8" y="24.5" width="1.7" height="9" stroke="#ffffff" stroke-width="0.5" fill="rgba(255,255,255,0.16)" />
           <!-- Right penalty & 6-yd box + arc + goal -->
           <rect x="83" y="13" width="13.5" height="32" />
           <rect x="91.5" y="21" width="5" height="16" />
           <path d="M83,24 A6.2,6.2 0 0,0 83,34" />
-          <circle cx="86.5" cy="29" r="0.55" fill="rgba(255,255,255,0.85)" stroke="none" />
-          <rect x="96.5" y="24.5" width="1.7" height="9" stroke="#ffffff" stroke-width="0.5" fill="rgba(255,255,255,0.14)" />
+          <circle cx="86.5" cy="29" r="0.55" fill="rgba(255,255,255,0.9)" stroke="none" />
+          <rect x="96.5" y="24.5" width="1.7" height="9" stroke="#ffffff" stroke-width="0.5" fill="rgba(255,255,255,0.16)" />
           <!-- Corner arcs -->
           <path d="M3.5,4 A2,2 0 0,0 5.5,2" />
           <path d="M94.5,2 A2,2 0 0,0 96.5,4" />
@@ -16083,11 +16140,11 @@ function renderLivePitchSvg(detail, match) {
         </g>
         ${!showHtOverlay ? extraOverlay : ''}
         ${!showHtOverlay ? `
-        <!-- Pulsing Ball Marker (exact IMG_0788!) -->
-        <g>
-          ${isLive ? `<circle class="db-ball-pulse-ring" cx="${dotX}" cy="${dotY}" r="2.6" fill="none" stroke="${dotCol}" stroke-width="0.55" />` : ''}
-          <circle cx="${dotX}" cy="${dotY}" r="1.95" fill="#ffffff" stroke="rgba(0,0,0,0.28)" stroke-width="0.3" />
-          <circle cx="${dotX}" cy="${dotY}" r="1.25" fill="${dotCol}" />
+        <!-- Smooth Animated Ball Marker (SVG transform avoids iOS Safari px scaling bug) -->
+        <g class="db-pitch-dot-group" transform="translate(${dotX}, ${dotY})">
+          ${isLive ? `<circle class="db-ball-pulse-ring" cx="0" cy="0" r="2.6" fill="none" stroke="${dotCol}" stroke-width="0.55" />` : ''}
+          <circle cx="0" cy="0" r="2.0" fill="#ffffff" stroke="rgba(0,0,0,0.3)" stroke-width="0.32" />
+          <circle cx="0" cy="0" r="1.28" fill="${dotCol}" />
         </g>
         ${eventLabelHtml}` : ''}
       </svg>
@@ -16118,7 +16175,28 @@ function renderRingGaugeSvg(label, hv, av, suffix = '') {
 }
 
 function renderLiveTrackerBlock(match, d, isLive, autoLock) {
-  const tab = fbState.trackerTab || 'pitch';
+  const idStr = String(match.id);
+  const nowTs = Date.now();
+  const hasStats = Array.isArray(d?.stats) && d.stats.length > 0;
+  const hasPitchEvents = Array.isArray(d?.pitchEvents) && d.pitchEvents.length > 0;
+  const hasDeltaEvents = (fbState.livePitchTimeline?.get(idStr) || []).some((e) => (nowTs - Number(e.ts || 0)) < 26000);
+  const hasKeyEvents = Array.isArray(d?.keyEvents) && d.keyEvents.length > 0;
+  const hasLineups = Boolean(d?.lineups?.home?.starters?.length || d?.lineups?.away?.starters?.length);
+  const hasMomentum = Boolean(d?.momentum && d.momentum.phase);
+  const isPost = Boolean(d?.completed || (d?.state || match.state) === 'post');
+  const rawClk = `${d?.clock || ''} ${d?.statusDetail || ''} ${d?.periodId || ''} ${d?.matchClockMeta?.period || ''}`.toLowerCase();
+  const isHt = !isPost && /\b(ht|half[\s_-]*time|halftime)\b/.test(rawClk);
+  const hasRealLiveData = hasStats || hasPitchEvents || hasDeltaEvents || hasKeyEvents || hasMomentum || Boolean(d?.sfEventId);
+
+  // Hide live pitch cleanly if detail finished loading and match genuinely has zero live tracker telemetry
+  if (d && isLive && !isHt && !isPost && !autoLock && !hasRealLiveData) {
+    if (!hasLineups) return '';
+  }
+
+  let tab = fbState.trackerTab || 'pitch';
+  if (d && isLive && !isHt && !isPost && !autoLock && !hasRealLiveData && tab === 'pitch' && hasLineups) {
+    tab = 'lineups';
+  }
   const periodBarTxt = autoLock
     ? `🔒 Market Suspended — ${autoLock.reason}`
     : (isLive ? (d?.statusDetail || d?.clock || 'In Progress') : `Kickoff ${formatShortMatchDate(match.date) || 'Today'}`);
@@ -17453,7 +17531,12 @@ document.getElementById('btn-sb-copy-code')?.addEventListener('click', copyActiv
 document.getElementById('btn-sb-print-code')?.addEventListener('click', copyActiveBookingCode);
 document.getElementById('btn-sb-keep-selections')?.addEventListener('click', () => {
   fbState.bookingCodeViewOpen = false;
+  document.getElementById('fb-betslip-modal')?.classList.remove('is-code-only');
   renderSbBetslipModal();
+});
+document.getElementById('btn-sb-close-x')?.addEventListener('click', () => {
+  fbState.bookingCodeViewOpen = false;
+  closeSbBetslipModal();
 });
 
 let _sbBookingAutoTimer = null;
