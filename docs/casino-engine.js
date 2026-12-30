@@ -1,12 +1,16 @@
 // ============================================================================
-// NovaKeno Casino Engine V3
-// - ZERO expired session tokens (Big Bass Splash fixed!)
-// - 100% Real External Provider HTML5 Games (36 Pragmatic Play + 2 WorldMatch)
-// - Real Official Game Artwork Thumbnails from Pragmatic Play CDN (verified 200 OK)
-// - Real User Account Balance displayed in BOTH IQD and USD (1 USD = 168,000 IQD)
-// - Honest DEMO FREE-PLAY labeling (no fake real-IQD wallet debiting on 3P iframes)
-// - In-site URL Hash Routing: #/casino/game/<id> (persists on refresh & back button!)
-// - Default HIDDEN until Pro Admin enables Visible in Admin Pro
+// NovaKeno Casino Engine V4 — Multi-Provider Verified Ready-Made Lobby
+// - 43 Verified Live Embeddable Ready-Made HTML5 Games:
+//     * 36 Pragmatic Play Official HTML5 Demos (common-static.ppgames.net artwork)
+//     *  5 vFair Games (Apache-2.0 Open-Source, vfair.games live demos + thumbnails)
+//     *  2 WorldMatch Official HTML5 Demos (user-supplied staticcasino.worldmatch.eu)
+// - Dynamic Category Bar (ONLY displays categories that contain actual available games!)
+// - Honest Demo vs Real Supabase Wallet Separation (NO fake real-money debiting!)
+// - Full Admin Pro Control: Visibility, Maintenance, Provider Enable/Disable,
+//   Individual Game Enable/Disable, Category Override, Custom URLs, Provider Status
+//   Matrix (all 6 audited sources), & Real Supabase Analytics Monitor.
+// - In-site Hash Routing: #/casino/game/<id> (refresh & back-button safe)
+// - Default HIDDEN until Pro Admin enables Visible in Admin Pro.
 // ============================================================================
 
 import { supabase } from './supabase-data.js?v=27';
@@ -21,21 +25,199 @@ function formatUsdFromIqd(iqd) {
   return `$${(n / USD_EXCHANGE_RATE_IQD).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-// Verified public HTML5 game demo catalog (all Pragmatic symbols verified HTTP 200 on CDN!)
+// Audited Provider Registry (verified live against GitHub API, HTTP headers & licenses)
+export const PROVIDER_REGISTRY = [
+  {
+    id: 'vfair',
+    name: 'vFair Games',
+    status: 'connected_demo',
+    statusLabel: 'CONNECTED • DEMO (Apache-2.0)',
+    license: 'Apache-2.0 (Open Source)',
+    repo: 'https://github.com/vfairgames/vfair-games',
+    walletMode: 'demo_iframe',
+    note: '5 live demos embedded (XFO: none). Real Supabase wallet requires self-hosting vFair NestJS+Postgres backend with partner wallet API.'
+  },
+  {
+    id: 'pragmatic',
+    name: 'Pragmatic Play',
+    status: 'connected_demo',
+    statusLabel: 'CONNECTED • DEMO (36 Games)',
+    license: 'Proprietary Commercial',
+    repo: '',
+    walletMode: 'demo_iframe',
+    note: 'Official public free-play demos + real CDN thumbnails. Real Supabase wallet requires licensed B2B Seamless Wallet contract.'
+  },
+  {
+    id: 'worldmatch',
+    name: 'WorldMatch',
+    status: 'connected_demo',
+    statusLabel: 'CONNECTED • DEMO (2 Games)',
+    license: 'Proprietary Commercial',
+    repo: '',
+    walletMode: 'demo_iframe',
+    note: 'Public HTML5 demo tokens (FFFF...). Real-money wallet requires licensed B2B Seamless Wallet agreement.'
+  },
+  {
+    id: 'tsadalabs',
+    name: 'TsadaLabs',
+    status: 'self_host_required',
+    statusLabel: 'SELF-HOST REQUIRED (AGPL-3.0)',
+    license: 'AGPL-3.0-only (casino/rgs) • MIT (igsp)',
+    repo: 'https://github.com/TsadaLabs/casino',
+    walletMode: 'none',
+    note: 'Real Go + Vue + Nuxt + PostgreSQL platform (examples: orchard, prism). Cannot run directly on static GitHub Pages; AGPL-3.0 requires disclosing modified source.'
+  },
+  {
+    id: 'playze',
+    name: 'Playze',
+    status: 'not_casino',
+    statusLabel: 'NOT A CASINO PROVIDER',
+    license: 'N/A',
+    repo: 'https://playze.io/',
+    walletMode: 'none',
+    note: 'Verified as a PC video game price tracker (Steam/GOG/Epic). Zero casino games or gambling APIs.'
+  },
+  {
+    id: 'kanistudio',
+    name: 'KANI Studio',
+    status: 'offline',
+    statusLabel: 'OFFLINE / HTTP 404',
+    license: 'Unverified',
+    repo: 'https://kanistudio.com/',
+    walletMode: 'none',
+    note: 'Domain returns HTTP 404 Not Found. No reachable API, documentation, or games.'
+  },
+  {
+    id: 'tigcasino',
+    name: 'TIGCasino',
+    status: 'b2b_required',
+    statusLabel: 'B2B CONTRACT REQUIRED',
+    license: 'Commercial B2B',
+    repo: 'https://tigcasino.com/',
+    walletMode: 'none',
+    note: 'Commercial turnkey / API vendor (3,000+ games). Requires signed commercial contract & server-side API credentials.'
+  },
+  {
+    id: 'hzura',
+    name: 'HZURA',
+    status: 'b2b_required',
+    statusLabel: 'B2B CONTRACT REQUIRED',
+    license: 'Commercial B2B',
+    repo: 'https://hzura.com/',
+    walletMode: 'none',
+    note: 'Commercial aggregator API (15,000+ games). Requires signed commercial contract & server-side API credentials.'
+  }
+];
+
+// Master category order requested by user (ONLY categories with ≥1 active game are rendered!)
+export const CASINO_CATEGORIES = [
+  { id: 'all', icon: '★', key: 'catAll' },
+  { id: 'slots', icon: '🎰', key: 'catSlots' },
+  { id: 'live', icon: '🎥', key: 'catLive' },
+  { id: 'table', icon: '🃏', key: 'catTable' },
+  { id: 'crash', icon: '🚀', key: 'catCrash' },
+  { id: 'dice', icon: '🎲', key: 'catDice' },
+  { id: 'mines', icon: '💎', key: 'catMines' },
+  { id: 'plinko', icon: '🔵', key: 'catPlinko' },
+  { id: 'keno', icon: '🎯', key: 'catKeno' },
+  { id: 'roulette', icon: '🎡', key: 'catRoulette' },
+  { id: 'blackjack', icon: '🂡', key: 'catBlackjack' },
+  { id: 'poker', icon: '♠️', key: 'catPoker' },
+  { id: 'other', icon: '🎮', key: 'catOther' }
+];
+
+// 43 Verified Live Embeddable Ready-Made HTML5 Games
 export const CASINO_CATALOG = [
-  // ---- FEATURED & SCREENSHOT TITLES ----
+  // ---- A. vFAIR GAMES (Apache-2.0 Open-Source — ALL 5 VERIFIED HTTP 200, XFO: none) ----
+  {
+    id: 'vf_dice',
+    title: 'Dice',
+    category: 'dice',
+    provider: 'vfair',
+    providerLabel: 'vFair Games',
+    license: 'Apache-2.0',
+    mode: 'demo',
+    thumbUrl: 'https://vfair.games/games/dice.jpg',
+    url: 'https://dice.vfair.games',
+    popularity: 99,
+    addedOrder: 1,
+    rtp: 'PROVABLY FAIR',
+    theme: { bg1: '#0f766e', bg2: '#0f172a', accent: '#2dd4bf', icon: '🎲', tag: 'VFAIR • APACHE-2.0' }
+  },
+  {
+    id: 'vf_mines',
+    title: 'Mines',
+    category: 'mines',
+    provider: 'vfair',
+    providerLabel: 'vFair Games',
+    license: 'Apache-2.0',
+    mode: 'demo',
+    thumbUrl: 'https://vfair.games/games/mines.jpg',
+    url: 'https://mines.vfair.games',
+    popularity: 99,
+    addedOrder: 2,
+    rtp: 'PROVABLY FAIR',
+    theme: { bg1: '#1d4ed8', bg2: '#0f172a', accent: '#38bdf8', icon: '💎', tag: 'VFAIR • APACHE-2.0' }
+  },
+  {
+    id: 'vf_limbo',
+    title: 'Limbo',
+    category: 'crash',
+    provider: 'vfair',
+    providerLabel: 'vFair Games',
+    license: 'Apache-2.0',
+    mode: 'demo',
+    thumbUrl: 'https://vfair.games/games/limbo.jpg',
+    url: 'https://limbo.vfair.games',
+    popularity: 98,
+    addedOrder: 3,
+    rtp: 'PROVABLY FAIR',
+    theme: { bg1: '#7c3aed', bg2: '#0f172a', accent: '#c084fc', icon: '🚀', tag: 'VFAIR • APACHE-2.0' }
+  },
+  {
+    id: 'vf_plinko',
+    title: 'Plinko',
+    category: 'plinko',
+    provider: 'vfair',
+    providerLabel: 'vFair Games',
+    license: 'Apache-2.0',
+    mode: 'demo',
+    thumbUrl: 'https://vfair.games/games/plinko.jpg',
+    url: 'https://plinko.vfair.games',
+    popularity: 98,
+    addedOrder: 4,
+    rtp: 'PROVABLY FAIR',
+    theme: { bg1: '#be123c', bg2: '#0f172a', accent: '#fb7185', icon: '🔵', tag: 'VFAIR • APACHE-2.0' }
+  },
+  {
+    id: 'vf_keno',
+    title: 'Keno',
+    category: 'keno',
+    provider: 'vfair',
+    providerLabel: 'vFair Games',
+    license: 'Apache-2.0',
+    mode: 'demo',
+    thumbUrl: 'https://vfair.games/games/keno.jpg',
+    url: 'https://keno.vfair.games',
+    popularity: 97,
+    addedOrder: 5,
+    rtp: 'PROVABLY FAIR',
+    theme: { bg1: '#b45309', bg2: '#0f172a', accent: '#fbbf24', icon: '🎯', tag: 'VFAIR • APACHE-2.0' }
+  },
+
+  // ---- B. PRAGMATIC PLAY OFFICIAL PUBLIC HTML5 DEMOS (36 verified HTTP 200 thumbnails) ----
   {
     id: 'pp_big_bass_splash',
     title: 'Big Bass Splash',
-    section: 'casino',
-    category: 'fishing',
+    category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
+    mode: 'demo',
     symbol: 'vs10txbigbass',
     thumbUrl: PP_THUMB('vs10txbigbass'),
     url: PP_DEMO('vs10txbigbass'),
     popularity: 100,
-    addedOrder: 1,
+    addedOrder: 6,
     rtp: '96.71%',
     dropsWins: true,
     theme: { bg1: '#0369a1', bg2: '#0c4a6e', accent: '#facc15', icon: '🐟', tag: 'PRAGMATIC PLAY' }
@@ -43,30 +225,30 @@ export const CASINO_CATALOG = [
   {
     id: 'pp_fire_hot_100',
     title: 'Fire Hot 100',
-    section: 'casino',
     category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
+    mode: 'demo',
     symbol: 'vs100firehot',
     thumbUrl: PP_THUMB('vs100firehot'),
     url: PP_DEMO('vs100firehot'),
     popularity: 99,
-    addedOrder: 2,
+    addedOrder: 7,
     rtp: '96.43%',
     theme: { bg1: '#9a3412', bg2: '#1c1917', accent: '#fb923c', icon: '🔥', tag: 'FIRE HOT' }
   },
   {
     id: 'pp_starlight_princess_1000',
     title: 'Starlight Princess 1000',
-    section: 'casino',
-    category: 'bonus',
+    category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
+    mode: 'demo',
     symbol: 'vs20starlightx',
     thumbUrl: PP_THUMB('vs20starlightx'),
     url: PP_DEMO('vs20starlightx'),
     popularity: 99,
-    addedOrder: 3,
+    addedOrder: 8,
     rtp: '96.50%',
     dropsWins: true,
     theme: { bg1: '#c026d3', bg2: '#3b0764', accent: '#fde047', icon: '🌟', tag: '1000× MAX' }
@@ -74,15 +256,15 @@ export const CASINO_CATALOG = [
   {
     id: 'pp_book_of_fallen',
     title: 'Book of the Fallen',
-    section: 'casino',
     category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
+    mode: 'demo',
     symbol: 'vs10bookfallen',
     thumbUrl: PP_THUMB('vs10bookfallen'),
     url: PP_DEMO('vs10bookfallen'),
     popularity: 98,
-    addedOrder: 4,
+    addedOrder: 9,
     rtp: '96.50%',
     dropsWins: true,
     theme: { bg1: '#78350f', bg2: '#1c1917', accent: '#facc15', icon: '📖', tag: 'BOOK SLOT' }
@@ -90,30 +272,30 @@ export const CASINO_CATALOG = [
   {
     id: 'pp_fire_hot_20',
     title: 'Fire Hot 20',
-    section: 'casino',
     category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
+    mode: 'demo',
     symbol: 'vs20fh',
     thumbUrl: PP_THUMB('vs20fh'),
     url: PP_DEMO('vs20fh'),
     popularity: 97,
-    addedOrder: 5,
+    addedOrder: 10,
     rtp: '96.41%',
     theme: { bg1: '#15803d', bg2: '#14532d', accent: '#fde047', icon: '🍀', tag: 'FIRE HOT' }
   },
   {
     id: 'pp_wisdom_of_athena',
     title: 'Wisdom of Athena',
-    section: 'casino',
-    category: 'bonus',
+    category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
+    mode: 'demo',
     symbol: 'vs20procount',
     thumbUrl: PP_THUMB('vs20procount'),
     url: PP_DEMO('vs20procount'),
     popularity: 97,
-    addedOrder: 6,
+    addedOrder: 11,
     rtp: '96.07%',
     dropsWins: true,
     theme: { bg1: '#b45309', bg2: '#451a03', accent: '#fde047', icon: '🛡️', tag: 'PRAGMATIC PLAY' }
@@ -121,15 +303,15 @@ export const CASINO_CATALOG = [
   {
     id: 'pp_bigger_bass_bonanza',
     title: 'Bigger Bass Bonanza',
-    section: 'casino',
-    category: 'fishing',
+    category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
+    mode: 'demo',
     symbol: 'vs12bbb',
     thumbUrl: PP_THUMB('vs12bbb'),
     url: PP_DEMO('vs12bbb'),
     popularity: 97,
-    addedOrder: 7,
+    addedOrder: 12,
     rtp: '96.71%',
     dropsWins: true,
     theme: { bg1: '#0284c7', bg2: '#172554', accent: '#38bdf8', icon: '🎣', tag: 'FISHING SLOT' }
@@ -137,15 +319,15 @@ export const CASINO_CATALOG = [
   {
     id: 'pp_big_bass_bonanza',
     title: 'Big Bass Bonanza',
-    section: 'casino',
-    category: 'fishing',
+    category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
+    mode: 'demo',
     symbol: 'vs10bbbonanza',
     thumbUrl: PP_THUMB('vs10bbbonanza'),
     url: PP_DEMO('vs10bbbonanza'),
     popularity: 96,
-    addedOrder: 8,
+    addedOrder: 13,
     rtp: '96.71%',
     dropsWins: true,
     theme: { bg1: '#0284c7', bg2: '#082f49', accent: '#4ade80', icon: '🎣', tag: 'FISHING SLOT' }
@@ -153,15 +335,15 @@ export const CASINO_CATALOG = [
   {
     id: 'pp_zeus_vs_hades',
     title: 'Zeus vs Hades - Gods of War',
-    section: 'casino',
-    category: 'bonus',
+    category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
+    mode: 'demo',
     symbol: 'vs15godsofwar',
     thumbUrl: PP_THUMB('vs15godsofwar'),
     url: PP_DEMO('vs15godsofwar'),
     popularity: 98,
-    addedOrder: 9,
+    addedOrder: 14,
     rtp: '96.07%',
     dropsWins: true,
     theme: { bg1: '#1d4ed8', bg2: '#7f1d1d', accent: '#facc15', icon: '⚔️', tag: 'GODS OF WAR' }
@@ -169,15 +351,15 @@ export const CASINO_CATALOG = [
   {
     id: 'pp_gates_of_olympus_1000',
     title: 'Gates of Olympus 1000',
-    section: 'casino',
-    category: 'bonus',
+    category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
+    mode: 'demo',
     symbol: 'vs20olympx',
     thumbUrl: PP_THUMB('vs20olympx'),
     url: PP_DEMO('vs20olympx'),
     popularity: 99,
-    addedOrder: 10,
+    addedOrder: 15,
     rtp: '96.50%',
     dropsWins: true,
     theme: { bg1: '#6d28d9', bg2: '#1e1b4b', accent: '#fde047', icon: '⚡', tag: '1000× MAX' }
@@ -185,15 +367,15 @@ export const CASINO_CATALOG = [
   {
     id: 'pp_gates_of_olympus',
     title: 'Gates of Olympus',
-    section: 'casino',
     category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
+    mode: 'demo',
     symbol: 'vs20olympgate',
     thumbUrl: PP_THUMB('vs20olympgate'),
     url: PP_DEMO('vs20olympgate'),
     popularity: 98,
-    addedOrder: 11,
+    addedOrder: 16,
     rtp: '96.50%',
     dropsWins: true,
     theme: { bg1: '#4f46e5', bg2: '#1e293b', accent: '#facc15', icon: '👑', tag: 'PRAGMATIC PLAY' }
@@ -201,15 +383,15 @@ export const CASINO_CATALOG = [
   {
     id: 'pp_sweet_bonanza_1000',
     title: 'Sweet Bonanza 1000',
-    section: 'casino',
-    category: 'bonus',
+    category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
+    mode: 'demo',
     symbol: 'vs20fruitswx',
     thumbUrl: PP_THUMB('vs20fruitswx'),
     url: PP_DEMO('vs20fruitswx'),
     popularity: 98,
-    addedOrder: 12,
+    addedOrder: 17,
     rtp: '96.53%',
     dropsWins: true,
     theme: { bg1: '#db2777', bg2: '#7e22ce', accent: '#fde047', icon: '🍭', tag: '1000× MAX' }
@@ -217,15 +399,15 @@ export const CASINO_CATALOG = [
   {
     id: 'pp_sweet_bonanza',
     title: 'Sweet Bonanza',
-    section: 'casino',
     category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
+    mode: 'demo',
     symbol: 'vs20fruitsw',
     thumbUrl: PP_THUMB('vs20fruitsw'),
     url: PP_DEMO('vs20fruitsw'),
     popularity: 97,
-    addedOrder: 13,
+    addedOrder: 18,
     rtp: '96.49%',
     dropsWins: true,
     theme: { bg1: '#ec4899', bg2: '#9d174d', accent: '#fef08a', icon: '🍬', tag: 'PRAGMATIC PLAY' }
@@ -233,15 +415,15 @@ export const CASINO_CATALOG = [
   {
     id: 'pp_sugar_rush_1000',
     title: 'Sugar Rush 1000',
-    section: 'casino',
-    category: 'bonus',
+    category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
+    mode: 'demo',
     symbol: 'vs20sugarrushx',
     thumbUrl: PP_THUMB('vs20sugarrushx'),
     url: PP_DEMO('vs20sugarrushx'),
     popularity: 97,
-    addedOrder: 14,
+    addedOrder: 19,
     rtp: '96.53%',
     dropsWins: true,
     theme: { bg1: '#e11d48', bg2: '#881337', accent: '#fde047', icon: '🧁', tag: '1000× MAX' }
@@ -249,15 +431,15 @@ export const CASINO_CATALOG = [
   {
     id: 'pp_sugar_rush',
     title: 'Sugar Rush',
-    section: 'casino',
     category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
+    mode: 'demo',
     symbol: 'vs20sugarrush',
     thumbUrl: PP_THUMB('vs20sugarrush'),
     url: PP_DEMO('vs20sugarrush'),
     popularity: 96,
-    addedOrder: 15,
+    addedOrder: 20,
     rtp: '96.50%',
     dropsWins: true,
     theme: { bg1: '#f43f5e', bg2: '#831843', accent: '#fef08a', icon: '🍩', tag: 'PRAGMATIC PLAY' }
@@ -265,15 +447,15 @@ export const CASINO_CATALOG = [
   {
     id: 'pp_sugar_rush_xmas',
     title: 'Sugar Rush Xmas',
-    section: 'casino',
     category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
+    mode: 'demo',
     symbol: 'vs20sugrux',
     thumbUrl: PP_THUMB('vs20sugrux'),
     url: PP_DEMO('vs20sugrux'),
     popularity: 94,
-    addedOrder: 16,
+    addedOrder: 21,
     rtp: '96.50%',
     dropsWins: true,
     theme: { bg1: '#0369a1', bg2: '#be123c', accent: '#fde047', icon: '🎄', tag: 'XMAS SLOT' }
@@ -281,31 +463,31 @@ export const CASINO_CATALOG = [
   {
     id: 'pp_spaceman',
     title: 'Spaceman',
-    section: 'live',
     category: 'crash',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
+    mode: 'demo',
     symbol: '1301',
     thumbUrl: PP_THUMB('1301'),
     url: PP_DEMO('1301'),
     fallbackUrl: PP_DEMO('spaceman'),
-    popularity: 96,
-    addedOrder: 17,
+    popularity: 97,
+    addedOrder: 22,
     rtp: '96.50%',
     theme: { bg1: '#1d4ed8', bg2: '#0f172a', accent: '#38bdf8', icon: '🚀', tag: 'CRASH GAME' }
   },
   {
     id: 'pp_madame_destiny_mw',
     title: 'Madame Destiny Megaways',
-    section: 'casino',
-    category: 'megaways',
+    category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
+    mode: 'demo',
     symbol: 'vswaysmadame',
     thumbUrl: PP_THUMB('vswaysmadame'),
     url: PP_DEMO('vswaysmadame'),
     popularity: 95,
-    addedOrder: 18,
+    addedOrder: 23,
     rtp: '96.56%',
     dropsWins: true,
     theme: { bg1: '#581c87', bg2: '#0f172a', accent: '#e879f9', icon: '🔮', tag: 'MEGAWAYS' }
@@ -313,15 +495,15 @@ export const CASINO_CATALOG = [
   {
     id: 'pp_great_rhino_mw',
     title: 'Great Rhino Megaways',
-    section: 'casino',
-    category: 'megaways',
+    category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
+    mode: 'demo',
     symbol: 'vswaysrhino',
     thumbUrl: PP_THUMB('vswaysrhino'),
     url: PP_DEMO('vswaysrhino'),
     popularity: 94,
-    addedOrder: 19,
+    addedOrder: 24,
     rtp: '96.58%',
     dropsWins: true,
     theme: { bg1: '#b45309', bg2: '#292524', accent: '#facc15', icon: '🦏', tag: 'MEGAWAYS' }
@@ -329,15 +511,15 @@ export const CASINO_CATALOG = [
   {
     id: 'pp_starlight_princess',
     title: 'Starlight Princess',
-    section: 'casino',
     category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
+    mode: 'demo',
     symbol: 'vs20starlight',
     thumbUrl: PP_THUMB('vs20starlight'),
     url: PP_DEMO('vs20starlight'),
     popularity: 94,
-    addedOrder: 20,
+    addedOrder: 25,
     rtp: '96.50%',
     dropsWins: true,
     theme: { bg1: '#a21caf', bg2: '#4a044e', accent: '#f9a8d4', icon: '✨', tag: 'PRAGMATIC PLAY' }
@@ -345,15 +527,15 @@ export const CASINO_CATALOG = [
   {
     id: 'pp_big_bass_floats',
     title: 'Big Bass Floats My Boat',
-    section: 'casino',
-    category: 'fishing',
+    category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
+    mode: 'demo',
     symbol: 'vs10bbfloats',
     thumbUrl: PP_THUMB('vs10bbfloats'),
     url: PP_DEMO('vs10bbfloats'),
     popularity: 94,
-    addedOrder: 21,
+    addedOrder: 26,
     rtp: '96.07%',
     dropsWins: true,
     theme: { bg1: '#0e7490', bg2: '#0c4a6e', accent: '#fde047', icon: '🚤', tag: 'FISHING SLOT' }
@@ -361,15 +543,15 @@ export const CASINO_CATALOG = [
   {
     id: 'pp_dog_house_megaways',
     title: 'The Dog House Megaways',
-    section: 'casino',
-    category: 'megaways',
+    category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
+    mode: 'demo',
     symbol: 'vswaysdogs',
     thumbUrl: PP_THUMB('vswaysdogs'),
     url: PP_DEMO('vswaysdogs'),
     popularity: 93,
-    addedOrder: 22,
+    addedOrder: 27,
     rtp: '96.55%',
     dropsWins: true,
     theme: { bg1: '#b45309', bg2: '#451a03', accent: '#fde047', icon: '🐶', tag: 'MEGAWAYS' }
@@ -377,15 +559,15 @@ export const CASINO_CATALOG = [
   {
     id: 'pp_dog_house',
     title: 'The Dog House',
-    section: 'casino',
     category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
+    mode: 'demo',
     symbol: 'vs20doghouse',
     thumbUrl: PP_THUMB('vs20doghouse'),
     url: PP_DEMO('vs20doghouse'),
     popularity: 92,
-    addedOrder: 23,
+    addedOrder: 28,
     rtp: '96.51%',
     dropsWins: true,
     theme: { bg1: '#d97706', bg2: '#78350f', accent: '#fef08a', icon: '🐾', tag: 'PRAGMATIC PLAY' }
@@ -393,15 +575,15 @@ export const CASINO_CATALOG = [
   {
     id: 'pp_wild_west_gold_mw',
     title: 'Wild West Gold Megaways',
-    section: 'casino',
-    category: 'megaways',
+    category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
+    mode: 'demo',
     symbol: 'vswayswildwest',
     thumbUrl: PP_THUMB('vswayswildwest'),
     url: PP_DEMO('vswayswildwest'),
     popularity: 92,
-    addedOrder: 24,
+    addedOrder: 29,
     rtp: '96.44%',
     dropsWins: true,
     theme: { bg1: '#9a3412', bg2: '#27272a', accent: '#f59e0b', icon: '🤠', tag: 'MEGAWAYS' }
@@ -409,30 +591,30 @@ export const CASINO_CATALOG = [
   {
     id: 'pp_chilli_heat',
     title: 'Chilli Heat',
-    section: 'casino',
     category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
+    mode: 'demo',
     symbol: 'vs25chilli',
     thumbUrl: PP_THUMB('vs25chilli'),
     url: PP_DEMO('vs25chilli'),
     popularity: 91,
-    addedOrder: 25,
+    addedOrder: 30,
     rtp: '96.50%',
     theme: { bg1: '#b91c1c', bg2: '#450a0a', accent: '#fde047', icon: '🌶️', tag: 'PRAGMATIC PLAY' }
   },
   {
     id: 'pp_wolf_gold',
     title: 'Wolf Gold',
-    section: 'casino',
     category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
+    mode: 'demo',
     symbol: 'vs25wolfgold',
     thumbUrl: PP_THUMB('vs25wolfgold'),
     url: PP_DEMO('vs25wolfgold'),
     popularity: 91,
-    addedOrder: 26,
+    addedOrder: 31,
     rtp: '96.01%',
     dropsWins: true,
     theme: { bg1: '#7c2d12', bg2: '#1c1917', accent: '#fbbf24', icon: '🐺', tag: 'JACKPOT SLOT' }
@@ -440,180 +622,180 @@ export const CASINO_CATALOG = [
   {
     id: 'pp_bonanza_gold',
     title: 'Bonanza Gold',
-    section: 'casino',
     category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
+    mode: 'demo',
     symbol: 'vs20bonzgold',
     thumbUrl: PP_THUMB('vs20bonzgold'),
     url: PP_DEMO('vs20bonzgold'),
     popularity: 90,
-    addedOrder: 27,
+    addedOrder: 32,
     rtp: '96.60%',
     theme: { bg1: '#ca8a04', bg2: '#422006', accent: '#fef08a', icon: '⛏️', tag: 'PRAGMATIC PLAY' }
   },
   {
     id: 'pp_hand_of_midas',
     title: 'The Hand of Midas',
-    section: 'casino',
     category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
+    mode: 'demo',
     symbol: 'vs20midas',
     thumbUrl: PP_THUMB('vs20midas'),
     url: PP_DEMO('vs20midas'),
     popularity: 89,
-    addedOrder: 28,
+    addedOrder: 33,
     rtp: '96.54%',
     theme: { bg1: '#0f766e', bg2: '#134e4a', accent: '#facc15', icon: '🏆', tag: 'PRAGMATIC PLAY' }
   },
   {
     id: 'pp_jokers_jewels',
     title: "Joker's Jewels",
-    section: 'casino',
     category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
+    mode: 'demo',
     symbol: 'vs5joker',
     thumbUrl: PP_THUMB('vs5joker'),
     url: PP_DEMO('vs5joker'),
     popularity: 89,
-    addedOrder: 29,
+    addedOrder: 34,
     rtp: '96.50%',
     theme: { bg1: '#5b21b6', bg2: '#1e1b4b', accent: '#fb7185', icon: '🃏', tag: 'CLASSIC 5-LINE' }
   },
   {
     id: 'pp_5_lions',
     title: '5 Lions',
-    section: 'casino',
     category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
+    mode: 'demo',
     symbol: 'vs243lions',
     thumbUrl: PP_THUMB('vs243lions'),
     url: PP_DEMO('vs243lions'),
     popularity: 88,
-    addedOrder: 30,
+    addedOrder: 35,
     rtp: '96.50%',
     theme: { bg1: '#92400e', bg2: '#1c1917', accent: '#facc15', icon: '🦁', tag: '243 WAYS' }
   },
   {
     id: 'pp_3_genie_wishes',
     title: '3 Genie Wishes',
-    section: 'casino',
     category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
+    mode: 'demo',
     symbol: 'vs50aladdin',
     thumbUrl: PP_THUMB('vs50aladdin'),
     url: PP_DEMO('vs50aladdin'),
     popularity: 87,
-    addedOrder: 31,
+    addedOrder: 36,
     rtp: '96.53%',
     theme: { bg1: '#4338ca', bg2: '#1e1b4b', accent: '#fde047', icon: '🧞', tag: 'PRAGMATIC PLAY' }
   },
   {
     id: 'pp_3_kingdoms',
     title: '3 Kingdoms - Red Cliffs',
-    section: 'casino',
     category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
+    mode: 'demo',
     symbol: 'vs25kingdoms',
     thumbUrl: PP_THUMB('vs25kingdoms'),
     url: PP_DEMO('vs25kingdoms'),
     popularity: 86,
-    addedOrder: 32,
+    addedOrder: 37,
     rtp: '96.50%',
     theme: { bg1: '#991b1b', bg2: '#1f2937', accent: '#fbbf24', icon: '🏯', tag: 'PRAGMATIC PLAY' }
   },
   {
     id: 'pp_sweet_bonanza_xmas',
     title: 'Sweet Bonanza Xmas',
-    section: 'casino',
     category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
+    mode: 'demo',
     symbol: 'vs20sbxmas',
     thumbUrl: PP_THUMB('vs20sbxmas'),
     url: PP_DEMO('vs20sbxmas'),
     popularity: 87,
-    addedOrder: 33,
+    addedOrder: 38,
     rtp: '96.48%',
     theme: { bg1: '#0284c7', bg2: '#1e3a8a', accent: '#fde047', icon: '❄️', tag: 'PRAGMATIC PLAY' }
   },
   {
     id: 'pp_fruit_party_2',
     title: 'Fruit Party 2',
-    section: 'casino',
     category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
+    mode: 'demo',
     symbol: 'vs20fparty2',
     thumbUrl: PP_THUMB('vs20fparty2'),
     url: PP_DEMO('vs20fparty2'),
     popularity: 86,
-    addedOrder: 34,
+    addedOrder: 39,
     rtp: '96.53%',
     theme: { bg1: '#16a34a', bg2: '#14532d', accent: '#fde047', icon: '🍓', tag: 'PRAGMATIC PLAY' }
   },
   {
     id: 'pp_fortune_of_giza',
     title: 'Fortune of Giza',
-    section: 'casino',
     category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
+    mode: 'demo',
     symbol: 'vs20amuleteg',
     thumbUrl: PP_THUMB('vs20amuleteg'),
     url: PP_DEMO('vs20amuleteg'),
     popularity: 85,
-    addedOrder: 35,
+    addedOrder: 40,
     rtp: '96.51%',
     theme: { bg1: '#a16207', bg2: '#1c1917', accent: '#facc15', icon: '🏺', tag: 'PRAGMATIC PLAY' }
   },
   {
     id: 'pp_fishin_reels',
     title: "Fishin' Reels",
-    section: 'casino',
-    category: 'fishing',
+    category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
+    mode: 'demo',
     symbol: 'vs10goldfish',
     thumbUrl: PP_THUMB('vs10goldfish'),
     url: PP_DEMO('vs10goldfish'),
     popularity: 84,
-    addedOrder: 36,
+    addedOrder: 41,
     rtp: '96.50%',
     theme: { bg1: '#0e7490', bg2: '#164e63', accent: '#67e8f9', icon: '🐠', tag: 'FISHING SLOT' }
   },
 
-  // ---- WORLDMATCH VERIFIED HTML5 DEMOS ----
+  // ---- C. WORLDMATCH VERIFIED HTML5 DEMOS ----
   {
     id: 'wm_valkyries_warrior',
     title: 'Valkyries Warrior',
-    section: 'casino',
     category: 'slots',
     provider: 'worldmatch',
     providerLabel: 'WorldMatch',
+    mode: 'demo',
     thumbUrl: '',
     url: 'https://staticcasino.worldmatch.eu/resources/HTML5/SlotMachine/ValkyriesWarrior/index.html?usertoken=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF&sessiontoken=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF&licenseeid=225&gameid=1225&configurationid=29205&language=EN&toggle=0',
     popularity: 83,
-    addedOrder: 37,
+    addedOrder: 42,
     rtp: '95.80%',
     theme: { bg1: '#92400e', bg2: '#1f2937', accent: '#fbbf24', icon: '⚔️', tag: 'WORLDMATCH' }
   },
   {
     id: 'wm_super_clue',
     title: 'Super Clue',
-    section: 'casino',
     category: 'slots',
     provider: 'worldmatch',
     providerLabel: 'WorldMatch',
+    mode: 'demo',
     thumbUrl: '',
     url: 'https://staticcasino.worldmatch.eu/resources/HTML5/PlayLabs/SuperClue/index.html?usertoken=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF&sessiontoken=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF&licenseeid=225&gameid=870&configurationid=10491&language=EN&toggle=0',
     popularity: 82,
-    addedOrder: 38,
+    addedOrder: 43,
     rtp: '95.10%',
     theme: { bg1: '#334155', bg2: '#09090b', accent: '#e2e8f0', icon: '🔎', tag: 'WORLDMATCH' }
   }
@@ -621,142 +803,178 @@ export const CASINO_CATALOG = [
 
 const CASINO_COPY = {
   en: {
-    casino: 'Casino',
-    liveCasino: 'Crash & Live',
-    all: 'All',
-    slots: 'Slots',
-    bonus: '1000×',
-    megaways: 'Megaways',
-    fishing: 'Fishing',
-    crash: 'Crash',
+    title: 'Nova Bet Casino',
+    subtitle: 'Verified Multi-Provider Lobby • Unified Supabase Wallet View',
+    catAll: 'All Games',
+    catSlots: 'Slots',
+    catLive: 'Live Casino',
+    catTable: 'Table Games',
+    catCrash: 'Crash Games',
+    catDice: 'Dice',
+    catMines: 'Mines',
+    catPlinko: 'Plinko',
+    catKeno: 'Keno',
+    catRoulette: 'Roulette',
+    catBlackjack: 'Blackjack',
+    catPoker: 'Poker',
+    catOther: 'Other Games',
+    play: 'PLAY',
     orderBy: 'Order by:',
     pop: 'Popularity',
     newest: 'Newest',
     az: 'A-Z',
-    providers: 'Providers:',
-    allProviders: 'All Game Providers',
-    searchPh: 'Search games',
+    providers: 'Provider:',
+    allProviders: 'All Providers',
+    searchPh: 'Search games or providers...',
     demoBadge: 'DEMO',
-    accountBal: 'Account Balance',
+    accountBal: 'Supabase Wallet',
     rateHint: '$1 = 168,000 IQD',
     maintTitle: 'Casino Maintenance',
     maintDesc: 'Casino games are temporarily paused for updates. Please check back shortly.',
     hiddenBanner: 'ADMIN PREVIEW — Casino is currently HIDDEN from regular players.',
     maintBanner: 'ADMIN PREVIEW — Casino Maintenance Mode is ON.',
-    demoNotice: 'Demo credits only • Real IQD/USD wallet requires B2B API',
+    demoNotice: 'External DEMO credits only — real Supabase wallet is NOT debited',
+    loadingGame: 'Loading game…',
+    retryGame: 'Retry',
     noGames: 'No games match your filter.',
-    providerNote: 'Wallet shown in USD ($1 = 168,000 IQD). External provider games run in free DEMO credits until a licensed B2B Seamless Wallet API is connected.',
+    providerNote: 'Real Supabase wallet shown in IQD & USD ($1 = 168,000 IQD). External hosted games run in free DEMO credits until a self-hosted partner wallet (vFair / TsadaLabs) or commercial B2B Seamless Wallet API is integrated.',
     openAltLink: 'Alt Server',
     adminTitle: 'Casino Control (Admin Pro)',
     adminHide: 'HIDDEN',
     adminShow: 'VISIBLE',
     previewBtn: 'Open / Preview Casino',
-    saveBtn: 'Save Settings',
-    sqlMissing: 'Run supabase/migrations/20261230000024_casino_full_engine.sql in Supabase SQL Editor first.',
+    sqlMissing: 'Run supabase/migrations/20261230000024_casino_full_engine.sql in Supabase SQL Editor to persist settings & view transactions.',
     addCustomTitle: 'Add Custom Provider Game URL'
   },
   kmr: {
-    casino: 'کاسینو',
-    liveCasino: 'کراش و لایڤ',
-    all: 'هەمی',
-    slots: 'سلۆت',
-    bonus: '1000×',
-    megaways: 'مێگاوەیس',
-    fishing: 'ماسی',
-    crash: 'کراش',
+    title: 'کاسینویا Nova Bet',
+    subtitle: 'لۆبییا چەند-پرۆڤایدەر یا پشتڕاستکری • وۆلێتێ Supabase',
+    catAll: 'هەمی یاری',
+    catSlots: 'سلۆت',
+    catLive: 'لایڤ کاسینو',
+    catTable: 'یاریێن مێزێ',
+    catCrash: 'کراش',
+    catDice: 'زار (Dice)',
+    catMines: 'مین (Mines)',
+    catPlinko: 'پلینکۆ',
+    catKeno: 'کینۆ',
+    catRoulette: 'ڕولێت',
+    catBlackjack: 'بلاک جاک',
+    catPoker: 'پۆکەر',
+    catOther: 'یاریێن دی',
+    play: 'یاری بکە',
     orderBy: 'ڕێزکرن:',
     pop: 'ناڤدارترین',
     newest: 'نویترین',
     az: 'A-Z',
     providers: 'کۆمپانی:',
     allProviders: 'هەمی کۆمپانی',
-    searchPh: 'لێگەڕیانا یاریان',
+    searchPh: 'لێگەڕیانا یاریان...',
     demoBadge: 'DEMO',
-    accountBal: 'بەلانسا هەژمارێ',
+    accountBal: 'بەلانسا Supabase',
     rateHint: '$1 = 168,000 IQD',
     maintTitle: 'کاسینو د چاککرنێ دایە',
     maintDesc: 'یاریێن کاسینو ب شێوەکێ کاتی هاتینە ڕاگرتن بۆ نویکرنێ.',
     hiddenBanner: 'پێشبینینا ئەدمین — کاسینو نوکە بو یاریزانان ڤەشارتییە.',
     maintBanner: 'پێشبینینا ئەدمین — دۆخێ چاککرنێ چالاکە.',
-    demoNotice: 'کرێدیتا دیمۆ — بەلانسا ڕاستەقینە پێدڤی ب API یا B2B یە',
+    demoNotice: 'کرێدیتا دیمۆ — بەلانسا ڕاستەقینە یا Supabase ناگوهۆڕێت',
+    loadingGame: 'یاری دهێتە ڤەکرن…',
+    retryGame: 'دووبارە',
     noGames: 'چ یاری نەهاتنە دیتن.',
-    providerNote: 'بەلانسا تە ب دۆلار دیارە ($1 = 168,000 IQD). سێرڤەرێن دیمۆ بێ گرێبەستا فەرمی یا B2B نەشێن بەلانسا ڕاستەقینە بکاربینن.',
+    providerNote: 'بەلانسا تە یا Supabase ب IQD و دۆلار دیارە ($1 = 168,000 IQD). یاریێن دەرەکی بتنێ ب کرێدیتا دیمۆ کاردکەن هەتا سێرڤەرەکێ خۆ-هۆستکری (vFair/TsadaLabs) یان API یا B2B نەهێتە گرێدان.',
     openAltLink: 'سێرڤەرێ دی',
-    adminTitle: 'کۆنترۆڵ و ڤەشارتنا کاسینو',
+    adminTitle: 'کۆنترۆڵا کاسینو (Admin Pro)',
     adminHide: 'ڤەشارتی',
     adminShow: 'دیارە',
     previewBtn: 'ڤەکرن / پێشبینینا کاسینو',
-    saveBtn: 'خەزنکرنا ڕێکخستنان',
     sqlMissing: 'تکایە SQL یا 20261230000024_casino_full_engine.sql د Supabase دا برێڤە ببە.',
     addCustomTitle: 'زێدەکرنا لینکێ یاریا نوی'
   },
   ckb: {
-    casino: 'کاسینۆ',
-    liveCasino: 'کراش و لایڤ',
-    all: 'هەموو',
-    slots: 'سلۆت',
-    bonus: '1000×',
-    megaways: 'مێگاوەیس',
-    fishing: 'ماسی',
-    crash: 'کراش',
+    title: 'کاسینۆی Nova Bet',
+    subtitle: 'لۆبی چەند دابینکەر • جزداانی یەکگرتووی Supabase',
+    catAll: 'هەموو یارییەکان',
+    catSlots: 'سلۆت',
+    catLive: 'لایڤ کاسینۆ',
+    catTable: 'مێز',
+    catCrash: 'کراش',
+    catDice: 'زار (Dice)',
+    catMines: 'مین (Mines)',
+    catPlinko: 'پلینکۆ',
+    catKeno: 'کینۆ',
+    catRoulette: 'ڕولێت',
+    catBlackjack: 'بلاک جاک',
+    catPoker: 'پۆکەر',
+    catOther: 'تر',
+    play: 'یاری بکە',
     orderBy: 'ڕیزبەندی:',
     pop: 'بەناوبانگ',
     newest: 'نوێ',
     az: 'A-Z',
     providers: 'دابینکەر:',
     allProviders: 'هەموو دابینکەرەکان',
-    searchPh: 'گەڕان بۆ یاری',
+    searchPh: 'گەڕان بۆ یاری...',
     demoBadge: 'DEMO',
-    accountBal: 'باڵانسی هەژمار',
+    accountBal: 'باڵانسی Supabase',
     rateHint: '$1 = 168,000 IQD',
     maintTitle: 'کاسینۆ لە چاککردنەوەدایە',
     maintDesc: 'یارییەکانی کاسینۆ بە کاتی ڕاگیراون.',
     hiddenBanner: 'پێشبینینی ئەدمین — کاسینۆ ئێستا بۆ بەکارهێنەران شاراوەیە.',
     maintBanner: 'پێشبینینی ئەدمین — دۆخی چاککردنەوە چالاکە.',
-    demoNotice: 'کرێدیتی دیمۆ — باڵانسی ڕاستەقینە پێویستی بە B2B API هەیە',
+    demoNotice: 'کرێدیتی دیمۆ — باڵانسی ڕاستەقینەی Supabase ناگۆڕێت',
+    loadingGame: 'یاری دەکرێتەوە…',
+    retryGame: 'دووبارە',
     noGames: 'هیچ یارییەک نەدۆزرایەوە.',
-    providerNote: 'باڵانسی هەژمارەکەت بە دۆلار دیارە ($1 = 168,000 IQD). یارییە دەرەکییەکان تا گرێبەستی B2B نەکرێت بە کرێدیتی دیمۆ کاردەکەن.',
+    providerNote: 'باڵانسی Supabase بە IQD و دۆلار دیارە ($1 = 168,000 IQD). یارییە دەرەکییەکان تا گرێبەستی B2B یان سێرڤەری تایبەت نەبێت بە کرێدیتی دیمۆ کاردەکەن.',
     openAltLink: 'سێرڤەری تر',
-    adminTitle: 'کۆنترۆڵی کاسینۆ',
+    adminTitle: 'کۆنترۆڵی کاسینۆ (Admin Pro)',
     adminHide: 'شاراوە',
     adminShow: 'دیار',
     previewBtn: 'کردنەوە / پێشبینینی کاسینۆ',
-    saveBtn: 'پاشەکەوتکردن',
     sqlMissing: 'تکایە SQL ی 20261230000024_casino_full_engine.sql لە Supabase جێبەجێ بکە.',
     addCustomTitle: 'زیادکردنی لینکی یاریی نوێ'
   },
   ar: {
-    casino: 'كازينو',
-    liveCasino: 'كراش ومباشر',
-    all: 'الكل',
-    slots: 'سلوتس',
-    bonus: '1000×',
-    megaways: 'ميغاوايز',
-    fishing: 'صيد',
-    crash: 'كراش',
+    title: 'كازينو Nova Bet',
+    subtitle: 'ردهة متعددة المزودين • محفظة Supabase الموحدة',
+    catAll: 'جميع الألعاب',
+    catSlots: 'سلوتس',
+    catLive: 'كازينو مباشر',
+    catTable: 'ألعاب الطاولة',
+    catCrash: 'كراش',
+    catDice: 'نرد (Dice)',
+    catMines: 'ألغام (Mines)',
+    catPlinko: 'بلينكو',
+    catKeno: 'كينو',
+    catRoulette: 'روليت',
+    catBlackjack: 'بلاك جاك',
+    catPoker: 'بوكر',
+    catOther: 'أخرى',
+    play: 'العب',
     orderBy: 'الترتيب:',
     pop: 'الأكثر شعبية',
     newest: 'الأحدث',
     az: 'أ-ي',
     providers: 'المزود:',
     allProviders: 'جميع المزودين',
-    searchPh: 'ابحث عن لعبة',
+    searchPh: 'ابحث عن لعبة أو مزود...',
     demoBadge: 'DEMO',
-    accountBal: 'رصيد الحساب',
+    accountBal: 'رصيد Supabase',
     rateHint: '$1 = 168,000 IQD',
     maintTitle: 'صيانة الكازينو',
     maintDesc: 'ألعاب الكازينو متوقفة مؤقتاً للصيانة والتحديث.',
     hiddenBanner: 'معاينة الأدمن — الكازينو مخفي حالياً عن المستخدمين.',
     maintBanner: 'معاينة الأدمن — وضع الصيانة مفعّل.',
-    demoNotice: 'رصيد تجريبي فقط • ربط الرصيد الحقيقي يتطلب عقد B2B',
+    demoNotice: 'رصيد تجريبي فقط — لا يؤثر على رصيد Supabase الحقيقي',
+    loadingGame: 'جارٍ تحميل اللعبة…',
+    retryGame: 'إعادة المحاولة',
     noGames: 'لا توجد ألعاب مطابقة.',
-    providerNote: 'يظهر رصيدك بالدولار ($1 = 168,000 IQD). ألعاب المزودين تعمل برصيد تجريبي مجاني حتى يتم ربط عقد B2B رسمي.',
+    providerNote: 'يظهر رصيدك في Supabase بعملتي IQD والدولار ($1 = 168,000 IQD). تعمل الألعاب المستضافة خارجياً برصيد تجريبي حتى يتم ربط محفظة B2B أو استضافة خاصة.',
     openAltLink: 'سيرفر بديل',
-    adminTitle: 'إعدادات الكازينو',
+    adminTitle: 'إعدادات الكازينو (Admin Pro)',
     adminHide: 'مخفي',
     adminShow: 'ظاهر',
     previewBtn: 'فتح / معاينة الكازينو',
-    saveBtn: 'حفظ الإعدادات',
     sqlMissing: 'شغّل ملف SQL 20261230000024_casino_full_engine.sql في Supabase أولاً.',
     addCustomTitle: 'إضافة رابط لعبة جديد'
   }
@@ -772,16 +990,18 @@ export const casinoState = {
     max_payout_iqd: 10000000,
     target_rtp: 95.0,
     show_demo_providers: true,
-    disabled_games: []
+    disabled_games: [] // Supports both game IDs and "provider:<id>" tokens!
   },
-  section: 'casino',
   category: 'all',
   provider: 'all',
   sort: 'pop',
   search: '',
   activeGame: null,
   analytics: null,
+  adminTxRows: [],
+  adminGameSearch: '',
   customGames: [],
+  categoryOverrides: {}, // Admin Pro local category override map (gameId -> catId)
   sqlReady: true
 };
 
@@ -800,11 +1020,19 @@ const cCopy = () => CASINO_COPY[_hooks.getLang()] || CASINO_COPY.en;
 
 const LS_CASINO_VIS_KEY = 'novakeno_casino_vis_cache_v1';
 const LS_CUSTOM_GAMES_KEY = 'novakeno_casino_custom_games_v1';
+const LS_CAT_OVERRIDES_KEY = 'novakeno_casino_cat_overrides_v1';
 
 function readLocalFallback() {
   try {
     const raw = localStorage.getItem(LS_CASINO_VIS_KEY);
-    if (raw) return { ...casinoState.settings, ...JSON.parse(raw) };
+    if (raw) {
+      const p = JSON.parse(raw);
+      return {
+        ...casinoState.settings,
+        ...p,
+        disabled_games: Array.isArray(p.disabled_games) ? p.disabled_games : []
+      };
+    }
   } catch (_) {}
   return casinoState.settings;
 }
@@ -814,7 +1042,8 @@ function writeLocalFallback(s) {
       visible_to_users: Boolean(s.visible_to_users),
       maintenance_mode: Boolean(s.maintenance_mode),
       maintenance_note: String(s.maintenance_note || ''),
-      show_demo_providers: s.show_demo_providers !== false
+      show_demo_providers: s.show_demo_providers !== false,
+      disabled_games: Array.isArray(s.disabled_games) ? s.disabled_games : []
     }));
   } catch (_) {}
 }
@@ -823,16 +1052,38 @@ function readCustomGames() {
     const raw = localStorage.getItem(LS_CUSTOM_GAMES_KEY);
     const arr = raw ? JSON.parse(raw) : [];
     return Array.isArray(arr) ? arr.filter((g) => g && g.id && /^https:\/\//i.test(String(g.url || ''))) : [];
-  } catch (_) {
-    return [];
-  }
+  } catch (_) { return []; }
 }
 function saveCustomGames(list) {
   try { localStorage.setItem(LS_CUSTOM_GAMES_KEY, JSON.stringify(list)); } catch (_) {}
 }
+function readCatOverrides() {
+  try {
+    const raw = localStorage.getItem(LS_CAT_OVERRIDES_KEY);
+    const obj = raw ? JSON.parse(raw) : {};
+    return obj && typeof obj === 'object' ? obj : {};
+  } catch (_) { return {}; }
+}
+function saveCatOverrides(obj) {
+  try { localStorage.setItem(LS_CAT_OVERRIDES_KEY, JSON.stringify(obj)); } catch (_) {}
+}
+
+function isProviderDisabled(providerId, disabledList) {
+  const arr = Array.isArray(disabledList) ? disabledList : casinoState.settings.disabled_games || [];
+  return arr.includes(`provider:${providerId}`);
+}
 
 export function getAllCasinoGames() {
-  return [...casinoState.customGames, ...CASINO_CATALOG];
+  const overrides = casinoState.categoryOverrides || {};
+  return [...casinoState.customGames, ...CASINO_CATALOG].map((g) => ({
+    ...g,
+    category: overrides[g.id] || g.category || 'other'
+  }));
+}
+
+export function getEnabledCasinoGames() {
+  const disabled = new Set(Array.isArray(casinoState.settings.disabled_games) ? casinoState.settings.disabled_games : []);
+  return getAllCasinoGames().filter((g) => !disabled.has(g.id) && !disabled.has(`provider:${g.provider}`));
 }
 
 export function findCasinoGameById(id) {
@@ -845,6 +1096,7 @@ export function initCasinoEngine(hooks = {}) {
   _hooks = { ..._hooks, ...hooks };
   casinoState.settings = readLocalFallback();
   casinoState.customGames = readCustomGames();
+  casinoState.categoryOverrides = readCatOverrides();
   bindCasinoStaticEvents();
   refreshCasinoSettings().catch(() => {});
   return casinoState.settings;
@@ -925,17 +1177,23 @@ export async function saveCasinoAdminSettings(patch = {}) {
 export async function refreshCasinoAnalytics() {
   if (!_hooks.isProAdmin()) return null;
   try {
-    const { data, error } = await supabase.rpc('casino_admin_get_analytics');
-    if (!error && data) {
-      casinoState.analytics = data;
-      renderCasinoAdminCard();
-      return data;
-    }
+    const [{ data: aData, error: aErr }, { data: rData }] = await Promise.all([
+      supabase.rpc('casino_admin_get_analytics'),
+      supabase.from('casino_rounds').select('id,game_title,bet_amount,multiplier,payout,profit,created_at').order('created_at', { ascending: false }).limit(12)
+    ]);
+    if (!aErr && aData) casinoState.analytics = aData;
+    if (Array.isArray(rData)) casinoState.adminTxRows = rData;
+    renderCasinoAdminCard();
+    return aData || null;
   } catch (_) {}
   return null;
 }
 
-export async function fetchCasinoHistory() {
+export async function fetchCasinoHistory(limit = 25) {
+  try {
+    const { data, error } = await supabase.rpc('casino_get_history', { p_limit: limit });
+    if (!error && Array.isArray(data)) return data;
+  } catch (_) {}
   return [];
 }
 
@@ -952,8 +1210,8 @@ function renderGamePosterSvg(game) {
     <rect width="200" height="200" fill="url(#${gid})" />
     <circle cx="100" cy="86" r="52" fill="rgba(255,255,255,0.08)" stroke="${accent}" stroke-width="2" stroke-opacity="0.5" />
     <text x="100" y="105" text-anchor="middle" font-size="60">${icon}</text>
-    <rect x="26" y="148" width="148" height="26" rx="13" fill="rgba(0,0,0,0.55)" stroke="${accent}" stroke-width="1" stroke-opacity="0.6" />
-    <text x="100" y="165" text-anchor="middle" fill="${accent}" font-family="system-ui,-apple-system,sans-serif" font-size="10.5" font-weight="900" letter-spacing="0.06em">${esc(tag)}</text>
+    <rect x="18" y="148" width="164" height="26" rx="13" fill="rgba(0,0,0,0.58)" stroke="${accent}" stroke-width="1" stroke-opacity="0.65" />
+    <text x="100" y="165" text-anchor="middle" fill="${accent}" font-family="system-ui,-apple-system,sans-serif" font-size="9.5" font-weight="900" letter-spacing="0.05em">${esc(tag)}</text>
   </svg>`;
 }
 
@@ -977,25 +1235,36 @@ export function renderCasinoLobby() {
     return;
   }
 
-  const allGames = getAllCasinoGames();
-  const cats = [
-    { id: 'all', icon: '★', label: t.all },
-    { id: 'bonus', icon: '⚡', label: t.bonus },
-    { id: 'slots', icon: '🎰', label: t.slots },
-    { id: 'megaways', icon: '💎', label: t.megaways },
-    { id: 'fishing', icon: '🐟', label: t.fishing },
-    { id: 'crash', icon: '🚀', label: t.crash }
-  ];
+  const enabledGames = getEnabledCasinoGames();
 
-  const disabledSet = new Set(Array.isArray(cfg.disabled_games) ? cfg.disabled_games : []);
+  // Compute ONLY categories that contain ≥1 actual available game!
+  const catCounts = new Map();
+  for (const g of enabledGames) {
+    catCounts.set(g.category, (catCounts.get(g.category) || 0) + 1);
+  }
+  const activeCats = CASINO_CATEGORIES.filter((c) => c.id === 'all' || (catCounts.get(c.id) || 0) > 0);
+  if (casinoState.category !== 'all' && !(catCounts.get(casinoState.category) > 0)) {
+    casinoState.category = 'all';
+  }
+
+  // Compute active providers
+  const provCounts = new Map();
+  for (const g of enabledGames) {
+    provCounts.set(g.provider, {
+      id: g.provider,
+      label: g.providerLabel || g.provider,
+      count: (provCounts.get(g.provider)?.count || 0) + 1
+    });
+  }
+  if (casinoState.provider !== 'all' && !provCounts.has(casinoState.provider)) {
+    casinoState.provider = 'all';
+  }
+
   const q = casinoState.search.trim().toLowerCase();
-
-  let list = allGames.filter((g) => {
-    if (disabledSet.has(g.id)) return false;
-    if (casinoState.section === 'live' && g.section !== 'live' && g.category !== 'crash') return false;
+  let list = enabledGames.filter((g) => {
     if (casinoState.category !== 'all' && g.category !== casinoState.category) return false;
     if (casinoState.provider !== 'all' && g.provider !== casinoState.provider) return false;
-    if (q && !(`${g.title} ${g.providerLabel} ${g.category}`.toLowerCase().includes(q))) return false;
+    if (q && !(`${g.title} ${g.providerLabel} ${g.category} ${g.license || ''}`.toLowerCase().includes(q))) return false;
     return true;
   });
 
@@ -1003,29 +1272,19 @@ export function renderCasinoLobby() {
   else if (casinoState.sort === 'new') list = [...list].sort((a, b) => (a.addedOrder || 99) - (b.addedOrder || 99));
   else list = [...list].sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
 
-  const ppCount = CASINO_CATALOG.filter((g) => g.provider === 'pragmatic').length;
-  const wmCount = CASINO_CATALOG.filter((g) => g.provider === 'worldmatch').length;
-  const providerOptions = [
-    { id: 'all', label: t.allProviders },
-    { id: 'pragmatic', label: `Pragmatic Play (${ppCount})` },
-    { id: 'worldmatch', label: `WorldMatch (${wmCount})` },
-    ...(casinoState.customGames.length ? [{ id: 'custom', label: `Custom Links (${casinoState.customGames.length})` }] : [])
-  ];
-
   root.innerHTML = `<div class="cas-shell">
     ${isPro && (!cfg.visible_to_users || cfg.maintenance_mode) ? `
       <div class="cas-admin-banner">
         <span>${esc(cfg.maintenance_mode ? t.maintBanner : t.hiddenBanner)}</span>
-        <button type="button" class="cas-sort-btn" id="btn-cas-admin-go-ctrl">Settings</button>
+        <button type="button" class="cas-sort-btn" id="btn-cas-admin-go-ctrl">Admin</button>
       </div>` : ''}
 
-    <div class="cas-top-bars">
-      <button type="button" class="cas-gold-bar ${casinoState.section === 'casino' ? 'is-active' : 'is-inactive'}" data-cas-section="casino">
-        <span>🎰</span><span>${esc(t.casino)} (${allGames.length})</span>
-      </button>
-      <button type="button" class="cas-gold-bar ${casinoState.section === 'live' ? 'is-active' : 'is-inactive'}" data-cas-section="live">
-        <span>🚀</span><span>${esc(t.liveCasino)}</span>
-      </button>
+    <div class="cas-hero-head">
+      <div class="cas-hero-left">
+        <div class="cas-hero-title">🎰 ${esc(t.title)}</div>
+        <div class="cas-hero-sub">${esc(t.subtitle)}</div>
+      </div>
+      <span class="cas-hero-count">${enabledGames.length}</span>
     </div>
 
     <div class="cas-wallet-strip">
@@ -1040,25 +1299,30 @@ export function renderCasinoLobby() {
     </div>
 
     <div class="cas-cat-strip" role="tablist" aria-label="Casino categories">
-      ${cats.map((c) => `
-        <button type="button" class="cas-cat-tile ${casinoState.category === c.id ? 'active' : ''}" data-cas-cat="${c.id}">
+      ${activeCats.map((c) => {
+        const cnt = c.id === 'all' ? enabledGames.length : (catCounts.get(c.id) || 0);
+        return `<button type="button" class="cas-cat-tile ${casinoState.category === c.id ? 'active' : ''}" data-cas-cat="${c.id}" role="tab" aria-selected="${casinoState.category === c.id}">
           <span class="cas-cat-icon">${c.icon}</span>
-          <span>${esc(c.label)}</span>
-        </button>`).join('')}
+          <span>${esc(t[c.key] || c.id)}</span>
+          <span class="cas-cat-cnt">${cnt}</span>
+        </button>`;
+      }).join('')}
     </div>
 
-    <div class="cas-order-row">
-      <span class="cas-order-lbl">${esc(t.orderBy)}</span>
-      <button type="button" class="cas-sort-btn ${casinoState.sort === 'pop' ? 'active' : ''}" data-cas-sort="pop">${esc(t.pop)}</button>
-      <button type="button" class="cas-sort-btn ${casinoState.sort === 'new' ? 'active' : ''}" data-cas-sort="new">${esc(t.newest)}</button>
-      <button type="button" class="cas-sort-btn ${casinoState.sort === 'az' ? 'active' : ''}" data-cas-sort="az">${esc(t.az)}</button>
-    </div>
-
-    <div class="cas-provider-row">
-      <span class="cas-order-lbl">${esc(t.providers)}</span>
-      <select id="cas-provider-select" class="cas-provider-select" aria-label="Game Provider">
-        ${providerOptions.map((p) => `<option value="${esc(p.id)}" ${casinoState.provider === p.id ? 'selected' : ''}>${esc(p.label)}</option>`).join('')}
-      </select>
+    <div class="cas-controls-bar">
+      <div class="cas-order-row">
+        <span class="cas-order-lbl">${esc(t.orderBy)}</span>
+        <button type="button" class="cas-sort-btn ${casinoState.sort === 'pop' ? 'active' : ''}" data-cas-sort="pop">${esc(t.pop)}</button>
+        <button type="button" class="cas-sort-btn ${casinoState.sort === 'new' ? 'active' : ''}" data-cas-sort="new">${esc(t.newest)}</button>
+        <button type="button" class="cas-sort-btn ${casinoState.sort === 'az' ? 'active' : ''}" data-cas-sort="az">${esc(t.az)}</button>
+      </div>
+      <div class="cas-provider-row">
+        <span class="cas-order-lbl">${esc(t.providers)}</span>
+        <select id="cas-provider-select" class="cas-provider-select" aria-label="Game Provider">
+          <option value="all" ${casinoState.provider === 'all' ? 'selected' : ''}>${esc(t.allProviders)} (${enabledGames.length})</option>
+          ${[...provCounts.values()].map((p) => `<option value="${esc(p.id)}" ${casinoState.provider === p.id ? 'selected' : ''}>${esc(p.label)} (${p.count})</option>`).join('')}
+        </select>
+      </div>
     </div>
 
     <div class="cas-search-wrap">
@@ -1068,9 +1332,7 @@ export function renderCasinoLobby() {
       <input id="cas-search-input" class="cas-search-input" type="search" placeholder="${esc(t.searchPh)}" value="${esc(casinoState.search)}" autocomplete="off" />
     </div>
 
-    <div class="cas-info-note">
-      ℹ️ ${esc(t.providerNote)}
-    </div>
+    <div class="cas-info-note">ℹ️ ${esc(t.providerNote)}</div>
 
     <div class="cas-game-grid" id="cas-game-grid">
       ${list.length ? list.map((g) => `
@@ -1079,14 +1341,19 @@ export function renderCasinoLobby() {
             ${g.thumbUrl ? `<img class="cas-game-thumb" src="${esc(g.thumbUrl)}" alt="${esc(g.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" />` : ''}
             ${renderGamePosterSvg(g)}
             ${g.dropsWins ? `<span class="cas-dw-ribbon">DROPS &amp; WINS</span>` : ''}
+            ${g.license === 'Apache-2.0' ? `<span class="cas-oss-badge">OPEN SOURCE</span>` : ''}
             <span class="cas-mode-badge is-demo">${esc(t.demoBadge)}</span>
+            <span class="cas-play-overlay" aria-hidden="true"><span class="cas-play-pill">▶ ${esc(t.play)}</span></span>
           </div>
-          <div class="cas-game-title">${esc(g.title)}</div>
+          <div class="cas-card-meta">
+            <div class="cas-game-title">${esc(g.title)}</div>
+            <div class="cas-game-prov">${esc(g.providerLabel)}${g.rtp ? ` • ${esc(g.rtp)}` : ''}</div>
+          </div>
         </button>`).join('') : `<div class="cas-empty-msg">${esc(t.noGames)}</div>`}
     </div>
   </div>`;
 
-  // Clean fallback if any external thumbnail fails to load
+  // Graceful thumbnail fade-in & fallback
   root.querySelectorAll('.cas-game-thumb').forEach((img) => {
     const showImg = () => img.classList.add('is-loaded');
     const hideImg = () => { img.style.display = 'none'; };
@@ -1097,11 +1364,6 @@ export function renderCasinoLobby() {
     }
   });
 
-  root.querySelectorAll('[data-cas-section]').forEach((b) => b.addEventListener('click', () => {
-    casinoState.section = b.dataset.casSection;
-    casinoState.category = casinoState.section === 'live' ? 'crash' : 'all';
-    renderCasinoLobby();
-  }));
   root.querySelectorAll('[data-cas-cat]').forEach((b) => b.addEventListener('click', () => {
     casinoState.category = b.dataset.casCat;
     renderCasinoLobby();
@@ -1152,7 +1414,6 @@ function bindCasinoStaticEvents() {
     if (!document.fullscreenElement) modal.requestFullscreen?.().catch(() => {});
     else document.exitFullscreen?.().catch(() => {});
   });
-  // Handle browser Back button cleanly: stay inside novvabet.com/#/casino!
   window.addEventListener('popstate', () => {
     const hash = String(window.location.hash || '').toLowerCase();
     const m = hash.match(/^#\/casino\/game\/([a-z0-9_-]+)/i);
@@ -1174,23 +1435,43 @@ function loadGameIframe(bodyEl, game, srcUrl) {
   bodyEl.innerHTML = `
     <div class="cas-slim-notice">
       <span class="cas-slim-notice-txt">${esc(t.demoNotice)}</span>
-      ${hasAlt ? `<button type="button" id="btn-cas-alt-server" class="cas-slim-alt-btn">${esc(t.openAltLink)}</button>` : ''}
+      <div style="display:flex;gap:6px;flex-shrink:0;">
+        ${hasAlt ? `<button type="button" id="btn-cas-alt-server" class="cas-slim-alt-btn">${esc(t.openAltLink)}</button>` : ''}
+        <button type="button" id="btn-cas-retry-frame" class="cas-slim-alt-btn">${esc(t.retryGame)}</button>
+      </div>
     </div>
-    <iframe
-      id="cas-active-iframe"
-      class="cas-game-iframe"
-      src="${esc(srcUrl)}"
-      title="${esc(game.title)}"
-      allow="fullscreen; autoplay; encrypted-media; clipboard-read; clipboard-write"
-      referrerpolicy="no-referrer"
-      allowfullscreen
-      loading="eager"
-    ></iframe>`;
+    <div class="cas-iframe-stage">
+      <div id="cas-iframe-loader" class="cas-iframe-loader">
+        <div class="cas-spinner"></div>
+        <span>${esc(t.loadingGame)}</span>
+      </div>
+      <iframe
+        id="cas-active-iframe"
+        class="cas-game-iframe"
+        src="${esc(srcUrl)}"
+        title="${esc(game.title)}"
+        allow="fullscreen; autoplay; encrypted-media; clipboard-read; clipboard-write"
+        referrerpolicy="no-referrer"
+        allowfullscreen
+        loading="eager"
+      ></iframe>
+    </div>`;
+
+  const loader = bodyEl.querySelector('#cas-iframe-loader');
+  const iframe = bodyEl.querySelector('#cas-active-iframe');
+  const hideLoader = () => { if (loader) loader.classList.add('hidden'); };
+  iframe?.addEventListener('load', hideLoader, { once: true });
+  // Safety fallback in case a cross-origin frame delays load event
+  setTimeout(hideLoader, 5000);
+
   if (hasAlt) {
     bodyEl.querySelector('#btn-cas-alt-server')?.addEventListener('click', () => {
       loadGameIframe(bodyEl, { ...game, fallbackUrl: srcUrl }, game.fallbackUrl);
     });
   }
+  bodyEl.querySelector('#btn-cas-retry-frame')?.addEventListener('click', () => {
+    loadGameIframe(bodyEl, game, srcUrl);
+  });
 }
 
 export function openCasinoGame(game, opts = {}) {
@@ -1206,12 +1487,12 @@ export function openCasinoGame(game, opts = {}) {
   casinoState.activeGame = game;
   if (titleEl) titleEl.textContent = game.title;
   if (subEl) {
-    subEl.textContent = `${game.providerLabel} • DEMO`;
+    subEl.textContent = `${game.providerLabel}${game.license ? ` • ${game.license}` : ''} • DEMO`;
     subEl.classList.add('is-demo');
   }
   if (balEl) {
     balEl.textContent = formatUsdFromIqd(bal);
-    balEl.title = `${bal.toLocaleString('en-US')} IQD ($1 = 168,000 IQD) — Wallet Balance`;
+    balEl.title = `${bal.toLocaleString('en-US')} IQD ($1 = 168,000 IQD) — Supabase Wallet`;
     balEl.classList.remove('hidden');
   }
   modal.classList.remove('hidden');
@@ -1242,80 +1523,194 @@ export function closeCasinoGame(fromHistory = false) {
   }
 }
 
-// ---- ADMIN PRO CASINO CONTROL CARD ----
+// ============================================================================
+// ADMIN PRO CASINO CONTROL PANEL (strictly gated by _hooks.isProAdmin())
+// ============================================================================
 export function renderCasinoAdminCard() {
   const wrap = document.getElementById('pro-casino-admin-wrap');
   if (!wrap) return;
   if (!_hooks.isProAdmin()) {
     wrap.classList.add('hidden');
+    wrap.innerHTML = '';
     return;
   }
   wrap.classList.remove('hidden');
   const cfg = casinoState.settings;
   const t = cCopy();
+  const allGames = getAllCasinoGames();
+  const disabledSet = new Set(Array.isArray(cfg.disabled_games) ? cfg.disabled_games : []);
+  const gq = String(casinoState.adminGameSearch || '').trim().toLowerCase();
+  const filteredGames = allGames.filter((g) => !gq || `${g.title} ${g.providerLabel} ${g.category}`.toLowerCase().includes(gq)).slice(0, 20);
+  const an = casinoState.analytics;
+
   wrap.innerHTML = `<div class="cas-admin-card glass-card">
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+    <div class="cas-adm-head">
       <div>
         <strong style="font-size:15px;">🎰 ${esc(t.adminTitle)}</strong>
-        <div style="font-size:11px;color:#9ca3af;">${CASINO_CATALOG.length + casinoState.customGames.length} real external provider HTML5 demos • Hidden by default until Visible</div>
+        <div style="font-size:11px;color:#9ca3af;">${getEnabledCasinoGames().length}/${allGames.length} games active • Hidden by default until Visible</div>
       </div>
       <span class="admin-badge-pill ${cfg.visible_to_users ? '' : 'subtle'}">${esc(cfg.visible_to_users ? t.adminShow : t.adminHide)}</span>
     </div>
+
     ${!casinoState.sqlReady ? `<div class="promo-feedback" style="color:#fbbf24;">⚠ ${esc(t.sqlMissing)}</div>` : ''}
-    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+
+    <div class="cas-adm-actions">
       <button type="button" id="btn-cas-adm-toggle-vis" class="sb-nav-vis-btn ${cfg.visible_to_users ? '' : 'is-hidden'}">${cfg.visible_to_users ? 'Hide Casino' : 'Show Casino (Visible)'}</button>
       <button type="button" id="btn-cas-adm-toggle-maint" class="sb-nav-vis-btn ${cfg.maintenance_mode ? 'is-hidden' : ''}">${cfg.maintenance_mode ? 'Disable Maintenance' : 'Enable Maintenance'}</button>
       <button type="button" id="btn-cas-adm-preview" class="mini-action-btn gold">${esc(t.previewBtn)}</button>
     </div>
-    <div style="border-top:1px solid rgba(255,255,255,0.1);padding-top:10px;display:flex;flex-direction:column;gap:6px;">
-      <strong style="font-size:12.5px;">${esc(t.addCustomTitle)}</strong>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;">
-        <input id="cas-adm-custom-title" type="text" class="apple-input" placeholder="Game Title (e.g. Aviator Demo)" style="flex:1;min-width:140px;" />
-        <input id="cas-adm-custom-url" type="url" class="apple-input mono" placeholder="https://..." style="flex:2;min-width:200px;" />
-        <button type="button" id="btn-cas-adm-add-custom" class="mini-action-btn emerald">+ Add</button>
+
+    <!-- Audited Provider Connection Matrix -->
+    <div class="cas-adm-sec">
+      <div class="cas-adm-sec-title">Providers &amp; Integration Status</div>
+      <div class="cas-adm-prov-list">
+        ${PROVIDER_REGISTRY.map((p) => {
+          const canToggle = p.status === 'connected_demo';
+          const isOff = isProviderDisabled(p.id, cfg.disabled_games);
+          return `<div class="cas-adm-prov-row">
+            <div class="cas-adm-prov-info">
+              <div class="cas-adm-prov-top">
+                <strong>${esc(p.name)}</strong>
+                <span class="cas-status-pill is-${esc(p.status)}">${esc(p.statusLabel)}</span>
+              </div>
+              <small>${esc(p.note)}</small>
+            </div>
+            ${canToggle ? `<button type="button" class="cas-adm-tog ${isOff ? 'is-off' : 'is-on'}" data-adm-prov-tog="${esc(p.id)}">${isOff ? 'OFF' : 'ON'}</button>` : ''}
+          </div>`;
+        }).join('')}
       </div>
     </div>
+
+    <!-- Individual Game Enable/Disable & Category Control -->
+    <div class="cas-adm-sec">
+      <div class="cas-adm-sec-title">Manage Games &amp; Categories</div>
+      <input id="cas-adm-game-search" type="search" class="apple-input" placeholder="Filter games to enable/disable or move category..." value="${esc(casinoState.adminGameSearch)}" />
+      <div class="cas-adm-games-list">
+        ${filteredGames.map((g) => {
+          const isOff = disabledSet.has(g.id);
+          return `<div class="cas-adm-game-row">
+            <div style="min-width:0;flex:1;">
+              <strong style="font-size:12px;">${esc(g.title)}</strong>
+              <small style="display:block;font-size:10px;color:#9ca3af;">${esc(g.providerLabel)}</small>
+            </div>
+            <select class="cas-adm-cat-sel" data-adm-cat-game="${esc(g.id)}" aria-label="Category for ${esc(g.title)}">
+              ${CASINO_CATEGORIES.filter((c) => c.id !== 'all').map((c) => `<option value="${esc(c.id)}" ${g.category === c.id ? 'selected' : ''}>${esc(t[c.key] || c.id)}</option>`).join('')}
+            </select>
+            <button type="button" class="cas-adm-tog ${isOff ? 'is-off' : 'is-on'}" data-adm-game-tog="${esc(g.id)}">${isOff ? 'OFF' : 'ON'}</button>
+          </div>`;
+        }).join('')}
+      </div>
+    </div>
+
+    <!-- Custom URL Adder -->
+    <div class="cas-adm-sec">
+      <div class="cas-adm-sec-title">${esc(t.addCustomTitle)}</div>
+      <div class="cas-adm-add-grid">
+        <input id="cas-adm-custom-title" type="text" class="apple-input" placeholder="Game Title" />
+        <input id="cas-adm-custom-prov" type="text" class="apple-input" placeholder="Provider Name" />
+        <select id="cas-adm-custom-cat" class="cas-adm-cat-sel">
+          ${CASINO_CATEGORIES.filter((c) => c.id !== 'all').map((c) => `<option value="${esc(c.id)}">${esc(t[c.key] || c.id)}</option>`).join('')}
+        </select>
+        <input id="cas-adm-custom-url" type="url" class="apple-input mono" placeholder="https://..." />
+        <button type="button" id="btn-cas-adm-add-custom" class="mini-action-btn emerald">+ Add Game</button>
+      </div>
+    </div>
+
+    <!-- Supabase Wallet Transactions Monitor -->
+    <div class="cas-adm-sec">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+        <div class="cas-adm-sec-title">Supabase Casino Transactions</div>
+        <button type="button" id="btn-cas-adm-refresh-tx" class="cas-sort-btn">Refresh</button>
+      </div>
+      ${an ? `<div class="cas-adm-stats">
+        <div class="cas-adm-stat"><small>Rounds</small><strong>${Number(an.total_rounds || 0)}</strong></div>
+        <div class="cas-adm-stat"><small>Wagered</small><strong>${Number(an.total_wagered || 0).toLocaleString('en-US')} IQD</strong></div>
+        <div class="cas-adm-stat"><small>Payout</small><strong>${Number(an.total_payout || 0).toLocaleString('en-US')} IQD</strong></div>
+        <div class="cas-adm-stat"><small>House P/L</small><strong>${Number(an.house_profit || 0).toLocaleString('en-US')} IQD</strong></div>
+      </div>` : `<div style="font-size:11px;color:#9ca3af;">No real-money casino rounds recorded yet (hosted provider games run in demo mode).</div>`}
+      ${casinoState.adminTxRows.length ? `<div class="cas-adm-tx-list">
+        ${casinoState.adminTxRows.map((r) => `<div class="cas-adm-tx-row">
+          <span><strong>${esc(r.game_title)}</strong> • ${Number(r.bet_amount || 0).toLocaleString('en-US')} IQD</span>
+          <span class="${Number(r.profit || 0) >= 0 ? 'is-pos' : 'is-neg'}">${Number(r.profit || 0) >= 0 ? '+' : ''}${Number(r.profit || 0).toLocaleString('en-US')}</span>
+        </div>`).join('')}
+      </div>` : ''}
+    </div>
+
     <div id="cas-adm-fb" style="font-size:11.5px;font-weight:700;color:#4ade80;"></div>
   </div>`;
 
+  const setFb = (msg, err = false) => {
+    const fb = document.getElementById('cas-adm-fb');
+    if (fb) { fb.style.color = err ? '#f87171' : '#4ade80'; fb.textContent = msg; }
+  };
+
   wrap.querySelector('#btn-cas-adm-toggle-vis')?.addEventListener('click', async () => {
     const res = await saveCasinoAdminSettings({ visible_to_users: !casinoState.settings.visible_to_users });
-    const fb = document.getElementById('cas-adm-fb');
-    if (fb) fb.textContent = res?.ok ? (casinoState.settings.visible_to_users ? '✓ Casino is now VISIBLE (Admin Pro moved to Menu ☰)' : '✓ Casino is now HIDDEN') : (res?.error || '');
+    setFb(res?.ok ? (casinoState.settings.visible_to_users ? '✓ Casino is now VISIBLE (Admin Pro moved to Menu ☰)' : '✓ Casino is now HIDDEN') : (res?.error || 'Saved locally'), !res?.ok);
   });
   wrap.querySelector('#btn-cas-adm-toggle-maint')?.addEventListener('click', async () => {
     const res = await saveCasinoAdminSettings({ maintenance_mode: !casinoState.settings.maintenance_mode });
-    const fb = document.getElementById('cas-adm-fb');
-    if (fb) fb.textContent = res?.ok ? (casinoState.settings.maintenance_mode ? '✓ Maintenance Mode ON' : '✓ Maintenance Mode OFF') : (res?.error || '');
+    setFb(res?.ok ? (casinoState.settings.maintenance_mode ? '✓ Maintenance Mode ON' : '✓ Maintenance Mode OFF') : (res?.error || 'Saved locally'), !res?.ok);
   });
-  wrap.querySelector('#btn-cas-adm-preview')?.addEventListener('click', () => {
-    _hooks.onOpenPreview?.();
+  wrap.querySelector('#btn-cas-adm-preview')?.addEventListener('click', () => _hooks.onOpenPreview?.());
+  wrap.querySelector('#btn-cas-adm-refresh-tx')?.addEventListener('click', () => {
+    refreshCasinoAnalytics().then(() => setFb('✓ Refreshed transactions'));
   });
+  wrap.querySelector('#cas-adm-game-search')?.addEventListener('input', (e) => {
+    casinoState.adminGameSearch = e.target.value || '';
+    const pos = e.target.selectionStart || casinoState.adminGameSearch.length;
+    renderCasinoAdminCard();
+    const inp = document.getElementById('cas-adm-game-search');
+    if (inp) { inp.focus(); try { inp.setSelectionRange(pos, pos); } catch (_) {} }
+  });
+  wrap.querySelectorAll('[data-adm-prov-tog]').forEach((btn) => btn.addEventListener('click', async () => {
+    const key = `provider:${btn.dataset.admProvTog}`;
+    const cur = new Set(Array.isArray(casinoState.settings.disabled_games) ? casinoState.settings.disabled_games : []);
+    if (cur.has(key)) cur.delete(key); else cur.add(key);
+    const res = await saveCasinoAdminSettings({ disabled_games: [...cur] });
+    setFb(res?.ok ? `✓ Updated provider "${btn.dataset.admProvTog}"` : (res?.error || 'Updated locally'), !res?.ok);
+  }));
+  wrap.querySelectorAll('[data-adm-game-tog]').forEach((btn) => btn.addEventListener('click', async () => {
+    const gid = btn.dataset.admGameTog;
+    const cur = new Set(Array.isArray(casinoState.settings.disabled_games) ? casinoState.settings.disabled_games : []);
+    if (cur.has(gid)) cur.delete(gid); else cur.add(gid);
+    const res = await saveCasinoAdminSettings({ disabled_games: [...cur] });
+    setFb(res?.ok ? `✓ Updated game "${gid}"` : (res?.error || 'Updated locally'), !res?.ok);
+  }));
+  wrap.querySelectorAll('[data-adm-cat-game]').forEach((sel) => sel.addEventListener('change', (e) => {
+    const gid = sel.dataset.admCatGame;
+    const nextCat = e.target.value;
+    casinoState.categoryOverrides = { ...casinoState.categoryOverrides, [gid]: nextCat };
+    saveCatOverrides(casinoState.categoryOverrides);
+    setFb(`✓ Moved game to "${nextCat}"`);
+    if (!document.getElementById('tab-casino')?.classList.contains('hidden')) renderCasinoLobby();
+  }));
   wrap.querySelector('#btn-cas-adm-add-custom')?.addEventListener('click', () => {
     const title = String(document.getElementById('cas-adm-custom-title')?.value || '').trim();
+    const prov = String(document.getElementById('cas-adm-custom-prov')?.value || 'Custom Provider').trim();
+    const cat = String(document.getElementById('cas-adm-custom-cat')?.value || 'other').trim();
     const url = String(document.getElementById('cas-adm-custom-url')?.value || '').trim();
-    const fb = document.getElementById('cas-adm-fb');
     if (!title || !/^https:\/\//i.test(url)) {
-      if (fb) { fb.style.color = '#f87171'; fb.textContent = 'Enter a game title and valid https:// URL.'; }
+      setFb('Enter a game title and valid https:// URL.', true);
       return;
     }
     const id = `custom_${Date.now()}`;
     casinoState.customGames = [{
       id,
       title,
-      section: 'casino',
-      category: 'slots',
-      provider: 'custom',
-      providerLabel: 'Custom Provider',
+      category: cat,
+      provider: prov.toLowerCase().replace(/[^a-z0-9]+/g, '_') || 'custom',
+      providerLabel: prov,
+      mode: 'demo',
       thumbUrl: '',
       url,
       popularity: 100,
       addedOrder: 0,
-      rtp: 'DEMO',
-      theme: { bg1: '#1e3a8a', bg2: '#0f172a', accent: '#facc15', icon: '🎮', tag: 'CUSTOM LINK' }
+      rtp: 'CUSTOM',
+      theme: { bg1: '#1e3a8a', bg2: '#0f172a', accent: '#facc15', icon: '🎮', tag: prov.toUpperCase().slice(0, 14) }
     }, ...casinoState.customGames];
     saveCustomGames(casinoState.customGames);
-    if (fb) { fb.style.color = '#4ade80'; fb.textContent = `✓ Added "${title}"`; }
+    setFb(`✓ Added "${title}" (${cat})`);
     renderCasinoAdminCard();
     if (!document.getElementById('tab-casino')?.classList.contains('hidden')) renderCasinoLobby();
   });

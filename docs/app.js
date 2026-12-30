@@ -147,7 +147,7 @@ import {
   renderCasinoAdminCard,
   openCasinoGame,
   findCasinoGameById
-} from './casino-engine.js?v=3';
+} from './casino-engine.js?v=4';
 
 // iOS Safari double-tap zoom guard (never blocks inputs or scrollable containers)
 (function installDoubleTapGuard() {
