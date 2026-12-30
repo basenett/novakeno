@@ -43,14 +43,14 @@ function getRateHintText() {
 // Audited Provider Registry (verified live against GitHub API, HTTP headers & licenses)
 export const PROVIDER_REGISTRY = [
   {
-    id: 'novabet',
-    name: 'Nova Bet Originals',
+    id: 'goldencatch',
+    name: 'Golden Catch Studios',
     status: 'connected_real',
-    statusLabel: 'CONNECTED • REAL WALLET',
-    license: 'Nova Bet Original',
+    statusLabel: 'CONNECTED • REAL & FREE',
+    license: 'Original Title',
     repo: '',
     walletMode: 'supabase_real',
-    note: 'Server-authoritative real-money Supabase wallet engine (Nova Catch). Admin Pro controls RTP %, IQD/$100 rate, Hide/Show & Maintenance.'
+    note: 'Server-authoritative real-money wallet engine (Golden Catch) plus $100,000 Free Play mode. Admin Pro controls RTP %, IQD/$100 rate, Hide/Show & Maintenance.'
   },
   {
     id: 'vfair',
@@ -153,21 +153,23 @@ export const CASINO_CATEGORIES = [
 
 // Featured Real-Money Original + 43 Verified Live Embeddable HTML5 Games
 export const CASINO_CATALOG = [
-  // ---- 0. NOVA BET REAL-MONEY ORIGINAL (Server-Authoritative Supabase Wallet!) ----
+  // ---- 0. GOLDEN CATCH (Dual Mode: Real Play + $100,000 Free Play!) ----
   {
-    id: 'nova_catch',
-    title: 'Nova Catch',
+    id: 'golden_catch',
+    title: 'Golden Catch',
     category: 'slots',
-    provider: 'novabet',
-    providerLabel: 'Nova Bet Originals',
+    provider: 'goldencatch',
+    providerLabel: 'Golden Catch Studios',
     license: '',
     mode: 'real',
-    thumbUrl: './nova-catch/assets/poster.jpg',
-    url: './nova-catch/index.html?v=3&embedded=1',
+    dualMode: true,
+    thumbUrl: './golden-catch/assets/poster.jpg?v=4',
+    url: './golden-catch/index.html?v=4&mode=real&embedded=1',
+    freeUrl: './golden-catch/index.html?v=4&mode=free&embedded=1',
     popularity: 999,
     addedOrder: 0,
-    rtp: 'REAL MONEY',
-    theme: { bg1: '#0284c7', bg2: '#07192f', accent: '#fde047', icon: '🎣', tag: 'REAL MONEY' }
+    rtp: '',
+    theme: { bg1: '#0284c7', bg2: '#07192f', accent: '#fde047', icon: '🎣', tag: 'GOLDEN CATCH' }
   },
   // ---- A. vFAIR GAMES (Apache-2.0 Open-Source — ALL 5 VERIFIED HTTP 200, XFO: none) ----
   {
@@ -845,7 +847,7 @@ export const CASINO_CATALOG = [
 const CASINO_COPY = {
   en: {
     title: 'Nova Bet Casino',
-    subtitle: 'Verified Multi-Provider Lobby • Unified Supabase Wallet View',
+    subtitle: '',
     catAll: 'All Games',
     catSlots: 'Slots',
     catLive: 'Live Casino',
@@ -860,6 +862,8 @@ const CASINO_COPY = {
     catPoker: 'Poker',
     catOther: 'Other Games',
     play: 'PLAY',
+    realPlay: 'Real Play',
+    freePlay: 'Free Play',
     orderBy: 'Order by:',
     pop: 'Popularity',
     newest: 'Newest',
@@ -868,7 +872,7 @@ const CASINO_COPY = {
     allProviders: 'All Providers',
     searchPh: 'Search games or providers...',
     demoBadge: 'DEMO',
-    accountBal: 'Supabase Wallet',
+    accountBal: 'Balance',
     rateHint: '$100 = 168,000 IQD',
     realBadge: 'REAL',
     maintBadge: 'MAINT',
@@ -878,22 +882,22 @@ const CASINO_COPY = {
     gameMaintDesc: 'This game is temporarily paused for maintenance. Please try again soon.',
     hiddenBanner: 'ADMIN PREVIEW — Casino is currently HIDDEN from regular players.',
     maintBanner: 'ADMIN PREVIEW — Casino Maintenance Mode is ON.',
-    demoNotice: 'External DEMO credits only — real Supabase wallet is NOT debited',
+    demoNotice: 'External DEMO credits only — real wallet is NOT debited',
     loadingGame: 'Loading game…',
     retryGame: 'Retry',
     noGames: 'No games match your filter.',
-    providerNote: 'Nova Catch plays with your real Nova Bet wallet (IQD auto-converted to USD). External third-party hosted games run in free DEMO credits.',
+    providerNote: '',
     openAltLink: 'Alt Server',
     adminTitle: 'Casino Control (Admin Pro)',
     adminHide: 'HIDDEN',
     adminShow: 'VISIBLE',
     previewBtn: 'Open / Preview Casino',
-    sqlMissing: 'Run supabase/migrations/20261231000025_nova_catch_real_money.sql in Supabase SQL Editor to enable real-money Nova Catch, RTP %, exchange rate & maintenance controls.',
+    sqlMissing: 'Run supabase/migrations/20261231000026_golden_catch_dual_mode.sql in Supabase SQL Editor to enable Golden Catch RTP %, exchange rate & maintenance controls.',
     addCustomTitle: 'Add Custom Provider Game URL'
   },
   kmr: {
     title: 'کاسینویا Nova Bet',
-    subtitle: 'لۆبییا چەند-پرۆڤایدەر یا پشتڕاستکری • وۆلێتێ Supabase',
+    subtitle: '',
     catAll: 'هەمی یاری',
     catSlots: 'سلۆت',
     catLive: 'لایڤ کاسینو',
@@ -908,6 +912,8 @@ const CASINO_COPY = {
     catPoker: 'پۆکەر',
     catOther: 'یاریێن دی',
     play: 'یاری بکە',
+    realPlay: 'Real Play',
+    freePlay: 'Free Play',
     orderBy: 'ڕێزکرن:',
     pop: 'ناڤدارترین',
     newest: 'نویترین',
@@ -916,7 +922,7 @@ const CASINO_COPY = {
     allProviders: 'هەمی کۆمپانی',
     searchPh: 'لێگەڕیانا یاریان...',
     demoBadge: 'DEMO',
-    accountBal: 'بەلانسا Supabase',
+    accountBal: 'بەلانس',
     rateHint: '$100 = 168,000 IQD',
     realBadge: 'REAL',
     maintBadge: 'چاککرن',
@@ -926,22 +932,22 @@ const CASINO_COPY = {
     gameMaintDesc: 'ئەڤ یاریە ب شێوەکێ کاتی هاتیە ڕاگرتن، تکایە پاشتر هەولبدە.',
     hiddenBanner: 'پێشبینینا ئەدمین — کاسینو نوکە بو یاریزانان ڤەشارتییە.',
     maintBanner: 'پێشبینینا ئەدمین — دۆخێ چاککرنێ چالاکە.',
-    demoNotice: 'کرێدیتا دیمۆ — بەلانسا ڕاستەقینە یا Supabase ناگوهۆڕێت',
+    demoNotice: 'کرێدیتا دیمۆ — بەلانسا ڕاستەقینە ناگوهۆڕێت',
     loadingGame: 'یاری دهێتە ڤەکرن…',
     retryGame: 'دووبارە',
     noGames: 'چ یاری نەهاتنە دیتن.',
-    providerNote: 'یارییا Nova Catch ب بەلانسا ڕاستەقینە یا Nova Bet کاردکەت (IQD بو USD ئوتوماتیکی). یاریێن دەرەکی بتنێ ب دیمۆ کاردکەن.',
+    providerNote: '',
     openAltLink: 'سێرڤەرێ دی',
     adminTitle: 'کۆنترۆڵا کاسینو (Admin Pro)',
     adminHide: 'ڤەشارتی',
     adminShow: 'دیارە',
     previewBtn: 'ڤەکرن / پێشبینینا کاسینو',
-    sqlMissing: 'تکایە SQL یا 20261231000025_nova_catch_real_money.sql د Supabase دا برێڤە ببە.',
+    sqlMissing: 'تکایە SQL یا 20261231000026_golden_catch_dual_mode.sql د Supabase دا برێڤە ببە.',
     addCustomTitle: 'زێدەکرنا لینکێ یاریا نوی'
   },
   ckb: {
     title: 'کاسینۆی Nova Bet',
-    subtitle: 'لۆبی چەند دابینکەر • جزداانی یەکگرتووی Supabase',
+    subtitle: '',
     catAll: 'هەموو یارییەکان',
     catSlots: 'سلۆت',
     catLive: 'لایڤ کاسینۆ',
@@ -956,6 +962,8 @@ const CASINO_COPY = {
     catPoker: 'پۆکەر',
     catOther: 'تر',
     play: 'یاری بکە',
+    realPlay: 'Real Play',
+    freePlay: 'Free Play',
     orderBy: 'ڕیزبەندی:',
     pop: 'بەناوبانگ',
     newest: 'نوێ',
@@ -964,7 +972,7 @@ const CASINO_COPY = {
     allProviders: 'هەموو دابینکەرەکان',
     searchPh: 'گەڕان بۆ یاری...',
     demoBadge: 'DEMO',
-    accountBal: 'باڵانسی Supabase',
+    accountBal: 'باڵانس',
     rateHint: '$100 = 168,000 IQD',
     realBadge: 'REAL',
     maintBadge: 'چاککردنەوە',
@@ -974,22 +982,22 @@ const CASINO_COPY = {
     gameMaintDesc: 'ئەم یارییە بە کاتی ڕاگیراوە، تکایە دواتر هەوڵبدەرەوە.',
     hiddenBanner: 'پێشبینینی ئەدمین — کاسینۆ ئێستا بۆ بەکارهێنەران شاراوەیە.',
     maintBanner: 'پێشبینینی ئەدمین — دۆخی چاککردنەوە چالاکە.',
-    demoNotice: 'کرێدیتی دیمۆ — باڵانسی ڕاستەقینەی Supabase ناگۆڕێت',
+    demoNotice: 'کرێدیتی دیمۆ — باڵانسی ڕاستەقینە ناگۆڕێت',
     loadingGame: 'یاری دەکرێتەوە…',
     retryGame: 'دووبارە',
     noGames: 'هیچ یارییەک نەدۆزرایەوە.',
-    providerNote: 'یاری Nova Catch بە باڵانسی ڕاستەقینەی Nova Bet کاردەکات (IQD بۆ USD بە شێوەی خۆکار). یارییە دەرەکییەکان بە دیمۆ کاردەکەن.',
+    providerNote: '',
     openAltLink: 'سێرڤەری تر',
     adminTitle: 'کۆنترۆڵی کاسینۆ (Admin Pro)',
     adminHide: 'شاراوە',
     adminShow: 'دیار',
     previewBtn: 'کردنەوە / پێشبینینی کاسینۆ',
-    sqlMissing: 'تکایە SQL ی 20261231000025_nova_catch_real_money.sql لە Supabase جێبەجێ بکە.',
+    sqlMissing: 'تکایە SQL ی 20261231000026_golden_catch_dual_mode.sql لە Supabase جێبەجێ بکە.',
     addCustomTitle: 'زیادکردنی لینکی یاریی نوێ'
   },
   ar: {
     title: 'كازينو Nova Bet',
-    subtitle: 'ردهة متعددة المزودين • محفظة Supabase الموحدة',
+    subtitle: '',
     catAll: 'جميع الألعاب',
     catSlots: 'سلوتس',
     catLive: 'كازينو مباشر',
@@ -1004,6 +1012,8 @@ const CASINO_COPY = {
     catPoker: 'بوكر',
     catOther: 'أخرى',
     play: 'العب',
+    realPlay: 'Real Play',
+    freePlay: 'Free Play',
     orderBy: 'الترتيب:',
     pop: 'الأكثر شعبية',
     newest: 'الأحدث',
@@ -1012,7 +1022,7 @@ const CASINO_COPY = {
     allProviders: 'جميع المزودين',
     searchPh: 'ابحث عن لعبة أو مزود...',
     demoBadge: 'DEMO',
-    accountBal: 'رصيد Supabase',
+    accountBal: 'الرصيد',
     rateHint: '$100 = 168,000 IQD',
     realBadge: 'REAL',
     maintBadge: 'صيانة',
@@ -1022,17 +1032,17 @@ const CASINO_COPY = {
     gameMaintDesc: 'هذه اللعبة متوقفة مؤقتاً للصيانة، يرجى المحاولة لاحقاً.',
     hiddenBanner: 'معاينة الأدمن — الكازينو مخفي حالياً عن المستخدمين.',
     maintBanner: 'معاينة الأدمن — وضع الصيانة مفعّل.',
-    demoNotice: 'رصيد تجريبي فقط — لا يؤثر على رصيد Supabase الحقيقي',
+    demoNotice: 'رصيد تجريبي فقط — لا يؤثر على الرصيد الحقيقي',
     loadingGame: 'جارٍ تحميل اللعبة…',
     retryGame: 'إعادة المحاولة',
     noGames: 'لا توجد ألعاب مطابقة.',
-    providerNote: 'تعمل لعبة Nova Catch برصيدك الحقيقي في Nova Bet (تحويل تلقائي IQD إلى USD). الألعاب المستضافة خارجياً تعمل برصيد تجريبي.',
+    providerNote: '',
     openAltLink: 'سيرفر بديل',
     adminTitle: 'إعدادات الكازينو (Admin Pro)',
     adminHide: 'مخفي',
     adminShow: 'ظاهر',
     previewBtn: 'فتح / معاينة الكازينو',
-    sqlMissing: 'شغّل ملف SQL 20261231000025_nova_catch_real_money.sql في Supabase أولاً.',
+    sqlMissing: 'شغّل ملف SQL 20261231000026_golden_catch_dual_mode.sql في Supabase أولاً.',
     addCustomTitle: 'إضافة رابط لعبة جديد'
   }
 };
@@ -1359,20 +1369,9 @@ export function renderCasinoLobby() {
     <div class="cas-hero-head">
       <div class="cas-hero-left">
         <div class="cas-hero-title">🎰 ${esc(t.title)}</div>
-        <div class="cas-hero-sub">${esc(t.subtitle)}</div>
+        ${t.subtitle ? `<div class="cas-hero-sub">${esc(t.subtitle)}</div>` : ''}
       </div>
       <span class="cas-hero-count">${enabledGames.length}</span>
-    </div>
-
-    <div class="cas-wallet-strip">
-      <div class="cas-wallet-bal-wrap">
-        <span class="cas-wallet-lbl" id="cas-lobby-rate-lbl">${esc(t.accountBal)} • ${esc(getRateHintText())}</span>
-        <div class="cas-wallet-row">
-          <strong class="cas-wallet-usd mono" id="cas-lobby-usd">${esc(usdStr)} USD</strong>
-          <span class="cas-wallet-iqd mono" id="cas-lobby-bal">${bal.toLocaleString('en-US')} IQD</span>
-        </div>
-      </div>
-      <span class="cas-wallet-real-pill">${esc(t.realBadge || 'REAL')}</span>
     </div>
 
     <div class="cas-cat-strip" role="tablist" aria-label="Casino categories">
@@ -1409,16 +1408,35 @@ export function renderCasinoLobby() {
       <input id="cas-search-input" class="cas-search-input" type="search" placeholder="${esc(t.searchPh)}" value="${esc(casinoState.search)}" autocomplete="off" />
     </div>
 
-    <div class="cas-info-note">ℹ️ ${esc(t.providerNote)}</div>
-
     <div class="cas-game-grid" id="cas-game-grid">
       ${list.length ? list.map((g) => {
         const isReal = g.mode === 'real';
+        const isDual = Boolean(g.dualMode && g.freeUrl);
         const inMaint = isGameInMaintenance(g.id, cfg.maintenance_games);
+        if (isDual) {
+          return `
+          <div class="cas-game-card is-dual-card" data-cas-dual-wrap="${esc(g.id)}">
+            <button type="button" class="cas-game-art-btn" data-cas-game="${esc(g.id)}" data-cas-mode="real" aria-label="${esc(g.title)} Real Play">
+              <div class="cas-game-art is-full-clean">
+                ${g.thumbUrl ? `<img class="cas-game-thumb" src="${esc(g.thumbUrl)}" alt="${esc(g.title)}" loading="lazy" decoding="async" />` : ''}
+                ${renderGamePosterSvg(g)}
+                ${inMaint ? `<span class="cas-mode-badge is-maint">${esc(t.maintBadge || 'MAINT')}</span>` : ''}
+              </div>
+            </button>
+            <div class="cas-dual-btns">
+              <button type="button" class="cas-dual-btn is-real-btn" data-cas-game="${esc(g.id)}" data-cas-mode="real">${esc(t.realPlay || 'Real Play')}</button>
+              <button type="button" class="cas-dual-btn is-free-btn" data-cas-game="${esc(g.id)}" data-cas-mode="free">${esc(t.freePlay || 'Free Play')}</button>
+            </div>
+            <div class="cas-card-meta">
+              <div class="cas-game-title">${esc(g.title)}</div>
+              <div class="cas-game-prov">${esc(g.providerLabel)}</div>
+            </div>
+          </div>`;
+        }
         const badgeCls = inMaint ? 'is-maint' : (isReal ? 'is-real' : 'is-demo');
         const badgeTxt = inMaint ? (t.maintBadge || 'MAINT') : (isReal ? (t.realBadge || 'REAL') : t.demoBadge);
         return `
-        <button type="button" class="cas-game-card ${isReal ? 'is-featured-real' : ''}" data-cas-game="${esc(g.id)}">
+        <button type="button" class="cas-game-card" data-cas-game="${esc(g.id)}">
           <div class="cas-game-art">
             ${g.thumbUrl ? `<img class="cas-game-thumb" src="${esc(g.thumbUrl)}" alt="${esc(g.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" />` : ''}
             ${renderGamePosterSvg(g)}
@@ -1471,7 +1489,8 @@ export function renderCasinoLobby() {
   });
   root.querySelectorAll('[data-cas-game]').forEach((b) => b.addEventListener('click', () => {
     const game = findCasinoGameById(b.dataset.casGame);
-    if (game) openCasinoGame(game);
+    const launchMode = b.dataset.casMode || '';
+    if (game) openCasinoGame(game, { launchMode });
   }));
 }
 
@@ -1490,8 +1509,8 @@ export function syncCasinoBalanceUi() {
     playerBalEl.textContent = formatUsdFromIqd(bal);
     playerBalEl.title = `${iqdStr} (${getRateHintText()})`;
   }
-  // Relay live balance & exchange rate to active Nova Catch real-money iframe
-  if (casinoState.activeGame?.id === 'nova_catch') {
+  // Relay live balance & exchange rate to active Golden Catch REAL PLAY iframe only
+  if (casinoState.activeGame?.id === 'golden_catch' && casinoState.activeLaunchMode !== 'free') {
     const iframe = document.getElementById('cas-active-iframe');
     try {
       iframe?.contentWindow?.postMessage({
@@ -1503,14 +1522,15 @@ export function syncCasinoBalanceUi() {
   }
 }
 
-let _ncBridgeBound = false;
-function bindNovaCatchBridge() {
-  if (_ncBridgeBound) return;
-  _ncBridgeBound = true;
+let _gcBridgeBound = false;
+function bindGoldenCatchBridge() {
+  if (_gcBridgeBound) return;
+  _gcBridgeBound = true;
   window.addEventListener('message', async (event) => {
     // Strictly require same-origin iframe
     if (event.origin !== window.location.origin) return;
-    if (!casinoState.activeGame || casinoState.activeGame.id !== 'nova_catch') return;
+    if (!casinoState.activeGame || casinoState.activeGame.id !== 'golden_catch') return;
+    if (casinoState.activeLaunchMode === 'free') return;
     const iframe = document.getElementById('cas-active-iframe');
     if (!iframe || event.source !== iframe.contentWindow) return;
 
@@ -1535,11 +1555,19 @@ function bindNovaCatchBridge() {
       const betUsd = Number(msg.betUsd || 0);
       const buyBonus = Boolean(msg.buyBonus);
       try {
-        const { data, error } = await supabase.rpc('casino_nova_catch_spin', {
+        let { data, error } = await supabase.rpc('casino_golden_catch_spin', {
           p_bet_usd: betUsd,
           p_buy_bonus: buyBonus,
           p_request_id: requestId || null
         });
+        // Graceful fallback if only the previous migration SQL was executed
+        if (error && /could not find|does not exist/i.test(String(error.message || ''))) {
+          ({ data, error } = await supabase.rpc('casino_nova_catch_spin', {
+            p_bet_usd: betUsd,
+            p_buy_bonus: buyBonus,
+            p_request_id: requestId || null
+          }));
+        }
         if (error) {
           reply({ type: 'nc:error', requestId, message: error.message || 'Spin failed' });
           return;
@@ -1554,9 +1582,11 @@ function bindNovaCatchBridge() {
       }
     } else if (msg.type === 'nc:history') {
       try {
-        const { data, error } = await supabase.rpc('casino_nova_catch_history', {
-          p_limit: Math.max(1, Math.min(60, Number(msg.limit || 30)))
-        });
+        const limit = Math.max(1, Math.min(60, Number(msg.limit || 30)));
+        let { data, error } = await supabase.rpc('casino_golden_catch_history', { p_limit: limit });
+        if (error && /could not find|does not exist/i.test(String(error.message || ''))) {
+          ({ data, error } = await supabase.rpc('casino_nova_catch_history', { p_limit: limit }));
+        }
         reply({ type: 'nc:history_result', rows: !error && Array.isArray(data) ? data : [] });
       } catch (_) {
         reply({ type: 'nc:history_result', rows: [] });
@@ -1568,7 +1598,7 @@ function bindNovaCatchBridge() {
 }
 
 function bindCasinoStaticEvents() {
-  bindNovaCatchBridge();
+  bindGoldenCatchBridge();
   document.getElementById('btn-cas-close-player')?.addEventListener('click', () => closeCasinoGame(false));
   document.getElementById('btn-cas-fullscreen-player')?.addEventListener('click', () => {
     const modal = document.getElementById('casino-player-modal');
@@ -1578,11 +1608,12 @@ function bindCasinoStaticEvents() {
   });
   window.addEventListener('popstate', () => {
     const hash = String(window.location.hash || '').toLowerCase();
-    const m = hash.match(/^#\/casino\/game\/([a-z0-9_-]+)/i);
+    const m = hash.match(/^#\/casino\/game\/([a-z0-9_-]+)(?:\/(free|real))?/i);
     if (m && m[1]) {
       const g = findCasinoGameById(decodeURIComponent(m[1]));
-      if (g && (!casinoState.activeGame || casinoState.activeGame.id !== g.id)) {
-        openCasinoGame(g, { fromHistory: true });
+      const mode = m[2] || '';
+      if (g && (!casinoState.activeGame || casinoState.activeGame.id !== g.id || (mode && casinoState.activeLaunchMode !== mode))) {
+        openCasinoGame(g, { fromHistory: true, launchMode: mode });
       }
     } else if (casinoState.activeGame) {
       closeCasinoGame(true);
@@ -1590,13 +1621,14 @@ function bindCasinoStaticEvents() {
   });
 }
 
-function loadGameIframe(bodyEl, game, srcUrl) {
+function loadGameIframe(bodyEl, game, srcUrl, isFree = false) {
   const t = cCopy();
-  const isReal = game.mode === 'real';
-  const hasAlt = !isReal && Boolean(game.fallbackUrl && game.fallbackUrl !== srcUrl);
+  const isReal = game.mode === 'real' && !isFree;
+  const isOwnApp = game.mode === 'real';
+  const hasAlt = !isOwnApp && Boolean(game.fallbackUrl && game.fallbackUrl !== srcUrl);
   bodyEl.classList.add('is-iframe');
   bodyEl.innerHTML = `
-    ${!isReal ? `
+    ${!isOwnApp ? `
     <div class="cas-slim-notice">
       <span class="cas-slim-notice-txt">${esc(t.demoNotice)}</span>
       <div style="display:flex;gap:6px;flex-shrink:0;">
@@ -1615,7 +1647,7 @@ function loadGameIframe(bodyEl, game, srcUrl) {
         src="${esc(srcUrl)}"
         title="${esc(game.title)}"
         allow="fullscreen; autoplay; encrypted-media; clipboard-read; clipboard-write"
-        ${isReal ? '' : 'referrerpolicy="no-referrer"'}
+        ${isOwnApp ? '' : 'referrerpolicy="no-referrer"'}
         allowfullscreen
         loading="eager"
       ></iframe>
@@ -1629,11 +1661,11 @@ function loadGameIframe(bodyEl, game, srcUrl) {
 
   if (hasAlt) {
     bodyEl.querySelector('#btn-cas-alt-server')?.addEventListener('click', () => {
-      loadGameIframe(bodyEl, { ...game, fallbackUrl: srcUrl }, game.fallbackUrl);
+      loadGameIframe(bodyEl, { ...game, fallbackUrl: srcUrl }, game.fallbackUrl, isFree);
     });
   }
   bodyEl.querySelector('#btn-cas-retry-frame')?.addEventListener('click', () => {
-    loadGameIframe(bodyEl, game, srcUrl);
+    loadGameIframe(bodyEl, game, srcUrl, isFree);
   });
 }
 
@@ -1648,34 +1680,44 @@ export function openCasinoGame(game, opts = {}) {
   const bodyEl = document.getElementById('cas-player-body');
   if (!modal || !bodyEl) return;
 
-  const isReal = game.mode === 'real';
+  const isFree = Boolean(game.dualMode && opts.launchMode === 'free');
+  const isReal = game.mode === 'real' && !isFree;
+  const targetUrl = isFree && game.freeUrl ? game.freeUrl : game.url;
   const bal = Math.max(0, Math.round(Number(_hooks.getBalance() || 0)));
   casinoState.activeGame = game;
+  casinoState.activeLaunchMode = isFree ? 'free' : (isReal ? 'real' : 'demo');
+
   if (titleEl) titleEl.textContent = game.title;
   if (subEl) {
-    subEl.textContent = isReal
-      ? `${game.providerLabel} • REAL MONEY`
-      : `${game.providerLabel}${game.license ? ` • ${game.license}` : ''} • DEMO`;
+    subEl.textContent = isFree
+      ? `${game.providerLabel} • FREE PLAY`
+      : (isReal ? `${game.providerLabel} • REAL PLAY` : `${game.providerLabel}${game.license ? ` • ${game.license}` : ''} • DEMO`);
     subEl.classList.toggle('is-demo', !isReal);
     subEl.classList.toggle('is-real', isReal);
   }
   if (balEl) {
-    balEl.textContent = formatUsdFromIqd(bal);
-    balEl.title = `${bal.toLocaleString('en-US')} IQD (${getRateHintText()})`;
+    if (isFree) {
+      balEl.textContent = '$100,000.00';
+      balEl.title = 'Free Play Balance (resets on every refresh)';
+    } else {
+      balEl.textContent = formatUsdFromIqd(bal);
+      balEl.title = `${bal.toLocaleString('en-US')} IQD (${getRateHintText()})`;
+    }
     balEl.classList.remove('hidden');
   }
   modal.classList.remove('hidden');
 
   if (!opts.fromHistory && typeof window !== 'undefined' && window.history?.pushState) {
-    const nextHash = `#/casino/game/${encodeURIComponent(game.id)}`;
+    const modeSuffix = game.dualMode && isFree ? '/free' : '';
+    const nextHash = `#/casino/game/${encodeURIComponent(game.id)}${modeSuffix}`;
     if (window.location.hash !== nextHash) {
-      window.history.pushState({ casinoGameId: game.id }, '', `${window.location.pathname}${window.location.search}${nextHash}`);
+      window.history.pushState({ casinoGameId: game.id, mode: casinoState.activeLaunchMode }, '', `${window.location.pathname}${window.location.search}${nextHash}`);
       try { sessionStorage.setItem('novakeno_last_route_v1', nextHash); } catch (_) {}
     }
   }
 
-  // Enforce per-game maintenance for non-admins
-  if (isGameInMaintenance(game.id, casinoState.settings.maintenance_games) && !isPro) {
+  // Enforce per-game maintenance for non-admins on Real Play (Free Play stays accessible if wanted, or gate both)
+  if (!isFree && isGameInMaintenance(game.id, casinoState.settings.maintenance_games) && !isPro) {
     bodyEl.innerHTML = `<div class="cas-player-maint">
       <div class="cas-maint-ico">🛠️</div>
       <h3>${esc(t.gameMaintTitle || 'Game Under Maintenance')}</h3>
@@ -1684,7 +1726,7 @@ export function openCasinoGame(game, opts = {}) {
     return;
   }
 
-  loadGameIframe(bodyEl, game, game.url);
+  loadGameIframe(bodyEl, game, targetUrl, isFree);
 }
 
 export function closeCasinoGame(fromHistory = false) {
@@ -1743,9 +1785,9 @@ export function renderCasinoAdminCard() {
       <button type="button" id="btn-cas-adm-preview" class="mini-action-btn gold">${esc(t.previewBtn)}</button>
     </div>
 
-    <!-- Nova Catch REAL-MONEY RTP & Exchange Rate Controls -->
+    <!-- Golden Catch REAL-MONEY RTP & Exchange Rate Controls -->
     <div class="cas-adm-sec">
-      <div class="cas-adm-sec-title">🎣 Nova Catch Real-Money RTP &amp; USD Rate</div>
+      <div class="cas-adm-sec-title">🎣 Golden Catch Real-Money RTP &amp; USD Rate</div>
       <div class="cas-adm-grid-2">
         <div class="cas-adm-ctrl-box">
           <div class="cas-adm-ctrl-head">
@@ -1841,10 +1883,10 @@ export function renderCasinoAdminCard() {
         <button type="button" id="btn-cas-adm-refresh-tx" class="cas-sort-btn">Refresh</button>
       </div>
       ${an ? `<div class="cas-adm-stats">
-        <div class="cas-adm-stat"><small>NC Rounds</small><strong>${Number(an.nc_rounds ?? an.total_rounds ?? 0)}</strong></div>
-        <div class="cas-adm-stat"><small>NC Wagered</small><strong>${Number(an.nc_wagered ?? an.total_wagered ?? 0).toLocaleString('en-US')} IQD</strong></div>
-        <div class="cas-adm-stat"><small>NC Profit</small><strong>${Number(an.nc_profit ?? an.house_profit ?? 0).toLocaleString('en-US')} IQD</strong></div>
-        <div class="cas-adm-stat"><small>Actual RTP</small><strong>${Number(an.nc_actual_rtp ?? 0).toFixed(2)}%</strong></div>
+        <div class="cas-adm-stat"><small>GC Rounds</small><strong>${Number(an.gc_rounds ?? an.nc_rounds ?? an.total_rounds ?? 0)}</strong></div>
+        <div class="cas-adm-stat"><small>GC Wagered</small><strong>${Number(an.gc_wagered ?? an.nc_wagered ?? an.total_wagered ?? 0).toLocaleString('en-US')} IQD</strong></div>
+        <div class="cas-adm-stat"><small>GC Profit</small><strong>${Number(an.gc_profit ?? an.nc_profit ?? an.house_profit ?? 0).toLocaleString('en-US')} IQD</strong></div>
+        <div class="cas-adm-stat"><small>Actual RTP</small><strong>${Number(an.gc_actual_rtp ?? an.nc_actual_rtp ?? 0).toFixed(2)}%</strong></div>
       </div>` : `<div style="font-size:11px;color:#9ca3af;">No real-money rounds recorded yet.</div>`}
       ${casinoState.adminTxRows.length ? `<div class="cas-adm-tx-list">
         ${casinoState.adminTxRows.map((r) => `<div class="cas-adm-tx-row">
@@ -1875,7 +1917,7 @@ export function renderCasinoAdminCard() {
     refreshCasinoAnalytics().then(() => setFb('✓ Refreshed analytics'));
   });
 
-  // Save Nova Catch RTP %
+  // Save Golden Catch RTP %
   wrap.querySelector('#btn-cas-adm-save-rtp')?.addEventListener('click', async () => {
     const raw = Number(document.getElementById('cas-adm-nc-rtp')?.value);
     if (!Number.isFinite(raw) || raw < 20 || raw > 99) {
@@ -1883,13 +1925,13 @@ export function renderCasinoAdminCard() {
       return;
     }
     const res = await saveCasinoAdminSettings({ nova_catch_rtp: Math.round(raw * 100) / 100 });
-    setFb(res?.ok ? `✓ Nova Catch RTP set to ${raw}% (House Profit ~${(100 - raw).toFixed(1)}%)` : (res?.error || 'Failed to save RTP'), !res?.ok);
+    setFb(res?.ok ? `✓ Golden Catch RTP set to ${raw}% (House Profit ~${(100 - raw).toFixed(1)}%)` : (res?.error || 'Failed to save RTP'), !res?.ok);
   });
   wrap.querySelectorAll('[data-nc-rtp-preset]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const val = Number(btn.dataset.ncRtpPreset);
       const res = await saveCasinoAdminSettings({ nova_catch_rtp: val });
-      setFb(res?.ok ? `✓ Nova Catch RTP set to ${val}% (House Profit ~${100 - val}%)` : (res?.error || 'Failed to save RTP'), !res?.ok);
+      setFb(res?.ok ? `✓ Golden Catch RTP set to ${val}% (House Profit ~${100 - val}%)` : (res?.error || 'Failed to save RTP'), !res?.ok);
     });
   });
 

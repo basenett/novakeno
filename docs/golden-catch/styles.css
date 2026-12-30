@@ -1,5 +1,5 @@
 /* ============================================================================
-   Nova Catch — Studio-Grade Visual & Animation Stylesheet (v2 Redesign)
+   Golden Catch — Studio-Grade Visual & Animation Stylesheet (v4)
    100% original illustrated artwork & polished mobile-slot layout.
    ============================================================================ */
 
@@ -1718,4 +1718,24 @@ body.battery-saver .nc-reel-col.is-spinning .nc-cell {
   color: #cbd5e1;
   max-width: 280px;
 }
+
+/* ---- Subtle In-Game Free Play Pill (never covers card artwork) ---- */
+.nc-free-mode-chip {
+  position: absolute;
+  top: max(10px, env(safe-area-inset-top));
+  right: 9px;
+  z-index: 22;
+  background: rgba(15, 23, 42, 0.84);
+  border: 1.4px solid rgba(56, 189, 248, 0.72);
+  color: #7dd3fc;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 5px 9px;
+  border-radius: 999px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
 

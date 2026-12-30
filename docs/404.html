@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>404 • Page Not Found — NovaKeno</title>
+  <meta name="theme-color" content="#0B0D12" />
+  <meta name="robots" content="noindex" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/assets/app_icon_192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/app_icon_180.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Arabic:wght@500;600;700;800&family=Space+Grotesk:wght@700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0b0d12;
+      --surface: #131722;
+      --surface-2: #181d2b;
+      --line: rgba(245, 184, 0, 0.22);
+      --line-soft: rgba(255, 255, 255, 0.08);
+      --gold: #f5b800;
+      --gold-bright: #ffd34d;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background:
+        radial-gradient(ellipse 80% 55% at 50% -10%, rgba(245, 184, 0, 0.16), transparent 62%),
+        radial-gradient(ellipse 65% 50% at 85% 95%, rgba(56, 189, 248, 0.09), transparent 60%),
+        var(--bg);
+      color: var(--text);
+      font-family: 'Inter', 'Noto Sans Arabic', system-ui, -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+      min-height: 100dvh;
+      padding: max(20px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      max-width: 720px;
+      margin: 0 auto;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--text);
+      font-weight: 800;
+      font-size: 17px;
+      letter-spacing: -0.01em;
+    }
+
+    .brand img,
+    .brand-fallback {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      object-fit: cover;
+      border: 1px solid rgba(245, 184, 0, 0.35);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+    }
+
+    .brand-fallback {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(135deg, #2b2205, #f5b800);
+      color: #0b0d12;
+      font-weight: 800;
+      font-size: 15px;
+    }
+
+    .domain-pill {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--gold-bright);
+      background: rgba(245, 184, 0, 0.1);
+      border: 1px solid rgba(245, 184, 0, 0.28);
+      border-radius: 999px;
+      padding: 5px 11px;
+      letter-spacing: 0.04em;
+    }
+
+    main {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 28px 0;
+    }
+
+    .card {
+      position: relative;
+      width: 100%;
+      max-width: 480px;
+      background: linear-gradient(180deg, rgba(24, 29, 43, 0.94) 0%, rgba(16, 20, 30, 0.97) 100%);
+      border: 1px solid var(--line);
+      border-radius: 26px;
+      padding: 36px 26px 30px;
+      text-align: center;
+      box-shadow:
+        0 24px 64px rgba(0, 0, 0, 0.62),
+        inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      overflow: hidden;
+    }
+
+    .card::before {
+      content: "";
+      position: absolute;
+      inset: 0 0 auto 0;
+      height: 3px;
+      background: linear-gradient(90deg, transparent, var(--gold), var(--gold-bright), var(--gold), transparent);
+    }
+
+    .icon-ring {
+      width: 68px;
+      height: 68px;
+      margin: 0 auto 16px;
+      border-radius: 20px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at 30% 25%, rgba(255, 211, 77, 0.24), rgba(245, 184, 0, 0.07));
+      border: 1px solid rgba(245, 184, 0, 0.34);
+      color: var(--gold-bright);
+    }
+
+    .code-404 {
+      margin: 0;
+      font-family: 'Space Grotesk', 'Inter', sans-serif;
+      font-size: clamp(64px, 16vw, 92px);
+      line-height: 0.96;
+      font-weight: 700;
+      letter-spacing: -0.04em;
+      background: linear-gradient(180deg, #fff6cc 0%, #f5b800 58%, #b97d00 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      filter: drop-shadow(0 6px 20px rgba(245, 184, 0, 0.24));
+    }
+
+    .title-en {
+      margin: 14px 0 6px;
+      font-size: 21px;
+      font-weight: 800;
+      color: var(--text);
+      letter-spacing: -0.015em;
+    }
+
+    .title-ku {
+      margin: 0 0 12px;
+      font-family: 'Noto Sans Arabic', 'Inter', sans-serif;
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--gold-bright);
+      direction: rtl;
+    }
+
+    .desc {
+      margin: 0 auto 18px;
+      max-width: 370px;
+      font-size: 14px;
+      line-height: 1.55;
+      color: var(--muted);
+    }
+
+    .desc-ku {
+      margin: 6px auto 20px;
+      max-width: 370px;
+      font-family: 'Noto Sans Arabic', 'Inter', sans-serif;
+      font-size: 13.5px;
+      line-height: 1.6;
+      color: #cbd5e1;
+      direction: rtl;
+    }
+
+    .path-chip {
+      display: inline-block;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      padding: 7px 12px;
+      margin-bottom: 24px;
+      border-radius: 10px;
+      background: rgba(11, 13, 18, 0.85);
+      border: 1px solid var(--line-soft);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      color: #fca5a5;
+    }
+
+    .actions {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      min-height: 50px;
+      padding: 12px 20px;
+      border-radius: 14px;
+      font-size: 15px;
+      font-weight: 800;
+      text-decoration: none;
+      cursor: pointer;
+      transition: transform 0.14s ease, filter 0.14s ease, border-color 0.14s ease;
+    }
+
+    .btn:active {
+      transform: scale(0.98);
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #ffd34d 0%, #f5b800 55%, #d99b00 100%);
+      color: #0b0d12;
+      box-shadow: 0 8px 24px rgba(245, 184, 0, 0.3);
+    }
+
+    .btn-primary:hover {
+      filter: brightness(1.06);
+    }
+
+    .btn-secondary {
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text);
+      border: 1px solid var(--line-soft);
+      font-weight: 700;
+      font-size: 14px;
+      min-height: 48px;
+    }
+
+    .btn-secondary:hover {
+      border-color: rgba(245, 184, 0, 0.35);
+      background: rgba(245, 184, 0, 0.08);
+    }
+
+    .footer {
+      text-align: center;
+      font-size: 11.5px;
+      color: #64748b;
+      padding-bottom: 4px;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">
+      <img src="/assets/app_icon_192.png" alt="NovaKeno" onerror="this.style.display='none';document.getElementById('brand-fb').style.display='inline-flex';" />
+      <span id="brand-fb" class="brand-fallback" aria-hidden="true">N</span>
+      <span>NovaKeno</span>
+    </a>
+    <span class="domain-pill">novvabet.com</span>
+  </header>
+
+  <main>
+    <section class="card" aria-labelledby="err-title">
+      <div class="icon-ring" aria-hidden="true">
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="11" cy="11" r="7"></circle>
+          <path d="m20 20-3.5-3.5"></path>
+          <path d="M9.5 9.5 12.5 12.5"></path>
+          <path d="M12.5 9.5 9.5 12.5"></path>
+        </svg>
+      </div>
+
+      <h1 class="code-404">404</h1>
+      <h2 id="err-title" class="title-en">Page Not Found</h2>
+      <p class="title-ku">ئەڤ پەیجە نەهاتە دیتن</p>
+
+      <p class="desc">The link you opened does not exist or may have been moved. Return to the Dashboard to continue.</p>
+      <p class="desc-ku">ئەو لینکێ تە ڤەکری یان نینە یان هاتیە گوهۆڕین. کلیک لسەر دوگمەیا خوارێ بکە بو ڤەگەڕیان بو داشبوردی.</p>
+
+      <div id="missing-path" class="path-chip" aria-label="Requested path"></div>
+
+      <div class="actions">
+        <a id="btn-dashboard" class="btn btn-primary" href="/">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="7" height="7" rx="1.5"></rect>
+            <rect x="14" y="3" width="7" height="7" rx="1.5"></rect>
+            <rect x="14" y="14" width="7" height="7" rx="1.5"></rect>
+            <rect x="3" y="14" width="7" height="7" rx="1.5"></rect>
+          </svg>
+          <span>Back to Dashboard • داشبورد</span>
+        </a>
+        <a class="btn btn-secondary" href="/#/casino">
+          <span>Go to Casino • کاسینو</span>
+        </a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">© novvabet.com • Error 404</footer>
+
+  <script>
+    (function () {
+      var el = document.getElementById('missing-path');
+      if (el) {
+        var raw = (window.location.pathname || '/') + (window.location.search || '');
+        el.textContent = raw.length > 72 ? raw.slice(0, 69) + '…' : raw;
+      }
+    })();
+  </script>
+</body>
+</html>

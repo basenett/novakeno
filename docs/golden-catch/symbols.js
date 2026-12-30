@@ -1,7 +1,6 @@
 // ============================================================================
-// Nova Catch — 100% Original Illustrated Raster Symbols & Brand Emblem
-// Custom cohesive artwork generated exclusively for Nova Catch.
-// (NO Pragmatic Play / Reel Kingdom / Big Bass Splash assets.)
+// Golden Catch — 100% Original Illustrated Raster Symbols & Brand Emblem
+// Custom cohesive artwork generated exclusively for Golden Catch.
 // ============================================================================
 
 export const ASSET_BASE = './assets';
@@ -49,7 +48,7 @@ export function getFishTierClass(mult = 2) {
 }
 
 export function renderLogoSvg() {
-  return `<img class="nc-logo-img" src="${SYMBOL_ASSETS.logo}" alt="Nova Catch" draggable="false" />`;
+  return `<img class="nc-logo-img" src="${SYMBOL_ASSETS.logo}" alt="Golden Catch" draggable="false" />`;
 }
 
 export function renderSpinCenterGlyph(isSpinning = false) {

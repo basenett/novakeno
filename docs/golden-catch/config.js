@@ -1,19 +1,22 @@
 // ============================================================================
-// Nova Catch — Real-Money Slot Configuration (Nova Bet Casino)
-// 100% original artwork, sound & server-authoritative Supabase math.
+// Golden Catch — Dual-Mode Fishing Slot Configuration (Real Play & Free Play)
+// 100% original artwork, sound & dual engine:
+//   - Real Play: server-authoritative Supabase wallet RPC
+//   - Free Play: $100,000.00 balance, resets to $100,000.00 on every refresh
 // ============================================================================
 
 export const GAME_META = {
-  id: 'nova_catch',
-  title: 'Nova Catch',
+  id: 'golden_catch',
+  title: 'Golden Catch',
   currencySymbol: '$',
-  defaultIqdPer100Usd: 168000, // 168,000 IQD = $100 USD ($1 = 1,680 IQD)
-  bonusBuyMultiplier: 100,     // 100× Total Bet ($0.10 -> $10.00, $1.00 -> $100.00)
+  defaultIqdPer100Usd: 168000,    // 168,000 IQD = $100 USD ($1 = 1,680 IQD)
+  freePlayStartingBalance: 100000, // Always resets to $100,000.00 on every refresh!
+  bonusBuyMultiplier: 100,         // 100× Total Bet ($0.10 -> $10.00, $1.00 -> $100.00)
   numLines: 10,
   numReels: 5,
   numRows: 3,
   maxWinMultiplier: 5000,
-  prefsKey: 'novacatch_ui_prefs_v2' // UI prefs only (sound, volume, speed, bet idx) — NEVER balance!
+  prefsKey: 'goldencatch_ui_prefs_v1' // UI prefs only (sound, volume, speed, bet idx) — NEVER balance!
 };
 
 // Bet ladder: TOTAL BET = 10 paylines × coinsPerLine × coinValue
@@ -92,6 +95,23 @@ export const PAYLINES = [
   { id: 8, rows: [1, 2, 2, 2, 1], color: '#f472b6' },
   { id: 9, rows: [1, 0, 0, 0, 1], color: '#a3e635' },
   { id: 10, rows: [1, 0, 1, 2, 1], color: '#60a5fa' }
+];
+
+// Money Fish multiplier table (used by Free Play local math engine; Real Play runs server-side)
+export const FISH_MONEY_MULTIPLIERS = [
+  { mult: 2,    weight: 54.0 },
+  { mult: 5,    weight: 27.0 },
+  { mult: 10,   weight: 11.0 },
+  { mult: 15,   weight: 4.2 },
+  { mult: 20,   weight: 2.2 },
+  { mult: 25,   weight: 0.9 },
+  { mult: 50,   weight: 0.4 },
+  { mult: 100,  weight: 0.12 },
+  { mult: 200,  weight: 0.03 },
+  { mult: 500,  weight: 0.01 },
+  { mult: 1666, weight: 0.002 },
+  { mult: 2500, weight: 0.001 },
+  { mult: 5000, weight: 0.0005 }
 ];
 
 // Paytable expressed as exact TOTAL BET multipliers

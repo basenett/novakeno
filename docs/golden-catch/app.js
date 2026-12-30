@@ -1,8 +1,9 @@
 // ============================================================================
-// Nova Catch — Real-Money Slot Controller (Nova Bet Casino)
-// Strictly server-authoritative via parent same-origin postMessage bridge ->
-// Supabase RPC public.casino_nova_catch_spin().
-// ZERO demo balance, ZERO client-side RNG outcome generation.
+// Golden Catch — Dual-Mode Slot Controller (Real Play & Free Play)
+// - Real Play (?mode=real): strictly server-authoritative via parent same-origin
+//   postMessage bridge -> Supabase RPC public.casino_golden_catch_spin().
+// - Free Play (?mode=free): starts with $100,000.00 in memory ONLY and resets
+//   back to $100,000.00 on every page refresh or re-open!
 // ============================================================================
 
 import {
@@ -17,6 +18,12 @@ import {
   BONUS_MODIFIERS,
   WIN_TIERS
 } from './config.js';
+import {
+  resolveBaseSpin,
+  rollBonusModifiers,
+  resolveBonusSpin,
+  getLevelMultiplier
+} from './math-engine.js';
 import { NovaSoundEngine } from './sound-engine.js';
 import {
   SYMBOL_ASSETS,
@@ -28,6 +35,9 @@ import {
 } from './symbols.js';
 
 const sound = new NovaSoundEngine();
+const URL_PARAMS = new URLSearchParams(window.location.search);
+const PLAY_MODE = URL_PARAMS.get('mode') === 'free' ? 'free' : 'real';
+const IS_FREE_PLAY = PLAY_MODE === 'free';
 const IS_EMBEDDED = window.self !== window.top;
 const SAME_ORIGIN = window.location.origin;
 
@@ -86,8 +96,9 @@ function savePrefs() {
 
 // Live server-synced runtime state (source of truth = Supabase public.wallets)
 const state = {
-  ready: false,
-  balanceIqd: 0,
+  ready: IS_FREE_PLAY,
+  balanceIqd: IS_FREE_PLAY ? Math.round(GAME_META.freePlayStartingBalance * (GAME_META.defaultIqdPer100Usd / 100)) : 0,
+  freeBalanceUsd: GAME_META.freePlayStartingBalance, // Always $100,000.00 on every load — NEVER persisted!
   iqdPer100Usd: GAME_META.defaultIqdPer100Usd,
   maxBetIqd: 500000,
   maxBonusBuyIqd: 50000000,
@@ -122,6 +133,7 @@ const roundMoney = (n) => Math.round((Number(n || 0) + Number.EPSILON) * 100) / 
 const getIqdPerUsd = () => Math.max(100, Number(state.iqdPer100Usd || GAME_META.defaultIqdPer100Usd) / 100.0);
 const iqdToUsd = (iqd) => Math.max(0, Number(iqd || 0)) / getIqdPerUsd();
 const usdToIqd = (usd) => Math.round(Math.max(0, Number(usd || 0)) * getIqdPerUsd());
+const getBalanceUsd = () => (IS_FREE_PLAY ? roundMoney(state.freeBalanceUsd) : iqdToUsd(state.balanceIqd));
 const fmtMoney = (n) => `${GAME_META.currencySymbol}${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const fmtIqd = (n) => `${Math.max(0, Math.round(Number(n || 0))).toLocaleString('en-US')} IQD`;
 const getSpeed = () => SPEED_MODES[prefs.speedMode] || SPEED_MODES.normal;
@@ -129,9 +141,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, Math.max(20, Math.round(m
 
 function genRequestId() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return `nc_${crypto.randomUUID()}`;
+    return `gc_${crypto.randomUUID()}`;
   }
-  return `nc_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
+  return `gc_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
 }
 
 function getTotalBet() {
@@ -219,16 +231,18 @@ function syncBetUi(showToast = false) {
   const buyCost = getBonusBuyCost();
   const cpl = COINS_PER_LINE_OPTIONS[prefs.cplIndex];
   const cv = COIN_VALUE_OPTIONS[prefs.cvIndex];
-  const balUsd = iqdToUsd(state.balanceIqd);
+  const balUsd = getBalanceUsd();
 
   $('nc-bet').textContent = fmtMoney(total);
   $('nc-credit').textContent = fmtMoney(balUsd);
-  $('nc-credit').title = `${fmtIqd(state.balanceIqd)} ($100 = ${fmtIqd(state.iqdPer100Usd)})`;
+  $('nc-credit').title = IS_FREE_PLAY ? 'Free Play Balance (resets to $100,000 on refresh)' : `${fmtIqd(state.balanceIqd)} ($100 = ${fmtIqd(state.iqdPer100Usd)})`;
   $('nc-set-bet-val').textContent = fmtMoney(total);
   $('nc-cpl-val').textContent = String(cpl);
   $('nc-cv-val').textContent = fmtMoney(cv);
   $('nc-tb-val').textContent = fmtMoney(total);
-  $('nc-bet-iqd-sub').textContent = `${fmtIqd(usdToIqd(total))} • Buy Bonus: ${fmtMoney(buyCost)}`;
+  $('nc-bet-iqd-sub').textContent = IS_FREE_PLAY
+    ? `Free Play • Buy Bonus: ${fmtMoney(buyCost)}`
+    : `${fmtIqd(usdToIqd(total))} • Buy Bonus: ${fmtMoney(buyCost)}`;
   $('nc-bb-price').textContent = fmtMoney(buyCost);
 
   const buyBtn = $('btn-nc-buy-bonus');
@@ -399,7 +413,7 @@ function initScenery() {
     const d = new Date();
     const hh = String(d.getHours()).padStart(2, '0');
     const mm = String(d.getMinutes()).padStart(2, '0');
-    $('nc-clock').textContent = `NOVA BET • ${hh}:${mm}`;
+    $('nc-clock').textContent = `GOLDEN CATCH${IS_FREE_PLAY ? ' • FREE' : ''} • ${hh}:${mm}`;
   };
   tickClock();
   setInterval(tickClock, 15000);
@@ -744,21 +758,131 @@ async function flashModBanner(title, sub = '', withHook = false, targetReel = 2)
 
 function mapServerError(errMsg) {
   const s = String(errMsg || '');
-  if (s.includes('INSUFFICIENT_BALANCE')) return 'Insufficient balance in your Nova Bet wallet.';
-  if (s.includes('GAME_MAINTENANCE')) return 'Nova Catch is temporarily in maintenance.';
+  if (s.includes('INSUFFICIENT_BALANCE')) return 'Insufficient balance in your wallet.';
+  if (s.includes('GAME_MAINTENANCE')) return 'Golden Catch is temporarily in maintenance.';
   if (s.includes('CASINO_MAINTENANCE')) return 'Casino is temporarily in maintenance.';
-  if (s.includes('GAME_DISABLED')) return 'Nova Catch is currently unavailable.';
+  if (s.includes('GAME_DISABLED')) return 'Golden Catch is currently unavailable.';
   if (s.includes('CASINO_HIDDEN')) return 'Casino is currently unavailable.';
-  if (s.includes('AUTH_REQUIRED')) return 'Please sign in to play real money.';
+  if (s.includes('AUTH_REQUIRED')) return 'Please sign in to use Real Play.';
   if (s.includes('BET_BELOW_MIN')) return 'Bet is below the minimum limit.';
   if (s.includes('BET_ABOVE_MAX')) return 'Bet exceeds the maximum limit.';
   if (s.includes('BONUS_BUY_ABOVE_MAX')) return 'Bonus Buy exceeds the maximum allowed limit.';
   return s || 'Spin failed. Please try again.';
 }
 
-// Execute Real-Money Server Spin (or 100× Bonus Buy!)
+// Local Free Play round builder (mirrors exact server RPC payload shape!)
+function resolveFreePlayRound(betUsd, buyBonus = false) {
+  const costUsd = roundMoney(buyBonus ? betUsd * GAME_META.bonusBuyMultiplier : betUsd);
+  if (state.freeBalanceUsd < costUsd) {
+    throw new Error('INSUFFICIENT_BALANCE');
+  }
+  const maxWinUsd = roundMoney(betUsd * GAME_META.maxWinMultiplier);
+  const forceScatters = buyBonus ? (Math.random() < 0.02 ? 5 : (Math.random() < 0.12 ? 4 : 3)) : 0;
+  const base = resolveBaseSpin(betUsd, { forceScatters });
+  let totalWinUsd = Math.min(maxWinUsd, Number(base.totalWin || 0));
+  let maxCapped = totalWinUsd >= maxWinUsd;
+  const modRollsRaw = base.triggeredBonus ? rollBonusModifiers(0) : [];
+  const activeMods = modRollsRaw.filter((r) => r.hooked && r.modifier).map((r) => r.modifier.id);
+  const modRolls = modRollsRaw.map((r) => ({ hooked: Boolean(r.hooked), id: r.modifier ? r.modifier.id : null }));
+
+  const hasStartL2 = activeMods.includes('start_lvl2');
+  const hasExtraSp = activeMods.includes('extra_spins');
+  const extraBatch = hasExtraSp ? 12 : 10;
+  let lvl = hasStartL2 ? 2 : 1;
+  let actMult = getLevelMultiplier(lvl);
+  let wildsCol = lvl === 2 ? 4 : 0;
+  let awardedLvls = lvl;
+  let pendingRetrig = 0;
+  const initSpins = base.triggeredBonus ? (base.baseSpins + (hasExtraSp ? 2 : 0)) : 0;
+  let spinsLeft = initSpins;
+  const bonusSteps = [];
+
+  if (base.triggeredBonus) {
+    let stepIdx = 0;
+    while (spinsLeft > 0 && stepIdx < 120 && !maxCapped) {
+      stepIdx++;
+      spinsLeft--;
+      const sp = resolveBonusSpin(betUsd, actMult, activeMods);
+      if (sp.wilds.length > 0 && wildsCol < 12) {
+        wildsCol = Math.min(12, wildsCol + sp.wilds.length);
+        const targetLvls = 1 + Math.floor(wildsCol / 4);
+        while (awardedLvls < targetLvls && awardedLvls < 4) {
+          awardedLvls++;
+          pendingRetrig++;
+        }
+      }
+      const added = Math.min(maxWinUsd - totalWinUsd, sp.totalWin);
+      totalWinUsd = roundMoney(totalWinUsd + added);
+      if (totalWinUsd >= maxWinUsd) maxCapped = true;
+
+      let retrigEv = null;
+      if (spinsLeft === 0 && pendingRetrig > 0 && !maxCapped) {
+        pendingRetrig--;
+        lvl = Math.min(4, lvl + 1);
+        actMult = getLevelMultiplier(lvl);
+        spinsLeft = extraBatch;
+        retrigEv = { nextLevel: lvl, nextMultiplier: actMult, extraSpins: extraBatch };
+      }
+
+      bonusSteps.push({
+        step: stepIdx,
+        spinsLeftAfter: spinsLeft,
+        grid: sp.grid,
+        lineWins: sp.lineWins,
+        wilds: sp.wilds.map((w) => ({ reel: w.reel, row: w.row })),
+        fish: sp.fish.map((f) => ({ reel: f.reel, row: f.row, moneyMult: f.cell.moneyMult })),
+        collectEvents: sp.collectEvents,
+        rescueEvent: sp.rescueEvent,
+        stepWinUsd: added,
+        runningTotalUsd: totalWinUsd,
+        wildsCollected: wildsCol,
+        awardedLevels: awardedLvls,
+        retriggerEvent: retrigEv
+      });
+    }
+  }
+
+  const balAfterUsd = roundMoney(state.freeBalanceUsd - costUsd + totalWinUsd);
+  const roundId = genRequestId();
+  state.historyRows.unshift({
+    id: roundId,
+    cost_usd: costUsd,
+    cost_iqd: 0,
+    win_usd: totalWinUsd,
+    is_bonus: base.triggeredBonus,
+    is_bonus_buy: buyBonus,
+    steps: bonusSteps.length,
+    created_at: new Date().toISOString()
+  });
+  if (state.historyRows.length > 40) state.historyRows.length = 40;
+
+  return {
+    ok: true,
+    round_id: roundId,
+    bet_usd: betUsd,
+    cost_usd: costUsd,
+    total_win_usd: totalWinUsd,
+    balance_after_usd: balAfterUsd,
+    is_bonus: base.triggeredBonus,
+    is_bonus_buy: buyBonus,
+    base_grid: base.grid,
+    base_line_wins: base.lineWins,
+    base_line_win_usd: base.totalWin,
+    scatter_positions: base.scatterPositions.map((p) => ({ reel: p.reel, row: p.row })),
+    base_rescue_event: base.rescueEvent,
+    modifiers: activeMods,
+    modifier_rolls: modRolls,
+    initial_spins: initSpins,
+    extra_per_batch: extraBatch,
+    start_level: hasStartL2 ? 2 : 1,
+    bonus_steps: bonusSteps,
+    max_win_capped: maxCapped
+  };
+}
+
+// Execute Spin or 100× Bonus Buy (Real Play -> Supabase RPC | Free Play -> $100k local)
 async function executeServerSpin(opts = {}) {
-  if (!IS_EMBEDDED) { $('nc-gate-overlay').classList.remove('hidden'); return; }
+  if (!IS_FREE_PLAY && !IS_EMBEDDED) { $('nc-gate-overlay').classList.remove('hidden'); return; }
   if (state.spinning || state.inBonus) return;
   sound.unlock();
 
@@ -767,7 +891,13 @@ async function executeServerSpin(opts = {}) {
   const costUsd = buyBonus ? getBonusBuyCost() : totalBet;
   const costIqd = usdToIqd(costUsd);
 
-  if (state.balanceIqd < costIqd) {
+  if (IS_FREE_PLAY) {
+    if (state.freeBalanceUsd < costUsd) {
+      showErrorToast(`Insufficient Free Play credits. Need ${fmtMoney(costUsd)}. Refresh to reset $100,000.`);
+      setStatus('LOW CREDITS', 'Refresh to reset $100k');
+      return;
+    }
+  } else if (state.balanceIqd < costIqd) {
     showErrorToast(`Insufficient balance. Need ${fmtMoney(costUsd)} (${fmtIqd(costIqd)}).`);
     setStatus('LOW BALANCE', `Need ${fmtMoney(costUsd)}`);
     return;
@@ -785,13 +915,13 @@ async function executeServerSpin(opts = {}) {
   $('nc-spin-core').innerHTML = renderSpinCenterGlyph(true);
   setStatus(buyBonus ? 'BUYING FREE SPINS…' : 'GOOD LUCK!', '');
 
-  // Start spinning animation immediately while Supabase processes atomically
   const loops = startVisualSpinLoops(totalBet, false);
   let res;
   try {
-    res = await requestServerSpin(totalBet, buyBonus);
+    res = IS_FREE_PLAY
+      ? resolveFreePlayRound(totalBet, buyBonus)
+      : await requestServerSpin(totalBet, buyBonus);
   } catch (err) {
-    // Cleanly stop reels on error with zero balance change
     loops.intervals.forEach((iv) => clearInterval(iv));
     loops.cols.forEach((col) => { col.classList.remove('is-spinning'); col.classList.add('is-stopped'); });
     renderGridCells(state.grid, { inBonus: false });
@@ -807,16 +937,19 @@ async function executeServerSpin(opts = {}) {
     return;
   }
 
-  // Update exchange rate if admin changed it between spins
-  if (Number.isFinite(Number(res.iqd_per_100_usd)) && Number(res.iqd_per_100_usd) >= 10000) {
+  if (!IS_FREE_PLAY && Number.isFinite(Number(res.iqd_per_100_usd)) && Number(res.iqd_per_100_usd) >= 10000) {
     state.iqdPer100Usd = Math.round(Number(res.iqd_per_100_usd));
   }
 
   // Hold visual balance at (final - totalWin) during animation, then roll up cleanly!
-  const finalBalIqd = Math.max(0, Math.round(Number(res.balance_after_iqd || 0)));
-  const totalWinIqd = Math.max(0, Math.round(Number(res.total_win_iqd || 0)));
+  const finalBalIqd = IS_FREE_PLAY ? 0 : Math.max(0, Math.round(Number(res.balance_after_iqd || 0)));
+  const totalWinIqd = IS_FREE_PLAY ? 0 : Math.max(0, Math.round(Number(res.total_win_iqd || 0)));
   const preWinBalIqd = Math.max(0, finalBalIqd - totalWinIqd);
-  state.balanceIqd = preWinBalIqd;
+  const finalFreeUsd = IS_FREE_PLAY ? roundMoney(Number(res.balance_after_usd ?? state.freeBalanceUsd)) : 0;
+  const preWinFreeUsd = IS_FREE_PLAY ? roundMoney(Math.max(0, finalFreeUsd - Number(res.total_win_usd || 0))) : 0;
+
+  if (IS_FREE_PLAY) state.freeBalanceUsd = preWinFreeUsd;
+  else state.balanceIqd = preWinBalIqd;
   syncBetUi(false);
 
   const baseGrid = res.base_grid || state.grid;
@@ -835,33 +968,36 @@ async function executeServerSpin(opts = {}) {
       await showCelebration(tier, baseLineWin);
     } else {
       sound.playSmallWin();
-      const startUsd = iqdToUsd(preWinBalIqd);
+      const startUsd = IS_FREE_PLAY ? preWinFreeUsd : iqdToUsd(preWinBalIqd);
       await rollupNumber(0, baseLineWin, getSpeed().rollupMs, (v) => {
         $('nc-credit').textContent = fmtMoney(startUsd + v);
         setStatus(`WIN ${fmtMoney(v)}`, '', true);
       });
     }
-    state.balanceIqd = finalBalIqd;
+    if (IS_FREE_PLAY) state.freeBalanceUsd = finalFreeUsd;
+    else state.balanceIqd = finalBalIqd;
     syncBetUi(false);
     startLineHighlightCycle(baseLineWins, baseLineWin);
   } else if (!res.is_bonus) {
-    state.balanceIqd = finalBalIqd;
+    if (IS_FREE_PLAY) state.freeBalanceUsd = finalFreeUsd;
+    else state.balanceIqd = finalBalIqd;
     syncBetUi(false);
     setStatus('PLACE YOUR BETS!', '');
   }
 
-  // Play full authentic server-generated Free Spins sequence!
   if (res.is_bonus) {
     const scatSet = new Set((res.scatter_positions || []).map((p) => `${p.reel},${p.row}`));
     renderGridCells(baseGrid, { scatterPositions: scatSet, dimOthers: true, inBonus: false });
     await sleep(getSpeed().scatterWaitMs);
     await playServerBonusSequence(res, totalBet);
-    state.balanceIqd = finalBalIqd;
+    if (IS_FREE_PLAY) state.freeBalanceUsd = finalFreeUsd;
+    else state.balanceIqd = finalBalIqd;
     syncBetUi(false);
   }
 
-  // Notify parent Casino to sync its top bar / Supabase store
-  postToParent('nc:settled', { balanceIqd: finalBalIqd, roundId: res.round_id });
+  if (!IS_FREE_PLAY) {
+    postToParent('nc:settled', { balanceIqd: finalBalIqd, roundId: res.round_id });
+  }
 
   $('btn-nc-bet-dec').classList.remove('is-hidden-spin');
   $('btn-nc-bet-inc').classList.remove('is-hidden-spin');
@@ -1079,8 +1215,10 @@ function renderInfoModal() {
     <div class="nc-rules-h">FREE SPINS, MODIFIERS &amp; BUY BONUS</div>
     <p class="nc-rules-p">Before Free Spins start, up to 5 modifiers can trigger: More Fish, Start at Level 2, +2 Extra Spins, More Hooks &amp; Blasts, and More Captains. Every 4th Captain Wild retriggers +10 (+12 with +2 modifier) extra spins at Level 2 (2×), Level 3 (3×), and Level 4 (10×). Levels activate after the current spin batch completes. Buy Free Spins costs exactly <strong>100×</strong> your total bet. Max win cap: <strong>5,000×</strong> total bet.</p>
 
-    <div class="nc-rules-h">CURRENCY CONVERSION</div>
-    <p class="nc-rules-p" style="text-align:center;">Your Nova Bet IQD wallet is converted automatically at <strong>${fmtIqd(state.iqdPer100Usd)} = $100.00 USD</strong> ($1.00 = ${fmtIqd(Math.round(getIqdPerUsd()))}).</p>
+    <div class="nc-rules-h">PLAY MODES</div>
+    <p class="nc-rules-p" style="text-align:center;">${IS_FREE_PLAY
+      ? 'You are in <strong>Free Play</strong> with <strong>$100,000.00</strong> credits. Refreshing or reopening resets your credits back to $100,000.00.'
+      : `Real Play uses your account balance converted at <strong>${fmtIqd(state.iqdPer100Usd)} = $100.00 USD</strong> ($1.00 = ${fmtIqd(Math.round(getIqdPerUsd()))}).`}</p>
 
     <div class="nc-rules-h">10 PAYLINES</div>
     <div class="nc-paylines-mini">${paylineMini}</div>
@@ -1098,10 +1236,11 @@ function renderHistoryModal() {
     const winUsd = Number(r.win_usd || 0);
     const costUsd = Number(r.cost_usd || r.bet_usd || 0);
     const label = r.is_bonus_buy ? 'BONUS BUY' : (r.is_bonus ? 'FREE SPINS' : 'SPIN');
+    const costSub = IS_FREE_PLAY ? `Cost ${fmtMoney(costUsd)}` : `Cost ${fmtMoney(costUsd)} (${fmtIqd(r.cost_iqd)})`;
     return `<div class="nc-history-row">
       <div>
         <strong>${esc(label)}</strong> <small style="color:#94a3b8;">• ${esc(dt)}</small>
-        <div style="font-size:10.5px;color:#cbd5e1;">Cost ${fmtMoney(costUsd)} (${fmtIqd(r.cost_iqd)})${r.is_bonus ? ` • ${Number(r.steps || 0)} FS` : ''}</div>
+        <div style="font-size:10.5px;color:#cbd5e1;">${esc(costSub)}${r.is_bonus ? ` • ${Number(r.steps || 0)} FS` : ''}</div>
       </div>
       <span class="${winUsd > 0 ? 'is-win' : 'is-loss'} mono">${winUsd > 0 ? `+${fmtMoney(winUsd)}` : fmtMoney(0)}</span>
     </div>`;
@@ -1183,7 +1322,7 @@ function bindEvents() {
     const costUsd = getBonusBuyCost();
     const costIqd = usdToIqd(costUsd);
     $('nc-buy-confirm-usd').textContent = fmtMoney(costUsd);
-    $('nc-buy-confirm-iqd').textContent = fmtIqd(costIqd);
+    $('nc-buy-confirm-iqd').textContent = IS_FREE_PLAY ? 'Free Play Credits' : fmtIqd(costIqd);
     $('nc-buy-modal').classList.remove('hidden');
   });
   $('btn-nc-buy-cancel').addEventListener('click', () => {
@@ -1244,13 +1383,14 @@ function bindEvents() {
   });
   $('btn-nc-home').addEventListener('click', () => {
     sound.playClick();
-    postToParent('nc:close');
+    if (IS_EMBEDDED) postToParent('nc:close');
+    else window.location.href = '../#/casino';
   });
   $('btn-nc-open-history').addEventListener('click', () => {
     sound.playClick();
     renderHistoryModal();
     openOnly('nc-history-modal');
-    postToParent('nc:history', { limit: 30 });
+    if (!IS_FREE_PLAY) postToParent('nc:history', { limit: 30 });
   });
   document.querySelectorAll('[data-nc-close]').forEach((b) => {
     b.addEventListener('click', () => {
@@ -1280,8 +1420,7 @@ function bindEvents() {
   $('btn-nc-tb-dec').addEventListener('click', () => stepTotalBet(-1));
   $('btn-nc-tb-inc').addEventListener('click', () => stepTotalBet(1));
   $('btn-nc-bet-max').addEventListener('click', () => {
-    // Pick highest bet within maxBetIqd
-    const maxUsd = state.maxBetIqd / getIqdPerUsd();
+    const maxUsd = IS_FREE_PLAY ? 250 : (state.maxBetIqd / getIqdPerUsd());
     const fit = [...BET_LADDER].reverse().find((b) => b.total <= maxUsd + 0.001) || BET_LADDER[BET_LADDER.length - 1];
     prefs.cplIndex = fit.cplIndex;
     prefs.cvIndex = fit.cvIndex;
@@ -1310,13 +1449,21 @@ function bindEvents() {
 }
 
 async function boot() {
-  if (!IS_EMBEDDED) {
+  if (!IS_FREE_PLAY && !IS_EMBEDDED) {
     $('nc-loader').classList.add('hidden');
     $('nc-gate-overlay').classList.remove('hidden');
     return;
   }
 
-  bindParentBridge();
+  if (IS_FREE_PLAY) {
+    // ALWAYS reset Free Play balance to $100,000.00 on every load / refresh!
+    state.freeBalanceUsd = GAME_META.freePlayStartingBalance;
+    $('nc-free-mode-chip')?.classList.remove('hidden');
+  }
+
+  if (IS_EMBEDDED && !IS_FREE_PLAY) {
+    bindParentBridge();
+  }
   initScenery();
   state.grid = makeIdleDecorativeGrid();
   renderGridCells(state.grid, { inBonus: false });
@@ -1328,7 +1475,7 @@ async function boot() {
   if (fill) fill.style.width = '38%';
   await preloadAllAssets();
   if (fill) fill.style.width = '86%';
-  postToParent('nc:ready');
+  if (IS_EMBEDDED && !IS_FREE_PLAY) postToParent('nc:ready');
   await sleep(340);
   if (fill) fill.style.width = '100%';
   await sleep(220);

@@ -849,3 +849,81 @@ body.light-mode .cas-wallet-real-pill {
   border: 1px solid #fbbf24;
 }
 
+/* Dual-Mode Full-Box Game Card (Clean Artwork + Small Real Play / Free Play Buttons) */
+.cas-game-card.is-dual-card {
+  cursor: default;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.cas-game-card.is-dual-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 24px rgba(0, 0, 0, 0.42), 0 0 0 2px rgba(245, 184, 0, 0.72);
+}
+.cas-game-card.is-dual-card:active {
+  transform: none;
+}
+.cas-game-art-btn {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  line-height: 0;
+}
+.cas-game-art.is-full-clean {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  border-radius: 0;
+}
+.cas-game-art.is-full-clean .cas-game-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+  display: block;
+}
+.cas-game-card.is-dual-card:hover .cas-game-art.is-full-clean .cas-game-thumb.is-loaded {
+  transform: scale(1.035);
+}
+.cas-dual-btns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  padding: 6px 6px 2px;
+  background: #ffffff;
+}
+.cas-dual-btn {
+  min-height: 30px;
+  padding: 5px 4px;
+  border-radius: 7px;
+  border: none;
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.01em;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.1s ease, filter 0.15s ease;
+}
+.cas-dual-btn:active {
+  transform: scale(0.95);
+}
+.cas-dual-btn.is-real-btn {
+  background: linear-gradient(180deg, #10b981 0%, #059669 100%);
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(16, 185, 129, 0.35);
+}
+.cas-dual-btn.is-free-btn {
+  background: #0f172a;
+  color: #f8fafc;
+  border: 1px solid #334155;
+}
+.cas-dual-btn:hover {
+  filter: brightness(1.08);
+}
+
+

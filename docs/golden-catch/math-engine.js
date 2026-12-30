@@ -1,6 +1,7 @@
 // ============================================================================
-// Nova Catch — Independent Cryptographic RNG & Prototype Math Engine
-// NOTE: Independent prototype weights only. NOT Pragmatic Play RNG or RTP.
+// Golden Catch — Local Free Play RNG & Slot Math Engine
+// Powers the $100,000 Free Play mode (resets on every refresh/re-open).
+// Real Play uses 100% server-authoritative Supabase RPC instead.
 // ============================================================================
 
 import {

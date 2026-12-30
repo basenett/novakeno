@@ -1,5 +1,5 @@
 // ============================================================================
-// Nova Catch — 100% Original Procedural Web Audio API Sound Engine
+// Golden Catch — 100% Original Procedural Web Audio API Sound Engine
 // Zero copyrighted audio extracted or copied. Synthesizes all observable cues:
 //   - Ambient upbeat riverside acoustic groove + soft water bed
 //   - UI clicks, bet ticks (pitch-scaled)
