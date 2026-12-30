@@ -1,17 +1,29 @@
 // ============================================================================
-// NovaKeno Casino Engine V2
-// - ZERO custom-built fake/in-house games (removed per user request)
-// - 100% Real External Provider HTML5 Games (Pragmatic Play + WorldMatch)
-// - In-site URL Hash Routing: #/casino/game/<id> (persists on refresh & back button!)
+// NovaKeno Casino Engine V3
+// - ZERO expired session tokens (Big Bass Splash fixed!)
+// - 100% Real External Provider HTML5 Games (36 Pragmatic Play + 2 WorldMatch)
+// - Real Official Game Artwork Thumbnails from Pragmatic Play CDN (verified 200 OK)
+// - Real User Account Balance displayed in BOTH IQD and USD (1 USD = 168,000 IQD)
 // - Honest DEMO FREE-PLAY labeling (no fake real-IQD wallet debiting on 3P iframes)
+// - In-site URL Hash Routing: #/casino/game/<id> (persists on refresh & back button!)
 // - Default HIDDEN until Pro Admin enables Visible in Admin Pro
 // ============================================================================
 
 import { supabase } from './supabase-data.js?v=27';
 
-// Verified public HTML5 game demo catalog (Pragmatic Play official GS2C + user WorldMatch links)
+export const USD_EXCHANGE_RATE_IQD = 168000;
+
+const PP_THUMB = (sym) => `https://common-static.ppgames.net/game_pic/square/200/${sym}.png`;
+const PP_DEMO = (sym) => `https://demogamesfree.pragmaticplay.net/gs2c/openGame.do?lang=en&cur=USD&gameSymbol=${encodeURIComponent(sym)}`;
+
+function formatUsdFromIqd(iqd) {
+  const n = Math.max(0, Number(iqd || 0));
+  return `$${(n / USD_EXCHANGE_RATE_IQD).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+// Verified public HTML5 game demo catalog (all Pragmatic symbols verified HTTP 200 on CDN!)
 export const CASINO_CATALOG = [
-  // ---- USER-SUPPLIED VERIFIED LINKS ----
+  // ---- FEATURED & SCREENSHOT TITLES ----
   {
     id: 'pp_big_bass_splash',
     title: 'Big Bass Splash',
@@ -19,44 +31,141 @@ export const CASINO_CATALOG = [
     category: 'fishing',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
-    mode: 'demo',
-    url: 'https://demogamesfree.guerzztxpl.net/gs2c/html5Game.do?extGame=1&symbol=vs10txbigbass&gname=Big%20Bass%20Splash&jurisdictionID=UK&lobbyUrl=https%3A%2F%2Fwww.netbetvip.com%2F%7Blang%7D%2Fcasino&mgckey=stylename@gr8str_netbetvipcom~SESSION@e67ab481-532a-48d0-a071-c014e7f58d0e',
-    fallbackUrl: 'https://demogamesfree.pragmaticplay.net/gs2c/openGame.do?lang=en&cur=USD&gameSymbol=vs10txbigbass',
+    symbol: 'vs10txbigbass',
+    thumbUrl: PP_THUMB('vs10txbigbass'),
+    url: PP_DEMO('vs10txbigbass'),
     popularity: 100,
     addedOrder: 1,
     rtp: '96.71%',
+    dropsWins: true,
     theme: { bg1: '#0369a1', bg2: '#0c4a6e', accent: '#facc15', icon: '🐟', tag: 'PRAGMATIC PLAY' }
   },
   {
-    id: 'wm_valkyries_warrior',
-    title: 'Valkyries Warrior',
+    id: 'pp_fire_hot_100',
+    title: 'Fire Hot 100',
     section: 'casino',
     category: 'slots',
-    provider: 'worldmatch',
-    providerLabel: 'WorldMatch',
-    mode: 'demo',
-    url: 'https://staticcasino.worldmatch.eu/resources/HTML5/SlotMachine/ValkyriesWarrior/index.html?usertoken=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF&sessiontoken=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF&licenseeid=225&gameid=1225&configurationid=29205&language=EN&toggle=0',
-    popularity: 95,
+    provider: 'pragmatic',
+    providerLabel: 'Pragmatic Play',
+    symbol: 'vs100firehot',
+    thumbUrl: PP_THUMB('vs100firehot'),
+    url: PP_DEMO('vs100firehot'),
+    popularity: 99,
     addedOrder: 2,
-    rtp: '95.80%',
-    theme: { bg1: '#92400e', bg2: '#1f2937', accent: '#fbbf24', icon: '⚔️', tag: 'WORLDMATCH' }
+    rtp: '96.43%',
+    theme: { bg1: '#9a3412', bg2: '#1c1917', accent: '#fb923c', icon: '🔥', tag: 'FIRE HOT' }
   },
   {
-    id: 'wm_super_clue',
-    title: 'Super Clue',
+    id: 'pp_starlight_princess_1000',
+    title: 'Starlight Princess 1000',
+    section: 'casino',
+    category: 'bonus',
+    provider: 'pragmatic',
+    providerLabel: 'Pragmatic Play',
+    symbol: 'vs20starlightx',
+    thumbUrl: PP_THUMB('vs20starlightx'),
+    url: PP_DEMO('vs20starlightx'),
+    popularity: 99,
+    addedOrder: 3,
+    rtp: '96.50%',
+    dropsWins: true,
+    theme: { bg1: '#c026d3', bg2: '#3b0764', accent: '#fde047', icon: '🌟', tag: '1000× MAX' }
+  },
+  {
+    id: 'pp_book_of_fallen',
+    title: 'Book of the Fallen',
     section: 'casino',
     category: 'slots',
-    provider: 'worldmatch',
-    providerLabel: 'WorldMatch',
-    mode: 'demo',
-    url: 'https://staticcasino.worldmatch.eu/resources/HTML5/PlayLabs/SuperClue/index.html?usertoken=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF&sessiontoken=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF&licenseeid=225&gameid=870&configurationid=10491&language=EN&toggle=0',
-    popularity: 88,
-    addedOrder: 3,
-    rtp: '95.10%',
-    theme: { bg1: '#334155', bg2: '#09090b', accent: '#e2e8f0', icon: '🔎', tag: 'WORLDMATCH' }
+    provider: 'pragmatic',
+    providerLabel: 'Pragmatic Play',
+    symbol: 'vs10bookfallen',
+    thumbUrl: PP_THUMB('vs10bookfallen'),
+    url: PP_DEMO('vs10bookfallen'),
+    popularity: 98,
+    addedOrder: 4,
+    rtp: '96.50%',
+    dropsWins: true,
+    theme: { bg1: '#78350f', bg2: '#1c1917', accent: '#facc15', icon: '📖', tag: 'BOOK SLOT' }
   },
-
-  // ---- PRAGMATIC PLAY OFFICIAL PUBLIC HTML5 DEMOS (GS2C) ----
+  {
+    id: 'pp_fire_hot_20',
+    title: 'Fire Hot 20',
+    section: 'casino',
+    category: 'slots',
+    provider: 'pragmatic',
+    providerLabel: 'Pragmatic Play',
+    symbol: 'vs20fh',
+    thumbUrl: PP_THUMB('vs20fh'),
+    url: PP_DEMO('vs20fh'),
+    popularity: 97,
+    addedOrder: 5,
+    rtp: '96.41%',
+    theme: { bg1: '#15803d', bg2: '#14532d', accent: '#fde047', icon: '🍀', tag: 'FIRE HOT' }
+  },
+  {
+    id: 'pp_wisdom_of_athena',
+    title: 'Wisdom of Athena',
+    section: 'casino',
+    category: 'bonus',
+    provider: 'pragmatic',
+    providerLabel: 'Pragmatic Play',
+    symbol: 'vs20procount',
+    thumbUrl: PP_THUMB('vs20procount'),
+    url: PP_DEMO('vs20procount'),
+    popularity: 97,
+    addedOrder: 6,
+    rtp: '96.07%',
+    dropsWins: true,
+    theme: { bg1: '#b45309', bg2: '#451a03', accent: '#fde047', icon: '🛡️', tag: 'PRAGMATIC PLAY' }
+  },
+  {
+    id: 'pp_bigger_bass_bonanza',
+    title: 'Bigger Bass Bonanza',
+    section: 'casino',
+    category: 'fishing',
+    provider: 'pragmatic',
+    providerLabel: 'Pragmatic Play',
+    symbol: 'vs12bbb',
+    thumbUrl: PP_THUMB('vs12bbb'),
+    url: PP_DEMO('vs12bbb'),
+    popularity: 97,
+    addedOrder: 7,
+    rtp: '96.71%',
+    dropsWins: true,
+    theme: { bg1: '#0284c7', bg2: '#172554', accent: '#38bdf8', icon: '🎣', tag: 'FISHING SLOT' }
+  },
+  {
+    id: 'pp_big_bass_bonanza',
+    title: 'Big Bass Bonanza',
+    section: 'casino',
+    category: 'fishing',
+    provider: 'pragmatic',
+    providerLabel: 'Pragmatic Play',
+    symbol: 'vs10bbbonanza',
+    thumbUrl: PP_THUMB('vs10bbbonanza'),
+    url: PP_DEMO('vs10bbbonanza'),
+    popularity: 96,
+    addedOrder: 8,
+    rtp: '96.71%',
+    dropsWins: true,
+    theme: { bg1: '#0284c7', bg2: '#082f49', accent: '#4ade80', icon: '🎣', tag: 'FISHING SLOT' }
+  },
+  {
+    id: 'pp_zeus_vs_hades',
+    title: 'Zeus vs Hades - Gods of War',
+    section: 'casino',
+    category: 'bonus',
+    provider: 'pragmatic',
+    providerLabel: 'Pragmatic Play',
+    symbol: 'vs15godsofwar',
+    thumbUrl: PP_THUMB('vs15godsofwar'),
+    url: PP_DEMO('vs15godsofwar'),
+    popularity: 98,
+    addedOrder: 9,
+    rtp: '96.07%',
+    dropsWins: true,
+    theme: { bg1: '#1d4ed8', bg2: '#7f1d1d', accent: '#facc15', icon: '⚔️', tag: 'GODS OF WAR' }
+  },
   {
     id: 'pp_gates_of_olympus_1000',
     title: 'Gates of Olympus 1000',
@@ -64,11 +173,13 @@ export const CASINO_CATALOG = [
     category: 'bonus',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
-    mode: 'demo',
-    url: 'https://demogamesfree.pragmaticplay.net/gs2c/openGame.do?lang=en&cur=USD&gameSymbol=vs20olympx',
+    symbol: 'vs20olympx',
+    thumbUrl: PP_THUMB('vs20olympx'),
+    url: PP_DEMO('vs20olympx'),
     popularity: 99,
-    addedOrder: 4,
+    addedOrder: 10,
     rtp: '96.50%',
+    dropsWins: true,
     theme: { bg1: '#6d28d9', bg2: '#1e1b4b', accent: '#fde047', icon: '⚡', tag: '1000× MAX' }
   },
   {
@@ -78,11 +189,13 @@ export const CASINO_CATALOG = [
     category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
-    mode: 'demo',
-    url: 'https://demogamesfree.pragmaticplay.net/gs2c/openGame.do?lang=en&cur=USD&gameSymbol=vs20olympgate',
+    symbol: 'vs20olympgate',
+    thumbUrl: PP_THUMB('vs20olympgate'),
+    url: PP_DEMO('vs20olympgate'),
     popularity: 98,
-    addedOrder: 5,
+    addedOrder: 11,
     rtp: '96.50%',
+    dropsWins: true,
     theme: { bg1: '#4f46e5', bg2: '#1e293b', accent: '#facc15', icon: '👑', tag: 'PRAGMATIC PLAY' }
   },
   {
@@ -92,11 +205,13 @@ export const CASINO_CATALOG = [
     category: 'bonus',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
-    mode: 'demo',
-    url: 'https://demogamesfree.pragmaticplay.net/gs2c/openGame.do?lang=en&cur=USD&gameSymbol=vs20fruitswx',
+    symbol: 'vs20fruitswx',
+    thumbUrl: PP_THUMB('vs20fruitswx'),
+    url: PP_DEMO('vs20fruitswx'),
     popularity: 98,
-    addedOrder: 6,
+    addedOrder: 12,
     rtp: '96.53%',
+    dropsWins: true,
     theme: { bg1: '#db2777', bg2: '#7e22ce', accent: '#fde047', icon: '🍭', tag: '1000× MAX' }
   },
   {
@@ -106,11 +221,13 @@ export const CASINO_CATALOG = [
     category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
-    mode: 'demo',
-    url: 'https://demogamesfree.pragmaticplay.net/gs2c/openGame.do?lang=en&cur=USD&gameSymbol=vs20fruitsw',
+    symbol: 'vs20fruitsw',
+    thumbUrl: PP_THUMB('vs20fruitsw'),
+    url: PP_DEMO('vs20fruitsw'),
     popularity: 97,
-    addedOrder: 7,
+    addedOrder: 13,
     rtp: '96.49%',
+    dropsWins: true,
     theme: { bg1: '#ec4899', bg2: '#9d174d', accent: '#fef08a', icon: '🍬', tag: 'PRAGMATIC PLAY' }
   },
   {
@@ -120,11 +237,13 @@ export const CASINO_CATALOG = [
     category: 'bonus',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
-    mode: 'demo',
-    url: 'https://demogamesfree.pragmaticplay.net/gs2c/openGame.do?lang=en&cur=USD&gameSymbol=vs20sugarrushx',
+    symbol: 'vs20sugarrushx',
+    thumbUrl: PP_THUMB('vs20sugarrushx'),
+    url: PP_DEMO('vs20sugarrushx'),
     popularity: 97,
-    addedOrder: 8,
+    addedOrder: 14,
     rtp: '96.53%',
+    dropsWins: true,
     theme: { bg1: '#e11d48', bg2: '#881337', accent: '#fde047', icon: '🧁', tag: '1000× MAX' }
   },
   {
@@ -134,12 +253,30 @@ export const CASINO_CATALOG = [
     category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
-    mode: 'demo',
-    url: 'https://demogamesfree.pragmaticplay.net/gs2c/openGame.do?lang=en&cur=USD&gameSymbol=vs20sugarrush',
+    symbol: 'vs20sugarrush',
+    thumbUrl: PP_THUMB('vs20sugarrush'),
+    url: PP_DEMO('vs20sugarrush'),
     popularity: 96,
-    addedOrder: 9,
+    addedOrder: 15,
     rtp: '96.50%',
+    dropsWins: true,
     theme: { bg1: '#f43f5e', bg2: '#831843', accent: '#fef08a', icon: '🍩', tag: 'PRAGMATIC PLAY' }
+  },
+  {
+    id: 'pp_sugar_rush_xmas',
+    title: 'Sugar Rush Xmas',
+    section: 'casino',
+    category: 'slots',
+    provider: 'pragmatic',
+    providerLabel: 'Pragmatic Play',
+    symbol: 'vs20sugrux',
+    thumbUrl: PP_THUMB('vs20sugrux'),
+    url: PP_DEMO('vs20sugrux'),
+    popularity: 94,
+    addedOrder: 16,
+    rtp: '96.50%',
+    dropsWins: true,
+    theme: { bg1: '#0369a1', bg2: '#be123c', accent: '#fde047', icon: '🎄', tag: 'XMAS SLOT' }
   },
   {
     id: 'pp_spaceman',
@@ -148,26 +285,46 @@ export const CASINO_CATALOG = [
     category: 'crash',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
-    mode: 'demo',
-    url: 'https://demogamesfree.pragmaticplay.net/gs2c/openGame.do?lang=en&cur=USD&gameSymbol=spaceman',
+    symbol: '1301',
+    thumbUrl: PP_THUMB('1301'),
+    url: PP_DEMO('1301'),
+    fallbackUrl: PP_DEMO('spaceman'),
     popularity: 96,
-    addedOrder: 10,
+    addedOrder: 17,
     rtp: '96.50%',
     theme: { bg1: '#1d4ed8', bg2: '#0f172a', accent: '#38bdf8', icon: '🚀', tag: 'CRASH GAME' }
   },
   {
-    id: 'pp_starlight_princess_1000',
-    title: 'Starlight Princess 1000',
+    id: 'pp_madame_destiny_mw',
+    title: 'Madame Destiny Megaways',
     section: 'casino',
-    category: 'bonus',
+    category: 'megaways',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
-    mode: 'demo',
-    url: 'https://demogamesfree.pragmaticplay.net/gs2c/openGame.do?lang=en&cur=USD&gameSymbol=vs20starlightx',
+    symbol: 'vswaysmadame',
+    thumbUrl: PP_THUMB('vswaysmadame'),
+    url: PP_DEMO('vswaysmadame'),
     popularity: 95,
-    addedOrder: 11,
-    rtp: '96.50%',
-    theme: { bg1: '#c026d3', bg2: '#3b0764', accent: '#fde047', icon: '🌟', tag: '1000× MAX' }
+    addedOrder: 18,
+    rtp: '96.56%',
+    dropsWins: true,
+    theme: { bg1: '#581c87', bg2: '#0f172a', accent: '#e879f9', icon: '🔮', tag: 'MEGAWAYS' }
+  },
+  {
+    id: 'pp_great_rhino_mw',
+    title: 'Great Rhino Megaways',
+    section: 'casino',
+    category: 'megaways',
+    provider: 'pragmatic',
+    providerLabel: 'Pragmatic Play',
+    symbol: 'vswaysrhino',
+    thumbUrl: PP_THUMB('vswaysrhino'),
+    url: PP_DEMO('vswaysrhino'),
+    popularity: 94,
+    addedOrder: 19,
+    rtp: '96.58%',
+    dropsWins: true,
+    theme: { bg1: '#b45309', bg2: '#292524', accent: '#facc15', icon: '🦏', tag: 'MEGAWAYS' }
   },
   {
     id: 'pp_starlight_princess',
@@ -176,26 +333,30 @@ export const CASINO_CATALOG = [
     category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
-    mode: 'demo',
-    url: 'https://demogamesfree.pragmaticplay.net/gs2c/openGame.do?lang=en&cur=USD&gameSymbol=vs20starlight',
+    symbol: 'vs20starlight',
+    thumbUrl: PP_THUMB('vs20starlight'),
+    url: PP_DEMO('vs20starlight'),
     popularity: 94,
-    addedOrder: 12,
+    addedOrder: 20,
     rtp: '96.50%',
+    dropsWins: true,
     theme: { bg1: '#a21caf', bg2: '#4a044e', accent: '#f9a8d4', icon: '✨', tag: 'PRAGMATIC PLAY' }
   },
   {
-    id: 'pp_big_bass_bonanza',
-    title: 'Big Bass Bonanza',
+    id: 'pp_big_bass_floats',
+    title: 'Big Bass Floats My Boat',
     section: 'casino',
     category: 'fishing',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
-    mode: 'demo',
-    url: 'https://demogamesfree.pragmaticplay.net/gs2c/openGame.do?lang=en&cur=USD&gameSymbol=vs10bbbonanza',
+    symbol: 'vs10bbfloats',
+    thumbUrl: PP_THUMB('vs10bbfloats'),
+    url: PP_DEMO('vs10bbfloats'),
     popularity: 94,
-    addedOrder: 13,
-    rtp: '96.71%',
-    theme: { bg1: '#0284c7', bg2: '#082f49', accent: '#4ade80', icon: '🎣', tag: 'FISHING SLOT' }
+    addedOrder: 21,
+    rtp: '96.07%',
+    dropsWins: true,
+    theme: { bg1: '#0e7490', bg2: '#0c4a6e', accent: '#fde047', icon: '🚤', tag: 'FISHING SLOT' }
   },
   {
     id: 'pp_dog_house_megaways',
@@ -204,11 +365,13 @@ export const CASINO_CATALOG = [
     category: 'megaways',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
-    mode: 'demo',
-    url: 'https://demogamesfree.pragmaticplay.net/gs2c/openGame.do?lang=en&cur=USD&gameSymbol=vswaysdogs',
+    symbol: 'vswaysdogs',
+    thumbUrl: PP_THUMB('vswaysdogs'),
+    url: PP_DEMO('vswaysdogs'),
     popularity: 93,
-    addedOrder: 14,
+    addedOrder: 22,
     rtp: '96.55%',
+    dropsWins: true,
     theme: { bg1: '#b45309', bg2: '#451a03', accent: '#fde047', icon: '🐶', tag: 'MEGAWAYS' }
   },
   {
@@ -218,12 +381,45 @@ export const CASINO_CATALOG = [
     category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
-    mode: 'demo',
-    url: 'https://demogamesfree.pragmaticplay.net/gs2c/openGame.do?lang=en&cur=USD&gameSymbol=vs20doghouse',
+    symbol: 'vs20doghouse',
+    thumbUrl: PP_THUMB('vs20doghouse'),
+    url: PP_DEMO('vs20doghouse'),
     popularity: 92,
-    addedOrder: 15,
+    addedOrder: 23,
     rtp: '96.51%',
+    dropsWins: true,
     theme: { bg1: '#d97706', bg2: '#78350f', accent: '#fef08a', icon: '🐾', tag: 'PRAGMATIC PLAY' }
+  },
+  {
+    id: 'pp_wild_west_gold_mw',
+    title: 'Wild West Gold Megaways',
+    section: 'casino',
+    category: 'megaways',
+    provider: 'pragmatic',
+    providerLabel: 'Pragmatic Play',
+    symbol: 'vswayswildwest',
+    thumbUrl: PP_THUMB('vswayswildwest'),
+    url: PP_DEMO('vswayswildwest'),
+    popularity: 92,
+    addedOrder: 24,
+    rtp: '96.44%',
+    dropsWins: true,
+    theme: { bg1: '#9a3412', bg2: '#27272a', accent: '#f59e0b', icon: '🤠', tag: 'MEGAWAYS' }
+  },
+  {
+    id: 'pp_chilli_heat',
+    title: 'Chilli Heat',
+    section: 'casino',
+    category: 'slots',
+    provider: 'pragmatic',
+    providerLabel: 'Pragmatic Play',
+    symbol: 'vs25chilli',
+    thumbUrl: PP_THUMB('vs25chilli'),
+    url: PP_DEMO('vs25chilli'),
+    popularity: 91,
+    addedOrder: 25,
+    rtp: '96.50%',
+    theme: { bg1: '#b91c1c', bg2: '#450a0a', accent: '#fde047', icon: '🌶️', tag: 'PRAGMATIC PLAY' }
   },
   {
     id: 'pp_wolf_gold',
@@ -232,11 +428,13 @@ export const CASINO_CATALOG = [
     category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
-    mode: 'demo',
-    url: 'https://demogamesfree.pragmaticplay.net/gs2c/openGame.do?lang=en&cur=USD&gameSymbol=vs25wolfgold',
+    symbol: 'vs25wolfgold',
+    thumbUrl: PP_THUMB('vs25wolfgold'),
+    url: PP_DEMO('vs25wolfgold'),
     popularity: 91,
-    addedOrder: 16,
+    addedOrder: 26,
     rtp: '96.01%',
+    dropsWins: true,
     theme: { bg1: '#7c2d12', bg2: '#1c1917', accent: '#fbbf24', icon: '🐺', tag: 'JACKPOT SLOT' }
   },
   {
@@ -246,26 +444,13 @@ export const CASINO_CATALOG = [
     category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
-    mode: 'demo',
-    url: 'https://demogamesfree.pragmaticplay.net/gs2c/openGame.do?lang=en&cur=USD&gameSymbol=vs20bonzgold',
+    symbol: 'vs20bonzgold',
+    thumbUrl: PP_THUMB('vs20bonzgold'),
+    url: PP_DEMO('vs20bonzgold'),
     popularity: 90,
-    addedOrder: 17,
+    addedOrder: 27,
     rtp: '96.60%',
     theme: { bg1: '#ca8a04', bg2: '#422006', accent: '#fef08a', icon: '⛏️', tag: 'PRAGMATIC PLAY' }
-  },
-  {
-    id: 'pp_wild_west_gold',
-    title: 'Wild West Gold',
-    section: 'casino',
-    category: 'slots',
-    provider: 'pragmatic',
-    providerLabel: 'Pragmatic Play',
-    mode: 'demo',
-    url: 'https://demogamesfree.pragmaticplay.net/gs2c/openGame.do?lang=en&cur=USD&gameSymbol=vs20wildwest',
-    popularity: 90,
-    addedOrder: 18,
-    rtp: '96.51%',
-    theme: { bg1: '#9a3412', bg2: '#27272a', accent: '#f59e0b', icon: '🤠', tag: 'PRAGMATIC PLAY' }
   },
   {
     id: 'pp_hand_of_midas',
@@ -274,12 +459,73 @@ export const CASINO_CATALOG = [
     category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
-    mode: 'demo',
-    url: 'https://demogamesfree.pragmaticplay.net/gs2c/openGame.do?lang=en&cur=USD&gameSymbol=vs20midas',
+    symbol: 'vs20midas',
+    thumbUrl: PP_THUMB('vs20midas'),
+    url: PP_DEMO('vs20midas'),
     popularity: 89,
-    addedOrder: 19,
+    addedOrder: 28,
     rtp: '96.54%',
     theme: { bg1: '#0f766e', bg2: '#134e4a', accent: '#facc15', icon: '🏆', tag: 'PRAGMATIC PLAY' }
+  },
+  {
+    id: 'pp_jokers_jewels',
+    title: "Joker's Jewels",
+    section: 'casino',
+    category: 'slots',
+    provider: 'pragmatic',
+    providerLabel: 'Pragmatic Play',
+    symbol: 'vs5joker',
+    thumbUrl: PP_THUMB('vs5joker'),
+    url: PP_DEMO('vs5joker'),
+    popularity: 89,
+    addedOrder: 29,
+    rtp: '96.50%',
+    theme: { bg1: '#5b21b6', bg2: '#1e1b4b', accent: '#fb7185', icon: '🃏', tag: 'CLASSIC 5-LINE' }
+  },
+  {
+    id: 'pp_5_lions',
+    title: '5 Lions',
+    section: 'casino',
+    category: 'slots',
+    provider: 'pragmatic',
+    providerLabel: 'Pragmatic Play',
+    symbol: 'vs243lions',
+    thumbUrl: PP_THUMB('vs243lions'),
+    url: PP_DEMO('vs243lions'),
+    popularity: 88,
+    addedOrder: 30,
+    rtp: '96.50%',
+    theme: { bg1: '#92400e', bg2: '#1c1917', accent: '#facc15', icon: '🦁', tag: '243 WAYS' }
+  },
+  {
+    id: 'pp_3_genie_wishes',
+    title: '3 Genie Wishes',
+    section: 'casino',
+    category: 'slots',
+    provider: 'pragmatic',
+    providerLabel: 'Pragmatic Play',
+    symbol: 'vs50aladdin',
+    thumbUrl: PP_THUMB('vs50aladdin'),
+    url: PP_DEMO('vs50aladdin'),
+    popularity: 87,
+    addedOrder: 31,
+    rtp: '96.53%',
+    theme: { bg1: '#4338ca', bg2: '#1e1b4b', accent: '#fde047', icon: '🧞', tag: 'PRAGMATIC PLAY' }
+  },
+  {
+    id: 'pp_3_kingdoms',
+    title: '3 Kingdoms - Red Cliffs',
+    section: 'casino',
+    category: 'slots',
+    provider: 'pragmatic',
+    providerLabel: 'Pragmatic Play',
+    symbol: 'vs25kingdoms',
+    thumbUrl: PP_THUMB('vs25kingdoms'),
+    url: PP_DEMO('vs25kingdoms'),
+    popularity: 86,
+    addedOrder: 32,
+    rtp: '96.50%',
+    theme: { bg1: '#991b1b', bg2: '#1f2937', accent: '#fbbf24', icon: '🏯', tag: 'PRAGMATIC PLAY' }
   },
   {
     id: 'pp_sweet_bonanza_xmas',
@@ -288,12 +534,13 @@ export const CASINO_CATALOG = [
     category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
-    mode: 'demo',
-    url: 'https://demogamesfree.pragmaticplay.net/gs2c/openGame.do?lang=en&cur=USD&gameSymbol=vs20sbxmas',
+    symbol: 'vs20sbxmas',
+    thumbUrl: PP_THUMB('vs20sbxmas'),
+    url: PP_DEMO('vs20sbxmas'),
     popularity: 87,
-    addedOrder: 20,
+    addedOrder: 33,
     rtp: '96.48%',
-    theme: { bg1: '#0284c7', bg2: '#1e3a8a', accent: '#fde047', icon: '🎄', tag: 'PRAGMATIC PLAY' }
+    theme: { bg1: '#0284c7', bg2: '#1e3a8a', accent: '#fde047', icon: '❄️', tag: 'PRAGMATIC PLAY' }
   },
   {
     id: 'pp_fruit_party_2',
@@ -302,10 +549,11 @@ export const CASINO_CATALOG = [
     category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
-    mode: 'demo',
-    url: 'https://demogamesfree.pragmaticplay.net/gs2c/openGame.do?lang=en&cur=USD&gameSymbol=vs20fparty2',
+    symbol: 'vs20fparty2',
+    thumbUrl: PP_THUMB('vs20fparty2'),
+    url: PP_DEMO('vs20fparty2'),
     popularity: 86,
-    addedOrder: 21,
+    addedOrder: 34,
     rtp: '96.53%',
     theme: { bg1: '#16a34a', bg2: '#14532d', accent: '#fde047', icon: '🍓', tag: 'PRAGMATIC PLAY' }
   },
@@ -316,10 +564,11 @@ export const CASINO_CATALOG = [
     category: 'slots',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
-    mode: 'demo',
-    url: 'https://demogamesfree.pragmaticplay.net/gs2c/openGame.do?lang=en&cur=USD&gameSymbol=vs20amuleteg',
+    symbol: 'vs20amuleteg',
+    thumbUrl: PP_THUMB('vs20amuleteg'),
+    url: PP_DEMO('vs20amuleteg'),
     popularity: 85,
-    addedOrder: 22,
+    addedOrder: 35,
     rtp: '96.51%',
     theme: { bg1: '#a16207', bg2: '#1c1917', accent: '#facc15', icon: '🏺', tag: 'PRAGMATIC PLAY' }
   },
@@ -330,26 +579,43 @@ export const CASINO_CATALOG = [
     category: 'fishing',
     provider: 'pragmatic',
     providerLabel: 'Pragmatic Play',
-    mode: 'demo',
-    url: 'https://demogamesfree.pragmaticplay.net/gs2c/openGame.do?lang=en&cur=USD&gameSymbol=vs10goldfish',
+    symbol: 'vs10goldfish',
+    thumbUrl: PP_THUMB('vs10goldfish'),
+    url: PP_DEMO('vs10goldfish'),
     popularity: 84,
-    addedOrder: 23,
+    addedOrder: 36,
     rtp: '96.50%',
     theme: { bg1: '#0e7490', bg2: '#164e63', accent: '#67e8f9', icon: '🐠', tag: 'FISHING SLOT' }
   },
+
+  // ---- WORLDMATCH VERIFIED HTML5 DEMOS ----
   {
-    id: 'pp_jokers_jewels',
-    title: "Joker's Jewels",
+    id: 'wm_valkyries_warrior',
+    title: 'Valkyries Warrior',
     section: 'casino',
     category: 'slots',
-    provider: 'pragmatic',
-    providerLabel: 'Pragmatic Play',
-    mode: 'demo',
-    url: 'https://demogamesfree.pragmaticplay.net/gs2c/openGame.do?lang=en&cur=USD&gameSymbol=vs5joker',
-    popularity: 88,
-    addedOrder: 24,
-    rtp: '96.50%',
-    theme: { bg1: '#5b21b6', bg2: '#1e1b4b', accent: '#fb7185', icon: '🃏', tag: 'CLASSIC 5-LINE' }
+    provider: 'worldmatch',
+    providerLabel: 'WorldMatch',
+    thumbUrl: '',
+    url: 'https://staticcasino.worldmatch.eu/resources/HTML5/SlotMachine/ValkyriesWarrior/index.html?usertoken=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF&sessiontoken=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF&licenseeid=225&gameid=1225&configurationid=29205&language=EN&toggle=0',
+    popularity: 83,
+    addedOrder: 37,
+    rtp: '95.80%',
+    theme: { bg1: '#92400e', bg2: '#1f2937', accent: '#fbbf24', icon: '⚔️', tag: 'WORLDMATCH' }
+  },
+  {
+    id: 'wm_super_clue',
+    title: 'Super Clue',
+    section: 'casino',
+    category: 'slots',
+    provider: 'worldmatch',
+    providerLabel: 'WorldMatch',
+    thumbUrl: '',
+    url: 'https://staticcasino.worldmatch.eu/resources/HTML5/PlayLabs/SuperClue/index.html?usertoken=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF&sessiontoken=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF&licenseeid=225&gameid=870&configurationid=10491&language=EN&toggle=0',
+    popularity: 82,
+    addedOrder: 38,
+    rtp: '95.10%',
+    theme: { bg1: '#334155', bg2: '#09090b', accent: '#e2e8f0', icon: '🔎', tag: 'WORLDMATCH' }
   }
 ];
 
@@ -359,7 +625,7 @@ const CASINO_COPY = {
     liveCasino: 'Crash & Live',
     all: 'All',
     slots: 'Slots',
-    bonus: '1000× Series',
+    bonus: '1000×',
     megaways: 'Megaways',
     fishing: 'Fishing',
     crash: 'Crash',
@@ -370,15 +636,17 @@ const CASINO_COPY = {
     providers: 'Providers:',
     allProviders: 'All Game Providers',
     searchPh: 'Search games',
-    demoBadge: 'PROVIDER DEMO',
+    demoBadge: 'DEMO',
+    accountBal: 'Account Balance',
+    rateHint: '$1 = 168,000 IQD',
     maintTitle: 'Casino Maintenance',
     maintDesc: 'Casino games are temporarily paused for updates. Please check back shortly.',
     hiddenBanner: 'ADMIN PREVIEW — Casino is currently HIDDEN from regular players.',
     maintBanner: 'ADMIN PREVIEW — Casino Maintenance Mode is ON.',
-    demoNotice: 'Official Provider Free-Play Demo — runs inside your domain. Real IQD balance is NOT changed without a B2B operator wallet contract.',
+    demoNotice: 'Demo credits only • Real IQD/USD wallet requires B2B API',
     noGames: 'No games match your filter.',
-    providerNote: 'Evolution Live Dealer, NetEnt, PG Soft & Hacksaw block unauthenticated iframe embedding (403) and require a licensed B2B aggregator API.',
-    openAltLink: 'Try Alt Server',
+    providerNote: 'Wallet shown in USD ($1 = 168,000 IQD). External provider games run in free DEMO credits until a licensed B2B Seamless Wallet API is connected.',
+    openAltLink: 'Alt Server',
     adminTitle: 'Casino Control (Admin Pro)',
     adminHide: 'HIDDEN',
     adminShow: 'VISIBLE',
@@ -404,13 +672,15 @@ const CASINO_COPY = {
     allProviders: 'هەمی کۆمپانی',
     searchPh: 'لێگەڕیانا یاریان',
     demoBadge: 'DEMO',
+    accountBal: 'بەلانسا هەژمارێ',
+    rateHint: '$1 = 168,000 IQD',
     maintTitle: 'کاسینو د چاککرنێ دایە',
     maintDesc: 'یاریێن کاسینو ب شێوەکێ کاتی هاتینە ڕاگرتن بۆ نویکرنێ.',
     hiddenBanner: 'پێشبینینا ئەدمین — کاسینو نوکە بو یاریزانان ڤەشارتییە.',
     maintBanner: 'پێشبینینا ئەدمین — دۆخێ چاککرنێ چالاکە.',
-    demoNotice: 'لینکێ فەرمی یێ پرۆڤایدەری د ناڤ دۆمەینێ تە دا ڤەدبیت — بتنێ کرێدیتێن دیمۆ نە و بەلانسا IQD ناگوهۆڕێت بێ گرێبەستا B2B.',
+    demoNotice: 'کرێدیتا دیمۆ — بەلانسا ڕاستەقینە پێدڤی ب API یا B2B یە',
     noGames: 'چ یاری نەهاتنە دیتن.',
-    providerNote: 'یاریێن Evolution Live و NetEnt و PG Soft و Hacksaw ڕێک نادەن بێ گرێبەستا فەرمی یا B2B و API د ناڤ iframe دا ڤەبن (403).',
+    providerNote: 'بەلانسا تە ب دۆلار دیارە ($1 = 168,000 IQD). سێرڤەرێن دیمۆ بێ گرێبەستا فەرمی یا B2B نەشێن بەلانسا ڕاستەقینە بکاربینن.',
     openAltLink: 'سێرڤەرێ دی',
     adminTitle: 'کۆنترۆڵ و ڤەشارتنا کاسینو',
     adminHide: 'ڤەشارتی',
@@ -437,13 +707,15 @@ const CASINO_COPY = {
     allProviders: 'هەموو دابینکەرەکان',
     searchPh: 'گەڕان بۆ یاری',
     demoBadge: 'DEMO',
+    accountBal: 'باڵانسی هەژمار',
+    rateHint: '$1 = 168,000 IQD',
     maintTitle: 'کاسینۆ لە چاککردنەوەدایە',
     maintDesc: 'یارییەکانی کاسینۆ بە کاتی ڕاگیراون.',
     hiddenBanner: 'پێشبینینی ئەدمین — کاسینۆ ئێستا بۆ بەکارهێنەران شاراوەیە.',
     maintBanner: 'پێشبینینی ئەدمین — دۆخی چاککردنەوە چالاکە.',
-    demoNotice: 'لینکی فەرمی دابینکەر لە ناو دۆمەینەکەتدا — تەنها کرێدیتی خۆڕاییە و باڵانسی IQD ناگۆڕێت.',
+    demoNotice: 'کرێدیتی دیمۆ — باڵانسی ڕاستەقینە پێویستی بە B2B API هەیە',
     noGames: 'هیچ یارییەک نەدۆزرایەوە.',
-    providerNote: 'Evolution Live و NetEnt و PG Soft و Hacksaw پێویستیان بە گرێبەستی B2B و API هەیە.',
+    providerNote: 'باڵانسی هەژمارەکەت بە دۆلار دیارە ($1 = 168,000 IQD). یارییە دەرەکییەکان تا گرێبەستی B2B نەکرێت بە کرێدیتی دیمۆ کاردەکەن.',
     openAltLink: 'سێرڤەری تر',
     adminTitle: 'کۆنترۆڵی کاسینۆ',
     adminHide: 'شاراوە',
@@ -470,13 +742,15 @@ const CASINO_COPY = {
     allProviders: 'جميع المزودين',
     searchPh: 'ابحث عن لعبة',
     demoBadge: 'DEMO',
+    accountBal: 'رصيد الحساب',
+    rateHint: '$1 = 168,000 IQD',
     maintTitle: 'صيانة الكازينو',
     maintDesc: 'ألعاب الكازينو متوقفة مؤقتاً للصيانة والتحديث.',
     hiddenBanner: 'معاينة الأدمن — الكازينو مخفي حالياً عن المستخدمين.',
     maintBanner: 'معاينة الأدمن — وضع الصيانة مفعّل.',
-    demoNotice: 'نسخة تجريبية رسمية من المزود داخل موقعك — رصيد مجاني فقط ولا يؤثر على رصيد IQD الحقيقي بدون عقد B2B.',
+    demoNotice: 'رصيد تجريبي فقط • ربط الرصيد الحقيقي يتطلب عقد B2B',
     noGames: 'لا توجد ألعاب مطابقة.',
-    providerNote: 'تمنع Evolution Live و NetEnt و PG Soft و Hacksaw التضمين بدون عقد B2B رسمي (403).',
+    providerNote: 'يظهر رصيدك بالدولار ($1 = 168,000 IQD). ألعاب المزودين تعمل برصيد تجريبي مجاني حتى يتم ربط عقد B2B رسمي.',
     openAltLink: 'سيرفر بديل',
     adminTitle: 'إعدادات الكازينو',
     adminHide: 'مخفي',
@@ -668,23 +942,18 @@ export async function fetchCasinoHistory() {
 function renderGamePosterSvg(game) {
   const { bg1, bg2, accent, icon, tag } = game.theme || { bg1: '#1e293b', bg2: '#0f172a', accent: '#f5b800', icon: '🎰', tag: 'HTML5 GAME' };
   const gid = `casG_${game.id.replace(/[^a-zA-Z0-9_]/g, '')}`;
-  return `<svg viewBox="0 0 200 188" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  return `<svg class="cas-poster-fallback" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <defs>
       <linearGradient id="${gid}" x1="0" y1="0" x2="1" y2="1">
         <stop offset="0%" stop-color="${bg1}" />
         <stop offset="100%" stop-color="${bg2}" />
       </linearGradient>
-      <radialGradient id="${gid}_glow" cx="50%" cy="42%" r="46%">
-        <stop offset="0%" stop-color="${accent}" stop-opacity="0.45" />
-        <stop offset="100%" stop-color="${accent}" stop-opacity="0" />
-      </radialGradient>
     </defs>
-    <rect width="200" height="188" fill="url(#${gid})" />
-    <circle cx="100" cy="78" r="76" fill="url(#${gid}_glow)" />
-    <circle cx="100" cy="78" r="50" fill="rgba(255,255,255,0.08)" stroke="${accent}" stroke-width="2" stroke-opacity="0.45" />
-    <text x="100" y="96" text-anchor="middle" font-size="60">${icon}</text>
-    <rect x="26" y="138" width="148" height="24" rx="12" fill="rgba(0,0,0,0.5)" stroke="${accent}" stroke-width="1" stroke-opacity="0.55" />
-    <text x="100" y="154" text-anchor="middle" fill="${accent}" font-family="system-ui,-apple-system,sans-serif" font-size="10.5" font-weight="900" letter-spacing="0.06em">${esc(tag)}</text>
+    <rect width="200" height="200" fill="url(#${gid})" />
+    <circle cx="100" cy="86" r="52" fill="rgba(255,255,255,0.08)" stroke="${accent}" stroke-width="2" stroke-opacity="0.5" />
+    <text x="100" y="105" text-anchor="middle" font-size="60">${icon}</text>
+    <rect x="26" y="148" width="148" height="26" rx="13" fill="rgba(0,0,0,0.55)" stroke="${accent}" stroke-width="1" stroke-opacity="0.6" />
+    <text x="100" y="165" text-anchor="middle" fill="${accent}" font-family="system-ui,-apple-system,sans-serif" font-size="10.5" font-weight="900" letter-spacing="0.06em">${esc(tag)}</text>
   </svg>`;
 }
 
@@ -695,12 +964,13 @@ export function renderCasinoLobby() {
   const isPro = _hooks.isProAdmin();
   const cfg = casinoState.settings;
   const bal = Math.max(0, Math.round(Number(_hooks.getBalance() || 0)));
+  const usdStr = formatUsdFromIqd(bal);
 
   if (cfg.maintenance_mode && !isPro) {
     root.innerHTML = `<div class="cas-shell">
       <div class="cas-maint-box">
-        <div style="font-size:44px;margin-bottom:8px;">🛠️</div>
-        <h2>${esc(t.maintTitle)}</h2>
+        <div class="cas-maint-ico">🛠️</div>
+        <h3>${esc(t.maintTitle)}</h3>
         <p>${esc(cfg.maintenance_note || t.maintDesc)}</p>
       </div>
     </div>`;
@@ -733,10 +1003,12 @@ export function renderCasinoLobby() {
   else if (casinoState.sort === 'new') list = [...list].sort((a, b) => (a.addedOrder || 99) - (b.addedOrder || 99));
   else list = [...list].sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
 
+  const ppCount = CASINO_CATALOG.filter((g) => g.provider === 'pragmatic').length;
+  const wmCount = CASINO_CATALOG.filter((g) => g.provider === 'worldmatch').length;
   const providerOptions = [
     { id: 'all', label: t.allProviders },
-    { id: 'pragmatic', label: 'Pragmatic Play (22)' },
-    { id: 'worldmatch', label: 'WorldMatch (2)' },
+    { id: 'pragmatic', label: `Pragmatic Play (${ppCount})` },
+    { id: 'worldmatch', label: `WorldMatch (${wmCount})` },
     ...(casinoState.customGames.length ? [{ id: 'custom', label: `Custom Links (${casinoState.customGames.length})` }] : [])
   ];
 
@@ -758,12 +1030,13 @@ export function renderCasinoLobby() {
 
     <div class="cas-wallet-strip">
       <div class="cas-wallet-bal-wrap">
-        <span class="cas-wallet-lbl">${esc(t.demoBadge)}</span>
-        <strong class="cas-wallet-val mono" id="cas-lobby-bal">${bal.toLocaleString('en-US')} IQD</strong>
+        <span class="cas-wallet-lbl">${esc(t.accountBal)} • ${esc(t.rateHint)}</span>
+        <div class="cas-wallet-row">
+          <strong class="cas-wallet-usd mono" id="cas-lobby-usd">${esc(usdStr)} USD</strong>
+          <span class="cas-wallet-iqd mono" id="cas-lobby-bal">${bal.toLocaleString('en-US')} IQD</span>
+        </div>
       </div>
-      <div style="font-size:10.5px;color:#fbbf24;font-weight:800;text-align:end;max-width:190px;line-height:1.25;">
-        Free Provider Demos
-      </div>
+      <span class="cas-wallet-demo-pill">${esc(t.demoBadge)}</span>
     </div>
 
     <div class="cas-cat-strip" role="tablist" aria-label="Casino categories">
@@ -789,13 +1062,13 @@ export function renderCasinoLobby() {
     </div>
 
     <div class="cas-search-wrap">
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <svg class="cas-search-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
       </svg>
       <input id="cas-search-input" class="cas-search-input" type="search" placeholder="${esc(t.searchPh)}" value="${esc(casinoState.search)}" autocomplete="off" />
     </div>
 
-    <div class="cas-demo-banner" style="border-radius:10px;border:1px solid rgba(245,184,0,0.4);padding:8px 10px;font-size:11px;line-height:1.4;">
+    <div class="cas-info-note">
       ℹ️ ${esc(t.providerNote)}
     </div>
 
@@ -803,17 +1076,26 @@ export function renderCasinoLobby() {
       ${list.length ? list.map((g) => `
         <button type="button" class="cas-game-card" data-cas-game="${esc(g.id)}">
           <div class="cas-game-art">
+            ${g.thumbUrl ? `<img class="cas-game-thumb" src="${esc(g.thumbUrl)}" alt="${esc(g.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" />` : ''}
             ${renderGamePosterSvg(g)}
+            ${g.dropsWins ? `<span class="cas-dw-ribbon">DROPS &amp; WINS</span>` : ''}
             <span class="cas-mode-badge is-demo">${esc(t.demoBadge)}</span>
-            <span class="cas-rtp-badge">${esc(g.rtp || 'HTML5')}</span>
           </div>
-          <div class="cas-game-meta">
-            <div class="cas-game-title">${esc(g.title)}</div>
-            <div class="cas-game-provider">${esc(g.providerLabel)}</div>
-          </div>
-        </button>`).join('') : `<div style="grid-column:1/-1;text-align:center;padding:30px;color:#9ca3af;font-weight:700;">${esc(t.noGames)}</div>`}
+          <div class="cas-game-title">${esc(g.title)}</div>
+        </button>`).join('') : `<div class="cas-empty-msg">${esc(t.noGames)}</div>`}
     </div>
   </div>`;
+
+  // Clean fallback if any external thumbnail fails to load
+  root.querySelectorAll('.cas-game-thumb').forEach((img) => {
+    const showImg = () => img.classList.add('is-loaded');
+    const hideImg = () => { img.style.display = 'none'; };
+    if (img.complete && img.naturalWidth > 0) showImg();
+    else {
+      img.addEventListener('load', showImg, { once: true });
+      img.addEventListener('error', hideImg, { once: true });
+    }
+  });
 
   root.querySelectorAll('[data-cas-section]').forEach((b) => b.addEventListener('click', () => {
     casinoState.section = b.dataset.casSection;
@@ -850,9 +1132,16 @@ export function renderCasinoLobby() {
 
 export function syncCasinoBalanceUi() {
   const bal = Math.max(0, Math.round(Number(_hooks.getBalance() || 0)));
-  const fmt = `${bal.toLocaleString('en-US')} IQD`;
+  const usdStr = `${formatUsdFromIqd(bal)} USD`;
+  const iqdStr = `${bal.toLocaleString('en-US')} IQD`;
+  const usdEl = document.getElementById('cas-lobby-usd');
+  if (usdEl) usdEl.textContent = usdStr;
   const lobbyEl = document.getElementById('cas-lobby-bal');
-  if (lobbyEl) lobbyEl.textContent = fmt;
+  if (lobbyEl) lobbyEl.textContent = iqdStr;
+  const playerBalEl = document.getElementById('cas-player-bal');
+  if (playerBalEl && !playerBalEl.classList.contains('hidden')) {
+    playerBalEl.textContent = formatUsdFromIqd(bal);
+  }
 }
 
 function bindCasinoStaticEvents() {
@@ -883,9 +1172,9 @@ function loadGameIframe(bodyEl, game, srcUrl) {
   const hasAlt = Boolean(game.fallbackUrl && game.fallbackUrl !== srcUrl);
   bodyEl.classList.add('is-iframe');
   bodyEl.innerHTML = `
-    <div class="cas-demo-banner" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-      <span style="flex:1;min-width:180px;">${esc(t.demoNotice)}</span>
-      ${hasAlt ? `<button type="button" id="btn-cas-alt-server" class="cas-sort-btn" style="font-size:10.5px;padding:4px 8px;">${esc(t.openAltLink)}</button>` : ''}
+    <div class="cas-slim-notice">
+      <span class="cas-slim-notice-txt">${esc(t.demoNotice)}</span>
+      ${hasAlt ? `<button type="button" id="btn-cas-alt-server" class="cas-slim-alt-btn">${esc(t.openAltLink)}</button>` : ''}
     </div>
     <iframe
       id="cas-active-iframe"
@@ -893,7 +1182,7 @@ function loadGameIframe(bodyEl, game, srcUrl) {
       src="${esc(srcUrl)}"
       title="${esc(game.title)}"
       allow="fullscreen; autoplay; encrypted-media; clipboard-read; clipboard-write"
-      referrerpolicy="no-referrer-when-downgrade"
+      referrerpolicy="no-referrer"
       allowfullscreen
       loading="eager"
     ></iframe>`;
@@ -913,16 +1202,20 @@ export function openCasinoGame(game, opts = {}) {
   const bodyEl = document.getElementById('cas-player-body');
   if (!modal || !bodyEl) return;
 
+  const bal = Math.max(0, Math.round(Number(_hooks.getBalance() || 0)));
   casinoState.activeGame = game;
   if (titleEl) titleEl.textContent = game.title;
   if (subEl) {
-    subEl.textContent = `${game.providerLabel} • DEMO FREE PLAY`;
+    subEl.textContent = `${game.providerLabel} • DEMO`;
     subEl.classList.add('is-demo');
   }
-  if (balEl) balEl.classList.add('hidden');
+  if (balEl) {
+    balEl.textContent = formatUsdFromIqd(bal);
+    balEl.title = `${bal.toLocaleString('en-US')} IQD ($1 = 168,000 IQD) — Wallet Balance`;
+    balEl.classList.remove('hidden');
+  }
   modal.classList.remove('hidden');
 
-  // Keep game open inside user's own domain URL so refresh restores it & Back stays in-site!
   if (!opts.fromHistory && typeof window !== 'undefined' && window.history?.pushState) {
     const nextHash = `#/casino/game/${encodeURIComponent(game.id)}`;
     if (window.location.hash !== nextHash) {
@@ -1014,7 +1307,7 @@ export function renderCasinoAdminCard() {
       category: 'slots',
       provider: 'custom',
       providerLabel: 'Custom Provider',
-      mode: 'demo',
+      thumbUrl: '',
       url,
       popularity: 100,
       addedOrder: 0,

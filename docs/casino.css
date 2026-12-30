@@ -1,14 +1,10 @@
 /* ============================================================================
-   NovaKeno Casino V1 — DraggonBet-matched Lobby + Real-IQD Game Player UI
-   Matches IMG_0845, IMG_0846, IMG_0847 & ScreenRecording 18-07-28
+   NovaKeno Casino V3 — DraggonBet-matched Lobby + Real Artwork Cards
+   Matches IMG_0856 (fixed sleek player header) & IMG_0857-IMG_0860 (crisp 2-col cards)
    ============================================================================ */
 
-/* Dynamic Bottom Nav Switch when Casino is toggled VISIBLE by Pro Admin:
-   Order becomes: Dashboard | Sportsbook | Casino | Live Keno
-   (and Admin Pro moves inside the top-right hamburger Menu drawer!) */
-body.casino-nav-active #main-nav-tabs {
-  display: flex !important;
-}
+/* Dynamic Bottom Nav Switch when Casino is toggled VISIBLE by Pro Admin */
+body.casino-nav-active #main-nav-tabs { display: flex !important; }
 body.casino-nav-active #main-nav-tabs .nav-tab[data-nav="dashboard"] { order: 1; }
 body.casino-nav-active #main-nav-tabs .nav-tab[data-nav="sportsbook"] { order: 2; }
 body.casino-nav-active #main-nav-tabs .nav-tab[data-nav="casino"] { order: 3; }
@@ -27,7 +23,7 @@ body.casino-nav-active #nav-tab-admin { display: none !important; }
   color: #f8fafc;
 }
 body.light-mode #tab-casino {
-  background: #f1f5f9;
+  background: #e9edf3;
   color: #0f172a;
 }
 #tab-casino.hidden { display: none !important; }
@@ -40,9 +36,10 @@ body.light-mode #tab-casino {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  box-sizing: border-box;
 }
 
-/* Pro Admin Preview Banner when Casino is Hidden or in Maintenance */
+/* Pro Admin Preview Banner */
 .cas-admin-banner {
   background: rgba(245, 184, 0, 0.16);
   border: 1px solid rgba(245, 184, 0, 0.55);
@@ -56,89 +53,113 @@ body.light-mode #tab-casino {
   justify-content: space-between;
   gap: 8px;
 }
-.cas-admin-banner.hidden { display: none !important; }
 body.light-mode .cas-admin-banner { color: #78350f; background: #fef3c7; }
 
-/* Golden Full-Width Casino / Live Casino Bars (IMG_0846 & IMG_0847) */
+/* Golden Full-Width Section Bars */
 .cas-top-bars {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
 }
 .cas-gold-bar {
   width: 100%;
   min-height: 44px;
   border: none;
-  border-radius: 8px;
+  border-radius: 10px;
   background: linear-gradient(180deg, #ffca28 0%, #f5b800 100%);
   color: #111111;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 900;
   letter-spacing: 0.01em;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 6px;
   box-shadow: 0 3px 10px rgba(245, 184, 0, 0.22);
   transition: transform 0.12s ease, opacity 0.15s ease;
 }
 .cas-gold-bar:active { transform: scale(0.985); }
 .cas-gold-bar.is-inactive {
-  background: linear-gradient(180deg, #e5b214 0%, #d49f00 100%);
-  opacity: 0.88;
+  background: #23242a;
+  color: #cbd5e1;
+  box-shadow: none;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+body.light-mode .cas-gold-bar.is-inactive {
+  background: #ffffff;
+  color: #334155;
+  border-color: #cbd5e1;
 }
 .cas-gold-bar.is-active {
-  box-shadow: 0 0 0 2px #fff3c4 inset, 0 4px 14px rgba(245, 184, 0, 0.36);
+  box-shadow: 0 0 0 2px rgba(255, 243, 196, 0.85) inset, 0 4px 14px rgba(245, 184, 0, 0.35);
 }
 
-/* Balance Bar inside Casino Lobby */
-.cas-bal-strip {
+/* USD + IQD Wallet Strip */
+.cas-wallet-strip {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  background: #1d1e22;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 10px;
-  padding: 9px 12px;
+  gap: 10px;
+  background: #1d1e24;
+  border: 1px solid rgba(245, 184, 0, 0.28);
+  border-radius: 12px;
+  padding: 10px 12px;
 }
-body.light-mode .cas-bal-strip {
+body.light-mode .cas-wallet-strip {
   background: #ffffff;
-  border-color: #e2e8f0;
+  border-color: #cbd5e1;
 }
-.cas-bal-left {
+.cas-wallet-bal-wrap {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
+  min-width: 0;
 }
-.cas-bal-lbl {
+.cas-wallet-lbl {
   font-size: 10px;
   font-weight: 800;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   color: #9ca3af;
 }
-.cas-bal-val {
-  font-size: 16px;
-  font-weight: 900;
-  color: #f5b800;
+.cas-wallet-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
 }
-body.light-mode .cas-bal-val { color: #b45309; }
-.cas-hist-btn {
-  min-height: 36px;
-  padding: 6px 12px;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: #27272c;
-  color: #f3f4f6;
+.cas-wallet-usd {
+  font-size: 18px;
+  font-weight: 900;
+  color: #4ade80;
+  letter-spacing: 0.01em;
+}
+body.light-mode .cas-wallet-usd { color: #15803d; }
+.cas-wallet-iqd {
   font-size: 12px;
   font-weight: 800;
-  cursor: pointer;
+  color: #f5b800;
 }
-body.light-mode .cas-hist-btn { background: #f8fafc; color: #0f172a; border-color: #cbd5e1; }
+body.light-mode .cas-wallet-iqd { color: #b45309; }
+.cas-wallet-demo-pill {
+  flex-shrink: 0;
+  background: rgba(245, 158, 11, 0.18);
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  color: #fbbf24;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  padding: 5px 10px;
+  border-radius: 999px;
+  text-transform: uppercase;
+}
+body.light-mode .cas-wallet-demo-pill {
+  background: #fef3c7;
+  color: #92400e;
+}
 
-/* Horizontal Category & Provider Strip (IMG_0846 / IMG_0847) */
+/* Horizontal Category Strip */
 .cas-cat-strip {
   display: flex;
   gap: 6px;
@@ -148,41 +169,43 @@ body.light-mode .cas-hist-btn { background: #f8fafc; color: #0f172a; border-colo
   -webkit-overflow-scrolling: touch;
 }
 .cas-cat-strip::-webkit-scrollbar { display: none; }
-.cas-cat-pill {
+.cas-cat-tile {
   flex: 0 0 auto;
-  min-height: 46px;
-  padding: 8px 14px;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: #232428;
+  min-height: 44px;
+  padding: 7px 14px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: #23242a;
   color: #e5e7eb;
   font-size: 13px;
   font-weight: 800;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   cursor: pointer;
   white-space: nowrap;
 }
-body.light-mode .cas-cat-pill {
+body.light-mode .cas-cat-tile {
   background: #ffffff;
   color: #1f2937;
   border-color: #cbd5e1;
 }
-.cas-cat-pill.active {
+.cas-cat-tile.active {
   background: linear-gradient(180deg, #ffca28 0%, #f5b800 100%);
   border-color: #f5b800;
   color: #111111;
 }
+.cas-cat-icon { font-size: 14px; line-height: 1; }
 
-/* Order By Row */
-.cas-filter-row {
+/* Order By & Provider Rows */
+.cas-order-row,
+.cas-provider-row {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
-.cas-filter-lbl {
+.cas-order-lbl {
   font-size: 11px;
   font-weight: 900;
   letter-spacing: 0.04em;
@@ -190,23 +213,18 @@ body.light-mode .cas-cat-pill {
   text-transform: uppercase;
   min-width: 72px;
 }
-body.light-mode .cas-filter-lbl { color: #475569; }
-.cas-sort-pills {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
+body.light-mode .cas-order-lbl { color: #475569; }
 .cas-sort-btn {
   min-height: 34px;
   padding: 5px 13px;
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.14);
-  background: #232428;
+  background: #23242a;
   color: #f3f4f6;
   font-size: 12px;
   font-weight: 800;
   cursor: pointer;
+  white-space: nowrap;
 }
 body.light-mode .cas-sort-btn { background: #ffffff; color: #0f172a; border-color: #cbd5e1; }
 .cas-sort-btn.active {
@@ -214,13 +232,11 @@ body.light-mode .cas-sort-btn { background: #ffffff; color: #0f172a; border-colo
   border-color: #f5b800;
   color: #111111;
 }
-
-/* Provider Select & White Search Box (IMG_0846 / IMG_0847) */
-.cas-prov-select {
+.cas-provider-select {
   flex: 1;
   min-width: 170px;
   min-height: 44px;
-  border-radius: 8px;
+  border-radius: 9px;
   border: 1px solid #d1d5db;
   background: #ffffff;
   color: #111827;
@@ -228,6 +244,8 @@ body.light-mode .cas-sort-btn { background: #ffffff; color: #0f172a; border-colo
   font-weight: 700;
   padding: 0 12px;
 }
+
+/* White Search Input */
 .cas-search-wrap {
   position: relative;
   width: 100%;
@@ -243,7 +261,7 @@ body.light-mode .cas-sort-btn { background: #ffffff; color: #0f172a; border-colo
 .cas-search-input {
   width: 100%;
   min-height: 44px;
-  border-radius: 8px;
+  border-radius: 9px;
   border: 1px solid #d1d5db;
   background: #ffffff;
   color: #111827;
@@ -252,98 +270,141 @@ body.light-mode .cas-sort-btn { background: #ffffff; color: #0f172a; border-colo
   padding: 0 14px 0 38px;
   box-sizing: border-box;
 }
-[dir="rtl"] .cas-search-input {
-  padding: 0 38px 0 14px;
+[dir="rtl"] .cas-search-input { padding: 0 38px 0 14px; }
+
+/* Compact Info Note */
+.cas-info-note {
+  background: rgba(245, 184, 0, 0.1);
+  border: 1px solid rgba(245, 184, 0, 0.35);
+  color: #fde68a;
+  border-radius: 9px;
+  padding: 7px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.38;
+}
+body.light-mode .cas-info-note {
+  background: #fef9c3;
+  border-color: #facc15;
+  color: #713f12;
 }
 
-/* 2-Column Crisp White Rounded Game Cards (exact IMG_0846 / IMG_0847!) */
-.cas-games-grid {
+/* 2-Column Crisp White Rounded Game Cards (exact IMG_0857-IMG_0860!) */
+.cas-game-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
   margin-top: 2px;
 }
 @media (min-width: 640px) {
-  .cas-games-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .cas-game-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 .cas-game-card {
   background: #ffffff;
   color: #111827;
   border: none;
-  border-radius: 14px;
+  border-radius: 13px;
   overflow: hidden;
   padding: 8px 8px 10px;
   display: flex;
   flex-direction: column;
   gap: 8px;
   cursor: pointer;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32);
   text-align: center;
-  transition: transform 0.14s ease, box-shadow 0.14s ease;
+  transition: transform 0.13s ease, box-shadow 0.13s ease;
+  -webkit-tap-highlight-color: transparent;
 }
 .cas-game-card:active { transform: scale(0.975); }
-.cas-game-card.is-disabled { opacity: 0.45; }
 .cas-game-art {
   position: relative;
   width: 100%;
-  aspect-ratio: 1 / 0.94;
-  border-radius: 10px;
+  aspect-ratio: 1 / 1;
+  border-radius: 9px;
   overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  background: #0f172a;
 }
-.cas-game-art svg {
+.cas-poster-fallback {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   display: block;
+  z-index: 1;
+}
+.cas-game-thumb {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  z-index: 2;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+.cas-game-thumb.is-loaded { opacity: 1; }
+/* Diagonal "DROPS & WINS" corner ribbon matching IMG_0857 */
+.cas-dw-ribbon {
+  position: absolute;
+  top: 12px;
+  left: -26px;
+  z-index: 3;
+  background: linear-gradient(135deg, #111827 0%, #000000 100%);
+  color: #fbbf24;
+  font-size: 7.5px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  padding: 3px 26px;
+  transform: rotate(-42deg);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+  border-top: 1px solid rgba(251, 191, 36, 0.55);
+  border-bottom: 1px solid rgba(251, 191, 36, 0.55);
+  pointer-events: none;
+  white-space: nowrap;
 }
 .cas-mode-badge {
   position: absolute;
   top: 6px;
-  inset-inline-start: 6px;
-  font-size: 9.5px;
+  right: 6px;
+  z-index: 4;
+  font-size: 8.5px;
   font-weight: 900;
-  letter-spacing: 0.04em;
-  padding: 3px 7px;
-  border-radius: 999px;
+  letter-spacing: 0.05em;
+  padding: 2.5px 6px;
+  border-radius: 5px;
   text-transform: uppercase;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
-}
-.cas-mode-badge.is-real {
-  background: #16a34a;
-  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
 }
 .cas-mode-badge.is-demo {
-  background: #f59e0b;
-  color: #111827;
-}
-.cas-rtp-badge {
-  position: absolute;
-  bottom: 6px;
-  inset-inline-end: 6px;
-  background: rgba(15, 23, 42, 0.8);
-  color: #f8fafc;
-  font-size: 9px;
-  font-weight: 800;
-  padding: 2px 6px;
-  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.84);
+  color: #fbbf24;
+  border: 1px solid rgba(251, 191, 36, 0.45);
 }
 .cas-game-title {
-  font-size: 12px;
-  font-weight: 900;
-  letter-spacing: 0.02em;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.015em;
   color: #111827;
-  line-height: 1.25;
+  line-height: 1.26;
   text-transform: uppercase;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  min-height: 29px;
+  min-height: 28px;
+  padding: 0 2px;
+}
+.cas-empty-msg {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 32px 12px;
+  color: #9ca3af;
+  font-weight: 700;
+  font-size: 14px;
 }
 
-/* Maintenance / Empty State inside Casino */
+/* Maintenance Box */
 .cas-maint-box {
   background: #1c1d22;
   border: 1px solid rgba(245, 184, 0, 0.35);
@@ -361,479 +422,170 @@ body.light-mode .cas-maint-box { background: #ffffff; color: #0f172a; }
 .cas-maint-box p { margin: 0; font-size: 13.5px; color: #cbd5e1; max-width: 340px; }
 body.light-mode .cas-maint-box p { color: #475569; }
 
-/* Full-Screen Game Player Modal (exact video 18-07-28 header bar!) */
-#casino-player-modal {
+/* ============================================================================
+   FULL-SCREEN GAME PLAYER MODAL — matches docs/index.html exact classes!
+   Fixes IMG_0856 stacked white ovals -> sleek single-row dark header
+   ============================================================================ */
+#casino-player-modal,
+.cas-player-modal {
   position: fixed;
   inset: 0;
   z-index: 9500;
-  background: #0d0e11;
+  background: #0b0c0f;
   display: flex;
   flex-direction: column;
 }
 #casino-player-modal.hidden { display: none !important; }
+
 .cas-player-head {
-  background: #18191e;
-  border-bottom: 2px solid #f5b800;
-  padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px;
+  background: #14151a;
+  border-bottom: 1.5px solid rgba(245, 184, 0, 0.7);
+  padding: calc(8px + env(safe-area-inset-top, 0px)) 10px 8px;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: nowrap;
   gap: 8px;
   flex-shrink: 0;
+  min-height: 50px;
+  box-sizing: border-box;
 }
-.cas-player-title-wrap {
+.cas-player-head-left {
   min-width: 0;
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
+  gap: 1px;
+  overflow: hidden;
 }
 .cas-player-title {
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 900;
   color: #ffffff;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  line-height: 1.2;
 }
 .cas-player-sub {
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 800;
   color: #f5b800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.15;
 }
 .cas-player-sub.is-demo { color: #fb923c; }
-.cas-player-acts {
-  display: inline-flex;
+
+.cas-player-head-right {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: row;
   align-items: center;
+  flex-wrap: nowrap;
   gap: 6px;
 }
-.cas-p-bal-pill {
-  background: rgba(22, 163, 74, 0.2);
+.cas-player-bal {
+  background: rgba(34, 197, 94, 0.16);
   border: 1px solid rgba(34, 197, 94, 0.45);
   color: #4ade80;
   font-size: 11px;
   font-weight: 900;
-  padding: 5px 9px;
-  border-radius: 999px;
-  white-space: nowrap;
-}
-.cas-p-ico-btn {
-  min-width: 38px;
-  min-height: 38px;
+  padding: 5px 8px;
   border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: #26272e;
+  white-space: nowrap;
+  line-height: 1;
+}
+.cas-player-bal.hidden { display: none !important; }
+.cas-player-icon-btn {
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  margin: 0;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #23252d;
   color: #f8fafc;
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 900;
+  line-height: 1;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
+  -webkit-appearance: none;
+  appearance: none;
+  transition: background 0.12s ease, transform 0.1s ease;
 }
+.cas-player-icon-btn:active { transform: scale(0.94); }
+.cas-player-icon-btn.is-close {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(239, 68, 68, 0.5);
+  color: #fca5a5;
+}
+
 .cas-player-body {
-  flex: 1;
+  flex: 1 1 auto;
   min-height: 0;
-  overflow-y: auto;
   display: flex;
   flex-direction: column;
-  padding: 12px 12px calc(18px + env(safe-area-inset-bottom, 0px));
-  gap: 12px;
+  padding: 0;
+  background: #000000;
+  overflow: hidden;
 }
 .cas-player-body.is-iframe {
   padding: 0;
   overflow: hidden;
 }
-.cas-demo-banner {
-  background: #f59e0b;
-  color: #111827;
-  font-size: 11.5px;
-  font-weight: 800;
-  text-align: center;
-  padding: 6px 10px;
+.cas-slim-notice {
+  background: #1f2027;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  color: #fbbf24;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 4px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   flex-shrink: 0;
+  min-height: 24px;
+}
+.cas-slim-notice-txt {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1;
+}
+.cas-slim-alt-btn {
+  flex-shrink: 0;
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  background: rgba(245, 158, 11, 0.16);
+  color: #fde68a;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 6px;
+  cursor: pointer;
 }
 .cas-game-iframe {
-  flex: 1;
+  flex: 1 1 auto;
   width: 100%;
   height: 100%;
   border: none;
   background: #000000;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  box-sizing: border-box;
 }
-
-/* Built-in Real-IQD Game Stage */
-.cas-stage {
-  background: radial-gradient(circle at 50% 20%, #242633 0%, #121319 72%);
-  border: 1px solid rgba(245, 184, 0, 0.25);
-  border-radius: 16px;
-  padding: 14px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-}
-.cas-result-toast {
-  width: 100%;
-  min-height: 36px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.06);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 14px;
-  font-weight: 900;
-  color: #e5e7eb;
-  text-align: center;
-  padding: 4px 10px;
-}
-.cas-result-toast.is-win {
-  background: rgba(22, 163, 74, 0.24);
-  border: 1px solid rgba(34, 197, 94, 0.55);
-  color: #4ade80;
-}
-.cas-result-toast.is-loss {
-  background: rgba(220, 38, 38, 0.16);
-  border: 1px solid rgba(239, 68, 68, 0.35);
-  color: #fca5a5;
-}
-
-/* 5x3 Slot Reels */
-.cas-reels-grid {
-  width: 100%;
-  max-width: 430px;
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 6px;
-  background: #0a0b0f;
-  padding: 10px;
-  border-radius: 14px;
-  border: 2px solid #f5b800;
-  box-shadow: 0 0 24px rgba(245, 184, 0, 0.18), inset 0 0 18px rgba(0, 0, 0, 0.7);
-}
-.cas-reel-cell {
-  aspect-ratio: 1 / 1;
-  background: linear-gradient(180deg, #212330 0%, #14151d 100%);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  border-radius: 9px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: clamp(22px, 6.2vw, 32px);
-  transition: transform 0.18s ease, box-shadow 0.18s ease;
-}
-.cas-reel-cell.is-spinning {
-  animation: casSlotBlur 0.22s linear infinite;
-}
-.cas-reel-cell.is-win-cell {
-  border-color: #f5b800;
-  background: linear-gradient(180deg, #3b2d06 0%, #1f1703 100%);
-  box-shadow: 0 0 14px rgba(245, 184, 0, 0.65);
-  transform: scale(1.06);
-}
-@keyframes casSlotBlur {
-  0% { transform: translateY(-4px); opacity: 0.7; }
-  50% { transform: translateY(4px); opacity: 1; }
-  100% { transform: translateY(-4px); opacity: 0.7; }
-}
-
-/* Wheel */
-.cas-wheel-wrap {
-  position: relative;
-  width: 240px;
-  height: 240px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.cas-wheel-ptr {
-  position: absolute;
-  top: -8px;
-  left: 50%;
-  transform: translateX(-50%);
-  font-size: 26px;
-  color: #f5b800;
-  z-index: 3;
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.8));
-}
-.cas-wheel-svg {
-  width: 100%;
-  height: 100%;
-  transition: transform 2.4s cubic-bezier(0.12, 0.85, 0.18, 1);
-}
-
-/* Mines 5x5 Grid */
-.cas-mines-grid {
-  width: 100%;
-  max-width: 340px;
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 7px;
-}
-.cas-mine-tile {
-  aspect-ratio: 1 / 1;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: linear-gradient(180deg, #2d3240 0%, #1e222d 100%);
-  color: #ffffff;
-  font-size: 24px;
-  font-weight: 900;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: transform 0.12s ease, background 0.15s ease;
-}
-.cas-mine-tile:active { transform: scale(0.94); }
-.cas-mine-tile.is-safe {
-  background: linear-gradient(180deg, #16a34a 0%, #15803d 100%);
-  border-color: #4ade80;
-}
-.cas-mine-tile.is-bomb {
-  background: linear-gradient(180deg, #dc2626 0%, #991b1b 100%);
-  border-color: #fca5a5;
-}
-.cas-mines-meta {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 12.5px;
-  font-weight: 800;
-}
-
-/* Dice */
-.cas-dice-readout {
-  font-size: 46px;
-  font-weight: 900;
-  color: #f5b800;
-}
-.cas-dice-slider {
-  width: 100%;
-  max-width: 360px;
-  accent-color: #f5b800;
-}
-
-/* Coin Flip / Hi-Lo / Crash / Roulette / Plinko */
-.cas-coin-disc {
-  width: 128px;
-  height: 128px;
-  border-radius: 999px;
-  background: radial-gradient(circle at 35% 30%, #ffe066, #d97706);
-  border: 5px solid #fef08a;
-  color: #111827;
-  font-size: 22px;
-  font-weight: 900;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 8px 28px rgba(245, 184, 0, 0.35);
-}
-.cas-coin-disc.is-flipping { animation: casSpinY 0.25s linear infinite; }
-@keyframes casSpinY {
-  0% { transform: rotateY(0deg); }
-  100% { transform: rotateY(360deg); }
-}
-.cas-card-face {
-  width: 96px;
-  height: 132px;
-  border-radius: 12px;
-  background: #ffffff;
-  color: #111827;
-  font-size: 38px;
-  font-weight: 900;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
-}
-.cas-card-face.is-red { color: #dc2626; }
-.cas-crash-val {
-  font-size: 48px;
-  font-weight: 900;
-  color: #4ade80;
-}
-.cas-crash-val.is-busted { color: #f87171; }
-.cas-roulette-grid {
-  width: 100%;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
-}
-.cas-roul-btn {
-  min-height: 44px;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: #23242b;
-  color: #ffffff;
-  font-size: 12px;
-  font-weight: 900;
-  cursor: pointer;
-}
-.cas-roul-btn.is-red { background: #b91c1c; }
-.cas-roul-btn.is-black { background: #0f172a; }
-.cas-roul-btn.is-green { background: #15803d; }
-.cas-roul-btn.active { box-shadow: 0 0 0 2.5px #f5b800 inset; }
-.cas-plinko-buckets {
-  width: 100%;
-  display: grid;
-  grid-template-columns: repeat(13, 1fr);
-  gap: 2px;
-}
-.cas-plinko-b {
-  border-radius: 5px;
-  padding: 6px 1px;
-  font-size: 8.5px;
-  font-weight: 900;
-  text-align: center;
-  background: #334155;
-  color: #f8fafc;
-}
-.cas-plinko-b.is-hi { background: #dc2626; }
-.cas-plinko-b.is-mid { background: #d97706; }
-.cas-plinko-b.active {
-  transform: scale(1.18);
-  background: #f5b800 !important;
-  color: #111827 !important;
-  box-shadow: 0 0 10px rgba(245, 184, 0, 0.8);
-}
-
-/* Shared Controls Panel inside Built-in Games */
-.cas-ctrl-card {
-  background: #181920;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 14px;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.cas-chips-row {
-  display: flex;
-  gap: 5px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.cas-chip-btn {
-  flex: 1 0 auto;
-  min-height: 36px;
-  padding: 4px 10px;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: #262730;
-  color: #f3f4f6;
-  font-size: 11.5px;
-  font-weight: 800;
-  cursor: pointer;
-}
-.cas-chip-btn.active,
-.cas-chip-btn:active {
-  background: #f5b800;
-  color: #111111;
-  border-color: #f5b800;
-}
-.cas-bet-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.cas-bet-input {
-  flex: 1;
-  min-height: 46px;
-  border-radius: 9px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: #0f1014;
-  color: #ffffff;
-  font-size: 16px;
-  font-weight: 900;
-  padding: 0 12px;
-}
-.cas-play-btn {
-  width: 100%;
-  min-height: 50px;
-  border-radius: 10px;
-  border: none;
-  background: linear-gradient(180deg, #ffca28 0%, #f5b800 100%);
-  color: #111111;
-  font-size: 16px;
-  font-weight: 900;
-  letter-spacing: 0.03em;
-  cursor: pointer;
-  box-shadow: 0 4px 16px rgba(245, 184, 0, 0.3);
-}
-.cas-play-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-.cas-play-btn.is-cashout {
-  background: linear-gradient(180deg, #22c55e 0%, #16a34a 100%);
-  color: #ffffff;
-}
-.cas-choice-row {
-  width: 100%;
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
-}
-.cas-choice-btn {
-  min-height: 44px;
-  border-radius: 9px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: #232530;
-  color: #f8fafc;
-  font-size: 13px;
-  font-weight: 900;
-  cursor: pointer;
-}
-.cas-choice-btn.active {
-  background: #f5b800;
-  color: #111827;
-  border-color: #f5b800;
-}
-
-/* Recent Casino Rounds List */
-.cas-hist-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.cas-hist-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  background: #1d1f26;
-  border-radius: 8px;
-  padding: 8px 10px;
-  font-size: 12px;
-}
-.cas-hist-row strong { color: #f8fafc; }
-.cas-hist-win { color: #4ade80; font-weight: 900; }
-.cas-hist-loss { color: #f87171; font-weight: 800; }
 
 /* Admin Pro Casino Control Card */
 .cas-admin-card {
   display: flex;
   flex-direction: column;
   gap: 10px;
-}
-.cas-admin-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-.cas-admin-stat {
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 10px;
-  padding: 9px 10px;
-}
-.cas-admin-stat small {
-  display: block;
-  font-size: 10px;
-  font-weight: 700;
-  color: #9ca3af;
-}
-.cas-admin-stat strong {
-  font-size: 14px;
-  font-weight: 900;
-  color: #f5b800;
 }

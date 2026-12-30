@@ -853,16 +853,42 @@ export async function fetchFootballScoreboard({
       matches = null;
     }
 
-    // Silent resilient fallback when primary feed momentarily drops on mobile Safari
-    if (!Array.isArray(matches) || !matches.length) {
-      if (sp === 'live' || liveOnly) {
-        const sofaLive = await fetchSofaLiveAll(sp === 'live' ? 'all' : sp);
+    // Merge missing real-time live matches (e.g. Iraq Stars League fixtures absent from Kambi)
+    // ALWAYS run on live / football views so fixtures like Newroz SC vs Erbil SC appear with real odds!
+    if (sp === 'live' || sp === 'football' || liveOnly) {
+      try {
+        const sofaTarget = sp === 'live' ? 'all' : sp;
+        const sofaLive = await fetchSofaLiveAll(sofaTarget);
+        if (sofaLive.length) {
+          if (!Array.isArray(matches) || !matches.length) {
+            matches = sofaLive;
+          } else {
+            matches = mergeMissingSofaLiveMatches(matches, sofaLive);
+          }
+          // Hydrate real live 1X2 odds onto any sf_* match missing odds (cached, CORS *)
+          const needOdds = matches.filter((m) => String(m.id || '').startsWith('sf_') && m.sport === 'football' && !m.odds?.moneyline);
+          if (needOdds.length) {
+            await hydrateSofaLiveOdds(needOdds);
+          }
+          matches.sort((a, b) => {
+            const ra = a.state === 'in' ? 0 : 1;
+            const rb = b.state === 'in' ? 0 : 1;
+            if (ra !== rb) return ra - rb;
+            return String(a.date || '').localeCompare(String(b.date || ''));
+          });
+          setCached(ck, matches, liveOnly || sp === 'live' ? LIVE_BOARD_CACHE_TTL_MS : SCOREBOARD_CACHE_TTL_MS);
+          saveLastGoodBoard(ck, matches);
+        }
+      } catch (_) {}
+    } else if (!Array.isArray(matches) || !matches.length) {
+      try {
+        const sofaLive = await fetchSofaLiveAll(sp);
         if (sofaLive.length) {
           matches = sofaLive;
           setCached(ck, matches, LIVE_BOARD_CACHE_TTL_MS);
           saveLastGoodBoard(ck, matches);
         }
-      }
+      } catch (_) {}
     }
     if (!Array.isArray(matches) || !matches.length) {
       matches = loadLastGoodBoard(ck, liveOnly || sp === 'live' ? 5 * 60 * 1000 : 30 * 60 * 1000) || [];
@@ -1092,8 +1118,11 @@ function normalizeSofaLiveEvent(ev, sportKey = 'football') {
   if (!ev || !ev.id) return null;
   const stType = String(ev.status?.type || '').toLowerCase();
   if (stType === 'finished' || stType === 'canceled' || stType === 'cancelled' || stType === 'postponed') return null;
-  const cat = String(ev.tournament?.category?.name || 'International');
-  const lgName = String(ev.tournament?.name || 'Matches');
+  const cat = String(ev.tournament?.category?.name || 'International').trim();
+  const rawLgName = String(ev.tournament?.name || 'Matches').trim();
+  const lgName = rawLgName.toLowerCase().startsWith(cat.toLowerCase() + ' ')
+    ? (rawLgName.slice(cat.length).trim() || rawLgName)
+    : rawLgName;
   const lowCheck = `${cat} ${lgName} ${ev.homeTeam?.name || ''} ${ev.awayTeam?.name || ''}`;
   if (_ESPORTS_RE.test(lowCheck)) return null;
 
@@ -1163,6 +1192,151 @@ async function fetchSofaLiveAll(sport = 'all') {
   const merged = lists.flat();
   if (merged.length) setCached(ck, merged, SOFA_LIVE_TTL_MS);
   return merged;
+}
+
+function parseFractionalOdds(raw) {
+  if (raw === null || raw === undefined || raw === '') return null;
+  if (typeof raw === 'number') return raw > 1.01 ? Number(raw.toFixed(2)) : null;
+  const s = String(raw).trim();
+  if (s.includes('/')) {
+    const [numStr, denStr] = s.split('/');
+    const num = Number(numStr);
+    const den = Number(denStr);
+    if (Number.isFinite(num) && Number.isFinite(den) && den > 0 && num > 0) {
+      const dec = 1 + num / den;
+      return dec > 1.01 ? Number(dec.toFixed(2)) : null;
+    }
+    return null;
+  }
+  const n = Number(s);
+  return Number.isFinite(n) && n > 1.01 ? Number(n.toFixed(2)) : null;
+}
+
+function extractSofaMarket1x2(market) {
+  if (!market || market.suspended) return null;
+  const choices = Array.isArray(market.choices) ? market.choices : [];
+  if (!choices.length) return null;
+  let home = null;
+  let draw = null;
+  let away = null;
+  for (const c of choices) {
+    const odd = parseFractionalOdds(c.fractionalValue || c.decimalValue || c.initialFractionalValue);
+    if (!odd) continue;
+    const nm = String(c.name || '').trim().toUpperCase();
+    if (nm === '1' || nm === 'HOME') home = odd;
+    else if (nm === 'X' || nm === 'DRAW') draw = odd;
+    else if (nm === '2' || nm === 'AWAY') away = odd;
+  }
+  if (!home || !away) return null;
+  return { home, draw, away, isLive: Boolean(market.isLive) };
+}
+
+function buildSofaOddsObject(liveMarket, preMarket, isLiveFallback = false) {
+  const liveM = extractSofaMarket1x2(liveMarket);
+  const preM = extractSofaMarket1x2(preMarket);
+  const active = liveM || preM;
+  if (!active) return null;
+  const isLiveOdds = Boolean(liveM);
+  const hasAll3 = Boolean(active.home && active.draw && active.away);
+  return {
+    provider: 'Live Feed',
+    isLive: isLiveOdds || Boolean(isLiveFallback),
+    isPreMatchFallback: !isLiveOdds && Boolean(preM),
+    updatedAt: new Date().toISOString(),
+    moneyline: {
+      home: active.home,
+      draw: active.draw || null,
+      away: active.away,
+      hasAll3,
+      has2Way: Boolean(active.home && active.away),
+      overroundOk: true
+    },
+    preMatchMoneyline: preM ? { home: preM.home, draw: preM.draw || null, away: preM.away } : null,
+    total: null,
+    spread: null,
+    extraMarkets: [],
+    bookmakers: [],
+    bestOdds: null
+  };
+}
+
+async function fetchSofaDailyOddsMap(isoDate = '') {
+  const ymd = /^\d{4}-\d{2}-\d{2}$/.test(String(isoDate || '')) ? String(isoDate).slice(0, 10) : todayIsoDate();
+  const ck = `sf_daily_odds_${ymd}`;
+  const hit = getCached(ck);
+  if (hit) return hit;
+  const data = await fetchSofaJson(`/sport/football/odds/1/${ymd}`, 6000);
+  const map = data && typeof data.odds === 'object' && data.odds ? data.odds : {};
+  if (Object.keys(map).length) setCached(ck, map, 12 * 1000);
+  return map;
+}
+
+async function fetchSofaEventOdds(rawEventId, isLive = false) {
+  const rid = String(rawEventId || '').replace(/^sf_/, '').trim();
+  if (!rid) return null;
+  const ck = `sf_ev_odds_${rid}`;
+  const hit = getCached(ck);
+  if (hit) return hit;
+  const data = await fetchSofaJson(`/event/${rid}/odds/1/all`, 5500);
+  const markets = Array.isArray(data?.markets) ? data.markets : [];
+  if (!markets.length) return null;
+  const ftMarkets = markets.filter((m) => String(m?.marketGroup || '').toUpperCase() === '1X2' || String(m?.marketName || '').toLowerCase() === 'full time');
+  const liveM = ftMarkets.find((m) => m.isLive && !m.suspended) || null;
+  const preM = ftMarkets.find((m) => !m.isLive && !m.suspended) || ftMarkets.find((m) => !m.isLive) || null;
+  const built = buildSofaOddsObject(liveM, preM, isLive);
+  if (built) setCached(ck, built, isLive ? 4000 : 30000);
+  return built;
+}
+
+function mergeMissingSofaLiveMatches(kambiMatches, sofaMatches) {
+  const out = [...kambiMatches];
+  for (const sm of sofaMatches) {
+    if (!sm || sm.state !== 'in') continue;
+    const dup = out.some((km) => {
+      if (km.sport !== sm.sport) return false;
+      const direct = teamsMatchFuzzy(km.home?.name, sm.home?.name) && teamsMatchFuzzy(km.away?.name, sm.away?.name);
+      const flipped = teamsMatchFuzzy(km.home?.name, sm.away?.name) && teamsMatchFuzzy(km.away?.name, sm.home?.name);
+      return direct || flipped;
+    });
+    if (!dup) out.push(sm);
+  }
+  return out;
+}
+
+async function hydrateSofaLiveOdds(sfMatches) {
+  if (!Array.isArray(sfMatches) || !sfMatches.length) return;
+  const dailyMap = await fetchSofaDailyOddsMap(todayIsoDate());
+  const stillMissing = [];
+  for (const m of sfMatches) {
+    const rid = String(m.id || '').replace(/^sf_/, '');
+    const dm = dailyMap?.[rid];
+    if (dm) {
+      const built = buildSofaOddsObject(dm.isLive ? dm : null, !dm.isLive ? dm : null, m.state === 'in');
+      if (built?.moneyline) {
+        m.odds = built;
+        m.hasLiveOdds = Boolean(dm.isLive && !dm.suspended);
+        m.oddsStatus = m.hasLiveOdds ? 'live_odds' : 'pre_odds';
+        m.offerCount = 1;
+        continue;
+      }
+    }
+    stillMissing.push(m);
+  }
+  // Fallback per-event odds for up to 10 remaining live fixtures (e.g. UTC day boundary)
+  if (stillMissing.length) {
+    await mapPool(stillMissing.slice(0, 10), 4, async (m) => {
+      try {
+        const rid = String(m.id || '').replace(/^sf_/, '');
+        const od = await fetchSofaEventOdds(rid, m.state === 'in');
+        if (od?.moneyline) {
+          m.odds = od;
+          m.hasLiveOdds = Boolean(!od.isPreMatchFallback && m.state === 'in');
+          m.oddsStatus = m.hasLiveOdds ? 'live_odds' : 'pre_odds';
+          m.offerCount = 1;
+        }
+      } catch (_) {}
+    });
+  }
 }
 
 function parseSofaStatisticsMap(statsJson) {
@@ -1803,7 +1977,11 @@ export async function fetchMatchDetail(_leagueSlug, eventId, forceFresh = false,
         }
       }
       if (sfEvId) {
-        const trk = await fetchSofaTrackerData(sfEvId, homeName, awayName, sfFlipped);
+        const [trkRes, sfOddsRes] = await Promise.allSettled([
+          fetchSofaTrackerData(sfEvId, homeName, awayName, sfFlipped),
+          (!odds?.moneyline || isSofaOnlyId || kambiFailed) ? fetchSofaEventOdds(sfEvId, isLive) : Promise.resolve(null)
+        ]);
+        const trk = trkRes.status === 'fulfilled' ? trkRes.value : null;
         if (trk) {
           if (trk.stats?.length) stats = trk.stats;
           if (trk.rawStatsMap?.home && Object.keys(trk.rawStatsMap.home).length) rawStatsMap = trk.rawStatsMap;
@@ -1813,6 +1991,20 @@ export async function fetchMatchDetail(_leagueSlug, eventId, forceFresh = false,
           if (trk.lineups?.home?.starters?.length || trk.lineups?.away?.starters?.length) lineups = trk.lineups;
           if (trk.htScore) { hHtScore = trk.htScore.home; aHtScore = trk.htScore.away; }
           if (trk.momentum) momentum = trk.momentum;
+        }
+        const sfOdds = sfOddsRes.status === 'fulfilled' ? sfOddsRes.value : null;
+        if (sfOdds?.moneyline) {
+          if (sfFlipped) {
+            const tmp = sfOdds.moneyline.home;
+            sfOdds.moneyline.home = sfOdds.moneyline.away;
+            sfOdds.moneyline.away = tmp;
+            if (sfOdds.preMatchMoneyline) {
+              const ptmp = sfOdds.preMatchMoneyline.home;
+              sfOdds.preMatchMoneyline.home = sfOdds.preMatchMoneyline.away;
+              sfOdds.preMatchMoneyline.away = ptmp;
+            }
+          }
+          odds = sfOdds;
         }
       }
     } catch (_) {}

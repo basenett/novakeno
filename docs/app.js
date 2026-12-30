@@ -128,7 +128,7 @@ import {
   resetFootballSimBalance,
   evaluateSimulatedBet,
   createVirtualBetId
-} from './football-data.js?v=25';
+} from './football-data.js?v=26';
 import {
   SPORTSBOOK_SPORTS,
   getDemoAdapterMatches,
@@ -147,7 +147,7 @@ import {
   renderCasinoAdminCard,
   openCasinoGame,
   findCasinoGameById
-} from './casino-engine.js?v=2';
+} from './casino-engine.js?v=3';
 
 // iOS Safari double-tap zoom guard (never blocks inputs or scrollable containers)
 (function installDoubleTapGuard() {
