@@ -15,18 +15,43 @@
 
 import { supabase } from './supabase-data.js?v=27';
 
-export const USD_EXCHANGE_RATE_IQD = 168000;
+export const DEFAULT_IQD_PER_100_USD = 168000;
 
 const PP_THUMB = (sym) => `https://common-static.ppgames.net/game_pic/square/200/${sym}.png`;
 const PP_DEMO = (sym) => `https://demogamesfree.pragmaticplay.net/gs2c/openGame.do?lang=en&cur=USD&gameSymbol=${encodeURIComponent(sym)}`;
 
+export function getIqdPer100Usd() {
+  const n = Number(casinoState?.settings?.iqd_per_100_usd || DEFAULT_IQD_PER_100_USD);
+  return Number.isFinite(n) && n >= 10000 ? Math.round(n) : DEFAULT_IQD_PER_100_USD;
+}
+
+export function getIqdPerUsd() {
+  return getIqdPer100Usd() / 100.0;
+}
+
 function formatUsdFromIqd(iqd) {
   const n = Math.max(0, Number(iqd || 0));
-  return `$${(n / USD_EXCHANGE_RATE_IQD).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return `$${(n / getIqdPerUsd()).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function getRateHintText() {
+  const per100 = getIqdPer100Usd();
+  const per1 = Math.round(per100 / 100);
+  return `$100 = ${per100.toLocaleString('en-US')} IQD ($1 = ${per1.toLocaleString('en-US')})`;
 }
 
 // Audited Provider Registry (verified live against GitHub API, HTTP headers & licenses)
 export const PROVIDER_REGISTRY = [
+  {
+    id: 'novabet',
+    name: 'Nova Bet Originals',
+    status: 'connected_real',
+    statusLabel: 'CONNECTED • REAL WALLET',
+    license: 'Nova Bet Original',
+    repo: '',
+    walletMode: 'supabase_real',
+    note: 'Server-authoritative real-money Supabase wallet engine (Nova Catch). Admin Pro controls RTP %, IQD/$100 rate, Hide/Show & Maintenance.'
+  },
   {
     id: 'vfair',
     name: 'vFair Games',
@@ -126,8 +151,24 @@ export const CASINO_CATEGORIES = [
   { id: 'other', icon: '🎮', key: 'catOther' }
 ];
 
-// 43 Verified Live Embeddable Ready-Made HTML5 Games
+// Featured Real-Money Original + 43 Verified Live Embeddable HTML5 Games
 export const CASINO_CATALOG = [
+  // ---- 0. NOVA BET REAL-MONEY ORIGINAL (Server-Authoritative Supabase Wallet!) ----
+  {
+    id: 'nova_catch',
+    title: 'Nova Catch',
+    category: 'slots',
+    provider: 'novabet',
+    providerLabel: 'Nova Bet Originals',
+    license: '',
+    mode: 'real',
+    thumbUrl: './nova-catch/assets/poster.jpg',
+    url: './nova-catch/index.html?v=3&embedded=1',
+    popularity: 999,
+    addedOrder: 0,
+    rtp: 'REAL MONEY',
+    theme: { bg1: '#0284c7', bg2: '#07192f', accent: '#fde047', icon: '🎣', tag: 'REAL MONEY' }
+  },
   // ---- A. vFAIR GAMES (Apache-2.0 Open-Source — ALL 5 VERIFIED HTTP 200, XFO: none) ----
   {
     id: 'vf_dice',
@@ -828,22 +869,26 @@ const CASINO_COPY = {
     searchPh: 'Search games or providers...',
     demoBadge: 'DEMO',
     accountBal: 'Supabase Wallet',
-    rateHint: '$1 = 168,000 IQD',
+    rateHint: '$100 = 168,000 IQD',
+    realBadge: 'REAL',
+    maintBadge: 'MAINT',
     maintTitle: 'Casino Maintenance',
     maintDesc: 'Casino games are temporarily paused for updates. Please check back shortly.',
+    gameMaintTitle: 'Game Under Maintenance',
+    gameMaintDesc: 'This game is temporarily paused for maintenance. Please try again soon.',
     hiddenBanner: 'ADMIN PREVIEW — Casino is currently HIDDEN from regular players.',
     maintBanner: 'ADMIN PREVIEW — Casino Maintenance Mode is ON.',
     demoNotice: 'External DEMO credits only — real Supabase wallet is NOT debited',
     loadingGame: 'Loading game…',
     retryGame: 'Retry',
     noGames: 'No games match your filter.',
-    providerNote: 'Real Supabase wallet shown in IQD & USD ($1 = 168,000 IQD). External hosted games run in free DEMO credits until a self-hosted partner wallet (vFair / TsadaLabs) or commercial B2B Seamless Wallet API is integrated.',
+    providerNote: 'Nova Catch plays with your real Nova Bet wallet (IQD auto-converted to USD). External third-party hosted games run in free DEMO credits.',
     openAltLink: 'Alt Server',
     adminTitle: 'Casino Control (Admin Pro)',
     adminHide: 'HIDDEN',
     adminShow: 'VISIBLE',
     previewBtn: 'Open / Preview Casino',
-    sqlMissing: 'Run supabase/migrations/20261230000024_casino_full_engine.sql in Supabase SQL Editor to persist settings & view transactions.',
+    sqlMissing: 'Run supabase/migrations/20261231000025_nova_catch_real_money.sql in Supabase SQL Editor to enable real-money Nova Catch, RTP %, exchange rate & maintenance controls.',
     addCustomTitle: 'Add Custom Provider Game URL'
   },
   kmr: {
@@ -872,22 +917,26 @@ const CASINO_COPY = {
     searchPh: 'لێگەڕیانا یاریان...',
     demoBadge: 'DEMO',
     accountBal: 'بەلانسا Supabase',
-    rateHint: '$1 = 168,000 IQD',
+    rateHint: '$100 = 168,000 IQD',
+    realBadge: 'REAL',
+    maintBadge: 'چاککرن',
     maintTitle: 'کاسینو د چاککرنێ دایە',
     maintDesc: 'یاریێن کاسینو ب شێوەکێ کاتی هاتینە ڕاگرتن بۆ نویکرنێ.',
+    gameMaintTitle: 'ئەڤ یاریە د چاککرنێ دایە',
+    gameMaintDesc: 'ئەڤ یاریە ب شێوەکێ کاتی هاتیە ڕاگرتن، تکایە پاشتر هەولبدە.',
     hiddenBanner: 'پێشبینینا ئەدمین — کاسینو نوکە بو یاریزانان ڤەشارتییە.',
     maintBanner: 'پێشبینینا ئەدمین — دۆخێ چاککرنێ چالاکە.',
     demoNotice: 'کرێدیتا دیمۆ — بەلانسا ڕاستەقینە یا Supabase ناگوهۆڕێت',
     loadingGame: 'یاری دهێتە ڤەکرن…',
     retryGame: 'دووبارە',
     noGames: 'چ یاری نەهاتنە دیتن.',
-    providerNote: 'بەلانسا تە یا Supabase ب IQD و دۆلار دیارە ($1 = 168,000 IQD). یاریێن دەرەکی بتنێ ب کرێدیتا دیمۆ کاردکەن هەتا سێرڤەرەکێ خۆ-هۆستکری (vFair/TsadaLabs) یان API یا B2B نەهێتە گرێدان.',
+    providerNote: 'یارییا Nova Catch ب بەلانسا ڕاستەقینە یا Nova Bet کاردکەت (IQD بو USD ئوتوماتیکی). یاریێن دەرەکی بتنێ ب دیمۆ کاردکەن.',
     openAltLink: 'سێرڤەرێ دی',
     adminTitle: 'کۆنترۆڵا کاسینو (Admin Pro)',
     adminHide: 'ڤەشارتی',
     adminShow: 'دیارە',
     previewBtn: 'ڤەکرن / پێشبینینا کاسینو',
-    sqlMissing: 'تکایە SQL یا 20261230000024_casino_full_engine.sql د Supabase دا برێڤە ببە.',
+    sqlMissing: 'تکایە SQL یا 20261231000025_nova_catch_real_money.sql د Supabase دا برێڤە ببە.',
     addCustomTitle: 'زێدەکرنا لینکێ یاریا نوی'
   },
   ckb: {
@@ -916,22 +965,26 @@ const CASINO_COPY = {
     searchPh: 'گەڕان بۆ یاری...',
     demoBadge: 'DEMO',
     accountBal: 'باڵانسی Supabase',
-    rateHint: '$1 = 168,000 IQD',
+    rateHint: '$100 = 168,000 IQD',
+    realBadge: 'REAL',
+    maintBadge: 'چاککردنەوە',
     maintTitle: 'کاسینۆ لە چاککردنەوەدایە',
     maintDesc: 'یارییەکانی کاسینۆ بە کاتی ڕاگیراون.',
+    gameMaintTitle: 'ئەم یارییە لە چاککردنەوەدایە',
+    gameMaintDesc: 'ئەم یارییە بە کاتی ڕاگیراوە، تکایە دواتر هەوڵبدەرەوە.',
     hiddenBanner: 'پێشبینینی ئەدمین — کاسینۆ ئێستا بۆ بەکارهێنەران شاراوەیە.',
     maintBanner: 'پێشبینینی ئەدمین — دۆخی چاککردنەوە چالاکە.',
     demoNotice: 'کرێدیتی دیمۆ — باڵانسی ڕاستەقینەی Supabase ناگۆڕێت',
     loadingGame: 'یاری دەکرێتەوە…',
     retryGame: 'دووبارە',
     noGames: 'هیچ یارییەک نەدۆزرایەوە.',
-    providerNote: 'باڵانسی Supabase بە IQD و دۆلار دیارە ($1 = 168,000 IQD). یارییە دەرەکییەکان تا گرێبەستی B2B یان سێرڤەری تایبەت نەبێت بە کرێدیتی دیمۆ کاردەکەن.',
+    providerNote: 'یاری Nova Catch بە باڵانسی ڕاستەقینەی Nova Bet کاردەکات (IQD بۆ USD بە شێوەی خۆکار). یارییە دەرەکییەکان بە دیمۆ کاردەکەن.',
     openAltLink: 'سێرڤەری تر',
     adminTitle: 'کۆنترۆڵی کاسینۆ (Admin Pro)',
     adminHide: 'شاراوە',
     adminShow: 'دیار',
     previewBtn: 'کردنەوە / پێشبینینی کاسینۆ',
-    sqlMissing: 'تکایە SQL ی 20261230000024_casino_full_engine.sql لە Supabase جێبەجێ بکە.',
+    sqlMissing: 'تکایە SQL ی 20261231000025_nova_catch_real_money.sql لە Supabase جێبەجێ بکە.',
     addCustomTitle: 'زیادکردنی لینکی یاریی نوێ'
   },
   ar: {
@@ -960,22 +1013,26 @@ const CASINO_COPY = {
     searchPh: 'ابحث عن لعبة أو مزود...',
     demoBadge: 'DEMO',
     accountBal: 'رصيد Supabase',
-    rateHint: '$1 = 168,000 IQD',
+    rateHint: '$100 = 168,000 IQD',
+    realBadge: 'REAL',
+    maintBadge: 'صيانة',
     maintTitle: 'صيانة الكازينو',
     maintDesc: 'ألعاب الكازينو متوقفة مؤقتاً للصيانة والتحديث.',
+    gameMaintTitle: 'اللعبة تحت الصيانة',
+    gameMaintDesc: 'هذه اللعبة متوقفة مؤقتاً للصيانة، يرجى المحاولة لاحقاً.',
     hiddenBanner: 'معاينة الأدمن — الكازينو مخفي حالياً عن المستخدمين.',
     maintBanner: 'معاينة الأدمن — وضع الصيانة مفعّل.',
     demoNotice: 'رصيد تجريبي فقط — لا يؤثر على رصيد Supabase الحقيقي',
     loadingGame: 'جارٍ تحميل اللعبة…',
     retryGame: 'إعادة المحاولة',
     noGames: 'لا توجد ألعاب مطابقة.',
-    providerNote: 'يظهر رصيدك في Supabase بعملتي IQD والدولار ($1 = 168,000 IQD). تعمل الألعاب المستضافة خارجياً برصيد تجريبي حتى يتم ربط محفظة B2B أو استضافة خاصة.',
+    providerNote: 'تعمل لعبة Nova Catch برصيدك الحقيقي في Nova Bet (تحويل تلقائي IQD إلى USD). الألعاب المستضافة خارجياً تعمل برصيد تجريبي.',
     openAltLink: 'سيرفر بديل',
     adminTitle: 'إعدادات الكازينو (Admin Pro)',
     adminHide: 'مخفي',
     adminShow: 'ظاهر',
     previewBtn: 'فتح / معاينة الكازينو',
-    sqlMissing: 'شغّل ملف SQL 20261230000024_casino_full_engine.sql في Supabase أولاً.',
+    sqlMissing: 'شغّل ملف SQL 20261231000025_nova_catch_real_money.sql في Supabase أولاً.',
     addCustomTitle: 'إضافة رابط لعبة جديد'
   }
 };
@@ -985,12 +1042,16 @@ export const casinoState = {
     visible_to_users: false, // DEFAULT HIDDEN until Pro Admin enables!
     maintenance_mode: false,
     maintenance_note: '',
-    min_bet_iqd: 250,
-    max_bet_iqd: 250000,
-    max_payout_iqd: 10000000,
+    min_bet_iqd: 100,
+    max_bet_iqd: 500000,
+    max_payout_iqd: 500000000,
+    max_bonus_buy_iqd: 50000000,
     target_rtp: 95.0,
+    nova_catch_rtp: 75.0,
+    iqd_per_100_usd: DEFAULT_IQD_PER_100_USD,
     show_demo_providers: true,
-    disabled_games: [] // Supports both game IDs and "provider:<id>" tokens!
+    disabled_games: [],
+    maintenance_games: []
   },
   category: 'all',
   provider: 'all',
@@ -1030,7 +1091,8 @@ function readLocalFallback() {
       return {
         ...casinoState.settings,
         ...p,
-        disabled_games: Array.isArray(p.disabled_games) ? p.disabled_games : []
+        disabled_games: Array.isArray(p.disabled_games) ? p.disabled_games : [],
+        maintenance_games: Array.isArray(p.maintenance_games) ? p.maintenance_games : []
       };
     }
   } catch (_) {}
@@ -1042,8 +1104,11 @@ function writeLocalFallback(s) {
       visible_to_users: Boolean(s.visible_to_users),
       maintenance_mode: Boolean(s.maintenance_mode),
       maintenance_note: String(s.maintenance_note || ''),
+      nova_catch_rtp: Number(s.nova_catch_rtp || 75),
+      iqd_per_100_usd: Number(s.iqd_per_100_usd || DEFAULT_IQD_PER_100_USD),
       show_demo_providers: s.show_demo_providers !== false,
-      disabled_games: Array.isArray(s.disabled_games) ? s.disabled_games : []
+      disabled_games: Array.isArray(s.disabled_games) ? s.disabled_games : [],
+      maintenance_games: Array.isArray(s.maintenance_games) ? s.maintenance_games : []
     }));
   } catch (_) {}
 }
@@ -1071,6 +1136,11 @@ function saveCatOverrides(obj) {
 function isProviderDisabled(providerId, disabledList) {
   const arr = Array.isArray(disabledList) ? disabledList : casinoState.settings.disabled_games || [];
   return arr.includes(`provider:${providerId}`);
+}
+
+function isGameInMaintenance(gameId, maintList) {
+  const arr = Array.isArray(maintList) ? maintList : casinoState.settings.maintenance_games || [];
+  return arr.includes(gameId);
 }
 
 export function getAllCasinoGames() {
@@ -1122,11 +1192,13 @@ export async function refreshCasinoSettings() {
       casinoState.settings = {
         ...casinoState.settings,
         ...data,
-        disabled_games: Array.isArray(data.disabled_games) ? data.disabled_games : []
+        disabled_games: Array.isArray(data.disabled_games) ? data.disabled_games : [],
+        maintenance_games: Array.isArray(data.maintenance_games) ? data.maintenance_games : []
       };
       writeLocalFallback(casinoState.settings);
       _hooks.onSettingsChange(casinoState.settings);
       renderCasinoAdminCard();
+      syncCasinoBalanceUi();
       if (!document.getElementById('tab-casino')?.classList.contains('hidden')) {
         renderCasinoLobby();
       }
@@ -1142,20 +1214,25 @@ export async function saveCasinoAdminSettings(patch = {}) {
   writeLocalFallback(next);
   _hooks.onSettingsChange(next);
   renderCasinoAdminCard();
+  syncCasinoBalanceUi();
   if (!document.getElementById('tab-casino')?.classList.contains('hidden')) {
     renderCasinoLobby();
   }
   try {
     const { data, error } = await supabase.rpc('casino_admin_update_settings', {
-      p_visible_to_users: next.visible_to_users,
-      p_maintenance_mode: next.maintenance_mode,
-      p_maintenance_note: next.maintenance_note || '',
-      p_min_bet_iqd: Number(next.min_bet_iqd || 250),
-      p_max_bet_iqd: Number(next.max_bet_iqd || 250000),
-      p_max_payout_iqd: Number(next.max_payout_iqd || 10000000),
+      p_visible_to_users: Boolean(next.visible_to_users),
+      p_maintenance_mode: Boolean(next.maintenance_mode),
+      p_maintenance_note: String(next.maintenance_note || ''),
+      p_min_bet_iqd: Number(next.min_bet_iqd || 100),
+      p_max_bet_iqd: Number(next.max_bet_iqd || 500000),
+      p_max_payout_iqd: Number(next.max_payout_iqd || 500000000),
       p_target_rtp: Number(next.target_rtp || 95),
       p_show_demo_providers: true,
-      p_disabled_games: Array.isArray(next.disabled_games) ? next.disabled_games : []
+      p_disabled_games: Array.isArray(next.disabled_games) ? next.disabled_games : [],
+      p_nova_catch_rtp: Number(next.nova_catch_rtp || 75),
+      p_iqd_per_100_usd: Number(next.iqd_per_100_usd || DEFAULT_IQD_PER_100_USD),
+      p_maintenance_games: Array.isArray(next.maintenance_games) ? next.maintenance_games : [],
+      p_max_bonus_buy_iqd: Number(next.max_bonus_buy_iqd || 50000000)
     });
     if (error) {
       casinoState.sqlReady = false;
@@ -1289,13 +1366,13 @@ export function renderCasinoLobby() {
 
     <div class="cas-wallet-strip">
       <div class="cas-wallet-bal-wrap">
-        <span class="cas-wallet-lbl">${esc(t.accountBal)} • ${esc(t.rateHint)}</span>
+        <span class="cas-wallet-lbl" id="cas-lobby-rate-lbl">${esc(t.accountBal)} • ${esc(getRateHintText())}</span>
         <div class="cas-wallet-row">
           <strong class="cas-wallet-usd mono" id="cas-lobby-usd">${esc(usdStr)} USD</strong>
           <span class="cas-wallet-iqd mono" id="cas-lobby-bal">${bal.toLocaleString('en-US')} IQD</span>
         </div>
       </div>
-      <span class="cas-wallet-demo-pill">${esc(t.demoBadge)}</span>
+      <span class="cas-wallet-real-pill">${esc(t.realBadge || 'REAL')}</span>
     </div>
 
     <div class="cas-cat-strip" role="tablist" aria-label="Casino categories">
@@ -1335,21 +1412,27 @@ export function renderCasinoLobby() {
     <div class="cas-info-note">ℹ️ ${esc(t.providerNote)}</div>
 
     <div class="cas-game-grid" id="cas-game-grid">
-      ${list.length ? list.map((g) => `
-        <button type="button" class="cas-game-card" data-cas-game="${esc(g.id)}">
+      ${list.length ? list.map((g) => {
+        const isReal = g.mode === 'real';
+        const inMaint = isGameInMaintenance(g.id, cfg.maintenance_games);
+        const badgeCls = inMaint ? 'is-maint' : (isReal ? 'is-real' : 'is-demo');
+        const badgeTxt = inMaint ? (t.maintBadge || 'MAINT') : (isReal ? (t.realBadge || 'REAL') : t.demoBadge);
+        return `
+        <button type="button" class="cas-game-card ${isReal ? 'is-featured-real' : ''}" data-cas-game="${esc(g.id)}">
           <div class="cas-game-art">
             ${g.thumbUrl ? `<img class="cas-game-thumb" src="${esc(g.thumbUrl)}" alt="${esc(g.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" />` : ''}
             ${renderGamePosterSvg(g)}
             ${g.dropsWins ? `<span class="cas-dw-ribbon">DROPS &amp; WINS</span>` : ''}
             ${g.license === 'Apache-2.0' ? `<span class="cas-oss-badge">OPEN SOURCE</span>` : ''}
-            <span class="cas-mode-badge is-demo">${esc(t.demoBadge)}</span>
+            <span class="cas-mode-badge ${badgeCls}">${esc(badgeTxt)}</span>
             <span class="cas-play-overlay" aria-hidden="true"><span class="cas-play-pill">▶ ${esc(t.play)}</span></span>
           </div>
           <div class="cas-card-meta">
             <div class="cas-game-title">${esc(g.title)}</div>
             <div class="cas-game-prov">${esc(g.providerLabel)}${g.rtp ? ` • ${esc(g.rtp)}` : ''}</div>
           </div>
-        </button>`).join('') : `<div class="cas-empty-msg">${esc(t.noGames)}</div>`}
+        </button>`;
+      }).join('') : `<div class="cas-empty-msg">${esc(t.noGames)}</div>`}
     </div>
   </div>`;
 
@@ -1400,13 +1483,92 @@ export function syncCasinoBalanceUi() {
   if (usdEl) usdEl.textContent = usdStr;
   const lobbyEl = document.getElementById('cas-lobby-bal');
   if (lobbyEl) lobbyEl.textContent = iqdStr;
+  const rateLbl = document.getElementById('cas-lobby-rate-lbl');
+  if (rateLbl) rateLbl.textContent = `${cCopy().accountBal} • ${getRateHintText()}`;
   const playerBalEl = document.getElementById('cas-player-bal');
   if (playerBalEl && !playerBalEl.classList.contains('hidden')) {
     playerBalEl.textContent = formatUsdFromIqd(bal);
+    playerBalEl.title = `${iqdStr} (${getRateHintText()})`;
+  }
+  // Relay live balance & exchange rate to active Nova Catch real-money iframe
+  if (casinoState.activeGame?.id === 'nova_catch') {
+    const iframe = document.getElementById('cas-active-iframe');
+    try {
+      iframe?.contentWindow?.postMessage({
+        type: 'nc:balance',
+        balanceIqd: bal,
+        iqdPer100Usd: getIqdPer100Usd()
+      }, window.location.origin);
+    } catch (_) {}
   }
 }
 
+let _ncBridgeBound = false;
+function bindNovaCatchBridge() {
+  if (_ncBridgeBound) return;
+  _ncBridgeBound = true;
+  window.addEventListener('message', async (event) => {
+    // Strictly require same-origin iframe
+    if (event.origin !== window.location.origin) return;
+    if (!casinoState.activeGame || casinoState.activeGame.id !== 'nova_catch') return;
+    const iframe = document.getElementById('cas-active-iframe');
+    if (!iframe || event.source !== iframe.contentWindow) return;
+
+    const msg = event.data;
+    if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') return;
+    const reply = (payload) => {
+      try { iframe.contentWindow?.postMessage(payload, window.location.origin); } catch (_) {}
+    };
+
+    if (msg.type === 'nc:ready') {
+      const bal = Math.max(0, Math.round(Number(_hooks.getBalance() || 0)));
+      reply({
+        type: 'nc:init',
+        balanceIqd: bal,
+        iqdPer100Usd: getIqdPer100Usd(),
+        maxBetIqd: Number(casinoState.settings.max_bet_iqd || 500000),
+        maxBonusBuyIqd: Number(casinoState.settings.max_bonus_buy_iqd || 50000000),
+        lang: _hooks.getLang()
+      });
+    } else if (msg.type === 'nc:spin') {
+      const requestId = String(msg.requestId || '');
+      const betUsd = Number(msg.betUsd || 0);
+      const buyBonus = Boolean(msg.buyBonus);
+      try {
+        const { data, error } = await supabase.rpc('casino_nova_catch_spin', {
+          p_bet_usd: betUsd,
+          p_buy_bonus: buyBonus,
+          p_request_id: requestId || null
+        });
+        if (error) {
+          reply({ type: 'nc:error', requestId, message: error.message || 'Spin failed' });
+          return;
+        }
+        reply({ type: 'nc:spin_result', requestId, data });
+      } catch (err) {
+        reply({ type: 'nc:error', requestId, message: String(err?.message || 'Network error') });
+      }
+    } else if (msg.type === 'nc:settled') {
+      if (Number.isFinite(Number(msg.balanceIqd))) {
+        _hooks.onBalanceUpdate(Math.max(0, Math.round(Number(msg.balanceIqd))));
+      }
+    } else if (msg.type === 'nc:history') {
+      try {
+        const { data, error } = await supabase.rpc('casino_nova_catch_history', {
+          p_limit: Math.max(1, Math.min(60, Number(msg.limit || 30)))
+        });
+        reply({ type: 'nc:history_result', rows: !error && Array.isArray(data) ? data : [] });
+      } catch (_) {
+        reply({ type: 'nc:history_result', rows: [] });
+      }
+    } else if (msg.type === 'nc:close') {
+      closeCasinoGame(false);
+    }
+  });
+}
+
 function bindCasinoStaticEvents() {
+  bindNovaCatchBridge();
   document.getElementById('btn-cas-close-player')?.addEventListener('click', () => closeCasinoGame(false));
   document.getElementById('btn-cas-fullscreen-player')?.addEventListener('click', () => {
     const modal = document.getElementById('casino-player-modal');
@@ -1430,16 +1592,18 @@ function bindCasinoStaticEvents() {
 
 function loadGameIframe(bodyEl, game, srcUrl) {
   const t = cCopy();
-  const hasAlt = Boolean(game.fallbackUrl && game.fallbackUrl !== srcUrl);
+  const isReal = game.mode === 'real';
+  const hasAlt = !isReal && Boolean(game.fallbackUrl && game.fallbackUrl !== srcUrl);
   bodyEl.classList.add('is-iframe');
   bodyEl.innerHTML = `
+    ${!isReal ? `
     <div class="cas-slim-notice">
       <span class="cas-slim-notice-txt">${esc(t.demoNotice)}</span>
       <div style="display:flex;gap:6px;flex-shrink:0;">
         ${hasAlt ? `<button type="button" id="btn-cas-alt-server" class="cas-slim-alt-btn">${esc(t.openAltLink)}</button>` : ''}
         <button type="button" id="btn-cas-retry-frame" class="cas-slim-alt-btn">${esc(t.retryGame)}</button>
       </div>
-    </div>
+    </div>` : ''}
     <div class="cas-iframe-stage">
       <div id="cas-iframe-loader" class="cas-iframe-loader">
         <div class="cas-spinner"></div>
@@ -1451,7 +1615,7 @@ function loadGameIframe(bodyEl, game, srcUrl) {
         src="${esc(srcUrl)}"
         title="${esc(game.title)}"
         allow="fullscreen; autoplay; encrypted-media; clipboard-read; clipboard-write"
-        referrerpolicy="no-referrer"
+        ${isReal ? '' : 'referrerpolicy="no-referrer"'}
         allowfullscreen
         loading="eager"
       ></iframe>
@@ -1461,7 +1625,6 @@ function loadGameIframe(bodyEl, game, srcUrl) {
   const iframe = bodyEl.querySelector('#cas-active-iframe');
   const hideLoader = () => { if (loader) loader.classList.add('hidden'); };
   iframe?.addEventListener('load', hideLoader, { once: true });
-  // Safety fallback in case a cross-origin frame delays load event
   setTimeout(hideLoader, 5000);
 
   if (hasAlt) {
@@ -1476,6 +1639,8 @@ function loadGameIframe(bodyEl, game, srcUrl) {
 
 export function openCasinoGame(game, opts = {}) {
   if (!game || !game.url) return;
+  const t = cCopy();
+  const isPro = _hooks.isProAdmin();
   const modal = document.getElementById('casino-player-modal');
   const titleEl = document.getElementById('cas-player-title');
   const subEl = document.getElementById('cas-player-sub');
@@ -1483,16 +1648,20 @@ export function openCasinoGame(game, opts = {}) {
   const bodyEl = document.getElementById('cas-player-body');
   if (!modal || !bodyEl) return;
 
+  const isReal = game.mode === 'real';
   const bal = Math.max(0, Math.round(Number(_hooks.getBalance() || 0)));
   casinoState.activeGame = game;
   if (titleEl) titleEl.textContent = game.title;
   if (subEl) {
-    subEl.textContent = `${game.providerLabel}${game.license ? ` • ${game.license}` : ''} • DEMO`;
-    subEl.classList.add('is-demo');
+    subEl.textContent = isReal
+      ? `${game.providerLabel} • REAL MONEY`
+      : `${game.providerLabel}${game.license ? ` • ${game.license}` : ''} • DEMO`;
+    subEl.classList.toggle('is-demo', !isReal);
+    subEl.classList.toggle('is-real', isReal);
   }
   if (balEl) {
     balEl.textContent = formatUsdFromIqd(bal);
-    balEl.title = `${bal.toLocaleString('en-US')} IQD ($1 = 168,000 IQD) — Supabase Wallet`;
+    balEl.title = `${bal.toLocaleString('en-US')} IQD (${getRateHintText()})`;
     balEl.classList.remove('hidden');
   }
   modal.classList.remove('hidden');
@@ -1503,6 +1672,16 @@ export function openCasinoGame(game, opts = {}) {
       window.history.pushState({ casinoGameId: game.id }, '', `${window.location.pathname}${window.location.search}${nextHash}`);
       try { sessionStorage.setItem('novakeno_last_route_v1', nextHash); } catch (_) {}
     }
+  }
+
+  // Enforce per-game maintenance for non-admins
+  if (isGameInMaintenance(game.id, casinoState.settings.maintenance_games) && !isPro) {
+    bodyEl.innerHTML = `<div class="cas-player-maint">
+      <div class="cas-maint-ico">🛠️</div>
+      <h3>${esc(t.gameMaintTitle || 'Game Under Maintenance')}</h3>
+      <p>${esc(t.gameMaintDesc || 'This game is temporarily paused for maintenance.')}</p>
+    </div>`;
+    return;
   }
 
   loadGameIframe(bodyEl, game, game.url);
@@ -1539,15 +1718,19 @@ export function renderCasinoAdminCard() {
   const t = cCopy();
   const allGames = getAllCasinoGames();
   const disabledSet = new Set(Array.isArray(cfg.disabled_games) ? cfg.disabled_games : []);
+  const maintSet = new Set(Array.isArray(cfg.maintenance_games) ? cfg.maintenance_games : []);
   const gq = String(casinoState.adminGameSearch || '').trim().toLowerCase();
-  const filteredGames = allGames.filter((g) => !gq || `${g.title} ${g.providerLabel} ${g.category}`.toLowerCase().includes(gq)).slice(0, 20);
+  const filteredGames = allGames.filter((g) => !gq || `${g.title} ${g.providerLabel} ${g.category}`.toLowerCase().includes(gq)).slice(0, 25);
   const an = casinoState.analytics;
+  const ncRtp = Number(cfg.nova_catch_rtp ?? 75);
+  const ncHouseEdge = Math.max(0, 100 - ncRtp).toFixed(1);
+  const iqdPer100 = getIqdPer100Usd();
 
   wrap.innerHTML = `<div class="cas-admin-card glass-card">
     <div class="cas-adm-head">
       <div>
         <strong style="font-size:15px;">🎰 ${esc(t.adminTitle)}</strong>
-        <div style="font-size:11px;color:#9ca3af;">${getEnabledCasinoGames().length}/${allGames.length} games active • Hidden by default until Visible</div>
+        <div style="font-size:11px;color:#9ca3af;">${getEnabledCasinoGames().length}/${allGames.length} games visible • ${maintSet.size} in maintenance</div>
       </div>
       <span class="admin-badge-pill ${cfg.visible_to_users ? '' : 'subtle'}">${esc(cfg.visible_to_users ? t.adminShow : t.adminHide)}</span>
     </div>
@@ -1560,12 +1743,45 @@ export function renderCasinoAdminCard() {
       <button type="button" id="btn-cas-adm-preview" class="mini-action-btn gold">${esc(t.previewBtn)}</button>
     </div>
 
+    <!-- Nova Catch REAL-MONEY RTP & Exchange Rate Controls -->
+    <div class="cas-adm-sec">
+      <div class="cas-adm-sec-title">🎣 Nova Catch Real-Money RTP &amp; USD Rate</div>
+      <div class="cas-adm-grid-2">
+        <div class="cas-adm-ctrl-box">
+          <div class="cas-adm-ctrl-head">
+            <label for="cas-adm-nc-rtp"><strong>Player RTP %</strong></label>
+            <span class="cas-edge-pill">House Profit: ${esc(ncHouseEdge)}%</span>
+          </div>
+          <div class="cas-adm-inline-row">
+            <input id="cas-adm-nc-rtp" type="number" min="20" max="99" step="0.5" class="apple-input mono" value="${esc(ncRtp)}" />
+            <button type="button" id="btn-cas-adm-save-rtp" class="mini-action-btn emerald">Save RTP</button>
+          </div>
+          <div class="cas-adm-presets">
+            ${[60, 70, 75, 85, 95].map((p) => `<button type="button" class="cas-sort-btn ${Math.round(ncRtp) === p ? 'active' : ''}" data-nc-rtp-preset="${p}">${p}%</button>`).join('')}
+          </div>
+          <small style="color:#9ca3af;font-size:10px;">Example: 75% RTP = ~75% returned to players, ~25% house profit.</small>
+        </div>
+
+        <div class="cas-adm-ctrl-box">
+          <div class="cas-adm-ctrl-head">
+            <label for="cas-adm-iqd-rate"><strong>IQD per $100 USD</strong></label>
+            <span class="cas-rate-pill">$1 = ${Math.round(iqdPer100 / 100).toLocaleString('en-US')} IQD</span>
+          </div>
+          <div class="cas-adm-inline-row">
+            <input id="cas-adm-iqd-rate" type="number" min="10000" max="10000000" step="500" class="apple-input mono" value="${esc(iqdPer100)}" />
+            <button type="button" id="btn-cas-adm-save-rate" class="mini-action-btn gold">Save Rate</button>
+          </div>
+          <small style="color:#9ca3af;font-size:10px;">Default: 168,000 IQD per $100. Edit live (e.g. 167,000).</small>
+        </div>
+      </div>
+    </div>
+
     <!-- Audited Provider Connection Matrix -->
     <div class="cas-adm-sec">
       <div class="cas-adm-sec-title">Providers &amp; Integration Status</div>
       <div class="cas-adm-prov-list">
         ${PROVIDER_REGISTRY.map((p) => {
-          const canToggle = p.status === 'connected_demo';
+          const canToggle = p.status === 'connected_demo' || p.status === 'connected_real';
           const isOff = isProviderDisabled(p.id, cfg.disabled_games);
           return `<div class="cas-adm-prov-row">
             <div class="cas-adm-prov-info">
@@ -1581,22 +1797,24 @@ export function renderCasinoAdminCard() {
       </div>
     </div>
 
-    <!-- Individual Game Enable/Disable & Category Control -->
+    <!-- Individual Game Hide/Unhide, Maintenance & Category Control -->
     <div class="cas-adm-sec">
-      <div class="cas-adm-sec-title">Manage Games &amp; Categories</div>
-      <input id="cas-adm-game-search" type="search" class="apple-input" placeholder="Filter games to enable/disable or move category..." value="${esc(casinoState.adminGameSearch)}" />
+      <div class="cas-adm-sec-title">Manage Games (Hide/Show &amp; Maintenance)</div>
+      <input id="cas-adm-game-search" type="search" class="apple-input" placeholder="Filter games to hide, set maintenance, or move category..." value="${esc(casinoState.adminGameSearch)}" />
       <div class="cas-adm-games-list">
         ${filteredGames.map((g) => {
           const isOff = disabledSet.has(g.id);
+          const isMaint = maintSet.has(g.id);
           return `<div class="cas-adm-game-row">
             <div style="min-width:0;flex:1;">
-              <strong style="font-size:12px;">${esc(g.title)}</strong>
+              <strong style="font-size:12px;">${esc(g.title)} ${g.mode === 'real' ? '<span class="cas-mini-real">REAL</span>' : ''}</strong>
               <small style="display:block;font-size:10px;color:#9ca3af;">${esc(g.providerLabel)}</small>
             </div>
             <select class="cas-adm-cat-sel" data-adm-cat-game="${esc(g.id)}" aria-label="Category for ${esc(g.title)}">
               ${CASINO_CATEGORIES.filter((c) => c.id !== 'all').map((c) => `<option value="${esc(c.id)}" ${g.category === c.id ? 'selected' : ''}>${esc(t[c.key] || c.id)}</option>`).join('')}
             </select>
-            <button type="button" class="cas-adm-tog ${isOff ? 'is-off' : 'is-on'}" data-adm-game-tog="${esc(g.id)}">${isOff ? 'OFF' : 'ON'}</button>
+            <button type="button" class="cas-adm-tog ${isMaint ? 'is-maint' : 'is-live'}" data-adm-game-maint="${esc(g.id)}" title="Toggle per-game maintenance">${isMaint ? 'MAINT' : 'LIVE'}</button>
+            <button type="button" class="cas-adm-tog ${isOff ? 'is-off' : 'is-on'}" data-adm-game-tog="${esc(g.id)}" title="Hide or show game">${isOff ? 'HIDDEN' : 'SHOW'}</button>
           </div>`;
         }).join('')}
       </div>
@@ -1619,15 +1837,15 @@ export function renderCasinoAdminCard() {
     <!-- Supabase Wallet Transactions Monitor -->
     <div class="cas-adm-sec">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-        <div class="cas-adm-sec-title">Supabase Casino Transactions</div>
+        <div class="cas-adm-sec-title">Supabase Real-Money Analytics</div>
         <button type="button" id="btn-cas-adm-refresh-tx" class="cas-sort-btn">Refresh</button>
       </div>
       ${an ? `<div class="cas-adm-stats">
-        <div class="cas-adm-stat"><small>Rounds</small><strong>${Number(an.total_rounds || 0)}</strong></div>
-        <div class="cas-adm-stat"><small>Wagered</small><strong>${Number(an.total_wagered || 0).toLocaleString('en-US')} IQD</strong></div>
-        <div class="cas-adm-stat"><small>Payout</small><strong>${Number(an.total_payout || 0).toLocaleString('en-US')} IQD</strong></div>
-        <div class="cas-adm-stat"><small>House P/L</small><strong>${Number(an.house_profit || 0).toLocaleString('en-US')} IQD</strong></div>
-      </div>` : `<div style="font-size:11px;color:#9ca3af;">No real-money casino rounds recorded yet (hosted provider games run in demo mode).</div>`}
+        <div class="cas-adm-stat"><small>NC Rounds</small><strong>${Number(an.nc_rounds ?? an.total_rounds ?? 0)}</strong></div>
+        <div class="cas-adm-stat"><small>NC Wagered</small><strong>${Number(an.nc_wagered ?? an.total_wagered ?? 0).toLocaleString('en-US')} IQD</strong></div>
+        <div class="cas-adm-stat"><small>NC Profit</small><strong>${Number(an.nc_profit ?? an.house_profit ?? 0).toLocaleString('en-US')} IQD</strong></div>
+        <div class="cas-adm-stat"><small>Actual RTP</small><strong>${Number(an.nc_actual_rtp ?? 0).toFixed(2)}%</strong></div>
+      </div>` : `<div style="font-size:11px;color:#9ca3af;">No real-money rounds recorded yet.</div>`}
       ${casinoState.adminTxRows.length ? `<div class="cas-adm-tx-list">
         ${casinoState.adminTxRows.map((r) => `<div class="cas-adm-tx-row">
           <span><strong>${esc(r.game_title)}</strong> • ${Number(r.bet_amount || 0).toLocaleString('en-US')} IQD</span>
@@ -1654,8 +1872,38 @@ export function renderCasinoAdminCard() {
   });
   wrap.querySelector('#btn-cas-adm-preview')?.addEventListener('click', () => _hooks.onOpenPreview?.());
   wrap.querySelector('#btn-cas-adm-refresh-tx')?.addEventListener('click', () => {
-    refreshCasinoAnalytics().then(() => setFb('✓ Refreshed transactions'));
+    refreshCasinoAnalytics().then(() => setFb('✓ Refreshed analytics'));
   });
+
+  // Save Nova Catch RTP %
+  wrap.querySelector('#btn-cas-adm-save-rtp')?.addEventListener('click', async () => {
+    const raw = Number(document.getElementById('cas-adm-nc-rtp')?.value);
+    if (!Number.isFinite(raw) || raw < 20 || raw > 99) {
+      setFb('Enter RTP between 20% and 99%.', true);
+      return;
+    }
+    const res = await saveCasinoAdminSettings({ nova_catch_rtp: Math.round(raw * 100) / 100 });
+    setFb(res?.ok ? `✓ Nova Catch RTP set to ${raw}% (House Profit ~${(100 - raw).toFixed(1)}%)` : (res?.error || 'Failed to save RTP'), !res?.ok);
+  });
+  wrap.querySelectorAll('[data-nc-rtp-preset]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const val = Number(btn.dataset.ncRtpPreset);
+      const res = await saveCasinoAdminSettings({ nova_catch_rtp: val });
+      setFb(res?.ok ? `✓ Nova Catch RTP set to ${val}% (House Profit ~${100 - val}%)` : (res?.error || 'Failed to save RTP'), !res?.ok);
+    });
+  });
+
+  // Save IQD per $100 USD Rate
+  wrap.querySelector('#btn-cas-adm-save-rate')?.addEventListener('click', async () => {
+    const raw = Math.round(Number(document.getElementById('cas-adm-iqd-rate')?.value));
+    if (!Number.isFinite(raw) || raw < 10000 || raw > 10000000) {
+      setFb('Enter a valid rate between 10,000 and 10,000,000 IQD per $100.', true);
+      return;
+    }
+    const res = await saveCasinoAdminSettings({ iqd_per_100_usd: raw });
+    setFb(res?.ok ? `✓ Exchange rate updated: $100 = ${raw.toLocaleString('en-US')} IQD ($1 = ${Math.round(raw / 100).toLocaleString('en-US')} IQD)` : (res?.error || 'Failed to save rate'), !res?.ok);
+  });
+
   wrap.querySelector('#cas-adm-game-search')?.addEventListener('input', (e) => {
     casinoState.adminGameSearch = e.target.value || '';
     const pos = e.target.selectionStart || casinoState.adminGameSearch.length;
@@ -1675,7 +1923,14 @@ export function renderCasinoAdminCard() {
     const cur = new Set(Array.isArray(casinoState.settings.disabled_games) ? casinoState.settings.disabled_games : []);
     if (cur.has(gid)) cur.delete(gid); else cur.add(gid);
     const res = await saveCasinoAdminSettings({ disabled_games: [...cur] });
-    setFb(res?.ok ? `✓ Updated game "${gid}"` : (res?.error || 'Updated locally'), !res?.ok);
+    setFb(res?.ok ? `✓ ${cur.has(gid) ? 'Hidden' : 'Shown'} game "${gid}"` : (res?.error || 'Updated locally'), !res?.ok);
+  }));
+  wrap.querySelectorAll('[data-adm-game-maint]').forEach((btn) => btn.addEventListener('click', async () => {
+    const gid = btn.dataset.admGameMaint;
+    const cur = new Set(Array.isArray(casinoState.settings.maintenance_games) ? casinoState.settings.maintenance_games : []);
+    if (cur.has(gid)) cur.delete(gid); else cur.add(gid);
+    const res = await saveCasinoAdminSettings({ maintenance_games: [...cur] });
+    setFb(res?.ok ? `✓ ${cur.has(gid) ? 'Maintenance ON' : 'LIVE'} for "${gid}"` : (res?.error || 'Updated locally'), !res?.ok);
   }));
   wrap.querySelectorAll('[data-adm-cat-game]').forEach((sel) => sel.addEventListener('change', (e) => {
     const gid = sel.dataset.admCatGame;
