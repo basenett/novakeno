@@ -22,16 +22,23 @@ import {
   rngInt
 } from './math-engine.js';
 import { NovaSoundEngine } from './sound-engine.js';
-import { renderLogoSvg, renderSymbolSvg } from './symbols.js';
+import {
+  SYMBOL_ASSETS,
+  renderLogoSvg,
+  renderSpinCenterGlyph,
+  renderSymbolSvg,
+  formatShortMoney,
+  preloadAllAssets
+} from './symbols.js';
 
 const sound = new NovaSoundEngine();
 
-const MOD_ICONS = {
-  more_fish: '🐟',
-  start_lvl2: '2×',
-  extra_spins: '+2',
-  more_tools: '🪝',
-  more_wilds: '🧢'
+const MOD_HTML = {
+  more_fish: `<img src="${SYMBOL_ASSETS.fish_bass}" alt="Fish">`,
+  start_lvl2: `<span class="ico-txt">2×</span>`,
+  extra_spins: `<span class="ico-txt">+2</span>`,
+  more_tools: `<img src="${SYMBOL_ASSETS.hook}" alt="Hook">`,
+  more_wilds: `<img src="${SYMBOL_ASSETS.wild}" alt="Wild">`
 };
 
 // Persistent isolated test state
@@ -75,12 +82,14 @@ function savePrefs() {
 // Runtime session state
 const state = {
   spinning: false,
+  fastStop: false,
   inBonus: false,
   skipCeleb: false,
   grid: null,
   lineCycleTimer: null,
   betToastTimer: null,
   coinRaf: null,
+  coinImg: null,
   // Free Spins state
   bonus: {
     activeMods: [],
@@ -164,13 +173,19 @@ function setStatus(main, sub = '', isWin = false) {
 function initScenery() {
   $('nc-header').innerHTML = renderLogoSvg();
   $('nc-intro-logo').innerHTML = renderLogoSvg();
+  $('nc-spin-core').innerHTML = renderSpinCenterGlyph(false);
+  $('nc-intro-spin-core').innerHTML = renderSpinCenterGlyph(false);
 
-  // Create gentle rising bubbles
+  const coinImg = new Image();
+  coinImg.src = SYMBOL_ASSETS.coin;
+  state.coinImg = coinImg;
+
+  // Ambient rising bubbles across underwater background
   const wrap = $('nc-bubbles');
-  for (let i = 0; i < 18; i++) {
+  for (let i = 0; i < 24; i++) {
     const b = document.createElement('div');
     b.className = 'nc-bubble';
-    const sz = 4 + Math.random() * 11;
+    const sz = 3 + Math.random() * 10;
     b.style.width = `${sz}px`;
     b.style.height = `${sz}px`;
     b.style.left = `${Math.random() * 98}%`;
@@ -178,6 +193,44 @@ function initScenery() {
     b.style.animationDelay = `-${Math.random() * 10}s`;
     wrap.appendChild(b);
   }
+
+  // Subtle ambient swimming fish silhouettes drifting behind reels & reef
+  const swimLayer = $('nc-swim-layer');
+  const fishSprites = [SYMBOL_ASSETS.fish_minnow, SYMBOL_ASSETS.fish_reef, SYMBOL_ASSETS.fish_perch];
+  for (let i = 0; i < 5; i++) {
+    const f = document.createElement('img');
+    f.className = `nc-swim-fish ${i % 2 === 1 ? 'is-left' : ''}`;
+    f.src = fishSprites[i % fishSprites.length];
+    f.alt = '';
+    f.style.top = `${14 + i * 17}%`;
+    f.style.width = `${26 + (i % 3) * 10}px`;
+    f.style.animationDuration = `${13 + i * 3.4}s`;
+    f.style.animationDelay = `-${i * 4.2}s`;
+    swimLayer.appendChild(f);
+  }
+
+  // 6 shimmering vertical rising bubble-column reel separators (exact IMG_0872 match!)
+  const bDiv = $('nc-bubble-dividers');
+  const positions = [1.5, 20.5, 40.2, 59.8, 79.5, 98.5];
+  positions.forEach((pct, colIdx) => {
+    const col = document.createElement('div');
+    col.className = 'nc-bcol';
+    col.style.left = `${pct}%`;
+    const count = colIdx === 0 || colIdx === 5 ? 9 : 13;
+    for (let i = 0; i < count; i++) {
+      const dot = document.createElement('div');
+      dot.className = 'nc-bcol-dot';
+      const sz = 2.5 + (i % 4) * 1.9;
+      dot.style.width = `${sz}px`;
+      dot.style.height = `${sz}px`;
+      dot.style.bottom = `${(i / count) * 100}%`;
+      dot.style.marginLeft = `${(Math.random() - 0.5) * 4}px`;
+      dot.style.animationDuration = `${2.8 + Math.random() * 2.4}s`;
+      dot.style.animationDelay = `-${Math.random() * 4.5}s`;
+      col.appendChild(dot);
+    }
+    bDiv.appendChild(col);
+  });
 
   // Build 5 reel columns × 3 cells
   const frame = $('nc-reel-frame');
@@ -192,26 +245,27 @@ function initScenery() {
       cell.dataset.row = String(r);
       col.appendChild(cell);
     }
-    frame.insertBefore(col, $('nc-payline-svg'));
+    frame.insertBefore(col, $('nc-bubble-dividers'));
   }
 
-  // Clock update
+  // Clock update matching IMG_0872 caption
   const tickClock = () => {
     const d = new Date();
     const hh = String(d.getHours()).padStart(2, '0');
     const mm = String(d.getMinutes()).padStart(2, '0');
-    $('nc-clock').textContent = `NOVA CATCH • TEST BALANCE • ${hh}:${mm}`;
+    $('nc-clock').textContent = `NOVA CATCH • ${hh}:${mm}`;
   };
   tickClock();
   setInterval(tickClock, 15000);
 }
 
-function renderCellEl(cellEl, cellData, betForDisplay) {
+function renderCellEl(cellEl, cellData, betForDisplay, inBonus = state.inBonus) {
   if (!cellEl || !cellData) return;
   cellEl.innerHTML = renderSymbolSvg(cellData.symbol, {
     moneyMult: cellData.moneyMult,
     currency: GAME_META.currencySymbol,
-    totalBet: betForDisplay
+    totalBet: betForDisplay,
+    inBonus
   });
 }
 
@@ -225,7 +279,7 @@ function renderGridCells(grid, opts = {}) {
     for (let r = 0; r < GAME_META.numRows; r++) {
       const el = document.querySelector(`.nc-cell[data-reel="${c}"][data-row="${r}"]`);
       if (!el) continue;
-      renderCellEl(el, grid[c][r], bet);
+      renderCellEl(el, grid[c][r], bet, opts.inBonus != null ? opts.inBonus : state.inBonus);
       const key = `${c},${r}`;
       const isWin = winSet.has(key);
       const isScat = scatSet.has(key);
@@ -292,9 +346,11 @@ function startLineHighlightCycle(lineWins, totalWin, betSubText = '') {
 
 async function animateReelSpin(finalGrid, opts = {}) {
   const bet = opts.bet || getTotalBet();
+  const inBonus = Boolean(opts.inBonus);
   const cols = [...document.querySelectorAll('.nc-reel-col')];
   const spinPool = ['yacht', 'rod', 'lure', 'tackle', 'fish', 'A', 'K', 'Q', 'J', '10'];
   const intervals = [];
+  state.fastStop = false;
 
   cols.forEach((col, c) => {
     col.classList.remove('is-stopped');
@@ -303,15 +359,17 @@ async function animateReelSpin(finalGrid, opts = {}) {
       for (let r = 0; r < GAME_META.numRows; r++) {
         const el = col.querySelector(`.nc-cell[data-row="${r}"]`);
         const sym = spinPool[rngInt(0, spinPool.length - 1)];
-        const mult = sym === 'fish' ? createPlaceholderFishMult() : null;
-        renderCellEl(el, { symbol: sym, moneyMult: mult }, bet);
+        const mult = sym === 'fish' && inBonus ? createPlaceholderFishMult() : null;
+        renderCellEl(el, { symbol: sym, moneyMult: mult }, bet, inBonus);
       }
-    }, 65);
+    }, 68);
     intervals[c] = t;
   });
 
-  // Initial spin burst
-  await sleep(520);
+  // Initial spin cadence (skippable via red stop square)
+  for (let i = 0; i < 6 && !state.fastStop; i++) {
+    await sleep(82);
+  }
 
   let scatterCountSoFar = 0;
   for (let c = 0; c < GAME_META.numReels; c++) {
@@ -325,7 +383,7 @@ async function animateReelSpin(finalGrid, opts = {}) {
     for (let r = 0; r < GAME_META.numRows; r++) {
       const cell = finalGrid[c][r];
       const el = col.querySelector(`.nc-cell[data-row="${r}"]`);
-      renderCellEl(el, cell, bet);
+      renderCellEl(el, cell, bet, inBonus);
       if (cell.symbol === 'scatter') hasScatter = true;
       if (cell.symbol === 'wild') hasWild = true;
     }
@@ -335,10 +393,14 @@ async function animateReelSpin(finalGrid, opts = {}) {
       scatterCountSoFar++;
       sound.playScatter(scatterCountSoFar);
     }
-    if (hasWild && opts.inBonus) {
+    if (hasWild && inBonus) {
       sound.playWildLand();
     }
-    await sleep(c === 4 ? 190 : 185);
+    if (!state.fastStop) {
+      await sleep(c === 4 ? 195 : 185);
+    } else {
+      await sleep(32);
+    }
   }
 }
 
@@ -407,15 +469,20 @@ function launchCoinFountain(durationMs) {
       ctx.save();
       ctx.translate(c.x, c.y);
       ctx.rotate(c.rot);
-      const sx = Math.max(0.25, Math.abs(Math.cos(c.rot * 2)));
+      const sx = Math.max(0.24, Math.abs(Math.cos(c.rot * 2)));
       ctx.scale(sx, 1);
-      ctx.beginPath();
-      ctx.arc(0, 0, c.r, 0, Math.PI * 2);
-      ctx.fillStyle = '#facc15';
-      ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = '#b45309';
-      ctx.stroke();
+      if (state.coinImg && state.coinImg.complete && state.coinImg.naturalWidth > 0) {
+        const sz = c.r * 2.4;
+        ctx.drawImage(state.coinImg, -sz / 2, -sz / 2, sz, sz);
+      } else {
+        ctx.beginPath();
+        ctx.arc(0, 0, c.r, 0, Math.PI * 2);
+        ctx.fillStyle = '#facc15';
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#b45309';
+        ctx.stroke();
+      }
       ctx.restore();
     }
     if (!state.skipCeleb && (now - start < durationMs || coins.length > 0)) {
@@ -475,7 +542,7 @@ function renderModifierTray(activeIds = []) {
   tray.innerHTML = BONUS_MODIFIERS.map((m) => {
     const on = activeIds.includes(m.id);
     return `<div class="nc-mod-badge ${on ? 'is-active' : ''}" title="${m.desc}">
-      <span class="ico">${MOD_ICONS[m.id] || '★'}</span>
+      ${MOD_HTML[m.id] || '<span class="ico-txt">★</span>'}
       <span>${m.short}</span>
     </div>`;
   }).join('');
@@ -490,7 +557,7 @@ function renderCollectorBar() {
   const seg = (startIdx, multLabel, reached) => {
     const slots = [];
     for (let i = 0; i < 4; i++) {
-      slots.push(`<div class="nc-wild-slot ${w > startIdx + i ? 'is-filled' : ''}">🧢</div>`);
+      slots.push(`<div class="nc-wild-slot ${w > startIdx + i ? 'is-filled' : ''}"><img src="${SYMBOL_ASSETS.wild}" alt="" /></div>`);
     }
     return `<div class="nc-col-seg">${slots.join('')}</div>
       <div class="nc-col-milestone ${reached ? 'is-reached' : ''}">+${extra}<br>${multLabel}</div>`;
@@ -506,15 +573,38 @@ function renderCollectorBar() {
   pill.textContent = `LVL ${state.bonus.currentLevel} • ×${state.bonus.activeMultiplier}`;
 }
 
-async function flashModBanner(title, sub = '', withHook = false) {
+function spawnFlyTag(reelIdx, rowIdx, text) {
+  const layer = $('nc-fly-layer');
+  if (!layer) return;
+  const tag = document.createElement('div');
+  tag.className = 'nc-fly-tag';
+  tag.textContent = text;
+  tag.style.left = `${(reelIdx + 0.5) * 20}%`;
+  tag.style.top = `${(rowIdx + 0.45) * 33.3}%`;
+  layer.appendChild(tag);
+  setTimeout(() => tag.remove(), 950);
+}
+
+function triggerBlastFlash() {
+  const flash = $('nc-blast-flash');
+  if (!flash) return;
+  flash.classList.remove('hidden');
+  flash.style.animation = 'none';
+  void flash.offsetWidth;
+  flash.style.animation = '';
+  setTimeout(() => flash.classList.add('hidden'), 580);
+}
+
+async function flashModBanner(title, sub = '', withHook = false, targetReel = 2) {
   if (withHook) {
     const hook = $('nc-hook-line');
+    hook.style.left = `${(targetReel + 0.5) * 20}%`;
     hook.classList.remove('hidden');
     hook.style.animation = 'none';
     void hook.offsetWidth;
     hook.style.animation = '';
     sound.playHookDrop();
-    await sleep(420);
+    await sleep(460);
     hook.classList.add('hidden');
   }
   const pop = $('nc-mod-popup');
@@ -555,6 +645,7 @@ async function executeBaseSpin(opts = {}) {
   $('btn-nc-bet-dec').classList.add('is-hidden-spin');
   $('btn-nc-bet-inc').classList.add('is-hidden-spin');
   $('btn-nc-spin').classList.add('is-spinning');
+  $('nc-spin-core').innerHTML = renderSpinCenterGlyph(true);
   setStatus('GOOD LUCK!', '');
 
   const result = resolveBaseSpin(totalBet, { forceScatters: opts.forceScatters || 0 });
@@ -563,7 +654,7 @@ async function executeBaseSpin(opts = {}) {
   await animateReelSpin(result.grid, { bet: totalBet, inBonus: false });
 
   if (result.rescueEvent?.type === 'hook_scatter') {
-    await flashModBanner('HOOK BONUS!', '3RD BONUS SYMBOL PULLED IN!', true);
+    await flashModBanner('HOOK BONUS!', '3RD BONUS SYMBOL PULLED IN!', true, rngInt(1, 3));
   }
 
   if (result.totalWin > 0) {
@@ -597,15 +688,17 @@ async function executeBaseSpin(opts = {}) {
 
   if (result.triggeredBonus) {
     const scatSet = new Set(result.scatterPositions.map((p) => `${p.reel},${p.row}`));
-    renderGridCells(result.grid, { scatterPositions: scatSet, dimOthers: true });
-    await sleep(600);
+    renderGridCells(result.grid, { scatterPositions: scatSet, dimOthers: true, inBonus: false });
+    await sleep(620);
     await runFreeSpinsBonus(result, totalBet, Boolean(opts.forceScatters));
   }
 
   $('btn-nc-bet-dec').classList.remove('is-hidden-spin');
   $('btn-nc-bet-inc').classList.remove('is-hidden-spin');
   $('btn-nc-spin').classList.remove('is-spinning');
+  $('nc-spin-core').innerHTML = renderSpinCenterGlyph(false);
   state.spinning = false;
+  state.fastStop = false;
 }
 
 // Execute Pre-Bonus Hook Modifiers → Free Spins → Retriggers → Summary
@@ -655,7 +748,7 @@ async function runFreeSpinsBonus(triggerResult, bonusBet, isTestForced = false) 
 
   const badgesHtml = activeMods.map((id) => {
     const m = BONUS_MODIFIERS.find((x) => x.id === id);
-    return `<span style="background:#0c4a6e;color:#fde047;padding:4px 8px;border-radius:999px;font-size:10px;font-weight:900;">${MOD_ICONS[id]} ${m ? m.short : id}</span>`;
+    return `<span style="display:inline-flex;align-items:center;gap:4px;background:#0c4a6e;color:#fde047;border:1px solid #fde047;padding:4px 10px;border-radius:999px;font-size:10.5px;font-weight:900;">${m ? m.short : id}</span>`;
   }).join('');
 
   await showScrollModal('CONGRATULATIONS!', `${initSpins} FREE SPINS!`, 'TAP ANYWHERE TO START', badgesHtml);
@@ -676,8 +769,9 @@ async function runFreeSpinsBonus(triggerResult, bonusBet, isTestForced = false) 
 
     if (spinRes.rescueEvent) {
       sound.playRescueBlast();
-      await flashModBanner(spinRes.rescueEvent.label, 'BONUS RESCUE FEATURE!', spinRes.rescueEvent.type === 'hook_wild');
-      renderGridCells(spinRes.grid, { idle: true });
+      if (spinRes.rescueEvent.type !== 'hook_wild') triggerBlastFlash();
+      await flashModBanner(spinRes.rescueEvent.label, 'BONUS RESCUE FEATURE!', spinRes.rescueEvent.type === 'hook_wild', rngInt(0, 4));
+      renderGridCells(spinRes.grid, { inBonus: true });
     }
 
     // Collect Captain Wilds into 12-Wild progress bar
@@ -692,15 +786,29 @@ async function runFreeSpinsBonus(triggerResult, bonusBet, isTestForced = false) 
       }
     }
 
-    // Animate Fish Collection
+    // Animate Fish Collection with glowing pulses + fly-up tags!
     if (spinRes.collectEvents.length > 0) {
       const fishSet = new Set(spinRes.fish.map((f) => `${f.reel},${f.row}`));
       const wildSet = new Set(spinRes.wilds.map((w) => `${w.reel},${w.row}`));
       const both = new Set([...fishSet, ...wildSet]);
-      renderGridCells(spinRes.grid, { winPositions: both, dimOthers: true });
+      renderGridCells(spinRes.grid, { winPositions: both, dimOthers: true, inBonus: true });
+
+      const multTag = state.bonus.activeMultiplier > 1 ? ` ×${state.bonus.activeMultiplier}` : '';
       for (let i = 0; i < spinRes.collectEvents.length; i++) {
         sound.playFishCollect(i * 2);
-        await sleep(380);
+        spinRes.fish.forEach((f, idx) => {
+          const cellEl = document.querySelector(`.nc-cell[data-reel="${f.reel}"][data-row="${f.row}"]`);
+          if (cellEl) {
+            cellEl.classList.remove('is-collect-pulse');
+            void cellEl.offsetWidth;
+            cellEl.classList.add('is-collect-pulse');
+          }
+          if (idx < 6) {
+            const val = formatShortMoney(bonusBet * (f.moneyMult || 2) * state.bonus.activeMultiplier);
+            spawnFlyTag(f.reel, f.row, `+${val}${multTag}`);
+          }
+        });
+        await sleep(420);
       }
     }
 
@@ -779,21 +887,18 @@ async function runFreeSpinsBonus(triggerResult, bonusBet, isTestForced = false) 
   setStatus('PLACE YOUR BETS!', '');
 }
 
-// Render Rules & Paytable dynamically scaled to current bet
+// Render 4-Column Visual Game Rules & Paytable (Exact IMG_0873 Structure!)
 function renderInfoModal() {
   const totalBet = getTotalBet();
   const ptCards = REGULAR_PAY_ORDER.map((id) => {
     const def = SYMBOLS[id];
     const rows = [5, 4, 3, 2]
       .filter((k) => def.pays[k])
-      .map((k) => `<div>${k}× <strong>${fmtMoney(totalBet * def.pays[k])}</strong></div>`)
+      .map((k) => `<div>${k} - <strong>${fmtMoney(totalBet * def.pays[k])}</strong></div>`)
       .join('');
-    return `<div class="nc-pt-card">
-      ${renderSymbolSvg(id, { moneyMult: 5, totalBet })}
-      <div class="nc-pt-lines">
-        <div style="font-size:10px;color:#94a3b8;text-transform:uppercase;">${def.name}</div>
-        ${rows}
-      </div>
+    return `<div class="nc-pt-tile">
+      <div class="nc-pt-art">${renderSymbolSvg(id, { paytable: true, totalBet })}</div>
+      <div class="nc-pt-lines">${rows}</div>
     </div>`;
   }).join('');
 
@@ -808,17 +913,29 @@ function renderInfoModal() {
   }).join('');
 
   $('nc-info-body').innerHTML = `
-    <p class="nc-rules-p"><strong>TEST / DEMO PROTOTYPE:</strong> <em>Nova Catch</em> is an independent original prototype with its own separate test balance. It is NOT affiliated with Pragmatic Play or Big Bass Splash, and its RNG weights/probabilities are independently created for testing.</p>
-    <div class="nc-rules-h">Paytable (Scaled to ${fmtMoney(totalBet)} Total Bet)</div>
-    <p class="nc-rules-p">All symbols pay left to right on adjacent reels starting from Reel 1. Highest win per line only.</p>
-    <div class="nc-paytable-grid">${ptCards}</div>
-    <div class="nc-rules-h">Special Symbols &amp; Free Spins</div>
-    <p class="nc-rules-p">• <strong>Captain Wild:</strong> Appears only during Free Spins. Substitutes for all symbols except Bonus Bass. Collects all visible Reef Fish Money values × active level multiplier.<br>
-    • <strong>Reef Fish (Money Symbol):</strong> In base game, Fish pay <strong>only</strong> as standard line matches (never cash tags). In Free Spins, each Fish displays a multiplier (2× to 5,000× total bet) collected by every visible Captain Wild.<br>
-    • <strong>Bonus Bass (Scatter):</strong> 3 = 10, 4 = 15, 5 = 20 Free Spins. Before Free Spins, up to 5 hook modifiers can activate (More Fish, Level 2 Start, +2 Spins, More Hooks &amp; Blasts, More Captains).<br>
-    • <strong>Progression:</strong> Every 4th Wild triggers +10 (+12 with +2 modifier) extra spins at Level 2 (2×), Level 3 (3×), Level 4 (10×). New multiplier starts with the retriggered batch. Max win cap: 5,000× bet.</p>
-    <div class="nc-rules-h">10 Paylines (Lines 1–3 observed; Lines 4–10 prototype)</div>
+    <p class="nc-rules-lead">All symbols pay from left to right on adjacent reels starting from the leftmost reel.</p>
+    <div class="nc-pt-grid-4">${ptCards}</div>
+
+    <div class="nc-pt-special-row">
+      <img class="nc-sym-img" src="${SYMBOL_ASSETS.wild}" alt="Captain Wild" />
+      <p>This is the <strong>WILD</strong> symbol.<br>It appears on all reels during the <strong>FREE SPINS</strong> round.<br>Substitutes for all symbols except <strong>SCATTER</strong>.</p>
+    </div>
+
+    <div class="nc-pt-special-row">
+      <img class="nc-sym-img" src="${SYMBOL_ASSETS.scatter}" alt="Bonus Scatter" />
+      <p>This is the <strong>SCATTER</strong> symbol.<br>It appears on all reels. Hit 3, 4, or 5 to award 10, 15, or 20 Free Spins.</p>
+    </div>
+
+    <div class="nc-rules-h">MONEY SYMBOL</div>
+    <p class="nc-rules-p">The Reef Fish paying symbols are also <strong>MONEY</strong> symbols. During Free Spins each fish carries a random value (2× to 5,000× total bet) collected by every visible Captain Wild. In the base game, Fish pay only as standard line matches.</p>
+
+    <div class="nc-rules-h">FREE SPINS &amp; MODIFIERS</div>
+    <p class="nc-rules-p">Before Free Spins start, up to 5 hook modifiers can trigger (More Fish, Level 2 Start, +2 Extra Spins, More Hooks &amp; Blasts, More Captains). Every 4th Captain Wild retriggers +10 (+12 with +2 modifier) extra spins at Level 2 (2×), Level 3 (3×), and Level 4 (10×). Max win cap: 5,000× total bet.</p>
+
+    <div class="nc-rules-h">10 PAYLINES</div>
     <div class="nc-paylines-mini">${paylineMini}</div>
+
+    <p class="nc-rules-p" style="margin-top:6px;text-align:center;font-size:10.5px;color:#94a3b8;"><strong>DEMO PROTOTYPE:</strong> Nova Catch uses 100% original artwork, sound, and isolated test balance. Not affiliated with Pragmatic Play or Big Bass Splash.</p>
   `;
 }
 
@@ -898,10 +1015,14 @@ function bindEvents() {
     $('nc-intro').classList.add('hidden');
   });
 
-  // Main spin + bet steppers
+  // Main spin + fast-stop red square + bet steppers
   $('btn-nc-spin').addEventListener('click', () => {
     if ($('btn-nc-spin').dataset.justDragged === '1') {
       $('btn-nc-spin').dataset.justDragged = '0';
+      return;
+    }
+    if (state.spinning) {
+      state.fastStop = true;
       return;
     }
     executeBaseSpin();
@@ -914,28 +1035,56 @@ function bindEvents() {
   // Skip celebration on tap
   $('nc-celebration').addEventListener('click', () => { state.skipCeleb = true; });
 
-  // Modals open / close
+  // Modals open / close (mutually exclusive floating sheets above dock)
+  const openOnly = (id) => {
+    ['nc-info-modal', 'nc-settings-modal', 'nc-bet-modal', 'nc-history-modal'].forEach((m) => {
+      if (m !== id) $(m).classList.add('hidden');
+    });
+    $(id).classList.remove('hidden');
+  };
+
   $('btn-nc-info').addEventListener('click', () => {
     sound.playClick();
+    if (!$('nc-info-modal').classList.contains('hidden')) {
+      $('nc-info-modal').classList.add('hidden');
+      sound.setDuck(false);
+      return;
+    }
     sound.setDuck(true);
     renderInfoModal();
-    $('nc-info-modal').classList.remove('hidden');
+    openOnly('nc-info-modal');
   });
   $('btn-nc-menu').addEventListener('click', () => {
     sound.playClick();
+    if (!$('nc-settings-modal').classList.contains('hidden')) {
+      $('nc-settings-modal').classList.add('hidden');
+      sound.setDuck(false);
+      return;
+    }
     sound.setDuck(true);
-    $('nc-settings-modal').classList.remove('hidden');
+    openOnly('nc-settings-modal');
   });
   $('btn-nc-bet-menu').addEventListener('click', () => {
     if (state.spinning || state.inBonus) return;
     sound.playClick();
+    if (!$('nc-bet-modal').classList.contains('hidden')) {
+      $('nc-bet-modal').classList.add('hidden');
+      sound.setDuck(false);
+      return;
+    }
     sound.setDuck(true);
-    $('nc-bet-modal').classList.remove('hidden');
+    openOnly('nc-bet-modal');
+  });
+  $('btn-nc-home').addEventListener('click', () => {
+    sound.playClick();
+    $('nc-settings-modal').classList.add('hidden');
+    sound.setDuck(false);
+    $('nc-intro').classList.remove('hidden');
   });
   $('btn-nc-open-history').addEventListener('click', () => {
     sound.playClick();
     renderHistoryModal();
-    $('nc-history-modal').classList.remove('hidden');
+    openOnly('nc-history-modal');
   });
   document.querySelectorAll('[data-nc-close]').forEach((b) => {
     b.addEventListener('click', () => {
@@ -1004,9 +1153,30 @@ function bindEvents() {
   setupDraggableSpin();
 }
 
-// Boot
-initScenery();
-state.grid = resolveBaseSpin(getTotalBet()).grid;
-renderGridCells(state.grid);
-applyPrefsToUi();
-bindEvents();
+// Boot with smooth splash loader + asset preload
+async function boot() {
+  initScenery();
+  state.grid = resolveBaseSpin(getTotalBet()).grid;
+  renderGridCells(state.grid, { inBonus: false });
+  applyPrefsToUi();
+  bindEvents();
+
+  const fill = $('nc-loader-fill');
+  const loader = $('nc-loader');
+  if (fill) fill.style.width = '38%';
+  await preloadAllAssets();
+  if (fill) fill.style.width = '86%';
+  await new Promise((r) => setTimeout(r, 420));
+  if (fill) fill.style.width = '100%';
+  await new Promise((r) => setTimeout(r, 260));
+
+  if (!prefs.hideIntro) {
+    $('nc-intro').classList.remove('hidden');
+  }
+  if (loader) {
+    loader.classList.add('is-fading');
+    setTimeout(() => loader.classList.add('hidden'), 380);
+  }
+}
+
+boot();

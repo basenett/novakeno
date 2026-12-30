@@ -3,41 +3,48 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>Nova Catch — TEST / DEMO Slot Prototype</title>
-  <link rel="stylesheet" href="./styles.css?v=1" />
+  <title>Nova Catch — Original Aquatic Slot Prototype</title>
+  <link rel="stylesheet" href="./styles.css?v=2" />
 </head>
 <body>
   <div class="nc-viewport">
     <main class="nc-shell" id="nc-shell" aria-label="Nova Catch Slot Prototype">
-      <div class="nc-bonus-badge-top hidden" id="nc-bonus-mult-pill">×1</div>
-      <div class="nc-test-pill">TEST / DEMO</div>
+      <!-- Subtle Corner Status Pills -->
+      <div class="nc-bonus-badge-top hidden" id="nc-bonus-mult-pill">LVL 1 • ×1</div>
+      <div class="nc-test-pill">DEMO</div>
 
-      <!-- Scenery layers -->
-      <div class="nc-bg-sky" aria-hidden="true"></div>
-      <div class="nc-waterline" aria-hidden="true"></div>
-      <div class="nc-bg-water" aria-hidden="true"></div>
+      <!-- Scenic Illustrated Backdrop + Ambient Layers -->
+      <div class="nc-scene-bg" aria-hidden="true"></div>
+      <div class="nc-water-caustics" aria-hidden="true"></div>
+      <div class="nc-waterline-glint" aria-hidden="true"></div>
+      <div class="nc-swim-layer" id="nc-swim-layer" aria-hidden="true"></div>
       <div class="nc-bubbles" id="nc-bubbles" aria-hidden="true"></div>
-      <div class="nc-coral-floor" aria-hidden="true"></div>
+      <div class="nc-sun-shaft" aria-hidden="true"></div>
 
-      <!-- Band 1: Logo Header -->
+      <!-- Band 1: Canyon Sky & Logo Header -->
       <header class="nc-header" id="nc-header"></header>
 
-      <!-- Band 2: Reel Grid + Free Spins Collector -->
+      <!-- Band 2: Luminous Turquoise 5×3 Reel Zone (Open Bubble Columns) -->
       <section class="nc-stage-wrap" aria-label="Slot Reels">
         <div class="nc-reel-frame" id="nc-reel-frame">
+          <div class="nc-bubble-dividers" id="nc-bubble-dividers" aria-hidden="true"></div>
           <svg class="nc-payline-svg" id="nc-payline-svg" viewBox="0 0 500 300" preserveAspectRatio="none" aria-hidden="true"></svg>
+          <div class="nc-fly-layer" id="nc-fly-layer" aria-hidden="true"></div>
+          <div class="nc-blast-flash hidden" id="nc-blast-flash" aria-hidden="true"></div>
+          <div id="nc-hook-line" class="nc-hook-line hidden" aria-hidden="true">
+            <img src="./assets/icon_hook.png" alt="" class="nc-hook-sprite" />
+          </div>
           <div id="nc-mod-popup" class="nc-mod-popup hidden"></div>
-          <div id="nc-hook-line" class="nc-hook-line hidden"></div>
         </div>
 
-        <!-- 12-Wild Collector Bar (visible in Free Spins) -->
+        <!-- Free Spins 12-Wild Collector Bar -->
         <div class="nc-collector-bar hidden" id="nc-collector-bar" aria-label="Wild Collector Progress"></div>
 
         <!-- 5-Slot Pre-Bonus / Active Modifier Tray -->
         <div class="nc-mod-tray hidden" id="nc-mod-tray" aria-label="Bonus Modifiers"></div>
       </section>
 
-      <!-- Band 3: Status & Spin Controls -->
+      <!-- Band 3: Sunlit Reef Status & Spin Controls -->
       <section class="nc-control-zone" aria-label="Spin Controls">
         <div class="nc-bet-toast hidden" id="nc-bet-toast">BET $2.00</div>
         <div class="nc-status-text" id="nc-status-text">PLACE YOUR BETS!</div>
@@ -46,150 +53,230 @@
         <div class="nc-spin-row" id="nc-spin-row">
           <button type="button" class="nc-step-btn" id="btn-nc-bet-dec" aria-label="Decrease bet">−</button>
           <button type="button" class="nc-spin-btn" id="btn-nc-spin" aria-label="Spin reels">
-            <svg viewBox="0 0 48 48" width="42" height="42" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M38 24a14 14 0 0 1-24.2 9.6"/>
-              <path d="M10 24a14 14 0 0 1 24.2-9.6"/>
-              <polyline points="31 14 35 14 35 10"/>
-              <polyline points="17 34 13 34 13 38"/>
+            <svg class="nc-spin-ring" viewBox="0 0 80 80" aria-hidden="true">
+              <defs>
+                <linearGradient id="ncArrowGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#ffffff"/>
+                  <stop offset="100%" stop-color="#dbeafe"/>
+                </linearGradient>
+              </defs>
+              <!-- Upper right curved white arrow -->
+              <path d="M18 35 A23 23 0 0 1 60 28" fill="none" stroke="url(#ncArrowGrad)" stroke-width="6.5" stroke-linecap="butt"/>
+              <polygon points="62,21 67,34 52,32" fill="#ffffff"/>
+              <!-- Lower left curved white arrow -->
+              <path d="M62 45 A23 23 0 0 1 20 52" fill="none" stroke="url(#ncArrowGrad)" stroke-width="6.5" stroke-linecap="butt"/>
+              <polygon points="18,59 13,46 28,48" fill="#ffffff"/>
             </svg>
+            <span class="nc-spin-core" id="nc-spin-core"></span>
           </button>
           <button type="button" class="nc-step-btn" id="btn-nc-bet-inc" aria-label="Increase bet">+</button>
         </div>
       </section>
 
-      <!-- Band 4: Bottom Utility Dock -->
-      <footer class="nc-dock">
-        <button type="button" class="nc-dock-btn" id="btn-nc-info" aria-label="Game rules and paytable">i</button>
-        <div class="nc-dock-center">
-          <button type="button" class="nc-bet-menu-btn" id="btn-nc-bet-menu" aria-label="Open bet menu" title="Bet Menu">🪙</button>
-          <div class="nc-telemetry-row mono">
-            <span>CREDIT<strong id="nc-credit">$100,000.00</strong></span>
-            <span>BET<strong id="nc-bet">$2.00</strong></span>
-          </div>
-          <div class="nc-footer-clock" id="nc-clock">NOVA CATCH • TEST BALANCE • 00:00</div>
+      <!-- Band 4: Translucent Bottom Dock (Always visible beneath modals) -->
+      <footer class="nc-dock" id="nc-dock">
+        <div class="nc-dock-pills">
+          <button type="button" class="nc-dock-pill" id="btn-nc-info" aria-label="Game rules and paytable">
+            <span class="nc-ico-info">i</span>
+          </button>
+          <button type="button" class="nc-dock-pill nc-dock-pill-coins" id="btn-nc-bet-menu" aria-label="Open bet menu" title="Bet Menu">
+            <svg viewBox="0 0 28 24" width="22" height="19" fill="#ffffff" aria-hidden="true">
+              <ellipse cx="10" cy="6" rx="6" ry="2.4"/>
+              <path d="M4 6v3c0 1.3 2.7 2.4 6 2.4s6-1.1 6-2.4V6c0 1.3-2.7 2.4-6 2.4S4 7.3 4 6z"/>
+              <path d="M4 10.6v3c0 1.3 2.7 2.4 6 2.4s6-1.1 6-2.4v-3c0 1.3-2.7 2.4-6 2.4S4 11.9 4 10.6z"/>
+              <ellipse cx="18.5" cy="11" rx="6" ry="2.4"/>
+              <path d="M12.5 11v3c0 1.3 2.7 2.4 6 2.4s6-1.1 6-2.4v-3c0 1.3-2.7 2.4-6 2.4s-6-1.1-6-2.4z"/>
+              <path d="M12.5 15.6v3c0 1.3 2.7 2.4 6 2.4s6-1.1 6-2.4v-3c0 1.3-2.7 2.4-6 2.4s-6-1.1-6-2.4z"/>
+            </svg>
+          </button>
+          <button type="button" class="nc-dock-pill" id="btn-nc-menu" aria-label="System settings">
+            <svg viewBox="0 0 24 24" width="20" height="20" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" aria-hidden="true">
+              <line x1="4" y1="6" x2="20" y2="6"/>
+              <line x1="4" y1="12" x2="20" y2="12"/>
+              <line x1="4" y1="18" x2="14" y2="18"/>
+            </svg>
+          </button>
         </div>
-        <button type="button" class="nc-dock-btn" id="btn-nc-menu" aria-label="System settings">≡</button>
+
+        <div class="nc-telemetry-row">
+          <span class="nc-tel-item"><em class="nc-tel-lbl">CREDIT</em> <strong id="nc-credit">$100,000.00</strong></span>
+          <span class="nc-tel-item"><em class="nc-tel-lbl">BET</em> <strong id="nc-bet">$2.00</strong></span>
+        </div>
+        <div class="nc-footer-clock" id="nc-clock">NOVA CATCH • 00:00</div>
       </footer>
 
-      <!-- Celebration Canvas + Banner -->
+      <!-- Celebration Coin Fountain Canvas + Banner -->
       <canvas id="nc-coin-canvas" class="nc-coin-canvas hidden"></canvas>
       <div id="nc-celebration" class="nc-celebration hidden" role="status" aria-live="polite">
+        <div class="nc-celeb-sunburst" aria-hidden="true"></div>
         <div class="nc-celeb-title" id="nc-celeb-title">BIG WIN!</div>
         <div class="nc-celeb-amt mono" id="nc-celeb-amt">$0.00</div>
-        <small style="color:#fde68a;font-weight:800;">TAP TO SKIP</small>
+        <small class="nc-celeb-skip">TAP TO SKIP</small>
       </div>
 
-      <!-- Intro Overlay -->
-      <div id="nc-intro" class="nc-overlay nc-intro">
-        <div style="margin-top:16px;" id="nc-intro-logo"></div>
-        <div class="nc-intro-tag">HOOK FREE SPINS &amp; WILD COLLECTOR MODIFIERS!</div>
-        <div style="display:flex;flex-direction:column;align-items:center;gap:14px;width:100%;max-width:260px;margin-bottom:12px;">
-          <div style="font-size:11px;font-weight:800;color:#bae6fd;background:rgba(15,23,42,0.55);padding:6px 12px;border-radius:999px;border:1px solid rgba(250,204,21,0.45);">
-            Isolated Prototype • Separate Test Balance
-          </div>
-          <button type="button" class="nc-spin-btn" id="btn-nc-intro-play" aria-label="Start game">
-            <svg viewBox="0 0 24 24" width="34" height="34" fill="currentColor" aria-hidden="true"><polygon points="6,4 20,12 6,20"/></svg>
-          </button>
-          <label class="nc-intro-check">
-            <input type="checkbox" id="chk-nc-hide-intro" />
-            <span>DON'T SHOW NEXT TIME</span>
-          </label>
+      <!-- Splash Loader Screen (dark navy + cyan bar) -->
+      <div id="nc-loader" class="nc-loader" aria-live="polite">
+        <img src="./assets/logo.png" alt="Nova Catch" class="nc-loader-logo" />
+        <div class="nc-loader-sub">ORIGINAL AQUATIC PROTOTYPE</div>
+        <div class="nc-loader-track">
+          <div class="nc-loader-fill" id="nc-loader-fill"></div>
         </div>
+        <div class="nc-loader-note">Separate test balance • Not affiliated with Pragmatic Play</div>
       </div>
 
-      <!-- Bonus Scroll Overlay (Intro / Retrigger / Summary) -->
-      <div id="nc-scroll-modal" class="nc-overlay nc-scroll-modal hidden" role="dialog" aria-modal="true">
+      <!-- Intro Screen (Full-bleed Canyon + Captain Angler) -->
+      <div id="nc-intro" class="nc-intro hidden">
+        <div class="nc-intro-shade" aria-hidden="true"></div>
+        <div class="nc-intro-logo-wrap" id="nc-intro-logo"></div>
+        <div class="nc-intro-tagline">
+          GO FISHIN' FOR<br />
+          BIG FREE SPINS<br />
+          MODIFIERS!
+        </div>
+        <button type="button" class="nc-spin-btn nc-intro-play-btn" id="btn-nc-intro-play" aria-label="Enter Nova Catch">
+          <svg class="nc-spin-ring" viewBox="0 0 80 80" aria-hidden="true">
+            <path d="M18 35 A23 23 0 0 1 60 28" fill="none" stroke="#ffffff" stroke-width="6.5"/>
+            <polygon points="62,21 67,34 52,32" fill="#ffffff"/>
+            <path d="M62 45 A23 23 0 0 1 20 52" fill="none" stroke="#ffffff" stroke-width="6.5"/>
+            <polygon points="18,59 13,46 28,48" fill="#ffffff"/>
+          </svg>
+          <span class="nc-spin-core" id="nc-intro-spin-core"></span>
+        </button>
+        <label class="nc-intro-check">
+          <input type="checkbox" id="chk-nc-hide-intro" />
+          <span class="nc-chk-box" aria-hidden="true"></span>
+          <span>DON'T SHOW NEXT TIME</span>
+        </label>
+      </div>
+
+      <!-- Bonus Parchment Scroll Overlay (Intro / Retrigger / Summary) -->
+      <div id="nc-scroll-modal" class="nc-scroll-overlay hidden" role="dialog" aria-modal="true">
         <div class="nc-scroll-card">
+          <div class="nc-scroll-roller nc-scroll-roller-top" aria-hidden="true"></div>
           <div class="nc-scroll-hdr" id="nc-scroll-hdr">CONGRATULATIONS!</div>
           <div class="nc-scroll-main" id="nc-scroll-main">10 FREE SPINS!</div>
-          <div id="nc-scroll-extra" style="display:flex;justify-content:center;gap:6px;flex-wrap:wrap;"></div>
+          <div class="nc-scroll-extra" id="nc-scroll-extra"></div>
           <div class="nc-scroll-sub" id="nc-scroll-sub">TAP ANYWHERE TO CONTINUE</div>
+          <div class="nc-scroll-roller nc-scroll-roller-bot" aria-hidden="true"></div>
         </div>
       </div>
 
-      <!-- System Settings Overlay -->
-      <div id="nc-settings-modal" class="nc-overlay hidden" role="dialog" aria-modal="true" aria-label="System Settings">
+      <!-- System Settings Modal (Floats cleanly above dock) -->
+      <div id="nc-settings-modal" class="nc-modal-sheet hidden" role="dialog" aria-modal="true" aria-label="System Settings">
         <div class="nc-modal-head">
+          <span class="nc-modal-spacer"></span>
           <h2>SYSTEM SETTINGS</h2>
           <button type="button" class="nc-close-x" data-nc-close="nc-settings-modal" aria-label="Close">×</button>
         </div>
-        <div class="nc-modal-body">
-          <button type="button" class="nc-btn-subtle" id="btn-nc-open-history">📜 Game History</button>
+        <div class="nc-modal-body nc-settings-body">
+          <button type="button" class="nc-menu-link" id="btn-nc-home">
+            <span>HOME</span>
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="#ffffff" aria-hidden="true">
+              <path d="M12 3l9 8h-3v9h-5v-6h-2v6H6v-9H3l9-8z"/>
+            </svg>
+          </button>
+          <button type="button" class="nc-menu-link" id="btn-nc-open-history">
+            <span>GAME HISTORY</span>
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#94a3b8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+              <polyline points="15 3 21 3 21 9"/>
+              <line x1="10" y1="14" x2="21" y2="3"/>
+            </svg>
+          </button>
+
+          <div class="nc-section-cyan">GENERAL SETTINGS</div>
 
           <div class="nc-setting-row">
-            <div><strong>BATTERY SAVER</strong><small>Reduce animation blur &amp; speed</small></div>
+            <div>
+              <strong>BATTERY SAVER</strong>
+              <small>SAVE BATTERY LIFE BY REDUCING ANIMATION SPEED</small>
+            </div>
             <button type="button" class="nc-toggle" id="tog-nc-battery" aria-label="Toggle Battery Saver"></button>
           </div>
           <div class="nc-setting-row">
-            <div><strong>SOUND</strong><small>Original Web Audio API SFX &amp; groove</small></div>
+            <div>
+              <strong>SOUND</strong>
+              <small>TURN ORIGINAL AUDIO FX &amp; GROOVE ON OR OFF</small>
+            </div>
             <button type="button" class="nc-toggle is-on" id="tog-nc-sound" aria-label="Toggle Sound"></button>
+          </div>
+          <div class="nc-setting-row">
+            <div>
+              <strong>SPIN BUTTON LOCK</strong>
+              <small id="nc-lock-sub">UNLOCK TO PLACE THE SPIN BUTTON ANYWHERE</small>
+            </div>
+            <button type="button" class="nc-toggle is-on" id="tog-nc-spin-lock" aria-label="Toggle Spin Button Lock"></button>
           </div>
           <div class="nc-setting-row">
             <div style="flex:1;">
               <strong>VOLUME</strong>
-              <input type="range" id="rng-nc-volume" min="0" max="1" step="0.05" value="0.7" style="width:100%;margin-top:6px;" />
+              <input type="range" id="rng-nc-volume" min="0" max="1" step="0.05" value="0.7" class="nc-volume-range" />
             </div>
           </div>
-          <div class="nc-setting-row">
-            <div><strong>SPIN BUTTON LOCK</strong><small id="nc-lock-sub">Locked in default thumb zone</small></div>
-            <button type="button" class="nc-toggle is-on" id="tog-nc-spin-lock" aria-label="Toggle Spin Button Lock"></button>
-          </div>
 
+          <div class="nc-section-cyan">BET SETTINGS</div>
+          <div class="nc-bet-label-center">TOTAL BET</div>
           <div class="nc-bet-box">
-            <button type="button" class="nc-bet-circle" id="btn-nc-set-bet-dec">−</button>
+            <button type="button" class="nc-bet-circle" id="btn-nc-set-bet-dec" aria-label="Decrease total bet">−</button>
             <div class="nc-bet-val mono" id="nc-set-bet-val">$2.00</div>
-            <button type="button" class="nc-bet-circle" id="btn-nc-set-bet-inc">+</button>
+            <button type="button" class="nc-bet-circle" id="btn-nc-set-bet-inc" aria-label="Increase total bet">+</button>
           </div>
 
-          <div style="border-top:1px solid rgba(255,255,255,0.14);padding-top:10px;display:flex;flex-direction:column;gap:8px;">
-            <strong style="font-size:11px;color:#38bdf8;letter-spacing:0.06em;">TEST / DEMO TOOLS (ISOLATED)</strong>
-            <button type="button" class="nc-btn-gold" id="btn-nc-force-bonus">🎣 Test Trigger Free Spins Bonus</button>
+          <div class="nc-test-tools-box">
+            <div class="nc-section-cyan" style="margin:0 0 6px;">TEST / DEMO TOOLS (ISOLATED)</div>
+            <button type="button" class="nc-btn-gold" id="btn-nc-force-bonus">Trigger Free Spins Bonus (Test)</button>
             <button type="button" class="nc-btn-subtle" id="btn-nc-reset-bal">↺ Reset Test Balance ($100,000.00)</button>
           </div>
         </div>
       </div>
 
-      <!-- Bet Menu Overlay -->
-      <div id="nc-bet-modal" class="nc-overlay hidden" role="dialog" aria-modal="true" aria-label="Bet Menu">
-        <div class="nc-modal-head">
+      <!-- Bet Menu Card (Compact centered card above dock) -->
+      <div id="nc-bet-modal" class="nc-modal-sheet nc-bet-card-sheet hidden" role="dialog" aria-modal="true" aria-label="Bet Menu">
+        <div class="nc-modal-head nc-bet-head">
+          <span class="nc-modal-spacer"></span>
           <h2>BETTING ON 10 LINES</h2>
           <button type="button" class="nc-close-x" data-nc-close="nc-bet-modal" aria-label="Close">×</button>
         </div>
-        <div class="nc-modal-body">
-          <div style="font-size:11px;font-weight:800;color:#94a3b8;text-align:center;">COINS PER LINE</div>
+        <div class="nc-modal-body nc-bet-body">
+          <div class="nc-bet-label-center">COINS PER LINE</div>
           <div class="nc-bet-box">
-            <button type="button" class="nc-bet-circle" id="btn-nc-cpl-dec">−</button>
+            <button type="button" class="nc-bet-circle" id="btn-nc-cpl-dec" aria-label="Decrease coins per line">−</button>
             <div class="nc-bet-val mono" id="nc-cpl-val">2</div>
-            <button type="button" class="nc-bet-circle" id="btn-nc-cpl-inc">+</button>
+            <button type="button" class="nc-bet-circle" id="btn-nc-cpl-inc" aria-label="Increase coins per line">+</button>
           </div>
-          <div style="font-size:11px;font-weight:800;color:#94a3b8;text-align:center;">COIN VALUE</div>
+
+          <div class="nc-bet-label-center">COIN VALUE</div>
           <div class="nc-bet-box">
-            <button type="button" class="nc-bet-circle" id="btn-nc-cv-dec">−</button>
+            <button type="button" class="nc-bet-circle" id="btn-nc-cv-dec" aria-label="Decrease coin value">−</button>
             <div class="nc-bet-val mono" id="nc-cv-val">$0.10</div>
-            <button type="button" class="nc-bet-circle" id="btn-nc-cv-inc">+</button>
+            <button type="button" class="nc-bet-circle" id="btn-nc-cv-inc" aria-label="Increase coin value">+</button>
           </div>
-          <div style="font-size:11px;font-weight:800;color:#94a3b8;text-align:center;">TOTAL BET (10 × Coins × Value)</div>
+
+          <div class="nc-bet-label-center">TOTAL BET</div>
           <div class="nc-bet-box">
-            <button type="button" class="nc-bet-circle" id="btn-nc-tb-dec">−</button>
+            <button type="button" class="nc-bet-circle" id="btn-nc-tb-dec" aria-label="Decrease total bet">−</button>
             <div class="nc-bet-val mono" id="nc-tb-val">$2.00</div>
-            <button type="button" class="nc-bet-circle" id="btn-nc-tb-inc">+</button>
+            <button type="button" class="nc-bet-circle" id="btn-nc-tb-inc" aria-label="Increase total bet">+</button>
           </div>
-          <button type="button" class="nc-btn-primary" id="btn-nc-bet-max">BET MAX ($250.00)</button>
+
+          <button type="button" class="nc-btn-betmax" id="btn-nc-bet-max">BET MAX</button>
         </div>
       </div>
 
-      <!-- Rules & Paytable Overlay -->
-      <div id="nc-info-modal" class="nc-overlay hidden" role="dialog" aria-modal="true" aria-label="Game Rules and Paytable">
+      <!-- Game Rules & Visual Paytable Modal (Floats cleanly above dock) -->
+      <div id="nc-info-modal" class="nc-modal-sheet hidden" role="dialog" aria-modal="true" aria-label="Game Rules and Paytable">
         <div class="nc-modal-head">
-          <h2>GAME RULES &amp; PAYTABLE</h2>
+          <span class="nc-modal-spacer"></span>
+          <h2>GAME RULES</h2>
           <button type="button" class="nc-close-x" data-nc-close="nc-info-modal" aria-label="Close">×</button>
         </div>
         <div class="nc-modal-body" id="nc-info-body"></div>
       </div>
 
-      <!-- Game History Overlay -->
-      <div id="nc-history-modal" class="nc-overlay hidden" role="dialog" aria-modal="true" aria-label="Game History">
+      <!-- Game History Modal (Floats cleanly above dock) -->
+      <div id="nc-history-modal" class="nc-modal-sheet hidden" role="dialog" aria-modal="true" aria-label="Game History">
         <div class="nc-modal-head">
+          <span class="nc-modal-spacer"></span>
           <h2>TEST SPIN HISTORY</h2>
           <button type="button" class="nc-close-x" data-nc-close="nc-history-modal" aria-label="Close">×</button>
         </div>
@@ -198,6 +285,6 @@
     </main>
   </div>
 
-  <script type="module" src="./app.js?v=1"></script>
+  <script type="module" src="./app.js?v=2"></script>
 </body>
 </html>
