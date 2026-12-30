@@ -18813,3 +18813,54 @@ body.light-mode #fb-betslip-modal.is-code-only .sb-db-code-view {
 .db-goalkick-arc {
   animation: dbArcDashMove 1.1s linear infinite;
 }
+
+/* V49: Crisp per-leg WON / LOST / VOID pill inside Open & Settled Bets cards */
+.sb-bh-leg-res-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border-radius: 999px;
+  line-height: 1.2;
+  margin-inline-start: 4px;
+  flex-shrink: 0;
+}
+.sb-bh-leg-res-pill.is-won {
+  background: rgba(22, 163, 74, 0.18);
+  color: #4ade80;
+  border: 1px solid rgba(34, 197, 94, 0.45);
+}
+.sb-bh-leg-res-pill.is-lost {
+  background: rgba(220, 38, 38, 0.18);
+  color: #f87171;
+  border: 1px solid rgba(239, 68, 68, 0.45);
+}
+.sb-bh-leg-res-pill.is-void {
+  background: rgba(148, 163, 184, 0.18);
+  color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, 0.4);
+}
+body.light-mode .sb-bh-leg-res-pill.is-won {
+  background: #dcfce7;
+  color: #15803d;
+  border-color: #86efac;
+}
+body.light-mode .sb-bh-leg-res-pill.is-lost {
+  background: #fee2e2;
+  color: #b91c1c;
+  border-color: #fca5a5;
+}
+body.light-mode .sb-bh-leg-res-pill.is-void {
+  background: #e2e8f0;
+  color: #334155;
+  border-color: #cbd5e1;
+}
+.sb-bh-card-icons {
+  gap: 3px;
+  font-size: 11px;
+}
+

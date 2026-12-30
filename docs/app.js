@@ -4090,6 +4090,7 @@ async function handleAuthSessionTransition(user) {
       state.isProAdmin = true;
       document.getElementById('nav-tab-admin')?.classList.remove('hidden');
       if (typeof applyAdminRoleUi === 'function') applyAdminRoleUi();
+      if (typeof ensureGlobalAutoSettleLoop === 'function') ensureGlobalAutoSettleLoop();
     }
   } catch (_) {}
 
@@ -4236,6 +4237,11 @@ async function ensureUserProfile(user) {
     state.roleResolved = true;
     document.getElementById('nav-tab-admin')?.classList.toggle('hidden', !state.isAdmin);
     applyAdminRoleUi();
+    if (state.isProAdmin && typeof ensureGlobalAutoSettleLoop === 'function') {
+      ensureGlobalAutoSettleLoop();
+    } else if (!state.isProAdmin && typeof stopGlobalAutoSettleLoop === 'function') {
+      stopGlobalAutoSettleLoop();
+    }
     setDashboardHydrating(false);
     renderDashboard();
     writeUserSnapshot(user.uid, true);
@@ -4328,6 +4334,7 @@ function markAdminPageSeen(page) {
 }
 
 function resetAdminSessionStateAndDom() {
+  if (typeof stopGlobalAutoSettleLoop === 'function') stopGlobalAutoSettleLoop();
   state.adminPage = 'hub';
   state.adminDoc = null;
   state.adminBalance = 0;
@@ -14405,6 +14412,9 @@ function storeBetScoreEntry(matchId, homeName, awayName, detail) {
     sot: sot !== null ? sot : (prevById?.sot ?? null),
     sotH: numOrNull(hS.shotsOnTarget) ?? prevById?.sotH ?? null,
     sotA: numOrNull(aS.shotsOnTarget) ?? prevById?.sotA ?? null,
+    rawStatsMap: (hS && Object.keys(hS).length) || (aS && Object.keys(aS).length)
+      ? { home: { ...hS }, away: { ...aS } }
+      : (prevById?.rawStatsMap || null),
     updatedAt: Date.now()
   };
 
@@ -14452,7 +14462,8 @@ function getBetSelectionScoreInfo(sel, bet) {
         completed: bState === 'post',
         corners: cached?.corners ?? null,
         cards: cached?.cards ?? null,
-        sot: cached?.sot ?? null
+        sot: cached?.sot ?? null,
+        rawStatsMap: boardMatch.rawStatsMap || cached?.rawStatsMap || null
       };
     }
   }
@@ -14598,6 +14609,39 @@ function stopBetsScorePolling() {
   }
 }
 
+function stopGlobalAutoSettleLoop() {
+  if (fbState.globalAutoSettleTimer) {
+    clearInterval(fbState.globalAutoSettleTimer);
+    fbState.globalAutoSettleTimer = null;
+  }
+}
+
+function ensureGlobalAutoSettleLoop() {
+  if (!state.isProAdmin || !state.user?.uid) {
+    stopGlobalAutoSettleLoop();
+    return;
+  }
+  if (fbState.globalAutoSettleTimer) return;
+  // Immediate background check once on boot / login (even if user never visits Bets tab!)
+  setTimeout(() => {
+    if (state.isProAdmin && state.user?.uid && !document.hidden && typeof settlePendingFootballSimBets === 'function') {
+      settlePendingFootballSimBets({ silent: true }).catch(() => {});
+    }
+  }, 1500);
+  // Global 12s auto-settlement loop across ALL pages (Live Keno, Dashboard, Sportsbook, Admin)
+  fbState.globalAutoSettleTimer = setInterval(() => {
+    if (!state.isProAdmin || !state.user?.uid) {
+      stopGlobalAutoSettleLoop();
+      return;
+    }
+    if (document.hidden) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    if (typeof settlePendingFootballSimBets === 'function') {
+      settlePendingFootballSimBets({ silent: true }).catch(() => {});
+    }
+  }, 12000);
+}
+
 function startBetsScorePolling() {
   stopBetsScorePolling();
   fbState.betScoresTimer = setInterval(() => {
@@ -14613,7 +14657,7 @@ function startBetsScorePolling() {
     if (onBetsTab && typeof settlePendingFootballSimBets === 'function') {
       settlePendingFootballSimBets({ silent: true }).catch(() => {});
     }
-  }, 10000);
+  }, 6000);
 }
 
 async function refreshBetCardsLiveScores(opts = {}) {
@@ -14647,7 +14691,7 @@ async function refreshBetCardsLiveScores(opts = {}) {
       if (!force && cached) {
         if (cached.state === 'post' && cached.h !== null && cached.a !== null) continue;
         if (!isOpen && cached.h !== null && cached.a !== null && (Date.now() - Number(cached.updatedAt || 0)) < 120000) continue;
-        if (isOpen && (Date.now() - Number(cached.updatedAt || 0)) < 9000) continue;
+        if (isOpen && (Date.now() - Number(cached.updatedAt || 0)) < 5000) continue;
       }
       tasks.set(key, {
         mId,
@@ -14668,12 +14712,15 @@ async function refreshBetCardsLiveScores(opts = {}) {
 
   fbState._betScoresLoading = true;
   let updatedAny = false;
+  let anyJustFinishedOrScored = false;
   try {
     const worker = async () => {
       while (queue.length) {
         const item = queue.shift();
         if (!item) break;
         try {
+          const prevCached = (item.mId ? fbState.betScoreCache.get(`id:${item.mId}`) : null) ||
+            (normBetScoreTeamKey(item.hName, item.aName) ? fbState.betScoreCache.get(normBetScoreTeamKey(item.hName, item.aName)) : null);
           const det = await fetchMatchResultForSettlement({
             homeName: item.hName,
             awayName: item.aName,
@@ -14690,18 +14737,24 @@ async function refreshBetCardsLiveScores(opts = {}) {
             const isStaleHistorical = det.completed && Number.isFinite(detStartMs) && Number.isFinite(betCreatedMs) && detStartMs < (betCreatedMs - 4 * 3600 * 1000);
             if (!isFuture && !isStaleHistorical && storeBetScoreEntry(item.mId, item.hName, item.aName, det)) {
               updatedAny = true;
+              const becamePost = (det.completed || det.state === 'post') && (!prevCached || prevCached.state !== 'post');
+              const scoreChanged = prevCached && (Number(prevCached.h) !== Number(det.home.score) || Number(prevCached.a) !== Number(det.away.score));
+              if (becamePost || scoreChanged) anyJustFinishedOrScored = true;
             }
           }
         } catch (_) {}
       }
     };
-    const concurrency = Math.min(4, queue.length);
+    const concurrency = Math.min(5, queue.length);
     await Promise.all(Array.from({ length: concurrency }, () => worker()));
     if (updatedAny) {
       saveBetScoreCache();
       renderFootballBetsHistory();
       renderSbBetslipModal();
       renderSbDesktopSlip();
+      if (anyJustFinishedOrScored && state.isProAdmin && typeof settlePendingFootballSimBets === 'function') {
+        settlePendingFootballSimBets({ silent: true, force: true }).catch(() => {});
+      }
     }
   } finally {
     fbState._betScoresLoading = false;
@@ -15404,6 +15457,43 @@ function classifyBetStatus(rawStatus) {
   return 'settled';
 }
 
+function resolveDisplayLegResult(sel, bet, scoreInfo) {
+  const betCls = classifyBetStatus(bet?.status || '');
+  const rawDb = classifyBetStatus(sel?.result || '');
+  if (rawDb === 'won' || rawDb === 'lost' || rawDb === 'void') return rawDb;
+  if (betCls === 'won') return 'won';
+  if (betCls === 'void') return 'void';
+
+  // In-memory verified official result cache so partial-leg FT outcomes never flicker back to OPEN
+  const betId = String(bet?.id || bet?.bet_code || '');
+  const selKey = String(sel?.id || sel?.match_id || sel?.matchId || '');
+  if (fbState.localLegResults && betId && selKey) {
+    const cached = fbState.localLegResults.get(`${betId}:${selKey}`);
+    if (cached === 'won' || cached === 'lost' || cached === 'void') return cached;
+  }
+
+  // Real-time official score evaluation (read-only UI indicator until Pro Admin RPC finalizes DB payout)
+  if (scoreInfo && scoreInfo.hasScore && scoreInfo.state !== 'pre' && scoreInfo.h !== null && scoreInfo.a !== null) {
+    const evalRes = evaluateSimulatedBet(sel, {
+      state: scoreInfo.completed ? 'post' : scoreInfo.state,
+      completed: Boolean(scoreInfo.completed || scoreInfo.state === 'post'),
+      clock: scoreInfo.clock || '',
+      statusDetail: scoreInfo.statusDetail || '',
+      periodId: scoreInfo.clock || '',
+      home: { name: sel?.home_name || sel?.homeName || '', score: Number(scoreInfo.h), htScore: scoreInfo.htH ?? null },
+      away: { name: sel?.away_name || sel?.awayName || '', score: Number(scoreInfo.a), htScore: scoreInfo.htA ?? null },
+      rawStatsMap: scoreInfo.rawStatsMap || {
+        home: { wonCorners: scoreInfo.cornersH, yellowCards: scoreInfo.ycH, redCards: scoreInfo.rcH, shotsOnTarget: scoreInfo.sotH },
+        away: { wonCorners: scoreInfo.cornersA, yellowCards: scoreInfo.ycA, redCards: scoreInfo.rcA, shotsOnTarget: scoreInfo.sotA }
+      }
+    });
+    if (evalRes === 'WIN') return 'won';
+    if (evalRes === 'LOST') return 'lost';
+    if (evalRes === 'VOID') return 'void';
+  }
+  return 'open';
+}
+
 function renderFootballBetsHistory() {
   ensureFootballSimLoaded();
   const listEl = document.getElementById('fb-bets-list');
@@ -15514,14 +15604,24 @@ function renderFootballBetsHistory() {
       }
     }
 
+    const legMetaList = sels.map((s) => {
+      const scoreInfo = getBetSelectionScoreInfo(s, b);
+      const legCls = resolveDisplayLegResult(s, b, scoreInfo);
+      return { s, scoreInfo, legCls };
+    });
+
     const legsHtml = isExpanded ? `<div class="sb-bh-legs">
-      ${sels.map((s) => {
-        const legRes = classifyBetStatus(s.result || (cls === 'won' ? 'WON' : (cls === 'open' ? 'OPEN' : '')));
-        const legCls = (legRes === 'won' || legRes === 'lost' || legRes === 'void') ? legRes : 'open';
-        const legResIco = legCls === 'won' ? '<span class="sb-bh-leg-res-ico" aria-label="Won">✅</span>' : (legCls === 'lost' ? '<span class="sb-bh-leg-res-ico" aria-label="Lost">❌</span>' : '');
+      ${legMetaList.map(({ s, scoreInfo, legCls }) => {
+        const legResIco = legCls === 'won'
+          ? '<span class="sb-bh-leg-res-ico" aria-label="Won">✅</span>'
+          : (legCls === 'lost' ? '<span class="sb-bh-leg-res-ico" aria-label="Lost">❌</span>' : '');
+        const legResPill = legCls === 'won'
+          ? `<span class="sb-bh-leg-res-pill is-won">${escapeHtml(labelsByLang.stWon)}</span>`
+          : (legCls === 'lost'
+            ? `<span class="sb-bh-leg-res-pill is-lost">${escapeHtml(labelsByLang.stLost)}</span>`
+            : (legCls === 'void' ? `<span class="sb-bh-leg-res-pill is-void">${escapeHtml(labelsByLang.stVoid)}</span>` : ''));
         const home = s.home_name || s.homeName || '';
         const away = s.away_name || s.awayName || '';
-        const scoreInfo = getBetSelectionScoreInfo(s, b);
         const scoreBadge = formatBetScoreBadge(scoreInfo, currentLang);
         const progTxt = formatBetLegLiveProgress(s, scoreInfo, currentLang);
         const matchLine = scoreInfo.hasScore ? `${home} ${scoreInfo.h}:${scoreInfo.a} ${away}` : `${home} vs ${away}`;
@@ -15532,7 +15632,7 @@ function renderFootballBetsHistory() {
         const matchHref = legMatchId ? `#/${scoreInfo.state === 'in' ? 'livefootbalsport' : 'overview'}/match/${encodeURIComponent(legMatchId)}` : '';
         return `<div class="sb-bh-leg is-${legCls}">
           <div class="sb-bh-leg-top">
-            <span class="sb-bh-leg-pick-wrap">${legResIco}<span class="sb-bh-leg-pick">${escapeHtml(humanPickLabel(s))}</span></span>
+            <span class="sb-bh-leg-pick-wrap">${legResIco}<span class="sb-bh-leg-pick">${escapeHtml(humanPickLabel(s))}</span>${legResPill}</span>
             <strong class="sb-bh-leg-odds mono" dir="ltr">${legOdds.toFixed(2)}</strong>
           </div>
           <div class="sb-bh-leg-mkt">${escapeHtml(humanMarketTitle(s.market_key || s.market))}</div>
@@ -15552,10 +15652,7 @@ function renderFootballBetsHistory() {
 
     const legIconsSummary = sels.length >= 2
       ? (() => {
-          const icons = sels.map((s) => {
-            const lr = classifyBetStatus(s.result || (cls === 'won' ? 'WON' : ''));
-            return lr === 'won' ? '✅' : (lr === 'lost' ? '❌' : '');
-          }).filter(Boolean);
+          const icons = legMetaList.map(({ legCls }) => legCls === 'won' ? '✅' : (legCls === 'lost' ? '❌' : (legCls === 'void' ? '⚪' : ''))).filter(Boolean);
           return icons.length ? `<span class="sb-bh-card-icons">${icons.join('')}</span>` : '';
         })()
       : '';
@@ -17130,7 +17227,7 @@ async function settlePendingFootballSimBets(opts = {}) {
   const force = Boolean(opts?.force);
   const now = Date.now();
   if (fbState._settling) return;
-  if (!force && silent && fbState._lastAutoSettleAt && (now - fbState._lastAutoSettleAt) < 9000) return;
+  if (!force && silent && fbState._lastAutoSettleAt && (now - fbState._lastAutoSettleAt) < 5000) return;
 
   ensureFootballSimLoaded();
   const fc = getFbCopy();
@@ -17215,19 +17312,17 @@ async function settlePendingFootballSimBets(opts = {}) {
 
   const detailCache = new Map();
   const boardById = new Map((fbState.matches || []).map((m) => [String(m.id), m]));
+  if (!fbState.localLegResults) fbState.localLegResults = new Map();
   let settledCount = 0;
+  let persistedLegsCount = 0;
   let lastSettleErr = '';
 
   try {
+    // 1. Fetch ALL unique matches across all open bets IN PARALLEL (concurrency 5) for ultra-fast settlement!
+    const uniqueFetchMap = new Map();
     for (const bet of pending) {
-      const sels = Array.isArray(bet.selections) ? bet.selections : [];
-      const outcomeMap = {};
-      const selResults = [];
-      let provRef = 'live_results';
-
       const betCreatedAt = String(bet.created_at || bet.placedAt || '');
-      const betPlacedMs = betCreatedAt ? Date.parse(betCreatedAt) : NaN;
-
+      const sels = Array.isArray(bet.selections) ? bet.selections : [];
       for (const s of sels) {
         const mId = String(s.match_id || s.matchId || '');
         const lg = String(s.league_slug || s.leagueSlug || '');
@@ -17236,25 +17331,56 @@ async function settlePendingFootballSimBets(opts = {}) {
         const mDate = String(s.match_date || s.kickoff || betCreatedAt || '');
         const sp = String(s.sport || bet.sport || 'football');
         const ck = `${mId || `${hName}:${aName}`}|${betCreatedAt.slice(0, 16)}`;
+        if (!uniqueFetchMap.has(ck)) {
+          uniqueFetchMap.set(ck, { ck, mId, lg, hName, aName, mDate, betCreatedAt, sp });
+        }
+      }
+    }
+    const fetchQueue = [...uniqueFetchMap.values()];
+    const fetchWorker = async () => {
+      while (fetchQueue.length) {
+        const job = fetchQueue.shift();
+        if (!job) break;
+        try {
+          const fetched = await fetchMatchResultForSettlement({
+            homeName: job.hName,
+            awayName: job.aName,
+            matchDate: job.mDate,
+            betCreatedAt: job.betCreatedAt,
+            eventId: job.mId,
+            leagueSlug: job.lg,
+            sport: job.sp
+          });
+          if (fetched) detailCache.set(job.ck, fetched);
+        } catch (_) {}
+      }
+    };
+    if (fetchQueue.length) {
+      await Promise.all(Array.from({ length: Math.min(5, fetchQueue.length) }, () => fetchWorker()));
+    }
+
+    // 2. Evaluate EVERY open bet & leg using official results, and persist BOTH full & partial leg outcomes!
+    for (const bet of pending) {
+      const betKeyId = String(bet.id || bet.bet_code || '');
+      const sels = Array.isArray(bet.selections) ? bet.selections : [];
+      const outcomeMap = {};
+      const selResults = [];
+      let hasNewLegOutcome = false;
+      let provRef = 'live_results';
+
+      const betCreatedAt = String(bet.created_at || bet.placedAt || '');
+      const betPlacedMs = betCreatedAt ? Date.parse(betCreatedAt) : NaN;
+
+      for (const s of sels) {
+        const prevDbRaw = String(s.result || 'PENDING').toUpperCase();
+        const prevDbNorm = prevDbRaw === 'WON' ? 'WIN' : ((prevDbRaw === 'LOSS' || prevDbRaw === 'LOSE') ? 'LOST' : prevDbRaw);
+        const mId = String(s.match_id || s.matchId || '');
+        const hName = String(s.home_name || s.homeName || '');
+        const aName = String(s.away_name || s.awayName || '');
+        const mDate = String(s.match_date || s.kickoff || betCreatedAt || '');
+        const ck = `${mId || `${hName}:${aName}`}|${betCreatedAt.slice(0, 16)}`;
 
         let detail = detailCache.get(ck) || null;
-        if (!detail) {
-          try {
-            const fetched = await fetchMatchResultForSettlement({
-              homeName: hName,
-              awayName: aName,
-              matchDate: mDate,
-              betCreatedAt,
-              eventId: mId,
-              leagueSlug: lg,
-              sport: sp
-            });
-            if (fetched) {
-              detail = fetched;
-              detailCache.set(ck, detail);
-            }
-          } catch (_) {}
-        }
         if (!detail) {
           const bm = boardById.get(mId);
           if (bm && bm.home?.score !== null && bm.away?.score !== null && (bm.state === 'in' || bm.state === 'post')) {
@@ -17287,24 +17413,33 @@ async function settlePendingFootballSimBets(opts = {}) {
           s.final_away_score = detail.away.score;
           const r = evaluateSimulatedBet(s, detail);
           s.result = r;
+          if (r === 'WIN' || r === 'LOST' || r === 'VOID') {
+            const legUiCls = r === 'WIN' ? 'won' : (r === 'LOST' ? 'lost' : 'void');
+            const selK = String(s.id || mId);
+            if (betKeyId && selK) fbState.localLegResults.set(`${betKeyId}:${selK}`, legUiCls);
+            if (r !== prevDbNorm) hasNewLegOutcome = true;
+          }
           if (s.id !== undefined && s.id !== null) outcomeMap[String(s.id)] = r;
           if (mId && outcomeMap[mId] === undefined) outcomeMap[mId] = r;
           selResults.push(r);
         } else {
-          selResults.push('PENDING');
+          selResults.push(prevDbNorm === 'WIN' || prevDbNorm === 'LOST' || prevDbNorm === 'VOID' ? prevDbNorm : 'PENDING');
         }
       }
 
       const readyToSettle = selResults.includes('LOST') || (selResults.length > 0 && selResults.every((r) => r === 'WIN' || r === 'VOID'));
       const isServerBet = Boolean(fbState.serverBetsAvailable && (bet.bet_code || String(bet.id || '').includes('-')));
       if (isServerBet) {
-        if (readyToSettle) {
+        // Call RPC on FULL settlement OR when ANY individual leg just finished (persists WIN/LOST/VOID on sportsbook_bet_selections immediately while keeping Multiple bet OPEN!)
+        if (readyToSettle || hasNewLegOutcome) {
           try {
             const res = await settleSportsbookBetRpc(bet.id, outcomeMap, provRef);
             if (res?.status && !['OPEN', 'PENDING'].includes(String(res.status).toUpperCase())) {
               bet.status = String(res.status).toUpperCase();
               bet.payout = Number(res.payout || 0);
               settledCount++;
+            } else if (res?.pending) {
+              persistedLegsCount++;
             } else if (res?.ok === false) {
               lastSettleErr = String(res.error || 'SETTLE_REJECTED');
             }
@@ -17326,9 +17461,11 @@ async function settlePendingFootballSimBets(opts = {}) {
       }
     }
 
-    if (fbState.serverBetsAvailable && (settledCount > 0 || globalAdminUsed)) {
+    if (fbState.serverBetsAvailable && (settledCount > 0 || persistedLegsCount > 0)) {
       try { fbState.serverBets = await fetchUserSportsbookBetsRpc(60); } catch (_) {}
-      try { await refreshProfileAndWallet?.(); } catch (_) {}
+      if (settledCount > 0) {
+        try { await refreshProfileAndWallet?.(); } catch (_) {}
+      }
     } else if (!fbState.serverBetsAvailable) {
       saveFootballSimState(state.user.uid, fbState.sim);
     }
@@ -17367,6 +17504,7 @@ function openFootballHub() {
   renderFootballWallet();
   syncSportsbookServerData();
   activateSportsbookViewMode(fbState.viewMode || 'home', true);
+  ensureGlobalAutoSettleLoop();
   settlePendingFootballSimBets({ silent: true }).catch(() => {});
 }
 
@@ -17809,7 +17947,11 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
 }
 if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && state.isProAdmin && state.activeNavTab === 'sportsbook' && !fbState.loading) loadFootballBoard(false);
+    if (!document.hidden && state.isProAdmin) {
+      ensureGlobalAutoSettleLoop();
+      settlePendingFootballSimBets({ silent: true, force: true }).catch(() => {});
+      if (state.activeNavTab === 'sportsbook' && !fbState.loading) loadFootballBoard(false);
+    }
   });
 }
 document.querySelectorAll('[data-fb-status]').forEach((btn) => {
