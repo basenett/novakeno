@@ -21,7 +21,7 @@
   <link rel="preload" as="image" href="./assets/studio_bg.jpg" />
   <link rel="preload" as="audio" href="./assets/keno_music.mp3?v=5" />
   <link rel="preload" as="audio" href="./assets/keno_voices_en.mp3?v=1" />
-  <link rel="stylesheet" href="./styles.css?v=50" />
+  <link rel="stylesheet" href="./styles.css?v=51" />
   <link rel="stylesheet" href="./casino.css?v=1" />
   <style>
     html,body{background:#0b0d12;color:#f8fafc;margin:0}
@@ -747,6 +747,8 @@
                   <button type="button" id="btn-fb-bets-clear-dates" class="sb-bh-date-clear hidden" aria-label="Clear dates">✕</button>
                 </div>
               </div>
+              <div id="sb-unres-alert-banner" class="sb-unres-alert-banner hidden" data-pro-only="true"></div>
+              <div id="fb-unresolved-panel" class="hidden" data-pro-only="true"></div>
               <div id="fb-bets-list" class="sb-bh-list"></div>
             </div>
 
@@ -1545,6 +1547,7 @@
             </button>
           </div>
           <div id="pro-casino-admin-wrap" class="fb-bento-wide hidden" data-pro-only="true"></div>
+          <div id="pro-unresolved-bets-wrap" class="fb-bento-wide hidden" data-pro-only="true"></div>
         </section>
 
         <!-- SUBPAGE: DEPOSIT REQUESTS -->
@@ -3282,6 +3285,6 @@
     <div id="cas-player-body" class="cas-player-body"></div>
   </div>
 
-  <script type="module" src="./app.js?v=83"></script>
+  <script type="module" src="./app.js?v=84"></script>
 </body>
 </html>

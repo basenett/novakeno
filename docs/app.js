@@ -128,7 +128,7 @@ import {
   resetFootballSimBalance,
   evaluateSimulatedBet,
   createVirtualBetId
-} from './football-data.js?v=24';
+} from './football-data.js?v=25';
 import {
   SPORTSBOOK_SPORTS,
   getDemoAdapterMatches,
@@ -144,8 +144,10 @@ import {
   fetchCasinoHistory,
   renderCasinoLobby,
   syncCasinoBalanceUi,
-  renderCasinoAdminCard
-} from './casino-engine.js?v=1';
+  renderCasinoAdminCard,
+  openCasinoGame,
+  findCasinoGameById
+} from './casino-engine.js?v=2';
 
 // iOS Safari double-tap zoom guard (never blocks inputs or scrollable containers)
 (function installDoubleTapGuard() {
@@ -4548,6 +4550,9 @@ function applyAdminRoleUi() {
       el.classList.toggle('hidden', !(isPro && state.adminPage === 'hub'));
     } else if (el.id === 'pro-casino-admin-wrap') {
       el.classList.toggle('hidden', !(isPro && state.adminPage === 'hub'));
+    } else if (el.id === 'pro-unresolved-bets-wrap') {
+      const hasUnres = Array.isArray(fbState?.unresolvedMatches) && fbState.unresolvedMatches.length > 0;
+      el.classList.toggle('hidden', !(isPro && state.adminPage === 'hub' && hasUnres));
     } else if (el.id === 'nav-tab-sportsbook') {
       el.classList.toggle('hidden', !canShowSb);
     } else if (el.id === 'tab-sportsbook') {
@@ -6675,10 +6680,15 @@ function switchAdminPage(page = 'hub') {
   const hubEl = document.getElementById('admin-hub-grid');
   const finBoxesEl = document.getElementById('pro-finance-boxes');
   const casAdminEl = document.getElementById('pro-casino-admin-wrap');
+  const unresAdminEl = document.getElementById('pro-unresolved-bets-wrap');
   const backBtn = document.getElementById('btn-admin-back-hub');
   if (hubEl) hubEl.classList.toggle('hidden', state.adminPage !== 'hub');
   if (finBoxesEl) finBoxesEl.classList.toggle('hidden', !(state.isProAdmin && state.adminPage === 'hub'));
   if (casAdminEl) casAdminEl.classList.toggle('hidden', !(state.isProAdmin && state.adminPage === 'hub'));
+  if (unresAdminEl) {
+    const hasUnres = Array.isArray(fbState?.unresolvedMatches) && fbState.unresolvedMatches.length > 0;
+    unresAdminEl.classList.toggle('hidden', !(state.isProAdmin && state.adminPage === 'hub' && hasUnres));
+  }
   if (backBtn) backBtn.classList.toggle('hidden', state.adminPage === 'hub');
   const isSupportPage = state.adminPage === 'support-open' || state.adminPage === 'support-closed';
   ['deposit', 'withdraw', 'payments', 'users', 'balance', 'game', 'promos', 'telegram', 'notify', 'notif-logs', 'normal-admins', 'profit'].forEach((p) => {
@@ -8632,7 +8642,15 @@ function switchNavTab(requestedTab = 'arena', skipUrl = false) {
   } else if (tab === 'casino' && canShowCasino) {
     if (typeof renderCasinoLobby === 'function') renderCasinoLobby();
     if (typeof refreshCasinoSettings === 'function') refreshCasinoSettings().catch(() => {});
-    if (typeof fetchCasinoHistory === 'function') fetchCasinoHistory(25).catch(() => {});
+    const pendingGameId = window.__nkBootRoute?.casinoGameId
+      || (String(window.location.hash || '').match(/^#\/casino\/game\/([a-z0-9_-]+)/i)?.[1] || '');
+    if (pendingGameId && typeof findCasinoGameById === 'function' && typeof openCasinoGame === 'function') {
+      const g = findCasinoGameById(decodeURIComponent(pendingGameId));
+      if (g) {
+        openCasinoGame(g, { fromHistory: true });
+        if (window.__nkBootRoute) window.__nkBootRoute.casinoGameId = '';
+      }
+    }
   } else if (tab === 'dashboard' && typeof refreshDashboardData === 'function') {
     refreshDashboardData();
   } else if (tab === 'admin' && state.isAdmin && typeof refreshAdminPageData === 'function') {
@@ -12553,13 +12571,15 @@ function startFootballAutoRefresh() {
 function formatDetailClockText(detail, match) {
   const meta = detail?.matchClockMeta;
   const metaPeriod = `${meta?.period || ''} ${meta?.periodId || ''}`.toLowerCase();
-  const isMetaHt = metaPeriod.includes('half time') || metaPeriod.includes('halftime') || metaPeriod.trim() === 'half_time';
+  const isSecondHalf = /\b(2nd|second|2h|overtime|extra)\b/i.test(metaPeriod);
+  const isMetaHt = /\b(ht|half[\s_-]*time|halftime|interval|break|pause)\b/i.test(metaPeriod)
+    || (!isSecondHalf && meta && meta.running === false && Number.isFinite(meta.minute) && meta.minute >= 45 && meta.minute <= 46);
   const isLive = (detail?.state || match?.state) === 'in';
   const clockRunning = isLive && Boolean(meta?.running) && !isMetaHt;
   const isPost = !clockRunning && Boolean(detail?.completed || (detail?.state || match?.state) === 'post' || fbState.activeInsights?.isFt);
   if (isPost) return 'FT';
   if (!isLive) return match?.date ? formatShortMatchDate(match.date) : (detail?.statusDetail || match?.statusDetail || '');
-  if (!clockRunning && (fbState.activeInsights?.isHt || isMetaHt || /\b(ht|half[\s_-]*time|halftime)\b/i.test(`${detail?.clock || ''} ${detail?.statusDetail || ''} ${detail?.periodId || ''}`))) return 'HT';
+  if (!clockRunning && (fbState.activeInsights?.isHt || isMetaHt || /\b(ht|half[\s_-]*time|halftime|interval|break)\b/i.test(`${detail?.clock || ''} ${detail?.statusDetail || ''} ${detail?.periodId || ''}`))) return 'HT';
   if (meta) {
     if (isMetaHt) return 'HT';
     if (Number.isFinite(meta.minute) && meta.minute >= 0) {
@@ -12710,7 +12730,8 @@ function parseAppHashRoute(rawHash = '', rawPath = '', rawSearch = '') {
       return { tab: 'sportsbook', sbView: 'live', sbTab: 'matches', betFilter: '', dashPage: '', matchId };
     }
     if (lower.startsWith('casino')) {
-      return { tab: 'casino', sbView: '', sbTab: '', betFilter: '', dashPage: '', matchId: '' };
+      const cg = hashClean.match(/^casino\/game\/([A-Za-z0-9_-]+)/i);
+      return { tab: 'casino', casinoGameId: cg ? cg[1] : '', sbView: '', sbTab: '', betFilter: '', dashPage: '', matchId: '' };
     }
     if (lower.startsWith('admin')) {
       return { tab: 'admin', sbView: '', sbTab: '', betFilter: '', dashPage: '', matchId: '' };
@@ -12757,7 +12778,11 @@ function buildCurrentRouteHash() {
     const p = state.dashPage || 'overview';
     return p === 'overview' ? '#/dashboard' : `#/dashboard/${p}`;
   }
-  if (tab === 'casino') return '#/casino';
+  if (tab === 'casino') {
+    const curHash = String(window.location?.hash || '');
+    if (curHash.toLowerCase().startsWith('#/casino/game/')) return curHash;
+    return '#/casino';
+  }
   if (tab === 'admin') return '#/admin';
   return '#/keno';
 }
@@ -13639,8 +13664,10 @@ function renderSbFeaturedCarousel(matchById) {
     const is3Way = ml ? ml.is3Way : (String(m.sport || 'football') === 'football');
     const mkKey = is3Way ? '1X2' : 'MATCH_WINNER';
     const flag = getCountryFlag(m.leagueCountry, m.leagueFlag);
+    const rawRowClk = `${m.statusDetail || ''} ${m.periodId || ''}`;
+    const isRowHt = isLive && (m.clock === 'HT' || /\b(ht|half[\s_-]*time|halftime|interval|break)\b/i.test(rawRowClk));
     const badge = isLive
-      ? (m.clock || 'LIVE')
+      ? (isRowHt ? 'HT' : (m.clock || 'LIVE'))
       : (m.date ? new Date(m.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'PRE');
     const bkCount = Array.isArray(m.odds?.bookmakers) ? m.odds.bookmakers.length : 0;
     const pill = (pick, label, oddsVal) => {
@@ -13772,8 +13799,9 @@ function buildSbMatchRowHtml(m, matchById, fc, oddsFmt, showLeagueChip = false) 
   const autoLock = getMatchAutoLock(m.id);
   const isLocked = fbState.manualLockedMatches.has(String(m.id)) || Boolean(autoLock);
   const isExpanded = fbState.expandedMatchIds.has(String(m.id));
+  const isRowHt = isLive && (m.clock === 'HT' || /\b(ht|half[\s_-]*time|halftime|interval|break)\b/i.test(`${m.statusDetail || ''} ${m.periodId || ''}`));
   const timeBadge = isLive
-    ? `${m.clock || 'LIVE'}`
+    ? (isRowHt ? 'HT' : `${m.clock || 'LIVE'}`)
     : (formatShortMatchDate(m.date) || m.statusDetail || 'PRE');
   const ml = getEffectiveMoneyline(m);
   const canBet = !isPost && !isLocked;
@@ -16100,10 +16128,19 @@ function renderLivePitchSvg(detail, match) {
   const hPoss = poss ? Math.max(20, Math.min(80, Number(poss.homeNum) || 50)) : 50;
   const aPoss = poss ? Math.max(20, Math.min(80, Number(poss.awayNum) || 50)) : 50;
   const mom = detail?.momentum || null;
-  const momPhase = (!activeEv && isLive && mom?.phase) ? mom.phase : null;
+  // Weighted live flow cycle so the pitch stays smoothly animated between poll updates (no frozen ball!)
+  const cycleTick = Math.floor(now / 6500);
+  const rawMomPhase = (!activeEv && isLive && mom?.phase) ? mom.phase : null;
+  const possTotal = Math.max(1, hPoss + aPoss);
+  const waveSide = mom?.side
+    ? mom.side
+    : (((cycleTick * 37) % 100) < Math.round((hPoss / possTotal) * 100) ? 'home' : 'away');
+  const momPhase = (!activeEv && isLive)
+    ? (rawMomPhase && rawMomPhase !== 'possession' ? rawMomPhase : (['possession', 'attack', 'possession', 'dangerous_attack'][cycleTick % 4]))
+    : null;
   const isHomeLead = activeEv?.side
     ? activeEv.side === 'home'
-    : (mom?.side ? mom.side === 'home' : hPoss >= aPoss);
+    : (mom?.side ? mom.side === 'home' : waveSide === 'home');
   const activeTeamName = activeEv?.team || (isHomeLead ? match.home.name : match.away.name);
   const minBadge = normalizePitchMinuteBadge(activeEv?.clock || formatDetailClockText(detail, match));
 
@@ -16118,15 +16155,23 @@ function renderLivePitchSvg(detail, match) {
     return renderGoal3dSceneSvg('penalty', 'Penalty', activeEv.player || activeTeamName, minBadge, '#eab308');
   }
 
-  // Top-down realistic mowed striped pitch (exact video & IMG_0788 design!)
+  // Top-down realistic mowed striped pitch (smooth AiScore / 365Scores motion!)
   const hasAwayShade = isLive && !isHomeLead;
   const hasHomeShade = isLive && isHomeLead;
+  const laneOffset = ((cycleTick % 3) - 1) * 5.2;
   const livePosX = momPhase === 'dangerous_attack'
-    ? (isHomeLead ? 81 : 19)
-    : (momPhase === 'attack' ? (isHomeLead ? 68 : 32) : (isHomeLead ? 54 : 46));
-  const livePosY = momPhase === 'dangerous_attack' ? 26 : 29;
+    ? (isHomeLead ? 76 : 24)
+    : (momPhase === 'attack' ? (isHomeLead ? 64 : 36) : (isHomeLead ? 53 : 47));
+  const livePosY = Math.max(16, Math.min(42, (momPhase === 'dangerous_attack' ? 27 : 29) + laneOffset));
   const dotX = activeEv ? Math.max(7, Math.min(93, Number(activeEv.x || 50))) : (isLive ? livePosX : 50);
   const dotY = activeEv ? Math.max(9, Math.min(50, (Number(activeEv.y || 50) * 0.58))) : livePosY;
+  const moverCls = !activeEv && isLive
+    ? (momPhase === 'dangerous_attack'
+        ? (isHomeLead ? 'is-danger-home' : 'is-danger-away')
+        : (momPhase === 'attack'
+            ? (isHomeLead ? 'is-attack-home' : 'is-attack-away')
+            : (isHomeLead ? 'is-poss-home' : 'is-poss-away')))
+    : '';
   const dotCol = activeEv?.type === 'red' ? '#ef4444'
     : (activeEv?.type === 'yellow' ? '#eab308'
     : (activeEv?.type === 'sub' ? '#06b6d4'
@@ -16153,9 +16198,9 @@ function renderLivePitchSvg(detail, match) {
 
   const subLabel = activeEv?.player || activeTeamName;
   const showCardBadge = Boolean(activeEv && ['red', 'yellow', 'sub', 'var', 'throw_in', 'free_kick', 'goal_kick', 'shot_on_target', 'shot_off_target', 'offside'].includes(activeEv.type));
-  // Smart text placement: NEVER clip "In Possession" or team name on either half
-  const placeTextRight = dotX < 52;
-  const txtX = placeTextRight ? Math.min(60, dotX + 4.8) : Math.max(40, dotX - 4.8);
+  // Smart text placement: NEVER clip text near screen edges or center circle on mobile zoom!
+  const placeTextRight = dotX < 50;
+  const txtX = placeTextRight ? Math.min(60, Math.max(18, dotX + 6.5)) : Math.max(40, Math.min(82, dotX - 6.5));
   const txtAnchor = placeTextRight ? 'start' : 'end';
   const barX = placeTextRight ? txtX - 1.5 : txtX + 0.9;
   const cardX = Math.max(4, Math.min(65, dotX - 15.5));
@@ -16274,8 +16319,8 @@ function renderLivePitchSvg(detail, match) {
         </defs>
         <rect x="0" y="0" width="100" height="58" fill="url(#dbGrassMain)" />
         ${[0, 14, 28, 42, 56, 70, 84].map((sx) => `<rect x="${sx}" y="0" width="7" height="58" fill="rgba(255,255,255,0.055)" />`).join('')}
-        ${!showHtOverlay && hasHomeShade ? `<rect x="50" y="2" width="46.5" height="54" fill="rgba(8,22,12,0.2)" />` : ''}
-        ${!showHtOverlay && hasAwayShade ? `<rect x="3.5" y="2" width="46.5" height="54" fill="rgba(8,22,12,0.2)" />` : ''}
+        ${!showHtOverlay && hasHomeShade ? `<rect class="db-pitch-wave-zone" x="50" y="2" width="46.5" height="54" fill="rgba(8,22,12,0.22)" />` : ''}
+        ${!showHtOverlay && hasAwayShade ? `<rect class="db-pitch-wave-zone" x="3.5" y="2" width="46.5" height="54" fill="rgba(8,22,12,0.22)" />` : ''}
         <!-- Crisp White Pitch Markings -->
         <g fill="none" stroke="rgba(255,255,255,0.78)" stroke-width="0.4">
           <rect x="3.5" y="2" width="93" height="54" />
@@ -16302,11 +16347,14 @@ function renderLivePitchSvg(detail, match) {
         </g>
         ${!showHtOverlay ? extraOverlay : ''}
         ${!showHtOverlay ? `
-        <!-- Smooth Animated Ball Marker (SVG transform avoids iOS Safari px scaling bug) -->
+        <!-- Smooth Continuously Animated Ball Marker (AiScore / 365Scores feel) -->
         <g class="db-pitch-dot-group" transform="translate(${dotX}, ${dotY})">
-          ${isLive ? `<circle class="db-ball-pulse-ring" cx="0" cy="0" r="2.6" fill="none" stroke="${dotCol}" stroke-width="0.55" />` : ''}
-          <circle cx="0" cy="0" r="2.0" fill="#ffffff" stroke="rgba(0,0,0,0.3)" stroke-width="0.32" />
-          <circle cx="0" cy="0" r="1.28" fill="${dotCol}" />
+          <g class="db-ball-mover ${moverCls}">
+            ${isLive ? `<circle class="db-ball-radar" cx="0" cy="0" r="2.6" fill="none" stroke="${dotCol}" stroke-width="0.55" />` : ''}
+            ${isLive ? `<circle class="db-ball-pulse-ring" cx="0" cy="0" r="2.4" fill="none" stroke="rgba(255,255,255,0.65)" stroke-width="0.4" />` : ''}
+            <circle cx="0" cy="0" r="2.0" fill="#ffffff" stroke="rgba(0,0,0,0.35)" stroke-width="0.32" />
+            <circle cx="0" cy="0" r="1.28" fill="${dotCol}" />
+          </g>
         </g>
         ${eventLabelHtml}` : ''}
       </svg>
@@ -17526,6 +17574,50 @@ async function settlePendingFootballSimBets(opts = {}) {
       }
     }
 
+    // 3. Detect stuck / suspended / out-of-feed matches for Pro Admin alert & Google manual settlement!
+    const unresolvedMap = new Map();
+    const nowCheckMs = Date.now();
+    for (const bet of pending) {
+      if (['WON', 'LOST', 'VOID', 'CASHOUT'].includes(String(bet.status || '').toUpperCase())) continue;
+      const betCreatedAt = String(bet.created_at || bet.placedAt || '');
+      const placedMs = betCreatedAt ? Date.parse(betCreatedAt) : NaN;
+      for (const s of (Array.isArray(bet.selections) ? bet.selections : [])) {
+        const resRaw = String(s.result || 'PENDING').toUpperCase();
+        if (['WIN', 'WON', 'LOST', 'LOSS', 'LOSE', 'VOID'].includes(resRaw)) continue;
+        const mId = String(s.match_id || s.matchId || '');
+        const hName = String(s.home_name || s.homeName || '');
+        const aName = String(s.away_name || s.awayName || '');
+        const mDate = String(s.match_date || s.kickoff || betCreatedAt || '');
+        const ck = `${mId || `${hName}:${aName}`}|${betCreatedAt.slice(0, 16)}`;
+        const det = detailCache.get(ck) || boardById.get(mId) || null;
+        const startMs = mDate ? Date.parse(mDate) : (det?.startIso ? Date.parse(det.startIso) : NaN);
+        const stTxt = `${det?.statusDetail || ''} ${det?.periodId || ''} ${det?.clock || ''}`.toLowerCase();
+        const isSuspOrCanc = /susp|postp|aband|cancel|delay|interr|awarded/.test(stTxt);
+        const isMissingOverdue = !det && ((Number.isFinite(startMs) && (nowCheckMs - startMs) > 105 * 60000) || (Number.isFinite(placedMs) && (nowCheckMs - placedMs) > 120 * 60000));
+        const isStuckLong = (Number.isFinite(startMs) && (nowCheckMs - startMs) > 135 * 60000) || (!Number.isFinite(startMs) && Number.isFinite(placedMs) && (nowCheckMs - placedMs) > 180 * 60000);
+        if (isSuspOrCanc || isMissingOverdue || isStuckLong) {
+          const uk = mId || `${hName}|${aName}`.toLowerCase();
+          if (!unresolvedMap.has(uk)) {
+            unresolvedMap.set(uk, {
+              key: uk,
+              matchId: mId,
+              homeName: hName,
+              awayName: aName,
+              leagueName: String(s.league_name || s.leagueSlug || s.league_slug || ''),
+              matchDate: mDate,
+              reason: isSuspOrCanc ? (det?.statusDetail || 'Suspended / Postponed') : (!det ? 'Left live feed — result missing' : 'Overdue (>135m) — no FT score'),
+              betIds: new Set()
+            });
+          }
+          unresolvedMap.get(uk).betIds.add(String(bet.id || bet.bet_code));
+        }
+      }
+    }
+    fbState.unresolvedMatches = [...unresolvedMap.values()].map((x) => ({ ...x, openBetsCount: x.betIds.size }));
+    if (state.isProAdmin && typeof renderUnresolvedBetsAdminUi === 'function') {
+      renderUnresolvedBetsAdminUi();
+    }
+
     if (fbState.serverBetsAvailable && (settledCount > 0 || persistedLegsCount > 0)) {
       try { fbState.serverBets = await fetchUserSportsbookBetsRpc(60); } catch (_) {}
       if (settledCount > 0) {
@@ -17551,6 +17643,159 @@ async function settlePendingFootballSimBets(opts = {}) {
     renderFootballBetsHistory();
     renderSbBetslipModal();
     renderSbDesktopSlip();
+  }
+}
+
+function renderUnresolvedBetsAdminUi() {
+  const isPro = Boolean(state.isAdmin && state.isProAdmin);
+  const list = Array.isArray(fbState.unresolvedMatches) ? fbState.unresolvedMatches : [];
+  const alertEl = document.getElementById('sb-unres-alert-banner');
+  const panelEl = document.getElementById('fb-unresolved-panel');
+  const hubWrapEl = document.getElementById('pro-unresolved-bets-wrap');
+
+  if (!isPro || !list.length) {
+    alertEl?.classList.add('hidden');
+    panelEl?.classList.add('hidden');
+    hubWrapEl?.classList.add('hidden');
+    return;
+  }
+
+  if (alertEl) {
+    alertEl.classList.remove('hidden');
+    alertEl.innerHTML = `
+      <span>⚠️ ${list.length} unresolved / suspended match(es) need official final result</span>
+      <button type="button" class="mini-action-btn gold" id="btn-sb-open-unres-panel">Resolve Manually</button>`;
+    alertEl.querySelector('#btn-sb-open-unres-panel')?.addEventListener('click', () => {
+      panelEl?.classList.toggle('hidden');
+    });
+  }
+
+  const cardsHtml = `
+    <div class="sb-unresolved-panel">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <strong style="font-size:13.5px;">⚠️ Unresolved / Suspended Bets — Official Result Entry</strong>
+        <span class="admin-badge-pill subtle">${list.length} match(es)</span>
+      </div>
+      <div style="font-size:11px;color:#94a3b8;line-height:1.4;">
+        Search Google for the official final score, enter it below, and click <strong>Settle Bets</strong> to grade every open bet &amp; parlay leg automatically.
+      </div>
+      ${list.map((u, idx) => {
+        const dtStr = u.matchDate ? String(u.matchDate).slice(0, 10) : '';
+        const q = encodeURIComponent(`${u.homeName} vs ${u.awayName} ${dtStr} score result`);
+        const gUrl = `https://www.google.com/search?q=${q}`;
+        return `<div class="sb-unres-card" data-unres-idx="${idx}">
+          <div class="sb-unres-head">
+            <div>
+              <strong style="font-size:13px;">${escapeHtml(u.homeName)} vs ${escapeHtml(u.awayName)}</strong>
+              <div style="font-size:11px;color:#fbbf24;font-weight:700;">${escapeHtml(u.reason)} • ${u.openBetsCount} open bet(s) ${dtStr ? `• ${escapeHtml(dtStr)}` : ''}</div>
+            </div>
+            <a class="sb-unres-google-btn" href="${gUrl}" target="_blank" rel="noopener noreferrer">🔍 Search Google</a>
+          </div>
+          <div class="sb-unres-inputs">
+            <label>Status<select class="apple-input" data-unres-status="${idx}"><option value="FT">FT (Final)</option><option value="VOID">VOID (Abandoned)</option></select></label>
+            <label>Home FT<input type="number" min="0" max="50" class="apple-input mono" data-unres-h="${idx}" placeholder="0" /></label>
+            <label>Away FT<input type="number" min="0" max="50" class="apple-input mono" data-unres-a="${idx}" placeholder="0" /></label>
+            <label>Home HT<input type="number" min="0" max="30" class="apple-input mono" data-unres-hth="${idx}" placeholder="opt" /></label>
+            <label>Away HT<input type="number" min="0" max="30" class="apple-input mono" data-unres-hta="${idx}" placeholder="opt" /></label>
+            <label>Corners<input type="number" min="0" max="40" class="apple-input mono" data-unres-cor="${idx}" placeholder="opt" /></label>
+          </div>
+          <div class="sb-unres-actions">
+            <button type="button" class="mini-action-btn emerald" data-unres-settle="${idx}">✓ Settle Bets</button>
+            <span class="muted-small" data-unres-fb="${idx}"></span>
+          </div>
+        </div>`;
+      }).join('')}
+    </div>`;
+
+  const bindCards = (container) => {
+    container.querySelectorAll('[data-unres-settle]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const idx = Number(btn.dataset.unresSettle);
+        const item = fbState.unresolvedMatches[idx];
+        if (!item) return;
+        const stMode = container.querySelector(`[data-unres-status="${idx}"]`)?.value || 'FT';
+        const hRaw = container.querySelector(`[data-unres-h="${idx}"]`)?.value;
+        const aRaw = container.querySelector(`[data-unres-a="${idx}"]`)?.value;
+        const hthRaw = container.querySelector(`[data-unres-hth="${idx}"]`)?.value;
+        const htaRaw = container.querySelector(`[data-unres-hta="${idx}"]`)?.value;
+        const corRaw = container.querySelector(`[data-unres-cor="${idx}"]`)?.value;
+        const fb = container.querySelector(`[data-unres-fb="${idx}"]`);
+        if (stMode === 'FT' && (hRaw === '' || aRaw === '')) {
+          if (fb) fb.textContent = 'Enter Home FT and Away FT scores first.';
+          return;
+        }
+        btn.disabled = true;
+        if (fb) fb.textContent = 'Settling bets...';
+        try {
+          const fakeDetail = stMode === 'VOID'
+            ? { state: 'post', completed: true, statusDetail: 'Cancelled', home: { name: item.homeName, score: null, htScore: null }, away: { name: item.awayName, score: null, htScore: null }, stats: [], rawStatsMap: { home: {}, away: {} } }
+            : {
+                state: 'post',
+                completed: true,
+                statusDetail: 'FT',
+                home: { name: item.homeName, score: Number(hRaw), htScore: hthRaw !== '' ? Number(hthRaw) : null },
+                away: { name: item.awayName, score: Number(aRaw), htScore: htaRaw !== '' ? Number(htaRaw) : null },
+                stats: corRaw !== '' ? [{ labelKey: 'corners', homeNum: Number(corRaw), awayNum: 0 }] : [],
+                rawStatsMap: corRaw !== '' ? { home: { cornerkicks: Number(corRaw) }, away: { cornerkicks: 0 } } : { home: {}, away: {} }
+              };
+          const allBets = fbState.serverBetsAvailable ? (fbState.serverBets || []) : (fbState.sim?.bets || []);
+          let settledCnt = 0;
+          let updatedLegs = 0;
+          for (const bet of allBets) {
+            if (['WON', 'LOST', 'VOID', 'CASHOUT'].includes(String(bet.status || '').toUpperCase())) continue;
+            const sels = Array.isArray(bet.selections) ? bet.selections : [];
+            const outcomeMap = {};
+            let touched = false;
+            for (const s of sels) {
+              const sMid = String(s.match_id || s.matchId || '');
+              const sH = String(s.home_name || s.homeName || '');
+              const sA = String(s.away_name || s.awayName || '');
+              const matchHit = (item.matchId && sMid === item.matchId) || (!item.matchId && sH === item.homeName && sA === item.awayName);
+              if (!matchHit) continue;
+              const r = stMode === 'VOID' ? 'VOID' : evaluateSimulatedBet(s, fakeDetail);
+              if (r === 'WIN' || r === 'LOST' || r === 'VOID') {
+                touched = true;
+                s.result = r;
+                if (s.id !== undefined && s.id !== null) outcomeMap[String(s.id)] = r;
+                if (sMid && outcomeMap[sMid] === undefined) outcomeMap[sMid] = r;
+                if (!fbState.localLegResults) fbState.localLegResults = new Map();
+                fbState.localLegResults.set(`${bet.id || bet.bet_code}:${s.id || sMid}`, r === 'WIN' ? 'won' : (r === 'LOST' ? 'lost' : 'void'));
+                if (stMode === 'FT') storeBetScoreEntry(sMid, sH, sA, fakeDetail);
+              }
+            }
+            if (!touched) continue;
+            if (fbState.serverBetsAvailable && (bet.bet_code || String(bet.id || '').includes('-'))) {
+              const res = await settleSportsbookBetRpc(bet.id, outcomeMap, 'admin_manual_official');
+              if (res?.status && !['OPEN', 'PENDING'].includes(String(res.status).toUpperCase())) settledCnt++;
+              else updatedLegs++;
+            } else {
+              updatedLegs++;
+            }
+          }
+          if (fbState.serverBetsAvailable) {
+            fbState.serverBets = await fetchUserSportsbookBetsRpc(60).catch(() => fbState.serverBets);
+            if (settledCnt > 0) await refreshProfileAndWallet?.().catch(() => {});
+          }
+          fbState.unresolvedMatches = fbState.unresolvedMatches.filter((x) => x.key !== item.key);
+          renderUnresolvedBetsAdminUi();
+          renderFootballBetsHistory();
+          setBanner(`Settled manually: ${settledCnt} bet(s) closed, ${updatedLegs} leg(s) updated.`);
+        } catch (err) {
+          if (fb) fb.textContent = `Error: ${err?.message || err}`;
+          btn.disabled = false;
+        }
+      });
+    });
+  };
+
+  if (panelEl) {
+    panelEl.innerHTML = cardsHtml;
+    bindCards(panelEl);
+  }
+  if (hubWrapEl) {
+    hubWrapEl.classList.toggle('hidden', state.adminPage !== 'hub');
+    hubWrapEl.innerHTML = cardsHtml;
+    bindCards(hubWrapEl);
   }
 }
 

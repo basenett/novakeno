@@ -18864,3 +18864,163 @@ body.light-mode .sb-bh-leg-res-pill.is-void {
   font-size: 11px;
 }
 
+/* V50: Continuous Smooth Live Pitch Ball & Attack Motion (AiScore / 365Scores feel) */
+@keyframes dbBallDriftPossHome {
+  0% { transform: translate(0px, 0px); }
+  22% { transform: translate(5px, -3.5px); }
+  48% { transform: translate(9.5px, 2.2px); }
+  74% { transform: translate(4px, 4px); }
+  100% { transform: translate(0px, 0px); }
+}
+@keyframes dbBallDriftPossAway {
+  0% { transform: translate(0px, 0px); }
+  22% { transform: translate(-5px, -3.5px); }
+  48% { transform: translate(-9.5px, 2.2px); }
+  74% { transform: translate(-4px, 4px); }
+  100% { transform: translate(0px, 0px); }
+}
+@keyframes dbBallAttackHome {
+  0% { transform: translate(-4px, 2px); }
+  40% { transform: translate(6px, -3.2px); }
+  72% { transform: translate(11.5px, 0.5px); }
+  100% { transform: translate(-4px, 2px); }
+}
+@keyframes dbBallAttackAway {
+  0% { transform: translate(4px, 2px); }
+  40% { transform: translate(-6px, -3.2px); }
+  72% { transform: translate(-11.5px, 0.5px); }
+  100% { transform: translate(4px, 2px); }
+}
+@keyframes dbBallDangerHome {
+  0% { transform: translate(-3px, -1.5px); }
+  35% { transform: translate(4.5px, 2.2px); }
+  70% { transform: translate(6.2px, -0.8px); }
+  100% { transform: translate(-3px, -1.5px); }
+}
+@keyframes dbBallDangerAway {
+  0% { transform: translate(3px, -1.5px); }
+  35% { transform: translate(-4.5px, 2.2px); }
+  70% { transform: translate(-6.2px, -0.8px); }
+  100% { transform: translate(3px, -1.5px); }
+}
+@keyframes dbPitchRadar {
+  0% { transform: scale(0.75); opacity: 0.92; }
+  100% { transform: scale(2.4); opacity: 0; }
+}
+@keyframes dbZoneWave {
+  0%, 100% { opacity: 0.14; }
+  50% { opacity: 0.34; }
+}
+.db-ball-mover {
+  transform-box: fill-box;
+  transform-origin: center;
+  will-change: transform;
+}
+.db-ball-mover.is-poss-home { animation: dbBallDriftPossHome 4.8s ease-in-out infinite; }
+.db-ball-mover.is-poss-away { animation: dbBallDriftPossAway 4.8s ease-in-out infinite; }
+.db-ball-mover.is-attack-home { animation: dbBallAttackHome 3.6s cubic-bezier(0.37, 0, 0.63, 1) infinite; }
+.db-ball-mover.is-attack-away { animation: dbBallAttackAway 3.6s cubic-bezier(0.37, 0, 0.63, 1) infinite; }
+.db-ball-mover.is-danger-home { animation: dbBallDangerHome 2.3s ease-in-out infinite; }
+.db-ball-mover.is-danger-away { animation: dbBallDangerAway 2.3s ease-in-out infinite; }
+.db-ball-radar {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: dbPitchRadar 1.8s ease-out infinite;
+}
+.db-pitch-wave-zone {
+  animation: dbZoneWave 2.6s ease-in-out infinite;
+}
+
+/* V50: Pro Admin Unresolved / Stuck Bets Manual Settlement Box */
+.sb-unres-alert-banner {
+  margin: 8px 10px 4px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.2), rgba(220, 38, 38, 0.16));
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  color: #fde68a;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  font-weight: 800;
+}
+body.light-mode .sb-unres-alert-banner {
+  background: #fef3c7;
+  color: #92400e;
+  border-color: #f59e0b;
+}
+.sb-unresolved-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  margin: 8px 0;
+}
+body.light-mode .sb-unresolved-panel {
+  background: #fffbeb;
+  border-color: #f59e0b;
+  color: #1e293b;
+}
+.sb-unres-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+body.light-mode .sb-unres-card {
+  background: #ffffff;
+  border-color: #e2e8f0;
+}
+.sb-unres-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.sb-unres-inputs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+  gap: 6px;
+}
+.sb-unres-inputs label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 10px;
+  font-weight: 800;
+  color: #94a3b8;
+  text-transform: uppercase;
+}
+body.light-mode .sb-unres-inputs label { color: #475569; }
+.sb-unres-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.sb-unres-google-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 11px;
+  border-radius: 8px;
+  background: #2563eb;
+  color: #ffffff;
+  text-decoration: none;
+  font-size: 11.5px;
+  font-weight: 800;
+  border: none;
+  cursor: pointer;
+}
+
+

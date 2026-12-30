@@ -599,15 +599,24 @@ function formatKambiClock(liveData, startIso = '', sportKey = 'football') {
   const mc = liveData?.matchClock || null;
   if (mc) {
     const pLow = String(mc.period || mc.periodId || '').toLowerCase();
-    if (pLow.includes('half time') || pLow.includes('halftime') || pLow === 'half_time') return 'HT';
-    if (Number.isFinite(Number(mc.minute)) && Number(mc.minute) >= 0) {
-      return `${Number(mc.minute)}'`;
+    const isSecondHalf = /\b(2nd|second|2h|overtime|extra)\b/i.test(pLow);
+    const minNum = Number(mc.minute);
+    const isRunning = mc.running === true;
+    if (/\b(ht|half[\s_-]*time|halftime|interval|break|pause)\b/i.test(pLow)) return 'HT';
+    if (sportKey === 'football' && !isSecondHalf && !isRunning && Number.isFinite(minNum) && minNum >= 45 && minNum <= 46) {
+      return 'HT';
+    }
+    if (sportKey === 'football' && !isSecondHalf && !isRunning && mc.minutesLeftInPeriod === 0 && Number.isFinite(minNum) && minNum <= 45) {
+      return 'HT';
+    }
+    if (Number.isFinite(minNum) && minNum >= 0) {
+      return `${minNum}'`;
     }
     if (mc.period && !/^started$/i.test(String(mc.period))) return String(mc.period);
   }
   const pd = String(liveData?.score?.period || '').trim();
   if (pd) {
-    if (/half/i.test(pd) && /break|time/i.test(pd)) return 'HT';
+    if (/\b(ht|half[\s_-]*time|halftime|break|interval)\b/i.test(pd)) return 'HT';
     return pd;
   }
   // Fallback elapsed live minute from kickoff start time when live feed omits matchClock.minute
@@ -615,11 +624,11 @@ function formatKambiClock(liveData, startIso = '', sportKey = 'football') {
     const st = Date.parse(startIso);
     if (Number.isFinite(st)) {
       const diffMin = Math.floor((Date.now() - st) / 60000);
-      if (diffMin >= 0 && diffMin <= 130) {
+      if (diffMin >= 0 && diffMin <= 135) {
         if (diffMin <= 45) return `${Math.max(1, diffMin)}'`;
-        if (diffMin <= 60) return 'HT';
-        const secondHalf = Math.min(90, diffMin - 15);
-        return diffMin > 105 ? `90+${Math.min(12, diffMin - 105)}'` : `${secondHalf}'`;
+        if (diffMin <= 63) return 'HT';
+        const secondHalf = Math.min(90, diffMin - 18);
+        return diffMin > 108 ? `90+${Math.min(12, diffMin - 108)}'` : `${secondHalf}'`;
       }
     }
   }
@@ -664,7 +673,7 @@ function normalizeKambiEvent(item, fallbackSport = 'football', fallbackCountry =
 
   const clock = isLive ? formatKambiClock(ld, e.start, sportKey) : '';
   const statusDetail = isLive
-    ? (ld?.matchClock?.period || clock || 'LIVE')
+    ? (clock === 'HT' ? 'HT' : (ld?.matchClock?.period || clock || 'LIVE'))
     : (e.start ? new Date(e.start).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'PRE');
   const kStats = ld?.statistics?.football || null;
 
@@ -984,10 +993,24 @@ async function fetchKambiLiveEventMap(forceFresh = false) {
 // ============================================================================
 function normTeamMatchToken(name) {
   return String(name || '')
+    .replace(/İ/g, 'I')
+    .replace(/ı/g, 'i')
+    .replace(/[ğĞ]/g, 'g')
+    .replace(/[şŞ]/g, 's')
+    .replace(/[çÇ]/g, 'c')
+    .replace(/[öÖ]/g, 'o')
+    .replace(/[üÜ]/g, 'u')
+    .replace(/[øØ]/g, 'o')
+    .replace(/[åÅ]/g, 'a')
+    .replace(/ß/g, 'ss')
+    .replace(/[łŁ]/g, 'l')
+    .replace(/[đĐ]/g, 'd')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/\([^)]*\)/g, ' ')
     .replace(/[-'’`./_]+/g, ' ')
-    .replace(/\b(fc|sc|cf|ac|afc|al|el|club|united|city|sporting|athletic|real|de|la|cd|ud|fk|sk|bk|ik|sv|vfl|vfb|tsg|rb|u19|u20|u21|u23|w|women|ksa|uae|jor|egy|irq|qat|omn|bhr|kuw)\b/g, ' ')
+    .replace(/\b(fc|sc|cf|ac|afc|al|el|club|united|city|sporting|athletic|real|de|la|cd|ud|fk|sk|bk|ik|sv|vfl|vfb|tsg|rb|as|jk|gsk|spor|u19|u20|u21|u23|w|women|ksa|uae|jor|egy|irq|qat|omn|bhr|kuw|tur)\b/g, ' ')
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
 }
@@ -1715,8 +1738,8 @@ export async function fetchMatchDetail(_leagueSlug, eventId, forceFresh = false,
     syncedAt: Date.now()
   } : null;
   let clock = isLive ? (formatKambiClock(ld, ev.start || hintMatch?.date, sportKey) || hintMatch?.clock || '') : '';
-  let periodId = String(mc?.periodId || hintMatch?.periodId || '');
-  let statusDetail = isPost ? 'FT' : (isLive ? (mc?.period || clock || hintMatch?.statusDetail || 'LIVE') : (ev.start ? new Date(ev.start).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : (hintMatch?.statusDetail || 'PRE')));
+  let periodId = String(mc?.periodId || hintMatch?.periodId || (clock === 'HT' ? 'HALF_TIME' : ''));
+  let statusDetail = isPost ? 'FT' : (isLive ? (clock === 'HT' ? 'Halftime' : (mc?.period || clock || hintMatch?.statusDetail || 'LIVE')) : (ev.start ? new Date(ev.start).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : (hintMatch?.statusDetail || 'PRE')));
 
   let momentum = null;
   let sfEvId = isSofaOnlyId ? rawId : null;
@@ -2046,57 +2069,91 @@ export async function fetchMatchResultForSettlement({ homeName = '', awayName = 
     } catch (_) {}
   }
 
-  // 3. Fallback to ESPN public scoreboard (strictly bounded to matchDate/today — NEVER pull old reverse fixtures!)
+  // 3. Fallback to ESPN public scoreboard (expanded ±2 day window + Turkey/global leagues!)
   if (homeName && awayName) {
     const datesToCheck = [];
-    const baseYmd = String(effectiveDate || '').slice(0, 10).replace(/-/g, '');
-    if (/^\d{8}$/.test(baseYmd)) datesToCheck.push(baseYmd);
-    const todayYmd = todayIsoDate().replace(/-/g, '');
-    if (!datesToCheck.includes(todayYmd)) datesToCheck.push(todayYmd);
-    const placedMs = betCreatedAt ? Date.parse(String(betCreatedAt)) : NaN;
-    if (!Number.isFinite(placedMs) || (Date.now() - placedMs) > 6 * 3600 * 1000) {
-      const yest = new Date(Date.now() - 86400000);
-      const yestYmd = `${yest.getFullYear()}${String(yest.getMonth() + 1).padStart(2, '0')}${String(yest.getDate()).padStart(2, '0')}`;
-      if (!datesToCheck.includes(yestYmd)) datesToCheck.push(yestYmd);
+    const pushYmd = (dt) => {
+      const ymd = `${dt.getFullYear()}${String(dt.getMonth() + 1).padStart(2, '0')}${String(dt.getDate()).padStart(2, '0')}`;
+      if (!datesToCheck.includes(ymd)) datesToCheck.push(ymd);
+    };
+    const baseMs = effectiveDate ? Date.parse(effectiveDate) : (betCreatedAt ? Date.parse(betCreatedAt) : Date.now());
+    if (Number.isFinite(baseMs)) {
+      pushYmd(new Date(baseMs));
+      pushYmd(new Date(baseMs - 86400000));
+      pushYmd(new Date(baseMs + 86400000));
     }
+    pushYmd(new Date());
+    const placedMs = betCreatedAt ? Date.parse(String(betCreatedAt)) : NaN;
+    if (!Number.isFinite(placedMs) || (Date.now() - placedMs) > 4 * 3600 * 1000) {
+      pushYmd(new Date(Date.now() - 86400000));
+      pushYmd(new Date(Date.now() - 2 * 86400000));
+    }
+
+    const extractEspnHit = (evs) => (evs || []).find((ee) => {
+      const cs = ee?.competitions?.[0]?.competitors || [];
+      if (cs.length < 2) return false;
+      const cH = cs.find((x) => x.homeAway === 'home') || cs[0];
+      const cA = cs.find((x) => x.homeAway === 'away') || cs[1];
+      return teamsMatchFuzzy(cH?.team?.displayName || cH?.team?.name, homeName) &&
+             teamsMatchFuzzy(cA?.team?.displayName || cA?.team?.name, awayName);
+    });
+
+    const formatEspnHit = (hit) => {
+      const comp = hit.competitions?.[0];
+      const cs = comp?.competitors || [];
+      const cH = cs.find((x) => x.homeAway === 'home') || cs[0];
+      const cA = cs.find((x) => x.homeAway === 'away') || cs[1];
+      const stType = comp?.status?.type || {};
+      const isPost = Boolean(stType.completed || stType.state === 'post');
+      const isLive = stType.state === 'in';
+      const startIso = String(hit.date || comp?.date || '');
+      const startMs = startIso ? Date.parse(startIso) : NaN;
+      if (Number.isFinite(placedMs) && isPost && Number.isFinite(startMs) && startMs < (placedMs - 4 * 3600 * 1000)) {
+        return null;
+      }
+      return {
+        id: `kb_${rawId || hit.id}`,
+        state: isPost ? 'post' : (isLive ? 'in' : 'pre'),
+        completed: isPost,
+        startIso,
+        clock: String(comp?.status?.displayClock || ''),
+        statusDetail: String(stType.shortDetail || stType.detail || ''),
+        periodId: String(stType.shortDetail || ''),
+        home: { name: homeName, score: (isPost || isLive) && Number.isFinite(Number(cH?.score)) ? Number(cH.score) : null, htScore: null },
+        away: { name: awayName, score: (isPost || isLive) && Number.isFinite(Number(cA?.score)) ? Number(cA.score) : null, htScore: null },
+        provider: 'espn_results',
+        stats: [],
+        rawStatsMap: { home: {}, away: {} }
+      };
+    };
 
     for (const ymd of datesToCheck) {
       const evs = await fetchEspnAllBoard(ymd);
-      const hit = evs.find((ee) => {
-        const cs = ee?.competitions?.[0]?.competitors || [];
-        if (cs.length < 2) return false;
-        const cH = cs.find((x) => x.homeAway === 'home') || cs[0];
-        const cA = cs.find((x) => x.homeAway === 'away') || cs[1];
-        return teamsMatchFuzzy(cH?.team?.displayName || cH?.team?.name, homeName) &&
-               teamsMatchFuzzy(cA?.team?.displayName || cA?.team?.name, awayName);
-      });
+      const hit = extractEspnHit(evs);
       if (hit) {
-        const comp = hit.competitions?.[0];
-        const cs = comp?.competitors || [];
-        const cH = cs.find((x) => x.homeAway === 'home') || cs[0];
-        const cA = cs.find((x) => x.homeAway === 'away') || cs[1];
-        const stType = comp?.status?.type || {};
-        const isPost = Boolean(stType.completed || stType.state === 'post');
-        const isLive = stType.state === 'in';
-        const startIso = String(hit.date || comp?.date || '');
-        const startMs = startIso ? Date.parse(startIso) : NaN;
-        if (Number.isFinite(placedMs) && isPost && Number.isFinite(startMs) && startMs < (placedMs - 4 * 3600 * 1000)) {
-          continue;
+        const res = formatEspnHit(hit);
+        if (res) return res;
+      }
+    }
+
+    // 4. Targeted ESPN league sweep (Turkey Super Lig/1.Lig + major leagues!) when general board misses the match
+    if (sport === 'football') {
+      const espnSlugs = ['tur.1', 'tur.2', 'eng.1', 'esp.1', 'ita.1', 'ger.1', 'fra.1', 'ned.1', 'por.1', 'sau.1', 'uefa.champions', 'uefa.europa', 'afc.champions'];
+      const targetYmd = datesToCheck[0] || todayIsoDate().replace(/-/g, '');
+      const batches = await Promise.allSettled(espnSlugs.map(async (slug) => {
+        const r = await fetch(`https://site.api.espn.com/apis/site/v2/sports/soccer/${slug}/scoreboard?dates=${targetYmd}`, { signal: AbortSignal.timeout(4500) });
+        if (!r.ok) return [];
+        const j = await r.json();
+        return Array.isArray(j?.events) ? j.events : [];
+      }));
+      for (const b of batches) {
+        if (b.status === 'fulfilled' && b.value.length) {
+          const hit = extractEspnHit(b.value);
+          if (hit) {
+            const res = formatEspnHit(hit);
+            if (res) return res;
+          }
         }
-        return {
-          id: `kb_${rawId || hit.id}`,
-          state: isPost ? 'post' : (isLive ? 'in' : 'pre'),
-          completed: isPost,
-          startIso,
-          clock: String(comp?.status?.displayClock || ''),
-          statusDetail: String(stType.shortDetail || stType.detail || ''),
-          periodId: String(stType.shortDetail || ''),
-          home: { name: homeName, score: (isPost || isLive) && Number.isFinite(Number(cH?.score)) ? Number(cH.score) : null, htScore: null },
-          away: { name: awayName, score: (isPost || isLive) && Number.isFinite(Number(cA?.score)) ? Number(cA.score) : null, htScore: null },
-          provider: 'live_results',
-          stats: [],
-          rawStatsMap: { home: {}, away: {} }
-        };
       }
     }
   }
