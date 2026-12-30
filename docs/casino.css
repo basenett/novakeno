@@ -241,10 +241,18 @@ body.light-mode .cas-sort-btn { background: #ffffff; color: #0f172a; border-colo
 .cas-search-ico {
   position: absolute;
   top: 50%;
-  inset-inline-start: 12px;
+  left: 12px;
+  right: auto;
   transform: translateY(-50%);
   color: #6b7280;
   pointer-events: none;
+  z-index: 2;
+}
+[dir="rtl"] .cas-search-ico,
+html[dir="rtl"] .cas-search-ico,
+body[dir="rtl"] .cas-search-ico {
+  left: auto;
+  right: 12px;
 }
 .cas-search-input {
   width: 100%;
@@ -253,12 +261,20 @@ body.light-mode .cas-sort-btn { background: #ffffff; color: #0f172a; border-colo
   border: 1px solid #d1d5db;
   background: #ffffff;
   color: #111827;
+  font-family: 'Inter', 'Noto Sans Arabic', system-ui, sans-serif;
   font-size: 14px;
   font-weight: 600;
-  padding: 0 14px 0 38px;
+  padding-inline-start: 40px;
+  padding-inline-end: 14px;
   box-sizing: border-box;
 }
-[dir="rtl"] .cas-search-input { padding: 0 38px 0 14px; }
+[dir="rtl"] .cas-search-input,
+html[dir="rtl"] .cas-search-input,
+body[dir="rtl"] .cas-search-input {
+  padding-left: 14px;
+  padding-right: 40px;
+  text-align: right;
+}
 
 .cas-info-note {
   background: rgba(245, 184, 0, 0.1);
@@ -278,8 +294,12 @@ body.light-mode .cas-info-note { background: #fef9c3; border-color: #facc15; col
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
-@media (min-width: 640px) { .cas-game-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; } }
-@media (min-width: 900px) { .cas-game-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.cas-game-grid.is-single {
+  grid-template-columns: minmax(0, 260px);
+  justify-content: center;
+}
+@media (min-width: 640px) { .cas-game-grid:not(.is-single) { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; } }
+@media (min-width: 900px) { .cas-game-grid:not(.is-single) { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 
 .cas-game-card {
   background: #ffffff;
@@ -892,21 +912,27 @@ body.light-mode .cas-wallet-real-pill {
 .cas-dual-btns {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 5px;
-  padding: 6px 6px 2px;
+  gap: 6px;
+  padding: 8px 8px 4px;
   background: #ffffff;
 }
 .cas-dual-btn {
-  min-height: 30px;
-  padding: 5px 4px;
-  border-radius: 7px;
+  min-height: 34px;
+  padding: 6px 5px;
+  border-radius: 8px;
   border: none;
-  font-size: 10.5px;
-  font-weight: 900;
+  font-family: 'Inter', 'Noto Sans Arabic', system-ui, sans-serif;
+  font-size: 10px;
+  font-weight: 800;
   letter-spacing: 0.01em;
-  line-height: 1;
+  line-height: 1.15;
   cursor: pointer;
-  white-space: nowrap;
+  white-space: normal;
+  word-break: break-word;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
   transition: transform 0.1s ease, filter 0.15s ease;
 }
 .cas-dual-btn:active {
@@ -924,6 +950,19 @@ body.light-mode .cas-wallet-real-pill {
 }
 .cas-dual-btn:hover {
   filter: brightness(1.08);
+}
+.cas-game-card.is-dual-card .cas-card-meta {
+  padding: 2px 8px 11px;
+  background: #ffffff;
+  gap: 3px;
+}
+.cas-game-card.is-dual-card .cas-game-title {
+  min-height: 0;
+  font-size: 12.5px;
+}
+.cas-game-card.is-dual-card .cas-game-prov {
+  font-size: 10px;
+  padding-bottom: 1px;
 }
 
 

@@ -147,7 +147,25 @@ import {
   renderCasinoAdminCard,
   openCasinoGame,
   findCasinoGameById
-} from './casino-engine.js?v=6';
+} from './casino-engine.js?v=7';
+import {
+  resolveTeamLogoUrl,
+  resolveLeagueLogoUrl,
+  translateLeagueName,
+  translateCountryName,
+  translateTeamName,
+  translatePickLabel,
+  translateFallbackMarketTitle,
+  warmLiveSportsLogos
+} from './sportsbook-i18n.js?v=1';
+import {
+  initAdminProAnalytics,
+  applyAdminProAnalyticsLanguage,
+  refreshLiveMonitor,
+  refreshUserRegistry,
+  refreshPerUserProfits,
+  sendPresenceHeartbeat
+} from './admin-pro-analytics.js?v=1';
 
 // iOS Safari double-tap zoom guard (never blocks inputs or scrollable containers)
 (function installDoubleTapGuard() {
@@ -2568,6 +2586,7 @@ function applyLanguage(lang) {
   setText('normal-admin-limit-hint', t.normalAdminLimitHint || '');
   if (typeof applyProFinanceLanguage === 'function') applyProFinanceLanguage(currentLang);
   if (typeof applyFootballLanguage === 'function') applyFootballLanguage(currentLang);
+  if (typeof applyAdminProAnalyticsLanguage === 'function') applyAdminProAnalyticsLanguage();
 
   setText('install-ad-title', t.installAdTitle || 'Add NovaKeno to Home Screen');
   setText('install-ad-sub', t.installAdSub || 'Fast shortcut for iPhone & Android');
@@ -3944,7 +3963,7 @@ function transitionToShellView() {
   }
   if (authView) authView.classList.add('hidden');
   if (shellView) shellView.classList.remove('hidden');
-  document.documentElement.classList.remove('auth-active');
+  document.documentElement.classList.remove('auth-active', 'auth-restoring');
   document.body?.classList.remove('auth-active');
   try { updateChromeThemeState(); } catch (_) {}
 }
@@ -3954,6 +3973,7 @@ function transitionToAuthView() {
   const shellView = document.getElementById('shell-view');
   if (authView) authView.classList.remove('hidden');
   if (shellView) shellView.classList.add('hidden');
+  document.documentElement.classList.remove('auth-restoring');
   document.documentElement.classList.add('auth-active');
   document.body?.classList.add('auth-active');
   try { updateChromeThemeState(); } catch (_) {}
@@ -4662,6 +4682,13 @@ async function refreshAdminPageData(page = 'hub') {
         const profitData = await loadAdminProfitAnalytics().catch(() => null);
         if (profitData) state.adminProfitAnalytics = profitData;
         if (typeof renderAdminProfitPage === 'function') renderAdminProfitPage();
+        if (page === 'profit' && typeof refreshPerUserProfits === 'function') refreshPerUserProfits(state.adminProfitPeriod);
+      }
+      if (page === 'hub' || page === 'live-ops') {
+        if (typeof refreshLiveMonitor === 'function') refreshLiveMonitor();
+      }
+      if (page === 'hub' || page === 'registry') {
+        if (typeof refreshUserRegistry === 'function') refreshUserRegistry();
       }
       if (page === 'hub' || page === 'deposit' || page === 'withdraw') {
         state.adminWalletRequests = await loadAdminWalletRequests(40);
@@ -6667,7 +6694,7 @@ function switchAdminPage(page = 'hub') {
     }
     return;
   }
-  const proValid = ['hub', 'deposit', 'withdraw', 'payments', 'users', 'balance', 'game', 'promos', 'telegram', 'notify', 'notif-logs', 'support-open', 'support-closed', 'normal-admins', 'profit'];
+  const proValid = ['hub', 'deposit', 'withdraw', 'payments', 'users', 'balance', 'game', 'promos', 'telegram', 'notify', 'notif-logs', 'support-open', 'support-closed', 'normal-admins', 'profit', 'live-ops', 'registry'];
   const normalValid = ['hub', 'users', 'balance'];
   const allowed = state.isProAdmin ? proValid : normalValid;
   state.adminPage = allowed.includes(page) ? page : 'hub';
@@ -6691,7 +6718,7 @@ function switchAdminPage(page = 'hub') {
   }
   if (backBtn) backBtn.classList.toggle('hidden', state.adminPage === 'hub');
   const isSupportPage = state.adminPage === 'support-open' || state.adminPage === 'support-closed';
-  ['deposit', 'withdraw', 'payments', 'users', 'balance', 'game', 'promos', 'telegram', 'notify', 'notif-logs', 'normal-admins', 'profit'].forEach((p) => {
+  ['deposit', 'withdraw', 'payments', 'users', 'balance', 'game', 'promos', 'telegram', 'notify', 'notif-logs', 'normal-admins', 'profit', 'live-ops', 'registry'].forEach((p) => {
     document.getElementById(`admin-page-${p}`)?.classList.toggle('hidden', p !== state.adminPage);
   });
   document.getElementById('admin-page-support')?.classList.toggle('hidden', !isSupportPage);
@@ -6713,6 +6740,11 @@ function switchAdminPage(page = 'hub') {
     renderAdminNormalAdmins();
   } else if (state.adminPage === 'profit') {
     if (typeof renderAdminProfitPage === 'function') renderAdminProfitPage();
+    if (typeof refreshPerUserProfits === 'function') refreshPerUserProfits(state.adminProfitPeriod);
+  } else if (state.adminPage === 'live-ops') {
+    if (typeof refreshLiveMonitor === 'function') refreshLiveMonitor();
+  } else if (state.adminPage === 'registry') {
+    if (typeof refreshUserRegistry === 'function') refreshUserRegistry();
   } else if (isSupportPage) {
     state.adminSupportTab = state.adminPage === 'support-closed' ? 'CLOSED' : 'OPEN';
     renderAdminSupportInbox();
@@ -8636,7 +8668,11 @@ function switchNavTab(requestedTab = 'arena', skipUrl = false) {
     syncAppUrlRoute();
   }
   if (!state.user) return;
+  if (typeof sendPresenceHeartbeat === 'function') {
+    sendPresenceHeartbeat(tab);
+  }
   if (tab === 'sportsbook' && canShowSb) {
+    if (typeof warmLiveSportsLogos === 'function') warmLiveSportsLogos();
     if (typeof openFootballHub === 'function') openFootballHub();
     if (typeof startFootballAutoRefresh === 'function') startFootballAutoRefresh();
   } else if (tab === 'casino' && canShowCasino) {
@@ -11641,6 +11677,7 @@ function renderAdminProfitPage() {
           btn.classList.toggle('active', btn.dataset.profitPeriod === state.adminProfitPeriod);
         });
         renderAdminProfitPage();
+        if (typeof refreshPerUserProfits === 'function') refreshPerUserProfits(state.adminProfitPeriod);
       });
     });
   }
@@ -11752,6 +11789,7 @@ document.querySelectorAll('[data-profit-period]').forEach((btn) => {
       b.classList.toggle('active', b.dataset.profitPeriod === state.adminProfitPeriod);
     });
     renderAdminProfitPage();
+    if (typeof refreshPerUserProfits === 'function') refreshPerUserProfits(state.adminProfitPeriod);
   });
 });
 document.getElementById('admin-profit-na-search')?.addEventListener('input', (e) => {
@@ -11762,7 +11800,8 @@ document.getElementById('btn-admin-refresh-profit')?.addEventListener('click', a
   if (!state.isProAdmin) return;
   const [profitData, finance] = await Promise.all([
     loadAdminProfitAnalytics().catch(() => null),
-    loadAdminFinanceOverview().catch(() => null)
+    loadAdminFinanceOverview().catch(() => null),
+    typeof refreshPerUserProfits === 'function' ? refreshPerUserProfits(state.adminProfitPeriod).catch(() => null) : Promise.resolve(null)
   ]);
   if (profitData) state.adminProfitAnalytics = profitData;
   if (finance) state.adminFinanceOverview = finance;
@@ -13484,7 +13523,7 @@ function renderSbTopLeaguesPanel() {
     const pinned = fbState.myLeagues.has(l.slug);
     return `<div class="sb-tl-row ${fbState.league === l.slug ? 'active' : ''}">
       <button type="button" class="sb-tl-row-main" data-sb-pick-lg="${escapeHtml(l.slug)}">
-        <span>${escapeHtml(l.flag)}</span><span>${escapeHtml(l.name)} <small style="opacity:0.65;">(${escapeHtml(l.country)})</small></span>
+        ${leagueBadgeHtml(l, 16)}<span>${escapeHtml(translateLeagueName(l.name, currentLang))} <small style="opacity:0.65;">(${escapeHtml(translateCountryName(l.country, currentLang))})</small></span>
       </button>
       <button type="button" class="sb-tl-star ${pinned ? 'active' : ''}" data-sb-pin-lg="${escapeHtml(l.slug)}" aria-label="Pin league">${pinned ? '★' : '☆'}</button>
     </div>`;
@@ -13521,10 +13560,26 @@ function teamCrestHtml(team, size = 20) {
   let hash = 0;
   for (let i = 0; i < name.length; i++) hash = ((hash << 5) - hash) + name.charCodeAt(i);
   const bg = palette[Math.abs(hash) % palette.length];
-  const logo = String(team?.logo || '').trim();
-  const monoBadge = `<span class="sb-team-monogram" style="width:${size}px;height:${size}px;background:${bg};display:${logo ? 'none' : 'inline-flex'};" aria-hidden="true">${escapeHtml(initials)}</span>`;
+  const logo = resolveTeamLogoUrl(team);
+  const monoBadge = `<span class="sb-team-monogram" style="width:${size}px;height:${size}px;background:${bg};display:${logo ? 'none' : 'inline-flex'};font-size:${Math.max(8, Math.round(size * 0.42))}px;" aria-hidden="true">${escapeHtml(initials)}</span>`;
   if (!logo) return monoBadge;
-  return `<img class="sb-team-logo" src="${escapeHtml(logo)}" alt="" width="${size}" height="${size}" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='inline-flex';" />${monoBadge}`;
+  return `<img class="sb-team-logo" src="${escapeHtml(logo)}" alt="" width="${size}" height="${size}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='inline-flex';" />${monoBadge}`;
+}
+
+function leagueBadgeHtml(matchOrLeague, size = 16) {
+  const flag = getCountryFlag(matchOrLeague?.leagueCountry || matchOrLeague?.country, matchOrLeague?.leagueFlag || matchOrLeague?.flag);
+  const logo = resolveLeagueLogoUrl(matchOrLeague);
+  const flagSpan = `<span class="sb-lg-flag-fb" style="display:${logo ? 'none' : 'inline-flex'};align-items:center;font-size:${Math.max(11, Math.round(size * 0.85))}px;line-height:1;" aria-hidden="true">${escapeHtml(flag)}</span>`;
+  if (!logo) return flagSpan;
+  return `<img class="sb-league-logo" src="${escapeHtml(logo)}" alt="" width="${size}" height="${size}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='inline-flex';" />${flagSpan}`;
+}
+
+function sbMarketCatLabel(key, fallback) {
+  const cats = getFbCopy()?.marketCats || {};
+  if (key === 'shots') return { en: 'Shots', ckb: 'شوت', kmr: 'شوت', ar: 'التسديدات' }[currentLang] || fallback;
+  if (key === 'handicap') return { en: 'Handicap', ckb: 'هاندیکاپ', kmr: 'هاندیکاپ', ar: 'الهانديكاب' }[currentLang] || fallback;
+  if (key === 'specials') return { en: 'Specials', ckb: 'تایبەت', kmr: 'تایبەت', ar: 'خاصة' }[currentLang] || fallback;
+  return cats[key] || fallback;
 }
 
 function humanMarketTitle(marketKey) {
@@ -13533,66 +13588,15 @@ function humanMarketTitle(marketKey) {
   const map = getFbCopy()?.marketNames || {};
   if (map[raw]) return map[raw];
   if (map[cleanedKey]) return map[cleanedKey];
-  if (cleanedKey === 'TOTAL_GOALS_1ST_HALF') return 'Total Goals (1st Half)';
-  if (cleanedKey === 'TOTAL_GOALS_2ND_HALF') return 'Total Goals (2nd Half)';
-  if (cleanedKey === 'TOTAL_GOALS') return 'Total Goals';
-  if (cleanedKey === 'TOTAL_CORNERS') return 'Total Corners';
-  if (cleanedKey === 'TOTAL_CARDS') return 'Total Cards';
-  if (cleanedKey === 'TOTAL_SHOTS_ON_TARGET') return 'Shots on Target';
-  if (cleanedKey === 'BOTH_TEAMS_TO_SCORE') return 'Both Teams to Score';
-  if (cleanedKey === 'DOUBLE_CHANCE') return 'Double Chance';
-  if (cleanedKey === 'DRAW_NO_BET') return 'Draw No Bet';
+  const i18nTitle = translateFallbackMarketTitle(cleanedKey, currentLang);
+  if (i18nTitle) return i18nTitle;
   return cleanedKey.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 function humanPickLabel(leg) {
-  const m = String(leg?.market || leg?.market_key || '').toUpperCase().replace(/^KB_/, '');
-  // Strip legacy numeric Kambi outcome IDs like "4473659572 OVER 0 5" or "4473659572_OVER_0_5"
-  const rawP = String(leg?.pick || leg?.selection_key || '').trim();
-  const p = rawP.replace(/^\d{6,}[\s_-]+/, '').toUpperCase().trim();
-  const ln = leg?.line;
-  const home = leg?.homeName || leg?.home_name || 'Home';
-  const away = leg?.awayName || leg?.away_name || 'Away';
-  if (m === '1X2' || m === 'MATCH_WINNER' || m === 'DRAW_NO_BET' || m === 'DNB' || m === 'FIRST_GOAL') {
-    if (p === 'HOME' || p === '1') return home;
-    if (p === 'AWAY' || p === '2') return away;
-    if (p === 'DRAW' || p === 'X') return 'Draw';
-    if (p === 'NONE') return 'No Goal';
-  }
-  if (m === 'BTTS' || m === 'BOTH_TEAMS_TO_SCORE') return p.includes('YES') ? 'Yes' : 'No';
-  if (m === 'DOUBLE_CHANCE' || m === 'DC') {
-    if (p === '1X') return `${home} or Draw`;
-    if (p === '12') return `${home} or ${away}`;
-    if (p === 'X2') return `Draw or ${away}`;
-  }
-  if (m === 'SPREAD') {
-    const team = p === 'HOME' ? home : away;
-    const n = Number(ln);
-    return Number.isFinite(n) ? `${team} (${n > 0 ? `+${n}` : n})` : team;
-  }
-  if (p.includes('OVER')) {
-    let val = (ln !== null && ln !== undefined && ln !== '') ? String(ln) : '';
-    if (!val) {
-      const mNum = p.replace(/OVER[\s_-]*/i, '').replace(/(\d)[\s_]+(\d)/g, '$1.$2').match(/(\d+(?:\.\d+)?)/);
-      val = mNum ? mNum[1] : '';
-    }
-    return val ? `Over ${val}` : 'Over';
-  }
-  if (p.includes('UNDER')) {
-    let val = (ln !== null && ln !== undefined && ln !== '') ? String(ln) : '';
-    if (!val) {
-      const mNum = p.replace(/UNDER[\s_-]*/i, '').replace(/(\d)[\s_]+(\d)/g, '$1.$2').match(/(\d+(?:\.\d+)?)/);
-      val = mNum ? mNum[1] : '';
-    }
-    return val ? `Under ${val}` : 'Under';
-  }
-  if (m === 'COMBOS') {
-    if (p === 'HOME_AND_BTTS') return `${home} & BTTS Yes`;
-    if (p === 'BTTS_AND_O25') return 'BTTS Yes & Over 2.5';
-    if (p === 'HOME_AND_O15') return `${home} & Over 1.5`;
-    if (p === 'O25_AND_COR85') return 'Over 2.5 & Over 8.5 Corners';
-  }
-  return p.replace(/_/g, ' ').replace(/(\d)\s+(\d)/g, '$1.$2').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+  const home = translateTeamName(leg?.homeName || leg?.home_name || '', currentLang);
+  const away = translateTeamName(leg?.awayName || leg?.away_name || '', currentLang);
+  return translatePickLabel(leg, currentLang, home || undefined, away || undefined);
 }
 
 function safeExternalHttpUrl(raw) {
@@ -13677,16 +13681,16 @@ function renderSbFeaturedCarousel(matchById) {
     };
     return `<div class="sb-feat-card">
       <div class="sb-feat-head">
-        <span class="sb-feat-lg">${escapeHtml(flag)} ${escapeHtml(m.leagueName)}</span>
+        <span class="sb-feat-lg">${leagueBadgeHtml(m, 15)}<span>${escapeHtml(translateLeagueName(m.leagueName, currentLang))}</span></span>
         <span class="sb-feat-badge mono ${isLive ? '' : 'pre'}">${escapeHtml(badge)}${bkCount > 1 ? ` · ${bkCount}bk` : ''}</span>
       </div>
       <div class="sb-feat-teams" data-fb-detail="${escapeHtml(m.id)}">
         <div class="sb-feat-team-row">
-          <div class="sb-feat-team-name">${teamCrestHtml(m.home, 18)}<span>${escapeHtml(m.home.shortName || m.home.name)}</span></div>
+          <div class="sb-feat-team-name">${teamCrestHtml(m.home, 18)}<span>${escapeHtml(translateTeamName(m.home.shortName || m.home.name, currentLang))}</span></div>
           <strong class="mono">${m.home.score !== null ? m.home.score : '—'}</strong>
         </div>
         <div class="sb-feat-team-row">
-          <div class="sb-feat-team-name">${teamCrestHtml(m.away, 18)}<span>${escapeHtml(m.away.shortName || m.away.name)}</span></div>
+          <div class="sb-feat-team-name">${teamCrestHtml(m.away, 18)}<span>${escapeHtml(translateTeamName(m.away.shortName || m.away.name, currentLang))}</span></div>
           <strong class="mono">${m.away.score !== null ? m.away.score : '—'}</strong>
         </div>
       </div>
@@ -13780,13 +13784,19 @@ function buildDbMarketCardHtml(m, g, oddsFmt, canBet, isOpen = true) {
   const isDc = mkKey === 'DOUBLE_CHANCE' || mkKey === 'DC';
   const is3 = g.options.length === 3 && !isDc;
   const colsCls = isDc ? 'cols-1' : (is3 ? 'cols-3' : 'cols-2');
+  const locTitle = humanMarketTitle(g.marketKey) || g.title;
   return `<details class="db-mkt-card" ${isOpen ? 'open' : ''}>
     <summary class="db-mkt-head">
-      <span class="db-mkt-title"><span class="db-star">★</span>${escapeHtml(g.title)}</span>
+      <span class="db-mkt-title"><span class="db-star">★</span>${escapeHtml(currentLang === 'en' ? (g.title || locTitle) : locTitle)}</span>
       <span class="db-mkt-chev" aria-hidden="true">⌃</span>
     </summary>
     <div class="db-mkt-grid ${colsCls}">
-      ${g.options.slice(0, 24).map((opt) => buildDbOddTile(m, g.marketKey, opt.pick, opt.label, opt.odds, opt.line ?? '', g.source || 'PROVIDER_ODDS', oddsFmt, canBet, Boolean(g.suspended || opt.suspended), isDc)).join('')}
+      ${g.options.slice(0, 24).map((opt) => {
+        const optLbl = currentLang === 'en'
+          ? (opt.label || humanPickLabel({ market: g.marketKey, pick: opt.pick, line: opt.line, homeName: m.home?.name, awayName: m.away?.name }))
+          : humanPickLabel({ market: g.marketKey, pick: opt.pick, line: opt.line, homeName: m.home?.name, awayName: m.away?.name });
+        return buildDbOddTile(m, g.marketKey, opt.pick, optLbl, opt.odds, opt.line ?? '', g.source || 'PROVIDER_ODDS', oddsFmt, canBet, Boolean(g.suspended || opt.suspended), isDc);
+      }).join('')}
     </div>
   </details>`;
 }
@@ -13807,8 +13817,8 @@ function buildSbMatchRowHtml(m, matchById, fc, oddsFmt, showLeagueChip = false) 
   const canBet = !isPost && !isLocked;
   const mktView = fbState.marketView || '1x2';
   const flag = getCountryFlag(m.leagueCountry, m.leagueFlag);
-  const hLabel = m.home.shortName || m.home.name;
-  const aLabel = m.away.shortName || m.away.name;
+  const hLabel = translateTeamName(m.home.shortName || m.home.name, currentLang);
+  const aLabel = translateTeamName(m.away.shortName || m.away.name, currentLang);
 
   let primaryRowHtml = '';
   if (mktView === '1x2') {
@@ -13828,7 +13838,12 @@ function buildSbMatchRowHtml(m, matchById, fc, oddsFmt, showLeagueChip = false) 
     if (grp && Array.isArray(grp.options) && grp.options.length) {
       const colsCls = grp.options.length === 2 ? 'cols-2' : 'cols-3';
       primaryRowHtml = `<div class="db-odds-row ${colsCls}">
-        ${grp.options.slice(0, 3).map((opt) => buildDbOddTile(m, grp.marketKey, opt.pick, opt.label, opt.odds, opt.line ?? '', grp.source || 'PROVIDER_ODDS', oddsFmt, canBet, isLocked || Boolean(grp.suspended || opt.suspended))).join('')}
+        ${grp.options.slice(0, 3).map((opt) => {
+          const optLbl = currentLang === 'en'
+            ? opt.label
+            : humanPickLabel({ market: grp.marketKey, pick: opt.pick, line: opt.line, homeName: m.home?.name, awayName: m.away?.name });
+          return buildDbOddTile(m, grp.marketKey, opt.pick, optLbl, opt.odds, opt.line ?? '', grp.source || 'PROVIDER_ODDS', oddsFmt, canBet, isLocked || Boolean(grp.suspended || opt.suspended));
+        }).join('')}
       </div>`;
     } else {
       primaryRowHtml = `<div class="db-no-odds-line">${isLocked ? '🔒 Suspended' : 'Tap ▾'}</div>`;
@@ -13845,14 +13860,14 @@ function buildSbMatchRowHtml(m, matchById, fc, oddsFmt, showLeagueChip = false) 
       const allMkts = buildSportsbookMarkets(m, detObj, fbState.settings);
       // Dynamically HIDE any category tab that has 0 markets (never show empty Corners/Cards/Shots!)
       const candidateTabs = [
-        { key: 'all', label: 'All' },
-        { key: 'main', label: 'Main' },
-        { key: 'goals', label: 'Goals' },
-        { key: 'corners', label: 'Corners' },
-        { key: 'cards', label: 'Cards' },
-        { key: 'shots', label: 'Shots' },
-        { key: 'handicap', label: 'Handicap' },
-        { key: 'half', label: '1st / 2nd Half' }
+        { key: 'all', label: sbMarketCatLabel('all', 'All') },
+        { key: 'main', label: sbMarketCatLabel('main', 'Main') },
+        { key: 'goals', label: sbMarketCatLabel('goals', 'Goals') },
+        { key: 'corners', label: sbMarketCatLabel('corners', 'Corners') },
+        { key: 'cards', label: sbMarketCatLabel('cards', 'Cards') },
+        { key: 'shots', label: sbMarketCatLabel('shots', 'Shots') },
+        { key: 'handicap', label: sbMarketCatLabel('handicap', 'Handicap') },
+        { key: 'half', label: sbMarketCatLabel('half', '1st / 2nd Half') }
       ];
       const tabs = candidateTabs.filter((t) => {
         if (t.key === 'all') return true;
@@ -13873,6 +13888,10 @@ function buildSbMatchRowHtml(m, matchById, fc, oddsFmt, showLeagueChip = false) 
   }
 
   const scoreShown = isLive || (m.home.score !== null && m.away.score !== null);
+  const trHomeFull = translateTeamName(m.home.name, currentLang);
+  const trAwayFull = translateTeamName(m.away.name, currentLang);
+  const trLeague = translateLeagueName(m.leagueName, currentLang);
+  const trCountry = translateCountryName(m.leagueCountry, currentLang);
   return `<div class="db-match-row ${isLive ? 'is-live' : ''} ${isLocked ? 'is-locked' : ''}">
     <div class="db-mrow-top" data-fb-detail="${escapeHtml(m.id)}">
       <div class="db-mrow-time mono ${isLive ? 'live' : ''}" dir="ltr">${isLive ? '<span class="sb-live-dot-sm"></span>' : ''}${escapeHtml(timeBadge)}${autoLock ? ` <span class="db-lock-chip">🔒 ${escapeHtml(autoLock.reason)}</span>` : ''}</div>
@@ -13884,10 +13903,10 @@ function buildSbMatchRowHtml(m, matchById, fc, oddsFmt, showLeagueChip = false) 
         <button type="button" class="sb-fav-ico ${isFav ? 'active' : ''}" data-fb-fav="${escapeHtml(m.id)}" aria-label="Favorite match">${isFav ? '★' : '☆'}</button>
       </div>
     </div>
-    ${showLeagueChip ? `<div class="db-mrow-sublg">${escapeHtml(flag)} ${escapeHtml(m.leagueName)}${m.leagueCountry ? ` • ${escapeHtml(m.leagueCountry)}` : ''}</div>` : ''}
+    ${showLeagueChip ? `<div class="db-mrow-sublg">${leagueBadgeHtml(m, 14)} <span>${escapeHtml(trLeague)}${trCountry ? ` • ${escapeHtml(trCountry)}` : ''}</span></div>` : ''}
     <div class="db-mrow-teams" data-fb-detail="${escapeHtml(m.id)}">
-      <div class="db-mrow-tline"><span class="db-mrow-tname">${escapeHtml(m.home.name)}</span>${scoreShown ? `<strong class="db-mrow-score mono">${m.home.score ?? 0}</strong>` : ''}</div>
-      <div class="db-mrow-tline"><span class="db-mrow-tname">${escapeHtml(m.away.name)}</span>${scoreShown ? `<strong class="db-mrow-score mono">${m.away.score ?? 0}</strong>` : ''}</div>
+      <div class="db-mrow-tline"><span class="db-mrow-tname-wrap">${teamCrestHtml(m.home, 18)}<span class="db-mrow-tname">${escapeHtml(trHomeFull)}</span></span>${scoreShown ? `<strong class="db-mrow-score mono">${m.home.score ?? 0}</strong>` : ''}</div>
+      <div class="db-mrow-tline"><span class="db-mrow-tname-wrap">${teamCrestHtml(m.away, 18)}<span class="db-mrow-tname">${escapeHtml(trAwayFull)}</span></span>${scoreShown ? `<strong class="db-mrow-score mono">${m.away.score ?? 0}</strong>` : ''}</div>
     </div>
     <div class="db-odds-bar">
       <div class="db-odds-slot">${primaryRowHtml}</div>
@@ -13987,7 +14006,11 @@ function renderFootballMatches() {
       String(m.home.name).toLowerCase().includes(q) ||
       String(m.away.name).toLowerCase().includes(q) ||
       String(m.leagueName).toLowerCase().includes(q) ||
-      String(m.leagueCountry || '').toLowerCase().includes(q)
+      String(m.leagueCountry || '').toLowerCase().includes(q) ||
+      translateTeamName(m.home.name, currentLang).toLowerCase().includes(q) ||
+      translateTeamName(m.away.name, currentLang).toLowerCase().includes(q) ||
+      translateLeagueName(m.leagueName, currentLang).toLowerCase().includes(q) ||
+      translateCountryName(m.leagueCountry || '', currentLang).toLowerCase().includes(q)
     );
   });
 
@@ -14040,6 +14063,7 @@ function renderFootballMatches() {
           flag: getCountryFlag(m.leagueCountry, m.leagueFlag),
           country: m.leagueCountry || '',
           name: m.leagueName || key,
+          sampleMatch: m,
           liveCount: 0,
           items: []
         });
@@ -14066,13 +14090,15 @@ function renderFootballMatches() {
     listEl.innerHTML = [...groups.values()].map((g) => {
       const isCol = !q && fbState.collapsedLeagues.has(g.key);
       const pinned = fbState.myLeagues.has(g.key);
+      const trLg = translateLeagueName(g.name, currentLang);
+      const trCo = translateCountryName(g.country, currentLang);
       return `<div class="sb-league-acc ${isCol ? 'collapsed' : ''}" data-sb-acc="${escapeHtml(g.key)}">
         <div class="sb-lg-acc-head-wrap">
           <button type="button" class="sb-lg-star-btn ${pinned ? 'active' : ''}" data-sb-pin-lg="${escapeHtml(g.key)}" aria-label="Pin league">${pinned ? '★' : '☆'}</button>
           <button type="button" class="sb-lg-acc-head" data-sb-acc-toggle="${escapeHtml(g.key)}" aria-expanded="${!isCol}">
             <span class="sb-lg-acc-left">
-              <span class="sb-lg-flag">${escapeHtml(g.flag)}</span>
-              <span class="sb-lg-acc-title">${escapeHtml(g.name)}${g.country ? ` <span class="sb-lg-country">• ${escapeHtml(g.country)}</span>` : ''}</span>
+              ${leagueBadgeHtml(g.sampleMatch, 17)}
+              <span class="sb-lg-acc-title">${escapeHtml(trLg)}${trCo ? ` <span class="sb-lg-country">• ${escapeHtml(trCo)}</span>` : ''}</span>
             </span>
             <span class="sb-lg-acc-right">
               ${g.liveCount > 0 ? `<span class="sb-lg-live-pill mono">${g.liveCount} LIVE</span>` : ''}
@@ -15402,12 +15428,12 @@ function renderSbDesktopSidebar() {
     if (fbState.sport !== 'live' && (m.sport || 'football') !== fbState.sport) return;
     const k = m.leagueSlug || m.leagueName;
     if (!k) return;
-    if (!lgMap.has(k)) lgMap.set(k, { key: k, name: m.leagueName || k, flag: getCountryFlag(m.leagueCountry, m.leagueFlag), count: 0 });
+    if (!lgMap.has(k)) lgMap.set(k, { key: k, name: m.leagueName || k, sampleMatch: m, flag: getCountryFlag(m.leagueCountry, m.leagueFlag), count: 0 });
     lgMap.get(k).count += 1;
   });
   lgList.innerHTML = [...lgMap.values()].slice(0, 14).map((lg) => `
     <button type="button" class="sb-side-item ${fbState.league === lg.key ? 'active' : ''}" data-sb-side-lg="${escapeHtml(lg.key)}">
-      <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(lg.flag)} ${escapeHtml(lg.name)}</span>
+      <span style="display:inline-flex;align-items:center;gap:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${leagueBadgeHtml(lg.sampleMatch, 15)}<span>${escapeHtml(translateLeagueName(lg.name, currentLang))}</span></span>
       <span class="sb-side-cnt mono">${lg.count}</span>
     </button>
   `).join('') || `<div class="muted-small" style="padding:6px;">${escapeHtml(fc.emptyMatches)}</div>`;
@@ -16508,12 +16534,19 @@ function renderFootballLiveModal() {
   const autoLock = getMatchAutoLock(match.id);
   const isLocked = fbState.manualLockedMatches.has(String(match.id)) || Boolean(autoLock);
 
-  if (titleEl) titleEl.textContent = `${match.home.shortName} vs ${match.away.shortName}`;
-  if (subEl) subEl.textContent = `${match.leagueFlag} ${match.leagueName}`;
+  const trHomeShort = translateTeamName(match.home.shortName || match.home.name, currentLang);
+  const trAwayShort = translateTeamName(match.away.shortName || match.away.name, currentLang);
+  const trHomeFull = translateTeamName(match.home.name, currentLang);
+  const trAwayFull = translateTeamName(match.away.name, currentLang);
+  const trLeague = translateLeagueName(match.leagueName, currentLang);
+  const trCountry = translateCountryName(match.leagueCountry || 'World', currentLang);
+
+  if (titleEl) titleEl.textContent = `${trHomeShort} vs ${trAwayShort}`;
+  if (subEl) subEl.textContent = `${match.leagueFlag} ${trLeague}`;
   const bcEl = document.getElementById('fb-detail-breadcrumb');
   if (bcEl) {
     bcEl.classList.remove('hidden');
-    bcEl.innerHTML = `<span>${escapeHtml(match.leagueCountry || 'World')}</span><span class="sb-bc-sep">/</span><span>${escapeHtml(match.leagueName)}</span><span class="sb-bc-sep">/</span><strong>${escapeHtml(match.home.shortName)} vs ${escapeHtml(match.away.shortName)}</strong>`;
+    bcEl.innerHTML = `<span>${escapeHtml(trCountry)}</span><span class="sb-bc-sep">/</span><span>${escapeHtml(trLeague)}</span><span class="sb-bc-sep">/</span><strong>${escapeHtml(trHomeShort)} vs ${escapeHtml(trAwayShort)}</strong>`;
   }
   if (liveBadge) liveBadge.classList.toggle('hidden', !isLive);
   if (lockBtn) {
@@ -16528,15 +16561,15 @@ function renderFootballLiveModal() {
   const clockLbl = formatDetailClockText(d, match);
   const bannerHtml = `
     <div class="db-detail-banner">
-      <div class="db-detail-lg-row">${escapeHtml(getCountryFlag(match.leagueCountry, match.leagueFlag))} ${escapeHtml(match.leagueName)}${match.leagueCountry ? ` • ${escapeHtml(match.leagueCountry)}` : ''}</div>
+      <div class="db-detail-lg-row">${leagueBadgeHtml(match, 17)} <span>${escapeHtml(trLeague)}${match.leagueCountry ? ` • ${escapeHtml(trCountry)}` : ''}</span></div>
       <div class="db-detail-teams-row">
-        <strong class="db-detail-team">${escapeHtml(match.home.name)}</strong>
+        <div class="db-detail-team-wrap">${teamCrestHtml(match.home, 30)}<strong class="db-detail-team">${escapeHtml(trHomeFull)}</strong></div>
         <div class="db-detail-mid">
           ${isLive
             ? `<div id="db-live-clock-val" class="db-detail-clock live mono">${escapeHtml(clockLbl)}</div><div class="db-detail-score mono">${hScore !== null ? hScore : 0} : ${aScore !== null ? aScore : 0}</div>`
-            : `<div class="db-detail-today">Today</div><div class="db-detail-clock mono">${escapeHtml(clockLbl)}</div>`}
+            : `<div class="db-detail-today">${escapeHtml(currentLang === 'ckb' ? 'ئەمڕۆ' : (currentLang === 'kmr' ? 'ئەڤرۆ' : (currentLang === 'ar' ? 'اليوم' : 'Today')))}</div><div class="db-detail-clock mono">${escapeHtml(clockLbl)}</div>`}
         </div>
-        <strong class="db-detail-team away">${escapeHtml(match.away.name)}</strong>
+        <div class="db-detail-team-wrap">${teamCrestHtml(match.away, 30)}<strong class="db-detail-team away">${escapeHtml(trAwayFull)}</strong></div>
       </div>
     </div>
     ${(match.sport || 'football') === 'football' ? renderLiveTrackerBlock(match, d, isLive, autoLock) : ''}
@@ -16546,15 +16579,15 @@ function renderFootballLiveModal() {
   const canBetDetail = !isLocked && (d?.state || match.state) !== 'post';
   // Dynamically HIDE any category tab that has 0 real odds (never show empty Corners/Cards/Shots!)
   const candidateCats = [
-    { key: 'all', label: 'All' },
-    { key: 'main', label: 'Main' },
-    { key: 'goals', label: 'Goals' },
-    { key: 'corners', label: 'Corners' },
-    { key: 'cards', label: 'Cards' },
-    { key: 'shots', label: 'Shots' },
-    { key: 'handicap', label: 'Handicap' },
-    { key: 'half', label: '1st / 2nd Half' },
-    { key: 'specials', label: 'Specials' }
+    { key: 'all', label: sbMarketCatLabel('all', 'All') },
+    { key: 'main', label: sbMarketCatLabel('main', 'Main') },
+    { key: 'goals', label: sbMarketCatLabel('goals', 'Goals') },
+    { key: 'corners', label: sbMarketCatLabel('corners', 'Corners') },
+    { key: 'cards', label: sbMarketCatLabel('cards', 'Cards') },
+    { key: 'shots', label: sbMarketCatLabel('shots', 'Shots') },
+    { key: 'handicap', label: sbMarketCatLabel('handicap', 'Handicap') },
+    { key: 'half', label: sbMarketCatLabel('half', '1st / 2nd Half') },
+    { key: 'specials', label: sbMarketCatLabel('specials', 'Specials') }
   ];
   const catTabs = candidateCats.filter((c) => {
     if (c.key === 'all') return true;
@@ -16590,9 +16623,10 @@ function renderFootballLiveModal() {
       const isDc = mkKey === 'DOUBLE_CHANCE' || mkKey === 'DC';
       const is3 = g.options.length === 3 && !isDc;
       const colsCls = isDc ? 'cols-1' : (is3 ? 'cols-3' : 'cols-2');
+      const locTitle = humanMarketTitle(g.marketKey) || g.title;
       return `<details class="db-mkt-card" ${gi < 10 ? 'open' : ''}>
         <summary class="db-mkt-head">
-          <span class="db-mkt-title"><span class="db-star">★</span>${escapeHtml(g.title)}</span>
+          <span class="db-mkt-title"><span class="db-star">★</span>${escapeHtml(currentLang === 'en' ? (g.title || locTitle) : locTitle)}</span>
           <span class="db-mkt-chev" aria-hidden="true">⌃</span>
         </summary>
         <div class="db-mkt-grid ${colsCls}">
@@ -16602,8 +16636,11 @@ function renderFootballLiveModal() {
             const dirRec = fbState.detailOddsDir?.get(`${match.id}|${g.marketKey}|${opt.pick}`);
             const dirCls = (dirRec && Date.now() < dirRec.expiresAt) ? `odds-${dirRec.dir}` : '';
             const dirArrow = dirCls === 'odds-up' ? '<span class="db-odd-arr up" aria-hidden="true">▲</span>' : (dirCls === 'odds-down' ? '<span class="db-odd-arr down" aria-hidden="true">▼</span>' : '');
+            const optLbl = currentLang === 'en'
+              ? (opt.label || humanPickLabel({ market: g.marketKey, pick: opt.pick, line: opt.line, homeName: match.home?.name, awayName: match.away?.name }))
+              : humanPickLabel({ market: g.marketKey, pick: opt.pick, line: opt.line, homeName: match.home?.name, awayName: match.away?.name });
             return `<button type="button" class="db-odd-btn ${isDc ? 'full' : ''} ${sel ? 'selected' : ''} ${dirCls}" ${dis ? 'disabled' : ''} data-fb-mpick="${escapeHtml(g.marketKey)}|${escapeHtml(opt.pick)}|${opt.odds}|${opt.line ?? ''}|${g.source || 'PROVIDER_ODDS'}">
-              <span class="db-odd-lbl">${escapeHtml(opt.label)}</span>
+              <span class="db-odd-lbl">${escapeHtml(optLbl)}</span>
               <span class="db-odd-right">${dirArrow}<strong class="db-odd-val mono" dir="ltr">${dis ? '🔒' : escapeHtml(formatOdds(opt.odds, oddsFmt))}</strong></span>
             </button>`;
           }).join('')}
@@ -18610,6 +18647,14 @@ initCasinoEngine({
   }
 });
 syncCasinoNavLayout();
+initAdminProAnalytics({
+  getLang: () => currentLang,
+  getCurrentPage: () => state.activeNavTab || 'home',
+  isAuthenticated: () => Boolean(state.user),
+  isProAdmin: () => Boolean(state.isAdmin && state.isProAdmin),
+  getProfitPeriod: () => state.adminProfitPeriod || 'month'
+});
+warmLiveSportsLogos();
 
 
 

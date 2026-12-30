@@ -33,6 +33,7 @@ import {
   formatShortMoney,
   preloadAllAssets
 } from './symbols.js';
+import { getGcCopy, normalizeGcLang } from './i18n.js';
 
 const sound = new NovaSoundEngine();
 const URL_PARAMS = new URLSearchParams(window.location.search);
@@ -40,6 +41,95 @@ const PLAY_MODE = URL_PARAMS.get('mode') === 'free' ? 'free' : 'real';
 const IS_FREE_PLAY = PLAY_MODE === 'free';
 const IS_EMBEDDED = window.self !== window.top;
 const SAME_ORIGIN = window.location.origin;
+let currentLang = normalizeGcLang(URL_PARAMS.get('lang') || document.documentElement.lang || 'en');
+const gcT = () => getGcCopy(currentLang);
+
+function applyLanguage(nextLang) {
+  currentLang = normalizeGcLang(nextLang);
+  const t = gcT();
+  document.documentElement.lang = currentLang;
+  document.documentElement.dir = t.dir;
+
+  const setT = (sel, txt) => {
+    const el = document.querySelector(sel);
+    if (el) el.textContent = txt;
+  };
+  const setH = (sel, html) => {
+    const el = document.querySelector(sel);
+    if (el) el.innerHTML = html;
+  };
+
+  setT('#nc-free-mode-chip', t.freePlayChip);
+  setT('#btn-nc-buy-bonus .nc-bb-top', t.buyFreeSpins);
+  setT('#nc-status-text', state.spinning ? t.spinning : (state.inBonus ? t.freeSpinsLeft(state.bonus.spinsLeft) : t.placeYourBets));
+  setT('#nc-bonus-mult-pill', t.lvlPill(state.bonus.activeLevel || 1, getLevelMultiplier(state.bonus.activeLevel || 1)));
+
+  document.querySelectorAll('[data-nc-speed]').forEach((b) => {
+    const s = b.dataset.ncSpeed;
+    if (s === 'normal') b.textContent = t.speedNormal;
+    else if (s === 'fast') b.textContent = t.speedFast;
+    else if (s === 'super') b.textContent = t.speedSuper;
+  });
+
+  const telLabels = document.querySelectorAll('.nc-tel-lbl');
+  if (telLabels[0]) telLabels[0].textContent = t.credit;
+  if (telLabels[1]) telLabels[1].textContent = t.bet;
+
+  setT('.nc-celeb-skip', t.tapToSkip);
+  setH('.nc-intro-tagline', t.introTagline);
+  setT('.nc-intro-check span:last-child', t.dontShowNext);
+
+  setT('#nc-buy-modal .nc-confirm-badge', t.buyBonusBadge);
+  setT('#nc-buy-modal h3', t.buyFreeSpins);
+  setT('#nc-buy-modal .nc-confirm-desc', t.buyBonusDesc);
+  setT('#btn-nc-buy-cancel', t.cancel);
+  setT('#btn-nc-buy-confirm', t.buyNow);
+
+  setT('#nc-settings-modal .nc-modal-head h2', t.settingsTitle);
+  setT('#btn-nc-home span', t.backToCasino);
+  setT('#btn-nc-open-history span', t.gameHistory);
+  const cyanSecs = document.querySelectorAll('#nc-settings-modal .nc-section-cyan');
+  if (cyanSecs[0]) cyanSecs[0].textContent = t.spinSpeed;
+  if (cyanSecs[1]) cyanSecs[1].textContent = t.generalSettings;
+  if (cyanSecs[2]) cyanSecs[2].textContent = t.betSettings;
+  const setRows = document.querySelectorAll('#nc-settings-modal .nc-setting-row');
+  if (setRows[0]) {
+    setRows[0].querySelector('strong').textContent = t.batterySaver;
+    setRows[0].querySelector('small').textContent = t.batterySaverSub;
+  }
+  if (setRows[1]) {
+    setRows[1].querySelector('strong').textContent = t.sound;
+    setRows[1].querySelector('small').textContent = t.soundSub;
+  }
+  if (setRows[2]) {
+    setRows[2].querySelector('strong').textContent = t.spinBtnLock;
+    setRows[2].querySelector('#nc-lock-sub').textContent = prefs.spinLocked ? t.spinBtnLockOn : t.spinBtnLockOff;
+  }
+  if (setRows[3]) {
+    const volLbl = setRows[3].querySelector('strong');
+    if (volLbl) volLbl.textContent = t.volume;
+  }
+  setT('#nc-settings-modal .nc-bet-label-center', t.totalBet);
+
+  setT('#nc-bet-modal .nc-modal-head h2', t.bettingOn10);
+  const betLbls = document.querySelectorAll('#nc-bet-modal .nc-bet-label-center');
+  if (betLbls[0]) betLbls[0].textContent = t.coinsPerLine;
+  if (betLbls[1]) betLbls[1].textContent = t.coinValue;
+  if (betLbls[2]) betLbls[2].textContent = t.totalBet;
+  setT('#btn-nc-bet-max', t.betMax);
+
+  setT('#nc-info-modal .nc-modal-head h2', t.gameRules);
+  setT('#nc-history-modal .nc-modal-head h2', t.gameHistory);
+
+  setT('#nc-gate-overlay h3', t.gateTitle);
+  setT('#nc-gate-overlay p', t.gateDesc);
+  const gateLinks = document.querySelectorAll('#nc-gate-overlay a');
+  if (gateLinks[0]) gateLinks[0].textContent = t.freePlayBtn;
+  if (gateLinks[1]) gateLinks[1].textContent = t.goToCasinoBtn;
+
+  if (!$('nc-info-modal')?.classList.contains('hidden')) renderInfoModal();
+  if (!$('nc-history-modal')?.classList.contains('hidden')) renderHistoryModal();
+}
 
 const MOD_HTML = {
   more_fish: `<img src="${SYMBOL_ASSETS.fish_bass}" alt="Fish">`,
@@ -253,7 +343,7 @@ function syncBetUi(showToast = false) {
 
   if (showToast) {
     const toast = $('nc-bet-toast');
-    toast.textContent = `BET ${fmtMoney(total)}`;
+    toast.textContent = gcT().betToast(fmtMoney(total));
     toast.classList.remove('hidden');
     clearTimeout(state.betToastTimer);
     state.betToastTimer = setTimeout(() => toast.classList.add('hidden'), 1050);
@@ -332,6 +422,8 @@ function bindParentBridge() {
     } else if (msg.type === 'nc:history_result') {
       state.historyRows = Array.isArray(msg.rows) ? msg.rows : [];
       renderHistoryModal();
+    } else if (msg.type === 'nc:lang' && msg.lang) {
+      applyLanguage(msg.lang);
     }
   });
 }
@@ -661,7 +753,7 @@ async function showCelebration(tier, amount) {
   overlay.classList.add('hidden');
 }
 
-function showScrollModal(header, mainText, subText = 'TAP ANYWHERE TO CONTINUE', extraHtml = '') {
+function showScrollModal(header, mainText, subText = gcT().tapAnywhere, extraHtml = '') {
   return new Promise((resolve) => {
     const modal = $('nc-scroll-modal');
     $('nc-scroll-hdr').textContent = header;
@@ -758,7 +850,7 @@ async function flashModBanner(title, sub = '', withHook = false, targetReel = 2)
 
 function mapServerError(errMsg) {
   const s = String(errMsg || '');
-  if (s.includes('INSUFFICIENT_BALANCE')) return 'Insufficient balance in your wallet.';
+  if (s.includes('INSUFFICIENT_BALANCE')) return gcT().errInsufficient;
   if (s.includes('GAME_MAINTENANCE')) return 'Golden Catch is temporarily in maintenance.';
   if (s.includes('CASINO_MAINTENANCE')) return 'Casino is temporarily in maintenance.';
   if (s.includes('GAME_DISABLED')) return 'Golden Catch is currently unavailable.';
@@ -898,7 +990,7 @@ async function executeServerSpin(opts = {}) {
       return;
     }
   } else if (state.balanceIqd < costIqd) {
-    showErrorToast(`Insufficient balance. Need ${fmtMoney(costUsd)} (${fmtIqd(costIqd)}).`);
+    showErrorToast(`${gcT().errInsufficient} (${fmtMoney(costUsd)})`);
     setStatus('LOW BALANCE', `Need ${fmtMoney(costUsd)}`);
     return;
   }
@@ -933,7 +1025,7 @@ async function executeServerSpin(opts = {}) {
     state.spinning = false;
     const msg = mapServerError(err?.message);
     showErrorToast(msg);
-    setStatus('PLACE YOUR BETS!', '');
+    setStatus(gcT().placeYourBets, '');
     return;
   }
 
@@ -982,7 +1074,7 @@ async function executeServerSpin(opts = {}) {
     if (IS_FREE_PLAY) state.freeBalanceUsd = finalFreeUsd;
     else state.balanceIqd = finalBalIqd;
     syncBetUi(false);
-    setStatus('PLACE YOUR BETS!', '');
+    setStatus(gcT().placeYourBets, '');
   }
 
   if (res.is_bonus) {
@@ -1056,7 +1148,7 @@ async function playServerBonusSequence(res, bonusBet) {
     return `<span style="display:inline-flex;align-items:center;gap:4px;background:#0c4a6e;color:#fde047;border:1px solid #fde047;padding:4px 10px;border-radius:999px;font-size:10.5px;font-weight:900;">${esc(m ? m.short : id)}</span>`;
   }).join('');
 
-  await showScrollModal('CONGRATULATIONS!', `${initSpins} FREE SPINS!`, 'TAP ANYWHERE TO START', badgesHtml);
+  await showScrollModal(gcT().congratulations, gcT().freeSpinsLabel(initSpins), gcT().tapAnywhere, badgesHtml);
 
   renderCollectorBar();
   const steps = Array.isArray(res.bonus_steps) ? res.bonus_steps : [];
@@ -1142,23 +1234,23 @@ async function playServerBonusSequence(res, bonusBet) {
       sound.playRetrigger();
       renderCollectorBar();
       await showScrollModal(
-        'CONGRATULATIONS!',
-        `EXTRA ${Number(step.retriggerEvent.extraSpins || extraPerBatch)} FREE SPINS`,
-        `WILD COLLECTION IS NOW ×${state.bonus.activeMultiplier}!`
+        gcT().congratulations,
+        gcT().extraSpinsAdded(Number(step.retriggerEvent.extraSpins || extraPerBatch), state.bonus.activeMultiplier),
+        gcT().tapAnywhere
       );
     }
   }
 
   const finalWinUsd = Number(res.total_win_usd || state.bonus.totalWin);
   if (res.max_win_capped) {
-    await showScrollModal('MAX WIN REACHED!', fmtMoney(finalWinUsd), '5,000× CAP AWARDED');
+    await showScrollModal(gcT().maxWinCapped, fmtMoney(finalWinUsd), gcT().tapAnywhere);
   }
 
   sound.playRetrigger();
   await showScrollModal(
-    'CONGRATULATIONS!',
-    `YOU HAVE WON ${fmtMoney(finalWinUsd)}`,
-    'TAP ANYWHERE TO RETURN TO BASE GAME'
+    gcT().congratulations,
+    gcT().youWon(fmtMoney(finalWinUsd)),
+    gcT().tapAnywhere
   );
 
   state.inBonus = false;
@@ -1169,7 +1261,7 @@ async function playServerBonusSequence(res, bonusBet) {
   $('nc-spin-row').classList.remove('hidden');
   $('btn-nc-buy-bonus').classList.remove('hidden');
   clearWinHighlights();
-  setStatus('PLACE YOUR BETS!', '');
+  setStatus(gcT().placeYourBets, '');
 }
 
 // 4-Column Visual Game Rules & Paytable (100% live scaled to current bet)
@@ -1195,48 +1287,50 @@ function renderInfoModal() {
     return `<div class="nc-pl-item">L${pl.id}<div class="nc-pl-grid">${dots}</div></div>`;
   }).join('');
 
+  const r = gcT().rules;
   $('nc-info-body').innerHTML = `
-    <p class="nc-rules-lead">All symbols pay from left to right on adjacent reels starting from the leftmost reel.</p>
+    <p class="nc-rules-lead">${esc(r.overviewBody)}</p>
     <div class="nc-pt-grid-4">${ptCards}</div>
 
     <div class="nc-pt-special-row">
       <img class="nc-sym-img" src="${SYMBOL_ASSETS.wild}" alt="Captain Wild" />
-      <p>This is the <strong>WILD</strong> symbol.<br>It appears on all reels during the <strong>FREE SPINS</strong> round.<br>Substitutes for all symbols except <strong>SCATTER</strong>.</p>
+      <p><strong>WILD</strong> — ${esc(r.collectorBody)}</p>
     </div>
 
     <div class="nc-pt-special-row">
       <img class="nc-sym-img" src="${SYMBOL_ASSETS.scatter}" alt="Bonus Scatter" />
-      <p>This is the <strong>SCATTER</strong> symbol.<br>It appears on all reels. Hit 3, 4, or 5 to award 10, 15, or 20 Free Spins.</p>
+      <p><strong>SCATTER</strong> — ${esc(r.freeSpinsBody)}</p>
     </div>
 
-    <div class="nc-rules-h">MONEY SYMBOL</div>
-    <p class="nc-rules-p">The Reef Fish symbols are also <strong>MONEY</strong> symbols. During Free Spins each fish carries a random value (2× to 5,000× total bet) collected by every visible Captain Wild. In the base game, Fish pay only as standard line matches.</p>
+    <div class="nc-rules-h">${esc(r.freeSpinsTitle)}</div>
+    <p class="nc-rules-p">${esc(r.freeSpinsBody)}</p>
 
-    <div class="nc-rules-h">FREE SPINS, MODIFIERS &amp; BUY BONUS</div>
-    <p class="nc-rules-p">Before Free Spins start, up to 5 modifiers can trigger: More Fish, Start at Level 2, +2 Extra Spins, More Hooks &amp; Blasts, and More Captains. Every 4th Captain Wild retriggers +10 (+12 with +2 modifier) extra spins at Level 2 (2×), Level 3 (3×), and Level 4 (10×). Levels activate after the current spin batch completes. Buy Free Spins costs exactly <strong>100×</strong> your total bet. Max win cap: <strong>5,000×</strong> total bet.</p>
+    <div class="nc-rules-h">${esc(r.collectorTitle)}</div>
+    <p class="nc-rules-p">${esc(r.collectorBody)}</p>
 
-    <div class="nc-rules-h">PLAY MODES</div>
+    <div class="nc-rules-h">${esc(r.paytableTitle)}</div>
     <p class="nc-rules-p" style="text-align:center;">${IS_FREE_PLAY
-      ? 'You are in <strong>Free Play</strong> with <strong>$100,000.00</strong> credits. Refreshing or reopening resets your credits back to $100,000.00.'
-      : `Real Play uses your account balance converted at <strong>${fmtIqd(state.iqdPer100Usd)} = $100.00 USD</strong> ($1.00 = ${fmtIqd(Math.round(getIqdPerUsd()))}).`}</p>
+      ? esc(r.freeNote)
+      : `<strong>${fmtIqd(state.iqdPer100Usd)} = $100.00 USD</strong> ($1.00 = ${fmtIqd(Math.round(getIqdPerUsd()))})`}</p>
 
-    <div class="nc-rules-h">10 PAYLINES</div>
+    <div class="nc-rules-h">${esc(r.paylinesTitle)}</div>
     <div class="nc-paylines-mini">${paylineMini}</div>
   `;
 }
 
 function renderHistoryModal() {
+  const t = gcT();
   const body = $('nc-history-body');
   if (!state.historyRows.length) {
-    body.innerHTML = `<p class="nc-rules-p" style="text-align:center;padding:24px 0;">No rounds recorded yet.</p>`;
+    body.innerHTML = `<p class="nc-rules-p" style="text-align:center;padding:24px 0;">${esc(t.noHistory)}</p>${IS_FREE_PLAY ? `<p class="nc-rules-p" style="text-align:center;opacity:.75;font-size:11px;">${esc(t.histFreeReset)}</p>` : ''}`;
     return;
   }
   body.innerHTML = state.historyRows.map((r) => {
     const dt = r.created_at ? new Date(r.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
     const winUsd = Number(r.win_usd || 0);
     const costUsd = Number(r.cost_usd || r.bet_usd || 0);
-    const label = r.is_bonus_buy ? 'BONUS BUY' : (r.is_bonus ? 'FREE SPINS' : 'SPIN');
-    const costSub = IS_FREE_PLAY ? `Cost ${fmtMoney(costUsd)}` : `Cost ${fmtMoney(costUsd)} (${fmtIqd(r.cost_iqd)})`;
+    const label = r.is_bonus_buy ? t.histBonusBuy : (r.is_bonus ? t.histBonus : t.histSpin);
+    const costSub = IS_FREE_PLAY ? `${t.histBet} ${fmtMoney(costUsd)}` : `${t.histBet} ${fmtMoney(costUsd)} (${fmtIqd(r.cost_iqd)})`;
     return `<div class="nc-history-row">
       <div>
         <strong>${esc(label)}</strong> <small style="color:#94a3b8;">• ${esc(dt)}</small>
@@ -1449,6 +1543,7 @@ function bindEvents() {
 }
 
 async function boot() {
+  applyLanguage(currentLang);
   if (!IS_FREE_PLAY && !IS_EMBEDDED) {
     $('nc-loader').classList.add('hidden');
     $('nc-gate-overlay').classList.remove('hidden');
@@ -1461,6 +1556,14 @@ async function boot() {
     $('nc-free-mode-chip')?.classList.remove('hidden');
   }
 
+  if (IS_EMBEDDED) {
+    // Listen for live language changes even in Free Play!
+    window.addEventListener('message', (event) => {
+      if (event.origin !== SAME_ORIGIN) return;
+      const msg = event.data;
+      if (msg && msg.type === 'nc:lang' && msg.lang) applyLanguage(msg.lang);
+    });
+  }
   if (IS_EMBEDDED && !IS_FREE_PLAY) {
     bindParentBridge();
   }
@@ -1468,6 +1571,7 @@ async function boot() {
   state.grid = makeIdleDecorativeGrid();
   renderGridCells(state.grid, { inBonus: false });
   applyPrefsToUi();
+  applyLanguage(currentLang);
   bindEvents();
 
   const fill = $('nc-loader-fill');

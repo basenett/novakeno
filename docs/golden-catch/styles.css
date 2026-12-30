@@ -1738,4 +1738,96 @@ body.battery-saver .nc-reel-col.is-spinning .nc-cell {
   pointer-events: none;
 }
 
-
+/* ---- 4-Language RTL & Noto Sans Arabic Support (en / kmr / ckb / ar) ---- */
+html[dir="rtl"] body,
+html[dir="rtl"] .nc-shell,
+html[dir="rtl"] button,
+html[dir="rtl"] .nc-modal-sheet,
+html[dir="rtl"] .nc-confirm-card,
+html[dir="rtl"] .nc-scroll-card,
+html[dir="rtl"] .nc-gate-overlay {
+  font-family: 'Noto Sans Arabic', system-ui, -apple-system, sans-serif;
+}
+/* Keep reel grid, spin ring & numeric telemetry LTR so paylines always match left-to-right rules */
+html[dir="rtl"] .nc-stage-wrap,
+html[dir="rtl"] .nc-spin-row,
+html[dir="rtl"] .nc-telemetry-row,
+html[dir="rtl"] .nc-bet-box,
+html[dir="rtl"] .nc-paylines-mini,
+html[dir="rtl"] .nc-footer-clock {
+  direction: ltr;
+}
+html[dir="rtl"] .nc-bb-top,
+html[dir="rtl"] .nc-speed-seg,
+html[dir="rtl"] .nc-tel-lbl,
+html[dir="rtl"] .nc-status-text,
+html[dir="rtl"] .nc-status-sub,
+html[dir="rtl"] .nc-free-mode-chip {
+  letter-spacing: 0 !important;
+}
+html[dir="rtl"] .nc-speed-seg {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 5px 10px;
+}
+html[dir="rtl"] .nc-buy-bonus-btn {
+  min-width: 108px;
+  max-width: 152px;
+  padding: 6px 10px 5px;
+}
+html[dir="rtl"] .nc-bb-top {
+  font-size: 8.5px;
+  line-height: 1.2;
+  white-space: normal;
+  text-align: center;
+}
+html[dir="rtl"] .nc-modal-body,
+html[dir="rtl"] .nc-confirm-card,
+html[dir="rtl"] .nc-gate-overlay,
+html[dir="rtl"] .nc-scroll-card,
+html[dir="rtl"] .nc-setting-row,
+html[dir="rtl"] .nc-menu-link,
+html[dir="rtl"] .nc-history-row {
+  direction: rtl;
+}
+html[dir="rtl"] .nc-setting-row strong,
+html[dir="rtl"] .nc-setting-row small {
+  display: block;
+  text-align: right;
+}
+html[dir="rtl"] .nc-pt-grid-4,
+html[dir="rtl"] .nc-pt-lines {
+  direction: ltr;
+}
+html[dir="rtl"] .nc-rules-lead,
+html[dir="rtl"] .nc-rules-p,
+html[dir="rtl"] .nc-rules-h,
+html[dir="rtl"] .nc-pt-special-row p {
+  text-align: right;
+  line-height: 1.55;
+}
+html[dir="rtl"] .nc-rules-h {
+  text-align: center;
+}
+html[dir="rtl"] .nc-intro-tagline {
+  font-size: 19px;
+  line-height: 1.45;
+  letter-spacing: 0;
+}
+html[dir="rtl"] .nc-celeb-title,
+html[dir="rtl"] .nc-scroll-hdr,
+html[dir="rtl"] .nc-scroll-main {
+  letter-spacing: 0;
+}
+html[dir="rtl"] .nc-btn-subtle,
+html[dir="rtl"] .nc-btn-gold,
+html[dir="rtl"] .nc-btn-betmax {
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0;
+  min-height: 44px;
+}
+html[dir="rtl"] .nc-modal-head h2 {
+  font-size: 15px;
+  letter-spacing: 0;
+}

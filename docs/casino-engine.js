@@ -912,8 +912,8 @@ const CASINO_COPY = {
     catPoker: 'پۆکەر',
     catOther: 'یاریێن دی',
     play: 'یاری بکە',
-    realPlay: 'Real Play',
-    freePlay: 'Free Play',
+    realPlay: 'یارییا ڕاستی',
+    freePlay: 'بێ بەرامبەر',
     orderBy: 'ڕێزکرن:',
     pop: 'ناڤدارترین',
     newest: 'نویترین',
@@ -962,8 +962,8 @@ const CASINO_COPY = {
     catPoker: 'پۆکەر',
     catOther: 'تر',
     play: 'یاری بکە',
-    realPlay: 'Real Play',
-    freePlay: 'Free Play',
+    realPlay: 'یاری ڕاستەقینە',
+    freePlay: 'بێ بەرامبەر',
     orderBy: 'ڕیزبەندی:',
     pop: 'بەناوبانگ',
     newest: 'نوێ',
@@ -1012,8 +1012,8 @@ const CASINO_COPY = {
     catPoker: 'بوكر',
     catOther: 'أخرى',
     play: 'العب',
-    realPlay: 'Real Play',
-    freePlay: 'Free Play',
+    realPlay: 'لعب حقيقي',
+    freePlay: 'لعب مجاني',
     orderBy: 'الترتيب:',
     pop: 'الأكثر شعبية',
     newest: 'الأحدث',
@@ -1303,6 +1303,12 @@ function renderGamePosterSvg(game) {
 }
 
 export function renderCasinoLobby() {
+  try {
+    const iframe = document.getElementById('cas-active-iframe');
+    if (iframe && casinoState.activeGame?.dualMode && iframe.contentWindow) {
+      iframe.contentWindow.postMessage({ type: 'nc:lang', lang: _hooks.getLang() || 'en' }, window.location.origin);
+    }
+  } catch (_) {}
   const root = document.getElementById('tab-casino');
   if (!root) return;
   const t = cCopy();
@@ -1408,7 +1414,7 @@ export function renderCasinoLobby() {
       <input id="cas-search-input" class="cas-search-input" type="search" placeholder="${esc(t.searchPh)}" value="${esc(casinoState.search)}" autocomplete="off" />
     </div>
 
-    <div class="cas-game-grid" id="cas-game-grid">
+    <div class="cas-game-grid${list.length === 1 ? ' is-single' : ''}" id="cas-game-grid">
       ${list.length ? list.map((g) => {
         const isReal = g.mode === 'real';
         const isDual = Boolean(g.dualMode && g.freeUrl);
@@ -1644,7 +1650,7 @@ function loadGameIframe(bodyEl, game, srcUrl, isFree = false) {
       <iframe
         id="cas-active-iframe"
         class="cas-game-iframe"
-        src="${esc(srcUrl)}"
+        src="${esc(srcUrl + (game.dualMode ? `${srcUrl.includes('?') ? '&' : '?'}lang=${encodeURIComponent(_hooks.getLang() || 'en')}` : ''))}"
         title="${esc(game.title)}"
         allow="fullscreen; autoplay; encrypted-media; clipboard-read; clipboard-write"
         ${isOwnApp ? '' : 'referrerpolicy="no-referrer"'}
