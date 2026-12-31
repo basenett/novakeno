@@ -11521,13 +11521,12 @@ html[dir="rtl"] .sb-code-val-row strong {
 
 /* Team Logos & Monogram Shield Fallback */
 .sb-team-logo {
-  width: 20px;
-  height: 20px;
+  display: inline-block;
   object-fit: contain;
   flex: 0 0 auto;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.9);
-  padding: 1px;
+  border-radius: 3px;
+  background: transparent;
+  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.28));
 }
 .sb-team-monogram {
   flex: 0 0 auto;
@@ -18568,6 +18567,154 @@ body.light-mode .db-tracker-live-hud {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
+}
+
+/* AiScore-style Watermark-Free 3D Stadium Live Match Tracker */
+.db-pitch-3d-wrap {
+  background: #0c3542;
+  border-radius: 12px 12px 0 0 !important;
+  overflow: hidden !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+}
+.db-pitch-3d-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #334155;
+  overflow: hidden;
+}
+.db-pitch-3d-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.db-3d-floating-crest {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  transform: translate(-50%, -135%);
+  pointer-events: none;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.55));
+  opacity: 0.94;
+}
+.db-3d-ball-bob {
+  animation: db3dBallBob 1.6s ease-in-out infinite;
+}
+@keyframes db3dBallBob {
+  0%, 100% { transform: translate(0, -2.65px); }
+  50% { transform: translate(0, -3.55px); }
+}
+.db-3d-ring-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: db3dRingPulse 1.5s ease-out infinite;
+}
+@keyframes db3dRingPulse {
+  0% { transform: scale(0.75); opacity: 0.95; }
+  100% { transform: scale(1.65); opacity: 0; }
+}
+.db-3d-danger-cone {
+  animation: db3dDangerGlow 1.35s ease-in-out infinite;
+}
+@keyframes db3dDangerGlow {
+  0%, 100% { opacity: 0.85; }
+  50% { opacity: 1; }
+}
+.db-3d-scoreboard {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background: linear-gradient(180deg, #0b3c4b 0%, #092c38 100%);
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  color: #f8fafc;
+}
+.db-3d-sb-team {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.db-3d-sb-team.away {
+  justify-content: flex-end;
+  text-align: right;
+}
+.db-3d-sb-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.db-3d-sb-meta.away {
+  align-items: flex-end;
+}
+.db-3d-sb-name {
+  font-size: 12px;
+  font-weight: 800;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+  unicode-bidi: plaintext;
+}
+.db-3d-sb-counters {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  color: rgba(226, 232, 240, 0.9);
+}
+.db-3d-card-mini {
+  display: inline-block;
+  width: 7px;
+  height: 10px;
+  border-radius: 1.5px;
+}
+.db-3d-card-mini.red { background: #ef4444; }
+.db-3d-card-mini.yellow { background: #facc15; }
+.db-3d-sb-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 0 6px;
+}
+.db-3d-sb-clock {
+  font-size: 11px;
+  font-weight: 800;
+  color: #e2e8f0;
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  padding: 1px 8px;
+  line-height: 1.35;
+}
+.db-3d-sb-score-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.db-3d-sb-score {
+  font-size: 16px;
+  font-weight: 900;
+  color: #ffffff;
+  letter-spacing: 0.03em;
+  line-height: 1.1;
+}
+.db-3d-kit {
+  flex-shrink: 0;
+}
+.db-3d-toggle-btn {
+  font-size: 11px !important;
+  font-weight: 900 !important;
+  letter-spacing: 0.04em;
+  min-width: 40px;
+}
+.db-3d-toggle-btn.active {
+  color: #facc15 !important;
 }
 body.light-mode .db-tlh-lbl { color: #475569; }
 .db-tlh-ico {

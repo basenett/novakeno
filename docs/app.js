@@ -130,7 +130,7 @@ import {
   resetFootballSimBalance,
   evaluateSimulatedBet,
   createVirtualBetId
-} from './football-data.js?v=27';
+} from './football-data.js?v=29';
 import {
   SPORTSBOOK_SPORTS,
   getDemoAdapterMatches,
@@ -153,14 +153,16 @@ import {
 import {
   resolveTeamLogoUrl,
   resolveLeagueLogoUrl,
+  sofaLogoFallbackUrl,
   translateLeagueName,
   translateCountryName,
   translateTeamName,
   translatePickLabel,
   translateFallbackMarketTitle,
   translateMarketTitle,
-  warmLiveSportsLogos
-} from './sportsbook-i18n.js?v=3';
+  warmLiveSportsLogos,
+  hydrateMissingLogos
+} from './sportsbook-i18n.js?v=5';
 import {
   initAdminProAnalytics,
   applyAdminProAnalyticsLanguage,
@@ -8705,7 +8707,7 @@ function switchNavTab(requestedTab = 'arena', skipUrl = false) {
     sendPresenceHeartbeat(tab);
   }
   if (tab === 'sportsbook' && canShowSb) {
-    if (typeof warmLiveSportsLogos === 'function') warmLiveSportsLogos();
+    if (typeof warmLiveSportsLogos === 'function') warmLiveSportsLogos(fbState.sport || 'football', onBulkLogosWarmed);
     if (typeof openFootballHub === 'function') openFootballHub();
     if (typeof startFootballAutoRefresh === 'function') startFootballAutoRefresh();
   } else if (tab === 'casino' && canShowCasino) {
@@ -11902,6 +11904,7 @@ var fbState = {
   activeStandings: null,
   liveTab: 'markets', // 'pitch' | 'stats' | 'events' | 'lineups' | 'table' | 'markets'
   trackerTab: 'pitch', // 'pitch' | 'stats' | 'events' | 'lineups' | 'hide'
+  pitchMode: (() => { try { return localStorage.getItem('novak_sb_pitch_mode') === '2d' ? '2d' : '3d'; } catch (_) { return '3d'; } })(),
   marketCat: 'all',
   viewMode: 'home',   // 'home' (/overview, upcoming only) | 'live' (/livefootbalsport, live only)
   liveTotalCount: 0,
@@ -12695,8 +12698,11 @@ function startFootballLiveModalPolling() {
   fbState.liveClockTimer = setInterval(() => {
     if (!fbState.activeMatch || !fbState.activeDetail || modal.classList.contains('hidden') || document.hidden) return;
     if ((fbState.activeDetail.state || fbState.activeMatch.state) !== 'in') return;
+    const clkTxt = formatDetailClockText(fbState.activeDetail, fbState.activeMatch);
     const el = document.getElementById('db-live-clock-val');
-    if (el) el.textContent = formatDetailClockText(fbState.activeDetail, fbState.activeMatch);
+    if (el) el.textContent = clkTxt;
+    const el3d = document.getElementById('db-3d-clock-val');
+    if (el3d) el3d.textContent = clkTxt;
   }, 1000);
   // Fast 3.5-second real-time live odds & Kambi liveStatistics polling
   let busy = false;
@@ -13596,9 +13602,23 @@ function renderSbTopLeaguesPanel() {
   });
 }
 
+function buildLogoImgOnError(fbUrl) {
+  const escFb = String(fbUrl || '').replace(/'/g, '');
+  if (escFb) {
+    return `if(!this.dataset.sfTry){this.dataset.sfTry='1';this.src='${escFb}';return;}this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='inline-flex';`;
+  }
+  return `this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='inline-flex';`;
+}
+
+function buildLogoImgHtml(cls, url, size, extraAttrs = '') {
+  const fb = sofaLogoFallbackUrl(url);
+  return `<img class="${cls}" src="${escapeHtml(url)}" alt="" width="${size}" height="${size}" style="width:${size}px;height:${size}px;" loading="eager" decoding="async" referrerpolicy="no-referrer" ${extraAttrs} onerror="${buildLogoImgOnError(fb)}" />`;
+}
+
 function teamCrestHtml(team, size = 20) {
-  const name = String(team?.shortName || team?.name || 'FC').trim();
-  const initials = name
+  const rawName = String(team?.name || team?.shortName || '').trim();
+  const displayName = String(team?.shortName || team?.name || 'FC').trim();
+  const initials = displayName
     .replace(/[^A-Za-z0-9\u0600-\u06FF\s]/g, ' ')
     .split(/\s+/)
     .filter(Boolean)
@@ -13608,20 +13628,121 @@ function teamCrestHtml(team, size = 20) {
     .toUpperCase() || 'FC';
   const palette = ['#0d626b', '#1e3a8a', '#0f766e', '#15803d', '#334155', '#0369a1', '#4338ca', '#b45309'];
   let hash = 0;
-  for (let i = 0; i < name.length; i++) hash = ((hash << 5) - hash) + name.charCodeAt(i);
+  for (let i = 0; i < displayName.length; i++) hash = ((hash << 5) - hash) + displayName.charCodeAt(i);
   const bg = palette[Math.abs(hash) % palette.length];
   const logo = resolveTeamLogoUrl(team);
-  const monoBadge = `<span class="sb-team-monogram" style="width:${size}px;height:${size}px;background:${bg};display:${logo ? 'none' : 'inline-flex'};font-size:${Math.max(8, Math.round(size * 0.42))}px;" aria-hidden="true">${escapeHtml(initials)}</span>`;
+  const tKey = escapeHtml(rawName.toLowerCase());
+  const monoBadge = `<span class="sb-team-monogram" data-logo-team-fb="${tKey}" data-logo-size="${size}" style="width:${size}px;height:${size}px;background:${bg};display:${logo ? 'none' : 'inline-flex'};font-size:${Math.max(8, Math.round(size * 0.42))}px;" aria-hidden="true">${escapeHtml(initials)}</span>`;
   if (!logo) return monoBadge;
-  return `<img class="sb-team-logo" src="${escapeHtml(logo)}" alt="" width="${size}" height="${size}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='inline-flex';" />${monoBadge}`;
+  return `${buildLogoImgHtml('sb-team-logo', logo, size, `data-logo-team="${tKey}"`)}${monoBadge}`;
 }
 
 function leagueBadgeHtml(matchOrLeague, size = 16) {
   const flag = getCountryFlag(matchOrLeague?.leagueCountry || matchOrLeague?.country, matchOrLeague?.leagueFlag || matchOrLeague?.flag);
   const logo = resolveLeagueLogoUrl(matchOrLeague);
-  const flagSpan = `<span class="sb-lg-flag-fb" style="display:${logo ? 'none' : 'inline-flex'};align-items:center;font-size:${Math.max(11, Math.round(size * 0.85))}px;line-height:1;" aria-hidden="true">${escapeHtml(flag)}</span>`;
+  const slugKey = escapeHtml(String(matchOrLeague?.leagueSlug || matchOrLeague?.slug || '').toLowerCase());
+  const lgNameKey = escapeHtml(String(matchOrLeague?.leagueName || matchOrLeague?.name || '').toLowerCase());
+  const lgCoKey = escapeHtml(String(matchOrLeague?.leagueCountry || matchOrLeague?.country || '').toLowerCase());
+  const dataAttrs = `data-logo-lg-slug="${slugKey}" data-logo-lg-name="${lgNameKey}" data-logo-lg-co="${lgCoKey}" data-logo-size="${size}"`;
+  const flagSpan = `<span class="sb-lg-flag-fb" data-logo-lg-fb="1" ${dataAttrs} style="display:${logo ? 'none' : 'inline-flex'};align-items:center;font-size:${Math.max(11, Math.round(size * 0.85))}px;line-height:1;" aria-hidden="true">${escapeHtml(flag)}</span>`;
   if (!logo) return flagSpan;
-  return `<img class="sb-league-logo" src="${escapeHtml(logo)}" alt="" width="${size}" height="${size}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='inline-flex';" />${flagSpan}`;
+  return `${buildLogoImgHtml('sb-league-logo', logo, size, `data-logo-lg-img="1"`)}${flagSpan}`;
+}
+
+function patchTeamLogoDom(rawName, url) {
+  const key = String(rawName || '').trim().toLowerCase();
+  if (!key || !url) return;
+  document.querySelectorAll('[data-logo-team-fb]').forEach((span) => {
+    if (span.getAttribute('data-logo-team-fb') !== key) return;
+    const size = Number(span.getAttribute('data-logo-size') || 20) || 20;
+    const prev = span.previousElementSibling;
+    if (prev && prev.classList && prev.classList.contains('sb-team-logo')) {
+      if (prev.getAttribute('src') !== url) {
+        delete prev.dataset.sfTry;
+        prev.src = url;
+      }
+      prev.style.display = 'inline-block';
+      span.style.display = 'none';
+      return;
+    }
+    const imgHtml = buildLogoImgHtml('sb-team-logo', url, size, `data-logo-team="${escapeHtml(key)}"`);
+    span.insertAdjacentHTML('beforebegin', imgHtml);
+    span.style.display = 'none';
+  });
+}
+
+function patchLeagueLogoDom(slug, name, country, url) {
+  const sKey = String(slug || '').trim().toLowerCase();
+  const nKey = String(name || '').trim().toLowerCase();
+  const cKey = String(country || '').trim().toLowerCase();
+  if (!url || (!sKey && !nKey)) return;
+  document.querySelectorAll('[data-logo-lg-fb="1"]').forEach((span) => {
+    const es = span.getAttribute('data-logo-lg-slug') || '';
+    const en = span.getAttribute('data-logo-lg-name') || '';
+    const ec = span.getAttribute('data-logo-lg-co') || '';
+    const matched = (sKey && es === sKey) || (nKey && en === nKey && (!cKey || !ec || ec === cKey));
+    if (!matched) return;
+    const size = Number(span.getAttribute('data-logo-size') || 16) || 16;
+    const prev = span.previousElementSibling;
+    if (prev && prev.classList && prev.classList.contains('sb-league-logo')) {
+      if (prev.getAttribute('src') !== url) {
+        delete prev.dataset.sfTry;
+        prev.src = url;
+      }
+      prev.style.display = 'inline-block';
+      span.style.display = 'none';
+      return;
+    }
+    span.insertAdjacentHTML('beforebegin', buildLogoImgHtml('sb-league-logo', url, size, 'data-logo-lg-img="1"'));
+    span.style.display = 'none';
+  });
+}
+
+function applyResolvedLogoPatches(payload) {
+  if (!payload) return;
+  for (const t of (payload.teams || [])) {
+    if (t?.name && t?.url) patchTeamLogoDom(t.name, t.url);
+  }
+  for (const l of (payload.leagues || [])) {
+    if (l?.url) patchLeagueLogoDom(l.slug, l.name, l.country, l.url);
+  }
+}
+
+function onBulkLogosWarmed() {
+  // Re-patch every visible fallback monogram/flag immediately when the bulk SofaScore/ESPN index finishes
+  document.querySelectorAll('[data-logo-team-fb]').forEach((span) => {
+    if (span.style.display === 'none') return;
+    const nm = span.getAttribute('data-logo-team-fb') || '';
+    const url = resolveTeamLogoUrl({ name: nm });
+    if (url) patchTeamLogoDom(nm, url);
+  });
+  document.querySelectorAll('[data-logo-lg-fb="1"]').forEach((span) => {
+    if (span.style.display === 'none') return;
+    const leagueSlug = span.getAttribute('data-logo-lg-slug') || '';
+    const leagueName = span.getAttribute('data-logo-lg-name') || '';
+    const leagueCountry = span.getAttribute('data-logo-lg-co') || '';
+    const url = resolveLeagueLogoUrl({ leagueSlug, leagueName, leagueCountry });
+    if (url) patchLeagueLogoDom(leagueSlug, leagueName, leagueCountry, url);
+  });
+  // Then fetch any remaining unmatched visible teams/leagues on demand
+  if (Array.isArray(fbState.matches) && fbState.matches.length) {
+    scheduleLogoHydration(fbState.matches);
+  }
+}
+
+let _logoHydrateTimer = null;
+function scheduleLogoHydration(matches) {
+  if (!Array.isArray(matches) || !matches.length || typeof hydrateMissingLogos !== 'function') return;
+  if (_logoHydrateTimer) clearTimeout(_logoHydrateTimer);
+  _logoHydrateTimer = setTimeout(() => {
+    _logoHydrateTimer = null;
+    hydrateMissingLogos(matches, {
+      onResolved: applyResolvedLogoPatches,
+      maxTeams: 60,
+      maxLeagues: 30,
+      concurrency: 8
+    }).catch(() => {});
+  }, 60);
 }
 
 function sbMarketCatLabel(key, fallback) {
@@ -14266,6 +14387,12 @@ function renderFootballMatches() {
       if (m) openFootballMatchDetail(m);
     });
   });
+
+  // Immediately hydrate any real official club & league logos not yet in cache (in-place DOM swap, zero flicker!)
+  if (typeof warmLiveSportsLogos === 'function') {
+    warmLiveSportsLogos(fbState.sport || 'football', onBulkLogosWarmed);
+  }
+  scheduleLogoHydration(filtered);
 }
 
 const MIN_BET_ODDS = 1.70;
@@ -16248,6 +16375,312 @@ function renderHtInsightsOverlayHtml(detail, match, isHt, isPost) {
   </div>`;
 }
 
+function project3dPitch(nx, ny) {
+  // Maps logical pitch coords (nx: 0..100 left->right, ny: 0..100 top->bottom)
+  // onto an angled 3D perspective trapezoid inside viewBox="0 0 100 56".
+  const v = Math.max(0, Math.min(1, Number(ny) / 100));
+  const u = Math.max(0, Math.min(1, Number(nx) / 100));
+  // Slight perspective easing for authentic depth foreshortening
+  const vp = Math.pow(v, 1.08);
+  const yTop = 21.5;
+  const yBot = 52.8;
+  const halfTop = 36.2;
+  const halfBot = 47.4;
+  const y = yTop + (yBot - yTop) * vp;
+  const half = halfTop + (halfBot - halfTop) * vp;
+  const x = 50 + (u - 0.5) * 2 * half;
+  return { x, y, s: 0.72 + 0.36 * vp };
+}
+
+function renderKitMiniSvg(primary, secondary) {
+  return `<svg viewBox="0 0 24 24" width="16" height="16" class="db-3d-kit" aria-hidden="true">
+    <path d="M8 4l-4 3 2 4 2-1v10h8V10l2 1 2-4-4-3c-.8 1.4-2.2 2-4 2s-3.2-.6-4-2z" fill="${primary}" stroke="rgba(15,23,42,0.35)" stroke-width="1"/>
+    <path d="M12 6v14M7 11.5h10" stroke="${secondary}" stroke-width="1.6" fill="none" opacity="0.9"/>
+  </svg>`;
+}
+
+function renderLivePitch3dStadium(match, detail, ctx) {
+  const {
+    isLive, isPost, isHomeLead, activeEv, momPhase, dotX, dotY, dotCol,
+    titleLabel, subLabel, evUi, minBadge, showHtOverlay, htOverlayHtml
+  } = ctx;
+
+  // Convert top-down coords (dotX: 0..100, dotY: 0..58) into logical 0..100 pitch space
+  const bx = Math.max(4, Math.min(96, Number(dotX || 50)));
+  const by = Math.max(6, Math.min(94, (Number(dotY || 29) / 58) * 100));
+  const pt = (x, y) => {
+    const p = project3dPitch(x, y);
+    return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
+  };
+  const bPt = project3dPitch(bx, by);
+  const accent = isHomeLead ? '#38bdf8' : '#f59e0b';
+  const dangerCol = '#f97316';
+
+  // Mowed alternating perspective turf stripes (10 vertical bands)
+  const stripes = [];
+  for (let i = 0; i < 10; i++) {
+    const x0 = i * 10;
+    const x1 = x0 + 10;
+    const fill = i % 2 === 0 ? 'rgba(255,255,255,0.065)' : 'rgba(0,0,0,0.05)';
+    stripes.push(`<polygon points="${pt(x0, 0)} ${pt(x1, 0)} ${pt(x1, 100)} ${pt(x0, 100)}" fill="${fill}" />`);
+  }
+
+  // Build perspective crowd speckle dots along curved stadium tiers
+  const crowdDots = [];
+  for (let row = 0; row < 4; row++) {
+    const ry = 8.2 + row * 2.55;
+    for (let c = 0; c < 38; c++) {
+      const cx = 4 + c * 2.48 + (row % 2) * 0.9;
+      const op = 0.14 + ((c * 7 + row * 13) % 5) * 0.045;
+      crowdDots.push(`<rect x="${cx.toFixed(1)}" y="${(ry + Math.sin(c * 0.25) * 0.6).toFixed(1)}" width="1.3" height="1.2" rx="0.3" fill="rgba(226,232,240,${op.toFixed(2)})" />`);
+    }
+  }
+
+  // Pitch line center circle ellipse approximation in 3D space
+  const ccPts = [];
+  for (let a = 0; a <= 32; a++) {
+    const ang = (a / 32) * Math.PI * 2;
+    ccPts.push(pt(50 + Math.cos(ang) * 9.5, 50 + Math.sin(ang) * 16.5));
+  }
+
+  // Pass trail & active phase overlays in true 3D perspective
+  const trailPts = (() => {
+    const dir = isHomeLead ? 1 : -1;
+    const p1 = project3dPitch(Math.max(8, Math.min(92, bx - dir * 24)), Math.max(14, Math.min(86, by + (by > 50 ? -18 : 18))));
+    const p2 = project3dPitch(Math.max(8, Math.min(92, bx - dir * 12)), Math.max(14, Math.min(86, by + (by > 50 ? -6 : 6))));
+    return { p1, p2 };
+  })();
+
+  let actionOverlay = '';
+  if (!showHtOverlay && isLive) {
+    if (activeEv?.type === 'free_kick' || activeEv?.type === 'goal_kick') {
+      const gx = activeEv.type === 'goal_kick' ? (isHomeLead ? 4 : 96) : bx;
+      const gy = activeEv.type === 'goal_kick' ? 50 : by;
+      const gp = project3dPitch(gx, gy);
+      const tx = isHomeLead ? 98 : 2;
+      const tp = project3dPitch(tx, 50);
+      const midX = (gp.x + tp.x) / 2;
+      const midY = Math.min(gp.y, tp.y) - 9;
+      actionOverlay = `<g>
+        <path d="M ${gp.x.toFixed(1)},${gp.y.toFixed(1)} Q ${midX.toFixed(1)},${midY.toFixed(1)} ${tp.x.toFixed(1)},${(tp.y - 2.2).toFixed(1)}" fill="none" stroke="#ffffff" stroke-width="0.72" stroke-dasharray="1.8,1.2" stroke-linecap="round" class="db-arc-dash" />
+        <ellipse cx="${gp.x.toFixed(1)}" cy="${gp.y.toFixed(1)}" rx="2.1" ry="0.95" fill="rgba(249,115,22,0.28)" stroke="${dangerCol}" stroke-width="0.5" />
+      </g>`;
+    } else if (activeEv?.type === 'shot_on_target' || activeEv?.type === 'shot_off_target') {
+      const tp = project3dPitch(isHomeLead ? 100 : 0, activeEv.type === 'shot_on_target' ? 50 : (by > 50 ? 30 : 70));
+      actionOverlay = `<line x1="${bPt.x.toFixed(1)}" y1="${bPt.y.toFixed(1)}" x2="${tp.x.toFixed(1)}" y2="${(tp.y - 2.4).toFixed(1)}" stroke="${dotCol}" stroke-width="0.85" stroke-dasharray="1.9,1.1" stroke-linecap="round" class="db-arc-dash" />`;
+    } else if (activeEv?.type === 'offside') {
+      const tTop = project3dPitch(bx, 0);
+      const tBot = project3dPitch(bx, 100);
+      actionOverlay = `<line x1="${tTop.x.toFixed(1)}" y1="${tTop.y.toFixed(1)}" x2="${tBot.x.toFixed(1)}" y2="${tBot.y.toFixed(1)}" stroke="#f97316" stroke-width="0.7" stroke-dasharray="1.8,1.2" />`;
+    } else if (momPhase === 'dangerous_attack' || (!activeEv && bx > 68 && isHomeLead) || (!activeEv && bx < 32 && !isHomeLead)) {
+      const gx = isHomeLead ? 100 : 0;
+      const gTop = project3dPitch(gx, 22);
+      const gBot = project3dPitch(gx, 78);
+      actionOverlay = `<g class="db-3d-danger-cone">
+        <defs>
+          <linearGradient id="db3dConeGrad" x1="${isHomeLead ? 0 : 1}" y1="0" x2="${isHomeLead ? 1 : 0}" y2="0">
+            <stop offset="0%" stop-color="${dangerCol}" stop-opacity="0.12" />
+            <stop offset="100%" stop-color="#ea580c" stop-opacity="0.58" />
+          </linearGradient>
+        </defs>
+        <polygon points="${bPt.x.toFixed(1)},${bPt.y.toFixed(1)} ${gTop.x.toFixed(1)},${gTop.y.toFixed(1)} ${gBot.x.toFixed(1)},${gBot.y.toFixed(1)}" fill="url(#db3dConeGrad)" />
+        <polyline points="${trailPts.p1.x.toFixed(1)},${trailPts.p1.y.toFixed(1)} ${trailPts.p2.x.toFixed(1)},${trailPts.p2.y.toFixed(1)} ${bPt.x.toFixed(1)},${bPt.y.toFixed(1)}" fill="none" stroke="rgba(255,255,255,0.88)" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round" />
+        <circle cx="${trailPts.p1.x.toFixed(1)}" cy="${trailPts.p1.y.toFixed(1)}" r="0.7" fill="${accent}" opacity="0.85" />
+        <circle cx="${trailPts.p2.x.toFixed(1)}" cy="${trailPts.p2.y.toFixed(1)}" r="0.85" fill="${accent}" />
+      </g>`;
+    } else {
+      actionOverlay = `<g>
+        <polyline points="${trailPts.p1.x.toFixed(1)},${trailPts.p1.y.toFixed(1)} ${trailPts.p2.x.toFixed(1)},${trailPts.p2.y.toFixed(1)} ${bPt.x.toFixed(1)},${bPt.y.toFixed(1)}" fill="none" stroke="rgba(255,255,255,0.82)" stroke-width="0.48" stroke-linecap="round" stroke-linejoin="round" />
+        <circle cx="${trailPts.p1.x.toFixed(1)}" cy="${trailPts.p1.y.toFixed(1)}" r="0.65" fill="${accent}" opacity="0.7" />
+        <circle cx="${trailPts.p2.x.toFixed(1)}" cy="${trailPts.p2.y.toFixed(1)}" r="0.85" fill="${accent}" />
+      </g>`;
+    }
+  }
+
+  // Real attacking team crest for floating callout
+  const activeTeamObj = isHomeLead ? match.home : match.away;
+  const activeCrestUrl = resolveTeamLogoUrl(activeTeamObj) || '';
+  const showCardPill = Boolean(activeEv && ['red', 'yellow', 'sub', 'var', 'free_kick', 'goal_kick', 'shot_on_target', 'shot_off_target', 'offside'].includes(activeEv.type));
+  const labelTitle = titleLabel || (isPost ? evUi.ft : '');
+  const calloutRight = bx < 52;
+  const cX = calloutRight ? Math.min(62, Math.max(16, bPt.x + 5.2)) : Math.max(38, Math.min(84, bPt.x - 5.2));
+  const cY = Math.max(29, Math.min(44.5, bPt.y + 3.2));
+  const pillW = Math.max(30, Math.min(42, String(labelTitle || '').length * 1.9 + 12));
+  const pillX = Math.max(8, Math.min(92 - pillW, bPt.x - pillW / 2));
+  const pillY = Math.max(25, Math.min(40, bPt.y + 2.8));
+
+  const calloutHtml = !showHtOverlay && labelTitle ? (showCardPill
+    ? `<g transform="translate(${pillX.toFixed(1)},${pillY.toFixed(1)})">
+        <rect x="0" y="0" width="${pillW.toFixed(1)}" height="9.4" rx="1.6" fill="rgba(8,31,42,0.9)" stroke="rgba(255,255,255,0.18)" stroke-width="0.28" />
+        ${activeEv?.type === 'red' ? `<rect x="2.0" y="2.2" width="2.8" height="4.8" rx="0.4" fill="#ef4444" transform="rotate(-10 3.4 4.6)" />` : ''}
+        ${activeEv?.type === 'yellow' ? `<rect x="2.0" y="2.2" width="2.8" height="4.8" rx="0.4" fill="#facc15" transform="rotate(-10 3.4 4.6)" />` : ''}
+        <text x="${['red', 'yellow'].includes(activeEv?.type) ? '6.4' : '2.4'}" y="4.1" fill="#ffffff" font-size="2.7" font-weight="800" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(String(labelTitle).slice(0, 22))}</text>
+        <text x="${['red', 'yellow'].includes(activeEv?.type) ? '6.4' : '2.4'}" y="7.5" fill="rgba(226,232,240,0.88)" font-size="2.1" font-weight="600" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(String(subLabel || '').slice(0, 20))}</text>
+        ${minBadge ? `<text x="${(pillW - 2.2).toFixed(1)}" y="4.1" text-anchor="end" fill="#fbbf24" font-size="2.2" font-weight="800" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(minBadge)}</text>` : ''}
+      </g>`
+    : `<g class="db-3d-callout">
+        <text x="${cX.toFixed(1)}" y="${cY.toFixed(1)}" text-anchor="${calloutRight ? 'start' : 'end'}" fill="#ffffff" font-size="3.4" font-weight="800" font-family="system-ui,-apple-system,sans-serif" class="db-pitch-text-shadow">${escapeHtml(labelTitle)}</text>
+        <text x="${cX.toFixed(1)}" y="${(cY + 3.4).toFixed(1)}" text-anchor="${calloutRight ? 'start' : 'end'}" fill="rgba(255,255,255,0.92)" font-size="2.35" font-weight="700" font-family="system-ui,-apple-system,sans-serif" class="db-pitch-sub-shadow">${escapeHtml(String(subLabel || '').slice(0, 22))}</text>
+      </g>`) : '';
+
+  // Stats for integrated AiScore-style bottom scoreboard bar
+  const stats = Array.isArray(detail?.stats) ? detail.stats : [];
+  const fS = (k) => stats.find((x) => x.labelKey === k) || { homeNum: 0, awayNum: 0 };
+  const sCor = fS('corners');
+  const sYel = fS('yellowCards');
+  const sRed = fS('redCards');
+  const hScore = detail?.home?.score ?? match.home?.score ?? 0;
+  const aScore = detail?.away?.score ?? match.away?.score ?? 0;
+  const trHome = translateTeamName(match.home?.shortName || match.home?.name || 'Home', currentLang);
+  const trAway = translateTeamName(match.away?.shortName || match.away?.name || 'Away', currentLang);
+  const clkTxt = formatDetailClockText(detail, match) || (isLive ? 'LIVE' : '');
+
+  // Goal posts projected in 3D perspective
+  const lg1 = project3dPitch(0, 38), lg2 = project3dPitch(0, 62);
+  const rg1 = project3dPitch(100, 38), rg2 = project3dPitch(100, 62);
+
+  return `
+  <div class="db-pitch-pro db-pitch-3d-wrap ${isLive ? 'is-live' : ''} ${showHtOverlay ? 'has-overlay' : ''}">
+    <div class="db-pitch-3d-stage">
+      <svg class="db-pitch-svg db-pitch-3d-svg" viewBox="0 0 100 56" preserveAspectRatio="xMidYMid slice" aria-label="3D live match tracker">
+        <defs>
+          <linearGradient id="db3dSky" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#4e6378" />
+            <stop offset="48%" stop-color="#7c8ea0" />
+            <stop offset="100%" stop-color="#334155" />
+          </linearGradient>
+          <radialGradient id="db3dLightL" cx="18%" cy="6%" r="34%">
+            <stop offset="0%" stop-color="#ffffff" stop-opacity="0.72" />
+            <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+          </radialGradient>
+          <radialGradient id="db3dLightC" cx="50%" cy="2%" r="36%">
+            <stop offset="0%" stop-color="#f8fafc" stop-opacity="0.6" />
+            <stop offset="100%" stop-color="#f8fafc" stop-opacity="0" />
+          </radialGradient>
+          <radialGradient id="db3dLightR" cx="82%" cy="6%" r="34%">
+            <stop offset="0%" stop-color="#ffffff" stop-opacity="0.72" />
+            <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+          </radialGradient>
+          <linearGradient id="db3dTurf" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#4a9121" />
+            <stop offset="50%" stop-color="#5ca729" />
+            <stop offset="100%" stop-color="#6dbb33" />
+          </linearGradient>
+          <pattern id="db3dNet" width="1.8" height="1.8" patternUnits="userSpaceOnUse">
+            <path d="M1.8 0L0 0 0 1.8" fill="none" stroke="rgba(255,255,255,0.55)" stroke-width="0.28" />
+          </pattern>
+        </defs>
+
+        <!-- Panoramic Stadium Bowl & Floodlights -->
+        <rect x="0" y="0" width="100" height="56" fill="url(#db3dSky)" />
+        <path d="M0,11 Q50,2 100,11 L100,22 L0,22 Z" fill="#3a4b5c" />
+        <path d="M0,16 Q50,10 100,16 L100,24 L0,24 Z" fill="#263342" />
+        ${crowdDots.join('')}
+        <rect x="0" y="0" width="100" height="24" fill="url(#db3dLightL)" />
+        <rect x="0" y="0" width="100" height="24" fill="url(#db3dLightC)" />
+        <rect x="0" y="0" width="100" height="24" fill="url(#db3dLightR)" />
+        <!-- Apron / Grass Base Surround -->
+        <rect x="0" y="21.5" width="100" height="34.5" fill="#4f9924" />
+        <!-- Clean Dark Stadium Perimeter Boards (Zero Watermarks!) -->
+        <polygon points="11.2,18.4 88.8,18.4 100,38.8 100,47.5 89.2,21.5 10.8,21.5 0,47.5 0,38.8" fill="#1e242c" />
+        <polygon points="13.8,19.1 86.2,19.1 86.2,21.5 13.8,21.5" fill="#28303b" />
+        <line x1="13.8" y1="19.1" x2="86.2" y2="19.1" stroke="rgba(255,255,255,0.22)" stroke-width="0.28" />
+
+        <!-- 3D Perspective Pitch Surface & Mowed Stripes -->
+        <polygon points="${pt(0, 0)} ${pt(100, 0)} ${pt(100, 100)} ${pt(0, 100)}" fill="url(#db3dTurf)" />
+        ${stripes.join('')}
+
+        <!-- Crisp Perspective White Pitch Markings -->
+        <g fill="none" stroke="rgba(255,255,255,0.82)" stroke-width="0.42" stroke-linejoin="round">
+          <polygon points="${pt(0, 0)} ${pt(100, 0)} ${pt(100, 100)} ${pt(0, 100)}" />
+          <line x1="${project3dPitch(50, 0).x.toFixed(1)}" y1="${project3dPitch(50, 0).y.toFixed(1)}" x2="${project3dPitch(50, 100).x.toFixed(1)}" y2="${project3dPitch(50, 100).y.toFixed(1)}" />
+          <polygon points="${ccPts.join(' ')}" />
+          <ellipse cx="${project3dPitch(50, 50).x.toFixed(1)}" cy="${project3dPitch(50, 50).y.toFixed(1)}" rx="0.9" ry="0.45" fill="rgba(255,255,255,0.9)" stroke="none" />
+          <!-- Left penalty & 6-yd box -->
+          <polygon points="${pt(0, 20)} ${pt(16, 20)} ${pt(16, 80)} ${pt(0, 80)}" />
+          <polygon points="${pt(0, 35)} ${pt(6, 35)} ${pt(6, 65)} ${pt(0, 65)}" />
+          <path d="M ${pt(16, 37)} Q ${pt(21.5, 50)} ${pt(16, 63)}" />
+          <!-- Right penalty & 6-yd box -->
+          <polygon points="${pt(100, 20)} ${pt(84, 20)} ${pt(84, 80)} ${pt(100, 80)}" />
+          <polygon points="${pt(100, 35)} ${pt(94, 35)} ${pt(94, 65)} ${pt(100, 65)}" />
+          <path d="M ${pt(84, 37)} Q ${pt(78.5, 50)} ${pt(84, 63)}" />
+        </g>
+
+        <!-- Corner Flags -->
+        <g>
+          <line x1="${project3dPitch(0, 0).x.toFixed(1)}" y1="${project3dPitch(0, 0).y.toFixed(1)}" x2="${project3dPitch(0, 0).x.toFixed(1)}" y2="${(project3dPitch(0, 0).y - 3.6).toFixed(1)}" stroke="#f8fafc" stroke-width="0.35" />
+          <polygon points="${project3dPitch(0, 0).x.toFixed(1)},${(project3dPitch(0, 0).y - 3.6).toFixed(1)} ${(project3dPitch(0, 0).x + 2.0).toFixed(1)},${(project3dPitch(0, 0).y - 2.9).toFixed(1)} ${project3dPitch(0, 0).x.toFixed(1)},${(project3dPitch(0, 0).y - 2.2).toFixed(1)}" fill="#ef4444" />
+          <line x1="${project3dPitch(100, 0).x.toFixed(1)}" y1="${project3dPitch(100, 0).y.toFixed(1)}" x2="${project3dPitch(100, 0).x.toFixed(1)}" y2="${(project3dPitch(100, 0).y - 3.6).toFixed(1)}" stroke="#f8fafc" stroke-width="0.35" />
+          <polygon points="${project3dPitch(100, 0).x.toFixed(1)},${(project3dPitch(100, 0).y - 3.6).toFixed(1)} ${(project3dPitch(100, 0).x + 2.0).toFixed(1)},${(project3dPitch(100, 0).y - 2.9).toFixed(1)} ${project3dPitch(100, 0).x.toFixed(1)},${(project3dPitch(100, 0).y - 2.2).toFixed(1)}" fill="#ef4444" />
+          <line x1="${project3dPitch(0, 100).x.toFixed(1)}" y1="${project3dPitch(0, 100).y.toFixed(1)}" x2="${project3dPitch(0, 100).x.toFixed(1)}" y2="${(project3dPitch(0, 100).y - 4.0).toFixed(1)}" stroke="#f8fafc" stroke-width="0.38" />
+          <polygon points="${project3dPitch(0, 100).x.toFixed(1)},${(project3dPitch(0, 100).y - 4.0).toFixed(1)} ${(project3dPitch(0, 100).x + 2.1).toFixed(1)},${(project3dPitch(0, 100).y - 3.2).toFixed(1)} ${project3dPitch(0, 100).x.toFixed(1)},${(project3dPitch(0, 100).y - 2.5).toFixed(1)}" fill="#ef4444" />
+          <line x1="${project3dPitch(100, 100).x.toFixed(1)}" y1="${project3dPitch(100, 100).y.toFixed(1)}" x2="${project3dPitch(100, 100).x.toFixed(1)}" y2="${(project3dPitch(100, 100).y - 4.0).toFixed(1)}" stroke="#f8fafc" stroke-width="0.38" />
+          <polygon points="${project3dPitch(100, 100).x.toFixed(1)},${(project3dPitch(100, 100).y - 4.0).toFixed(1)} ${(project3dPitch(100, 100).x - 2.1).toFixed(1)},${(project3dPitch(100, 100).y - 3.2).toFixed(1)} ${project3dPitch(100, 100).x.toFixed(1)},${(project3dPitch(100, 100).y - 2.5).toFixed(1)}" fill="#ef4444" />
+        </g>
+
+        <!-- 3D Perspective Left & Right Goal Frames + Cross-hatched Nets -->
+        <g>
+          <polygon points="${lg1.x.toFixed(1)},${(lg1.y - 4.4).toFixed(1)} ${(lg1.x - 2.2).toFixed(1)},${(lg1.y - 3.5).toFixed(1)} ${(lg2.x - 2.4).toFixed(1)},${(lg2.y - 3.5).toFixed(1)} ${lg2.x.toFixed(1)},${(lg2.y - 4.4).toFixed(1)}" fill="url(#db3dNet)" stroke="rgba(255,255,255,0.65)" stroke-width="0.3" />
+          <polygon points="${lg1.x.toFixed(1)},${lg1.y.toFixed(1)} ${lg1.x.toFixed(1)},${(lg1.y - 4.4).toFixed(1)} ${lg2.x.toFixed(1)},${(lg2.y - 4.4).toFixed(1)} ${lg2.x.toFixed(1)},${lg2.y.toFixed(1)}" fill="url(#db3dNet)" stroke="#ffffff" stroke-width="0.65" />
+          <polygon points="${rg1.x.toFixed(1)},${(rg1.y - 4.4).toFixed(1)} ${(rg1.x + 2.2).toFixed(1)},${(rg1.y - 3.5).toFixed(1)} ${(rg2.x + 2.4).toFixed(1)},${(rg2.y - 3.5).toFixed(1)} ${rg2.x.toFixed(1)},${(rg2.y - 4.4).toFixed(1)}" fill="url(#db3dNet)" stroke="rgba(255,255,255,0.65)" stroke-width="0.3" />
+          <polygon points="${rg1.x.toFixed(1)},${rg1.y.toFixed(1)} ${rg1.x.toFixed(1)},${(rg1.y - 4.4).toFixed(1)} ${rg2.x.toFixed(1)},${(rg2.y - 4.4).toFixed(1)} ${rg2.x.toFixed(1)},${rg2.y.toFixed(1)}" fill="url(#db3dNet)" stroke="#ffffff" stroke-width="0.65" />
+        </g>
+
+        ${actionOverlay}
+
+        ${!showHtOverlay ? `
+        <!-- Live 3D Soccer Ball + Pulsing Ground Anchor Ring -->
+        <g class="db-pitch-dot-group db-3d-ball-grp" transform="translate(${bPt.x.toFixed(1)},${bPt.y.toFixed(1)})">
+          ${isLive ? `<ellipse class="db-3d-ring-pulse" cx="0" cy="0" rx="2.7" ry="1.25" fill="none" stroke="${accent}" stroke-width="0.5" />` : ''}
+          <ellipse cx="0" cy="0" rx="1.65" ry="0.72" fill="${accent}" stroke="#ffffff" stroke-width="0.38" />
+          <ellipse cx="0" cy="0.35" rx="1.15" ry="0.48" fill="rgba(0,0,0,0.28)" />
+          <g class="db-3d-ball-bob" transform="translate(0,-2.65)">
+            <circle cx="0" cy="0" r="1.65" fill="#ffffff" stroke="#0f172a" stroke-width="0.32" />
+            <polygon points="0,-0.82 0.78,-0.25 0.48,0.66 -0.48,0.66 -0.78,-0.25" fill="#0f172a" />
+          </g>
+        </g>
+        ${calloutHtml}` : ''}
+      </svg>
+      ${activeCrestUrl && !showHtOverlay && isLive && !showCardPill ? `<img src="${escapeHtml(activeCrestUrl)}" alt="" class="db-3d-floating-crest" style="left:${Math.max(10, Math.min(86, bPt.x)).toFixed(1)}%;top:${Math.max(36, Math.min(76, (bPt.y / 56) * 100)).toFixed(1)}%;" />` : ''}
+      ${htOverlayHtml}
+    </div>
+
+    <!-- Integrated AiScore-style Bottom Scoreboard Bar (dir="ltr" so score & teams never flip in RTL!) -->
+    <div class="db-3d-scoreboard" dir="ltr">
+      <div class="db-3d-sb-team home">
+        ${teamCrestHtml(match.home, 26)}
+        <div class="db-3d-sb-meta">
+          <div class="db-3d-sb-name">${escapeHtml(trHome)}</div>
+          <div class="db-3d-sb-counters mono">
+            <span>⚑ ${sCor.homeNum}</span>
+            <span class="db-3d-card-mini red"></span><span>${sRed.homeNum}</span>
+            <span class="db-3d-card-mini yellow"></span><span>${sYel.homeNum}</span>
+          </div>
+        </div>
+      </div>
+      <div class="db-3d-sb-center">
+        <div id="db-3d-clock-val" class="db-3d-sb-clock mono">${escapeHtml(clkTxt)}</div>
+        <div class="db-3d-sb-score-row">
+          ${renderKitMiniSvg('#f8fafc', '#cbd5e1')}
+          <strong class="db-3d-sb-score mono">${hScore} : ${aScore}</strong>
+          ${renderKitMiniSvg('#fef08a', '#38bdf8')}
+        </div>
+      </div>
+      <div class="db-3d-sb-team away">
+        <div class="db-3d-sb-meta away">
+          <div class="db-3d-sb-name">${escapeHtml(trAway)}</div>
+          <div class="db-3d-sb-counters mono">
+            <span>${sYel.awayNum}</span><span class="db-3d-card-mini yellow"></span>
+            <span>${sRed.awayNum}</span><span class="db-3d-card-mini red"></span>
+            <span>${sCor.awayNum} ⚑</span>
+          </div>
+        </div>
+        ${teamCrestHtml(match.away, 26)}
+      </div>
+    </div>
+  </div>`;
+}
+
 function renderLivePitchSvg(detail, match) {
   const isLive = (detail?.state || match.state) === 'in';
   const metaPeriodLow = `${detail?.matchClockMeta?.period || ''} ${detail?.periodId || ''}`.toLowerCase();
@@ -16465,6 +16898,12 @@ function renderLivePitchSvg(detail, match) {
 
   const showHtOverlay = isHt || isPost || (isPre && Boolean(fbState.activeInsights));
   const htOverlayHtml = showHtOverlay ? renderHtInsightsOverlayHtml(detail, match, isHt, isPost) : '';
+  if ((fbState.pitchMode || '3d') === '3d') {
+    return renderLivePitch3dStadium(match, detail, {
+      isLive, isPost, isHomeLead, activeEv, momPhase, dotX, dotY, dotCol,
+      titleLabel, subLabel, evUi, minBadge, showHtOverlay, htOverlayHtml
+    });
+  }
   return `
     <div class="db-pitch-pro ${isLive ? 'is-live' : ''} ${showHtOverlay ? 'has-overlay' : ''}">
       <svg class="db-pitch-svg" viewBox="0 0 100 58" preserveAspectRatio="xMidYMid meet" aria-label="Live match pitch">
@@ -16556,13 +16995,10 @@ function renderLiveTrackerBlock(match, d, isLive, autoLock) {
   const isHt = !isPost && /\b(ht|half[\s_-]*time|halftime)\b/.test(rawClk);
   const hasRealLiveData = hasStats || hasPitchEvents || hasDeltaEvents || hasKeyEvents || hasMomentum || Boolean(d?.sfEventId);
 
-  // Hide live pitch cleanly if detail finished loading and match genuinely has zero live tracker telemetry
-  if (d && isLive && !isHt && !isPost && !autoLock && !hasRealLiveData) {
-    if (!hasLineups) return '';
-  }
-
+  // Keep 3D Stadium Tracker active for EVERY live football match (synced with odds clock/score/events!)
+  // Only fall back to lineups when a finished/pre-match has lineups and zero live action.
   let tab = fbState.trackerTab || 'pitch';
-  if (d && isLive && !isHt && !isPost && !autoLock && !hasRealLiveData && tab === 'pitch' && hasLineups) {
+  if (d && !isLive && !isHt && !isPost && !autoLock && !hasRealLiveData && tab === 'pitch' && hasLineups) {
     tab = 'lineups';
   }
   const trUi = {
@@ -16650,6 +17086,9 @@ function renderLiveTrackerBlock(match, d, isLive, autoLock) {
       </button>
       <button type="button" class="db-tico-btn ${tab === 'lineups' ? 'active' : ''}" data-fb-ttab="lineups" aria-label="Lineups">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M16 4l4 3-2 4-2-1v10H8V10l-2 1-2-4 4-3a4 4 0 0 0 8 0z"></path></svg>
+      </button>
+      <button type="button" class="db-tico-btn db-3d-toggle-btn ${fbState.pitchMode !== '2d' ? 'active' : ''}" data-fb-pmode="toggle" aria-label="Toggle 3D or 2D Pitch">
+        <span class="mono">${fbState.pitchMode === '2d' ? '2D' : '3D'}</span>
       </button>
       <button type="button" class="db-tico-btn ${tab === 'hide' ? 'active' : ''}" data-fb-ttab="${tab === 'hide' ? 'pitch' : 'hide'}" aria-label="Toggle Tracker">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><polyline points="6 9 12 15 18 9"></polyline></svg>
@@ -16829,6 +17268,14 @@ function renderFootballLiveModal() {
   bodyEl.querySelectorAll('[data-fb-ttab]').forEach((btn) => {
     btn.addEventListener('click', () => {
       fbState.trackerTab = btn.dataset.fbTtab || 'pitch';
+      renderFootballLiveModal();
+    });
+  });
+  bodyEl.querySelectorAll('[data-fb-pmode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      fbState.pitchMode = fbState.pitchMode === '2d' ? '3d' : '2d';
+      try { localStorage.setItem('novak_sb_pitch_mode', fbState.pitchMode); } catch (_) {}
+      fbState.trackerTab = 'pitch';
       renderFootballLiveModal();
     });
   });
@@ -18855,7 +19302,7 @@ initAdminProAnalytics({
   isProAdmin: () => Boolean(state.isAdmin && state.isProAdmin),
   getProfitPeriod: () => state.adminProfitPeriod || 'month'
 });
-warmLiveSportsLogos();
+warmLiveSportsLogos('football', onBulkLogosWarmed);
 
 
 

@@ -72,7 +72,9 @@ const LEAGUE_MAP = {
   'iraqi first division': { ckb: 'خولی پلە یەکی عێراق', kmr: 'خولا پلا ئێکا عێراقێ', ar: 'دوري الدرجة الأولى العراقي' },
   'saudi pro league': { ckb: 'سعودی پرۆ لیگ', kmr: 'سعودی پرۆ لیگ', ar: 'دوري روشن السعودي' },
   'roshn saudi league': { ckb: 'ڕۆشن لیگ', kmr: 'ڕۆشن لیگ', ar: 'دوري روشن السعودي' },
-  'professional league': { ckb: 'سعودی پرۆ لیگ', kmr: 'سعودی پرۆ لیگ', ar: 'دوري روشن السعودي' },
+  'professional league': { ckb: 'پرۆفیشنەڵ لیگ', kmr: 'پرۆفیشنەڵ لیگ', ar: 'دوري المحترفين' },
+  'oman professional league': { ckb: 'خولی پیشەگەرانی عومان', kmr: 'خولا پیشەگەرێن عومانێ', ar: 'دوري المحترفين العماني' },
+  'omantel league': { ckb: 'خولی عومان', kmr: 'خولا عومانێ', ar: 'دوري عُمانتل' },
   'saudi first division': { ckb: 'خولی یەلۆ (سعودیە)', kmr: 'خولا یەلۆ (سعودیە)', ar: 'دوري يلو السعودي' },
   'king cup': { ckb: 'جامی شا', kmr: 'جاما شاهی', ar: 'كأس الملك' },
   'uae pro league': { ckb: 'خولی ئیمارات', kmr: 'خولا ئیماراتێ', ar: 'دوري أدنوك للمحترفين' },
@@ -837,70 +839,327 @@ const KNOWN_LEAGUE_LOGOS = {
   'australia_a_league': 'https://a.espncdn.com/i/leaguelogos/soccer/500/1308.png'
 };
 
+const _TEAM_LOGO_STORE_KEY = 'novak_sb_team_logos_v2';
+const _LEAGUE_LOGO_STORE_KEY = 'novak_sb_league_logos_v2';
+const _LOGO_MISS_STORE_KEY = 'novak_sb_logo_miss_v2';
+const _MAX_STORED_TEAM_LOGOS = 1800;
+const _MAX_STORED_LEAGUE_LOGOS = 500;
+const _LOGO_MISS_TTL_MS = 24 * 60 * 60 * 1000;
+
 const _runtimeTeamLogoCache = new Map();
 const _runtimeLeagueLogoCache = new Map();
+const _logoMissCache = new Map();
 const _teamTrCache = new Map();
 const _leagueTrCache = new Map();
+const _inflightTeamLookups = new Set();
+const _inflightLeagueLookups = new Set();
+let _logoSaveTimer = null;
 
-export function registerLiveTeamLogo(name, url) {
-  const k = normKey(name);
-  const u = String(url || '').trim();
-  if (k && /^https?:\/\//i.test(u)) _runtimeTeamLogoCache.set(k, u);
+function _safeLogoUrl(raw) {
+  const u = String(raw || '').trim();
+  return /^https?:\/\//i.test(u) ? u : '';
 }
 
-export function registerLiveLeagueLogo(slugOrName, url) {
-  const k = normKey(slugOrName);
-  const u = String(url || '').trim();
-  if (k && /^https?:\/\//i.test(u)) _runtimeLeagueLogoCache.set(k, u);
+function _hydrateStoredLogoCaches() {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const rawT = localStorage.getItem(_TEAM_LOGO_STORE_KEY);
+    if (rawT) {
+      const obj = JSON.parse(rawT);
+      if (obj && typeof obj === 'object') {
+        for (const [k, v] of Object.entries(obj)) {
+          const u = _safeLogoUrl(v);
+          if (k && u) _runtimeTeamLogoCache.set(k, u);
+        }
+      }
+    }
+    const rawL = localStorage.getItem(_LEAGUE_LOGO_STORE_KEY);
+    if (rawL) {
+      const obj = JSON.parse(rawL);
+      if (obj && typeof obj === 'object') {
+        for (const [k, v] of Object.entries(obj)) {
+          const u = _safeLogoUrl(v);
+          if (k && u) _runtimeLeagueLogoCache.set(k, u);
+        }
+      }
+    }
+    const rawM = localStorage.getItem(_LOGO_MISS_STORE_KEY);
+    if (rawM) {
+      const obj = JSON.parse(rawM);
+      const now = Date.now();
+      if (obj && typeof obj === 'object') {
+        for (const [k, ts] of Object.entries(obj)) {
+          if (k && Number(ts) > 0 && (now - Number(ts)) < _LOGO_MISS_TTL_MS) {
+            _logoMissCache.set(k, Number(ts));
+          }
+        }
+      }
+    }
+  } catch (_) {}
+}
+_hydrateStoredLogoCaches();
+
+function _flushLogoCachesSoon() {
+  if (_logoSaveTimer || typeof localStorage === 'undefined') return;
+  _logoSaveTimer = setTimeout(() => {
+    _logoSaveTimer = null;
+    try {
+      const saveMap = (key, map, max) => {
+        const entries = [...map.entries()];
+        const sliced = entries.length > max ? entries.slice(entries.length - max) : entries;
+        const out = {};
+        for (const [k, v] of sliced) out[k] = v;
+        localStorage.setItem(key, JSON.stringify(out));
+      };
+      saveMap(_TEAM_LOGO_STORE_KEY, _runtimeTeamLogoCache, _MAX_STORED_TEAM_LOGOS);
+      saveMap(_LEAGUE_LOGO_STORE_KEY, _runtimeLeagueLogoCache, _MAX_STORED_LEAGUE_LOGOS);
+      const now = Date.now();
+      const missOut = {};
+      for (const [k, ts] of _logoMissCache.entries()) {
+        if ((now - ts) < _LOGO_MISS_TTL_MS) missOut[k] = ts;
+      }
+      localStorage.setItem(_LOGO_MISS_STORE_KEY, JSON.stringify(missOut));
+    } catch (_) {}
+  }, 400);
 }
 
 function normKey(s) {
   return String(s || '')
     .toLowerCase()
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/['’`]/g, '')
     .replace(/[^a-z0-9.\s-]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function foldTeamAliasKey(raw) {
+  return normKey(raw)
+    .replace(/-/g, ' ')
+    .replace(/\(w\)|\(women\)|\(ladies\)|\(f\)/g, ' w ')
+    .replace(/\b(fc|sc|cf|ac|afc|club|fk|sk|bk|jk|nk|cd|ca|ud|sd|rc|sv|sports|sporting|athletic|if|ik|as|ss|ssc|us|usc|cs|cr|ec|se|ad|ws|kv|ks|hf|kfc|kv|psc|csc|rfc|fbc)\b/g, ' ')
+    .replace(/\b(al|el)\s+/g, 'al ')
+    .replace(/\bnafit\b/g, 'naft')
+    .replace(/\bmissan\b/g, 'maysan')
+    .replace(/\bkarbalaa\b/g, 'karbala')
+    .replace(/\bquwwa\b/g, 'quwa')
+    .replace(/\bjawiyah\b/g, 'jawiya')
+    .replace(/\bzawraa\b/g, 'zawra')
+    .replace(/\bshurta\b/g, 'shorta')
+    .replace(/\btalabah\b/g, 'talaba')
+    .replace(/\barbil\b/g, 'erbil')
+    .replace(/\bdohuk\b/g, 'duhok')
+    .replace(/\bkharkh\b/g, 'karkh')
+    .replace(/\bhudod\b/g, 'hudood')
+    .replace(/\bnajef\b/g, 'najaf')
+    .replace(/\bzaxo\b/g, 'zakho')
+    .replace(/\bdiwaniyah\b/g, 'diwaniya')
+    .replace(/\bfaysali\b/g, 'faisaly')
+    .replace(/\bwihdat\b/g, 'wehdat')
+    .replace(/\bsult\b/g, 'salt')
+    .replace(/\bramta\b/g, 'ramtha')
+    .replace(/\braanana\b/g, 'raanana')
+    .replace(/\bqadsia\b/g, 'qadisiyah')
+    .replace(/\bqadisiya\b/g, 'qadisiyah')
+    .replace(/\bitti?had\b/g, 'ittihad')
+    .replace(/\bnassr\b/g, 'nasr')
+    .replace(/\bhilal\b/g, 'hilal')
+    .replace(/\bahly\b/g, 'ahli')
+    .replace(/\bzamalek\b/g, 'zamalek')
+    .replace(/\bmuharraq\b/g, 'muharraq')
+    .replace(/\bjazira\b/g, 'jazirah')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function stripSquadSuffix(k) {
+  return String(k || '')
+    .replace(/\b(u17|u18|u19|u20|u21|u22|u23|women|ladies|womens|reserves|reserve|youth|b|ii|iii|w|f)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function hasWomenMarker(s) {
+  return /\(\s*w\s*\)|\b(women|womens|ladies|feminino|feminin|femminile|femenino|frauen|damen|kvinner|damer)\b/i.test(String(s || ''));
+}
+
+function extractAgeMarker(s) {
+  const m = String(s || '').match(/\b(u17|u18|u19|u20|u21|u22|u23)\b/i);
+  return m ? m[1].toLowerCase() : '';
+}
+
+function teamLogoLookupKeys(rawName) {
+  const k = normKey(rawName);
+  if (!k) return [];
+  const kSpace = k.replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
+  const stripped = kSpace.replace(/\b(fc|sc|cf|ac|afc|club|fk|sk|bk|jk|nk|cd|ca|ud|sd|rc|sv|sports|sporting)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  const folded = foldTeamAliasKey(rawName);
+  const foldedNoAl = folded.replace(/^al\s+/, '').trim();
+  const parentRaw = stripSquadSuffix(folded);
+  const parentNoAl = parentRaw.replace(/^al\s+/, '').trim();
+  const out = [];
+  for (const cand of [k, kSpace, stripped, folded, foldedNoAl, parentRaw, parentNoAl]) {
+    if (cand && cand.length >= 2 && !out.includes(cand)) out.push(cand);
+  }
+  return out;
+}
+
+export function registerLiveTeamLogo(name, url) {
+  const u = _safeLogoUrl(url);
+  if (!u || !name) return;
+  const k = normKey(name);
+  if (!k || k.length < 2) return;
+  const kSpace = k.replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
+  const stripped = kSpace.replace(/\b(fc|sc|cf|ac|afc|club|fk|sk|bk|jk|nk|cd|ca|ud|sd|rc|sv|sports|sporting)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  const folded = foldTeamAliasKey(name);
+  const foldedNoAl = folded.replace(/^al\s+/, '').trim();
+  let changed = false;
+  // Save exact/specific keys always; avoid overwriting a youth/women team over a main club key
+  const isSpecificSquad = hasWomenMarker(name) || Boolean(extractAgeMarker(name));
+  const keys = isSpecificSquad ? [k, kSpace, stripped, folded] : [k, kSpace, stripped, folded, foldedNoAl];
+  for (const ck of keys) {
+    if (!ck || ck.length < 2) continue;
+    if (_runtimeTeamLogoCache.get(ck) !== u) {
+      // Do not overwrite an existing non-Sofa high-res logo unless empty
+      const prev = _runtimeTeamLogoCache.get(ck);
+      if (!prev || (!isSpecificSquad && prev !== u)) {
+        _runtimeTeamLogoCache.set(ck, u);
+        changed = true;
+      } else if (isSpecificSquad && ck === k) {
+        _runtimeTeamLogoCache.set(ck, u);
+        changed = true;
+      }
+    }
+    _logoMissCache.delete(`t:${ck}`);
+  }
+  if (changed) _flushLogoCachesSoon();
+}
+
+export function registerLiveLeagueLogo(slugOrName, url, country = '') {
+  const u = _safeLogoUrl(url);
+  if (!u || !slugOrName) return;
+  const rawK = normKey(slugOrName);
+  if (!rawK || rawK.length < 2) return;
+  const coK = normKey(country);
+  let changed = false;
+  const setK = (ck) => {
+    if (!ck || ck.length < 2) return;
+    if (_runtimeLeagueLogoCache.get(ck) !== u) {
+      _runtimeLeagueLogoCache.set(ck, u);
+      changed = true;
+    }
+    _logoMissCache.delete(`l:${ck}`);
+  };
+  if (coK) {
+    setK(`${coK}::${rawK}`);
+    const slugCombo = `${coK}_${rawK}`.replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+    setK(slugCombo);
+  }
+  const cleanSlug = String(slugOrName || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  if (cleanSlug) setK(cleanSlug);
+  // Only store bare generic names like "premier league" if country-scoped or uniquely iconic
+  const isGeneric = /^(premier league|super league|super lig|ligue 1|ligue 2|serie a|serie b|division 1|first division|second division|cup|national league|professional league|pro league|reserve league|youth league|u19 league|u21 league|championship|liga 1|liga 2|higher league)$/.test(rawK);
+  if (!isGeneric || !coK) setK(rawK);
+  if (changed) _flushLogoCachesSoon();
 }
 
 function normLang(lang) {
   return (lang === 'kmr' || lang === 'ckb' || lang === 'ar') ? lang : 'en';
 }
 
+export function sofaLogoFallbackUrl(url) {
+  const s = String(url || '');
+  if (s.includes('api.sofascore1.com/api/v1/')) {
+    return s.replace('api.sofascore1.com/api/v1/', 'img.sofascore.com/api/v1/');
+  }
+  if (s.includes('img.sofascore.com/api/v1/')) {
+    return s.replace('img.sofascore.com/api/v1/', 'api.sofascore1.com/api/v1/');
+  }
+  return '';
+}
+
 export function resolveTeamLogoUrl(team) {
-  const existing = String(team?.logo || '').trim();
-  if (/^https?:\/\//i.test(existing)) return existing;
-  const rawName = String(team?.name || team?.shortName || '');
-  const k = normKey(rawName);
-  const stripped = k.replace(/-/g, ' ').replace(/\b(fc|sc|cf|ac|afc|club|fk|sk|bk|jk|nk|cd|ca|ud|sd)\b/g, '').replace(/\s+/g, ' ').trim();
-  if (KNOWN_TEAM_LOGOS[k]) return KNOWN_TEAM_LOGOS[k];
-  if (KNOWN_TEAM_LOGOS[stripped]) return KNOWN_TEAM_LOGOS[stripped];
-  if (_runtimeTeamLogoCache.has(k)) return _runtimeTeamLogoCache.get(k);
-  if (_runtimeTeamLogoCache.has(stripped)) return _runtimeTeamLogoCache.get(stripped);
+  const existing = _safeLogoUrl(team?.logo);
+  if (existing) return existing;
   const sfId = String(team?.sfId || '');
   if (/^\d+$/.test(sfId)) return `https://api.sofascore1.com/api/v1/team/${sfId}/image`;
+  const rawName = String(team?.name || team?.shortName || '').trim();
+  if (!rawName) return '';
+  const k = normKey(rawName);
+  const kSpace = k.replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
+  const stripped = kSpace.replace(/\b(fc|sc|cf|ac|afc|club|fk|sk|bk|jk|nk|cd|ca|ud|sd|rc|sv|sports|sporting)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  const folded = foldTeamAliasKey(rawName);
+  const foldedNoAl = folded.replace(/^al\s+/, '').trim();
+  const isWomen = hasWomenMarker(rawName);
+  const age = extractAgeMarker(rawName);
+
+  // 1. Check exact / alias keys in hardcoded verified high-res ESPN map (only for non-youth/non-women or exact match)
+  if (!isWomen && !age) {
+    for (const cand of [k, kSpace, stripped, folded, foldedNoAl]) {
+      if (cand && KNOWN_TEAM_LOGOS[cand]) return KNOWN_TEAM_LOGOS[cand];
+    }
+  } else {
+    if (KNOWN_TEAM_LOGOS[k]) return KNOWN_TEAM_LOGOS[k];
+    if (KNOWN_TEAM_LOGOS[kSpace]) return KNOWN_TEAM_LOGOS[kSpace];
+  }
+
+  // 2. Check exact / alias keys in live runtime + persistent localStorage cache
+  for (const cand of [k, kSpace, stripped, folded, foldedNoAl]) {
+    if (cand && _runtimeTeamLogoCache.has(cand)) return _runtimeTeamLogoCache.get(cand);
+  }
+
+  // 3. Safe parent-club crest fallback for U19/U20/U21/U23/Women/B/II squads (same official club badge!)
+  const parent = stripSquadSuffix(folded);
+  const parentNoAl = parent.replace(/^al\s+/, '').trim();
+  for (const cand of [parent, parentNoAl]) {
+    if (!cand || cand.length < 3) continue;
+    if (_runtimeTeamLogoCache.has(cand)) return _runtimeTeamLogoCache.get(cand);
+    if (KNOWN_TEAM_LOGOS[cand]) return KNOWN_TEAM_LOGOS[cand];
+  }
   return '';
 }
 
 export function resolveLeagueLogoUrl(matchOrLeague) {
-  const existing = String(matchOrLeague?.leagueLogo || matchOrLeague?.logo || '').trim();
-  if (/^https?:\/\//i.test(existing)) return existing;
-  const slug = String(matchOrLeague?.leagueSlug || matchOrLeague?.slug || '').toLowerCase();
-  const nameKey = normKey(matchOrLeague?.leagueName || matchOrLeague?.name || '');
-  if (KNOWN_LEAGUE_LOGOS[slug]) return KNOWN_LEAGUE_LOGOS[slug];
-  if (KNOWN_LEAGUE_LOGOS[nameKey]) return KNOWN_LEAGUE_LOGOS[nameKey];
-  if (nameKey.includes('champions league')) return KNOWN_LEAGUE_LOGOS['champions_league'];
-  if (nameKey.includes('europa league')) return KNOWN_LEAGUE_LOGOS['europa_league'];
-  if (nameKey.includes('conference league')) return KNOWN_LEAGUE_LOGOS['conference_league'];
-  if (nameKey.includes('premier league') && (slug.includes('eng') || slug.includes('england'))) return KNOWN_LEAGUE_LOGOS['england_premier_league'];
-  if (nameKey.includes('la liga') || nameKey.includes('laliga')) return KNOWN_LEAGUE_LOGOS['spain_la_liga'];
-  if (nameKey.includes('serie a') && (slug.includes('ita') || slug.includes('italy'))) return KNOWN_LEAGUE_LOGOS['italy_serie_a'];
-  if (nameKey.includes('bundesliga') && (slug.includes('ger') || slug.includes('germany'))) return KNOWN_LEAGUE_LOGOS['germany_bundesliga'];
-  if (nameKey.includes('a-league') || nameKey.includes('a league')) return KNOWN_LEAGUE_LOGOS['australia_a_league'];
-  if (_runtimeLeagueLogoCache.has(slug)) return _runtimeLeagueLogoCache.get(slug);
-  if (_runtimeLeagueLogoCache.has(nameKey)) return _runtimeLeagueLogoCache.get(nameKey);
+  const existing = _safeLogoUrl(matchOrLeague?.leagueLogo || matchOrLeague?.logo);
+  if (existing) return existing;
   const utId = String(matchOrLeague?.sfTournamentId || '');
   if (/^\d+$/.test(utId)) return `https://api.sofascore1.com/api/v1/unique-tournament/${utId}/image`;
+  const slug = String(matchOrLeague?.leagueSlug || matchOrLeague?.slug || '').toLowerCase();
+  const nameKey = normKey(matchOrLeague?.leagueName || matchOrLeague?.name || '');
+  const coKey = normKey(matchOrLeague?.leagueCountry || matchOrLeague?.country || '');
+
+  // 1. Country-scoped runtime cache FIRST (prevents Oman getting Saudi or Egypt getting England!)
+  if (coKey && nameKey && _runtimeLeagueLogoCache.has(`${coKey}::${nameKey}`)) {
+    return _runtimeLeagueLogoCache.get(`${coKey}::${nameKey}`);
+  }
+  if (slug && _runtimeLeagueLogoCache.has(slug)) return _runtimeLeagueLogoCache.get(slug);
+  if (coKey && nameKey) {
+    const combo = `${coKey}_${nameKey}`.replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+    if (_runtimeLeagueLogoCache.has(combo)) return _runtimeLeagueLogoCache.get(combo);
+  }
+
+  // 2. Hardcoded verified ESPN league logos (strictly country-checked for generic names!)
+  if (slug && KNOWN_LEAGUE_LOGOS[slug]) return KNOWN_LEAGUE_LOGOS[slug];
+  if (nameKey && KNOWN_LEAGUE_LOGOS[nameKey] && !/^(premier league|super league|serie a|ligue 1|professional league)$/.test(nameKey)) {
+    return KNOWN_LEAGUE_LOGOS[nameKey];
+  }
+  if (nameKey.includes('champions league') && (!coKey || /europe|uefa|international/.test(coKey))) return KNOWN_LEAGUE_LOGOS['champions_league'];
+  if (nameKey.includes('europa league') && (!coKey || /europe|uefa|international/.test(coKey))) return KNOWN_LEAGUE_LOGOS['europa_league'];
+  if (nameKey.includes('conference league') && (!coKey || /europe|uefa|international/.test(coKey))) return KNOWN_LEAGUE_LOGOS['conference_league'];
+  if (nameKey === 'premier league' && (slug.includes('england') || coKey === 'england')) return KNOWN_LEAGUE_LOGOS['england_premier_league'];
+  if (nameKey.includes('la liga') || nameKey.includes('laliga')) {
+    if (!coKey || coKey === 'spain') return KNOWN_LEAGUE_LOGOS['spain_la_liga'];
+  }
+  if (nameKey === 'serie a' && (slug.includes('italy') || coKey === 'italy')) return KNOWN_LEAGUE_LOGOS['italy_serie_a'];
+  if (nameKey === 'serie a' && (slug.includes('brazil') || coKey === 'brazil')) return KNOWN_LEAGUE_LOGOS['brazil_serie_a'];
+  if (nameKey === 'bundesliga' && (slug.includes('germany') || coKey === 'germany')) return KNOWN_LEAGUE_LOGOS['germany_bundesliga'];
+  if (nameKey.includes('ligue 1') && (slug.includes('france') || coKey === 'france')) return KNOWN_LEAGUE_LOGOS['france_ligue_1'];
+  if (nameKey.includes('professional league') && (slug.includes('saudi') || coKey === 'saudi arabia')) return KNOWN_LEAGUE_LOGOS['saudi_arabia_professional_league'];
+  if (nameKey.includes('a-league') || nameKey.includes('a league')) return KNOWN_LEAGUE_LOGOS['australia_a_league'];
+
+  // 3. Non-generic runtime league name cache
+  const isGeneric = /^(premier league|super league|super lig|ligue 1|ligue 2|serie a|serie b|division 1|first division|second division|cup|national league|professional league|pro league|reserve league|youth league|u19 league|u21 league|championship|liga 1|liga 2|higher league)$/.test(nameKey);
+  if (nameKey && !isGeneric && _runtimeLeagueLogoCache.has(nameKey)) return _runtimeLeagueLogoCache.get(nameKey);
   return '';
 }
 
@@ -1200,23 +1459,335 @@ export function translateMarketTitle(rawTitle, marketKey, lang) {
   return String(rawTitle || '').trim();
 }
 
-let _espnLogoSeeded = false;
-export async function warmLiveSportsLogos() {
-  if (_espnLogoSeeded) return;
-  _espnLogoSeeded = true;
+const SOFA_LOGO_API_BASE = 'https://api.sofascore1.com/api/v1';
+const _warmedSports = new Set();
+let _warmCallbacks = [];
+
+function _isoDateOffset(offsetDays = 0) {
+  const d = new Date(Date.now() + offsetDays * 86400000);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function _sofaSlugForLogo(sp) {
+  const s = String(sp || 'football').toLowerCase();
+  if (s === 'hockey') return 'ice-hockey';
+  if (s === 'table_tennis') return 'table-tennis';
+  if (s === 'american_football') return 'american-football';
+  if (s === 'basketball' || s === 'tennis' || s === 'volleyball' || s === 'cricket') return s;
+  return 'football';
+}
+
+async function _fetchLogoJson(url, timeoutMs = 4500) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const res = await fetch('https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard', { mode: 'cors' });
-    if (!res.ok) return;
-    const data = await res.json();
-    const events = Array.isArray(data?.events) ? data.events : [];
-    for (const ev of events) {
-      const comps = ev?.competitions?.[0]?.competitors || [];
-      for (const c of comps) {
-        if (c?.team?.displayName && c?.team?.logo) registerLiveTeamLogo(c.team.displayName, c.team.logo);
-        if (c?.team?.shortDisplayName && c?.team?.logo) registerLiveTeamLogo(c.team.shortDisplayName, c.team.logo);
-      }
-      const lg = data?.leagues?.[0];
-      if (lg?.name && lg?.logos?.[0]?.href) registerLiveLeagueLogo(lg.name, lg.logos[0].href);
+    const res = await fetch(url, { signal: ctrl.signal, mode: 'cors', headers: { Accept: 'application/json' } });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch (_) {
+    return null;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+function _ingestSofaEventsForLogos(events) {
+  if (!Array.isArray(events)) return 0;
+  let added = 0;
+  for (const ev of events) {
+    if (!ev) continue;
+    const h = ev.homeTeam;
+    const a = ev.awayTeam;
+    if (h?.id) {
+      const u = `${SOFA_LOGO_API_BASE}/team/${h.id}/image`;
+      if (h.name) { registerLiveTeamLogo(h.name, u); added++; }
+      if (h.shortName) registerLiveTeamLogo(h.shortName, u);
     }
-  } catch (_) {}
+    if (a?.id) {
+      const u = `${SOFA_LOGO_API_BASE}/team/${a.id}/image`;
+      if (a.name) { registerLiveTeamLogo(a.name, u); added++; }
+      if (a.shortName) registerLiveTeamLogo(a.shortName, u);
+    }
+    const ut = ev.tournament?.uniqueTournament;
+    const cat = String(ev.tournament?.category?.name || '').trim();
+    if (ut?.id) {
+      const lu = `${SOFA_LOGO_API_BASE}/unique-tournament/${ut.id}/image`;
+      if (ut.name) registerLiveLeagueLogo(ut.name, lu, cat);
+      if (ev.tournament?.name) registerLiveLeagueLogo(ev.tournament.name, lu, cat);
+      if (ut.slug) registerLiveLeagueLogo(ut.slug, lu, cat);
+      added++;
+    }
+  }
+  return added;
+}
+
+export async function warmLiveSportsLogos(sport = 'football', onUpdated = null) {
+  if (typeof onUpdated === 'function' && !_warmCallbacks.includes(onUpdated)) {
+    _warmCallbacks.push(onUpdated);
+  }
+  const spKey = _sofaSlugForLogo(sport);
+  if (_warmedSports.has(spKey)) return;
+  _warmedSports.add(spKey);
+
+  const today = _isoDateOffset(0);
+  const tomorrow = _isoDateOffset(1);
+  const jobs = [
+    _fetchLogoJson(`${SOFA_LOGO_API_BASE}/sport/${spKey}/events/live`, 4500),
+    _fetchLogoJson(`${SOFA_LOGO_API_BASE}/sport/${spKey}/scheduled-events/${today}`, 5500)
+  ];
+  if (spKey === 'football') {
+    jobs.push(_fetchLogoJson(`${SOFA_LOGO_API_BASE}/sport/football/scheduled-events/${tomorrow}`, 5500));
+    jobs.push(_fetchLogoJson('https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard', 4000));
+  }
+
+  const results = await Promise.allSettled(jobs);
+  let totalAdded = 0;
+  for (let i = 0; i < results.length; i++) {
+    const r = results[i];
+    if (r.status !== 'fulfilled' || !r.value) continue;
+    const data = r.value;
+    if (spKey === 'football' && i === 3) {
+      const events = Array.isArray(data?.events) ? data.events : [];
+      for (const ev of events) {
+        const comps = ev?.competitions?.[0]?.competitors || [];
+        for (const c of comps) {
+          if (c?.team?.displayName && c?.team?.logo) { registerLiveTeamLogo(c.team.displayName, c.team.logo); totalAdded++; }
+          if (c?.team?.shortDisplayName && c?.team?.logo) registerLiveTeamLogo(c.team.shortDisplayName, c.team.logo);
+        }
+      }
+      const lgs = Array.isArray(data?.leagues) ? data.leagues : [];
+      for (const lg of lgs) {
+        if (lg?.name && lg?.logos?.[0]?.href) registerLiveLeagueLogo(lg.name, lg.logos[0].href);
+      }
+    } else if (Array.isArray(data?.events)) {
+      totalAdded += _ingestSofaEventsForLogos(data.events);
+    }
+  }
+  if (totalAdded > 0) {
+    const cbs = _warmCallbacks.slice();
+    for (const cb of cbs) {
+      try { cb({ bulk: true, added: totalAdded }); } catch (_) {}
+    }
+  }
+}
+
+function _tokenOverlapScore(qFolded, candFolded) {
+  if (!qFolded || !candFolded) return 0;
+  if (qFolded === candFolded) return 1;
+  if (qFolded.replace(/^al\s+/, '') === candFolded.replace(/^al\s+/, '')) return 0.96;
+  const qToks = qFolded.split(' ').filter((w) => w.length >= 2 && w !== 'al');
+  const cToks = candFolded.split(' ').filter((w) => w.length >= 2 && w !== 'al');
+  if (!qToks.length || !cToks.length) return 0;
+  let hits = 0;
+  for (const qt of qToks) {
+    if (cToks.some((ct) => ct === qt || (qt.length >= 4 && ct.length >= 4 && (ct.startsWith(qt) || qt.startsWith(ct))))) {
+      hits++;
+    }
+  }
+  return hits / Math.max(qToks.length, Math.min(cToks.length, qToks.length));
+}
+
+function _pickBestSofaTeamHit(results, rawName) {
+  const qFull = foldTeamAliasKey(rawName);
+  const qParent = stripSquadSuffix(qFull);
+  const qWomen = hasWomenMarker(rawName);
+  const qAge = extractAgeMarker(rawName);
+  let best = null;
+  let bestScore = 0;
+  for (const r of (results || [])) {
+    if (r?.type !== 'team' || !r?.entity?.id) continue;
+    const entName = String(r.entity.name || '');
+    const entShort = String(r.entity.shortName || '');
+    const cFull = foldTeamAliasKey(entName);
+    const cShort = foldTeamAliasKey(entShort);
+    const cParent = stripSquadSuffix(cFull);
+    const cWomen = hasWomenMarker(entName);
+    const cAge = extractAgeMarker(entName);
+    let score = Math.max(
+      _tokenOverlapScore(qFull, cFull),
+      _tokenOverlapScore(qFull, cShort),
+      _tokenOverlapScore(qParent, cParent) * 0.92
+    );
+    if (score < 0.72) continue;
+    if (qWomen && cWomen) score += 0.14;
+    else if (!qWomen && cWomen) score -= 0.25;
+    if (qAge && cAge === qAge) score += 0.12;
+    else if (!qAge && cAge) score -= 0.2;
+    if (r.entity.userCount) score += Math.min(0.05, Number(r.entity.userCount) / 1000000);
+    if (score > bestScore) {
+      bestScore = score;
+      best = r.entity;
+    }
+  }
+  return bestScore >= 0.72 ? best : null;
+}
+
+function _pickBestSofaLeagueHit(results, rawLeagueName, rawCountry) {
+  const qName = normKey(rawLeagueName).replace(/-/g, ' ').replace(/\b(w|women|womens)\b/g, '').replace(/\s+/g, ' ').trim();
+  const qCo = normKey(rawCountry);
+  let best = null;
+  let bestScore = 0;
+  for (const r of (results || [])) {
+    const t = r?.type;
+    if (t !== 'uniqueTournament' && t !== 'tournament') continue;
+    const ent = r?.entity;
+    const utId = t === 'uniqueTournament' ? ent?.id : (ent?.uniqueTournament?.id || null);
+    if (!utId) continue;
+    const cName = normKey(ent?.name || '').replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
+    const cCo = normKey(ent?.category?.name || '');
+    if (qCo && cCo && !cCo.includes(qCo) && !qCo.includes(cCo) && !/world|europe|international|asia|africa|america/.test(qCo)) {
+      continue;
+    }
+    let score = _tokenOverlapScore(qName, cName);
+    if (qCo && cCo && (cCo === qCo || cCo.includes(qCo))) score += 0.15;
+    if (t === 'uniqueTournament') score += 0.08;
+    if (score > bestScore) {
+      bestScore = score;
+      best = { id: utId, name: ent.name };
+    }
+  }
+  return bestScore >= 0.68 ? best : null;
+}
+
+async function _searchSofaTeamLogo(rawName) {
+  const clean = String(rawName || '').trim();
+  const missKey = `t:${foldTeamAliasKey(clean)}`;
+  if (!clean || _inflightTeamLookups.has(missKey)) return '';
+  if (_logoMissCache.has(missKey) && (Date.now() - _logoMissCache.get(missKey)) < _LOGO_MISS_TTL_MS) return '';
+  _inflightTeamLookups.add(missKey);
+  try {
+    const q1 = clean.replace(/\([^)]*\)/g, ' ').replace(/\b(fc|sc|cf|ac|afc|club|fk|sk|bk|jk|nk|cd|ca|ud|sd)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+    let j = await _fetchLogoJson(`${SOFA_LOGO_API_BASE}/search/all?q=${encodeURIComponent(q1 || clean)}`, 4000);
+    let hit = _pickBestSofaTeamHit(j?.results, clean);
+    // Fallback: search parent club name if youth/women suffix returned no hit
+    if (!hit && (extractAgeMarker(clean) || hasWomenMarker(clean))) {
+      const q2 = stripSquadSuffix(foldTeamAliasKey(clean));
+      if (q2 && q2.length >= 3 && q2 !== q1.toLowerCase()) {
+        j = await _fetchLogoJson(`${SOFA_LOGO_API_BASE}/search/all?q=${encodeURIComponent(q2)}`, 3800);
+        hit = _pickBestSofaTeamHit(j?.results, q2);
+      }
+    }
+    if (hit?.id) {
+      const url = `${SOFA_LOGO_API_BASE}/team/${hit.id}/image`;
+      registerLiveTeamLogo(clean, url);
+      if (hit.name) registerLiveTeamLogo(hit.name, url);
+      return url;
+    }
+    _logoMissCache.set(missKey, Date.now());
+    _flushLogoCachesSoon();
+    return '';
+  } finally {
+    _inflightTeamLookups.delete(missKey);
+  }
+}
+
+async function _searchSofaLeagueLogo(matchOrLeague) {
+  const rawName = String(matchOrLeague?.leagueName || matchOrLeague?.name || '').trim();
+  const rawCountry = String(matchOrLeague?.leagueCountry || matchOrLeague?.country || '').trim();
+  const slug = String(matchOrLeague?.leagueSlug || matchOrLeague?.slug || '').toLowerCase();
+  const missKey = `l:${normKey(rawCountry)}::${normKey(rawName)}`;
+  if (!rawName || _inflightLeagueLookups.has(missKey)) return '';
+  if (_logoMissCache.has(missKey) && (Date.now() - _logoMissCache.get(missKey)) < _LOGO_MISS_TTL_MS) return '';
+  _inflightLeagueLookups.add(missKey);
+  try {
+    const qStr = `${rawCountry && !/international|world|europe/i.test(rawCountry) ? `${rawCountry} ` : ''}${rawName}`.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+    const j = await _fetchLogoJson(`${SOFA_LOGO_API_BASE}/search/all?q=${encodeURIComponent(qStr)}`, 4000);
+    const hit = _pickBestSofaLeagueHit(j?.results, rawName, rawCountry);
+    if (hit?.id) {
+      const url = `${SOFA_LOGO_API_BASE}/unique-tournament/${hit.id}/image`;
+      registerLiveLeagueLogo(rawName, url, rawCountry);
+      if (slug) registerLiveLeagueLogo(slug, url, rawCountry);
+      return url;
+    }
+    _logoMissCache.set(missKey, Date.now());
+    _flushLogoCachesSoon();
+    return '';
+  } finally {
+    _inflightLeagueLookups.delete(missKey);
+  }
+}
+
+export async function hydrateMissingLogos(matches, { onResolved = null, maxTeams = 48, maxLeagues = 24, concurrency = 8 } = {}) {
+  if (!Array.isArray(matches) || !matches.length) return;
+  // Prioritize live matches first
+  const ordered = [...matches].sort((a, b) => (a?.state === 'in' ? 0 : 1) - (b?.state === 'in' ? 0 : 1));
+  const missingTeams = new Map();
+  const missingLeagues = new Map();
+
+  for (const m of ordered) {
+    if (!m) continue;
+    for (const side of [m.home, m.away]) {
+      const nm = String(side?.name || side?.shortName || '').trim();
+      if (!nm || missingTeams.has(nm) || missingTeams.size >= maxTeams) continue;
+      if (!resolveTeamLogoUrl(side)) {
+        const mk = `t:${foldTeamAliasKey(nm)}`;
+        if (!_inflightTeamLookups.has(mk) && !(_logoMissCache.has(mk) && (Date.now() - _logoMissCache.get(mk)) < _LOGO_MISS_TTL_MS)) {
+          missingTeams.set(nm, side);
+        }
+      }
+    }
+    const lgSlug = String(m.leagueSlug || '').toLowerCase();
+    const lgKey = `${lgSlug}|${m.leagueCountry || ''}|${m.leagueName || ''}`;
+    if (m.leagueName && !missingLeagues.has(lgKey) && missingLeagues.size < maxLeagues && !resolveLeagueLogoUrl(m)) {
+      const mk = `l:${normKey(m.leagueCountry || '')}::${normKey(m.leagueName)}`;
+      if (!_inflightLeagueLookups.has(mk) && !(_logoMissCache.has(mk) && (Date.now() - _logoMissCache.get(mk)) < _LOGO_MISS_TTL_MS)) {
+        missingLeagues.set(lgKey, m);
+      }
+    }
+  }
+
+  const tasks = [
+    ...[...missingLeagues.values()].map((lg) => ({ type: 'league', data: lg })),
+    ...[...missingTeams.keys()].map((nm) => ({ type: 'team', name: nm }))
+  ];
+  if (!tasks.length) return;
+
+  let pendingTeams = [];
+  let pendingLeagues = [];
+  let flushTimer = null;
+  const emitSoon = () => {
+    if (typeof onResolved !== 'function' || flushTimer) return;
+    flushTimer = setTimeout(() => {
+      flushTimer = null;
+      if (pendingTeams.length || pendingLeagues.length) {
+        const payload = { teams: pendingTeams, leagues: pendingLeagues };
+        pendingTeams = [];
+        pendingLeagues = [];
+        try { onResolved(payload); } catch (_) {}
+      }
+    }, 90);
+  };
+
+  let idx = 0;
+  async function worker() {
+    while (idx < tasks.length) {
+      const item = tasks[idx++];
+      if (item.type === 'team') {
+        const url = await _searchSofaTeamLogo(item.name);
+        if (url) {
+          pendingTeams.push({ name: item.name, url });
+          emitSoon();
+        }
+      } else {
+        const url = await _searchSofaLeagueLogo(item.data);
+        if (url) {
+          pendingLeagues.push({
+            slug: String(item.data.leagueSlug || '').toLowerCase(),
+            name: String(item.data.leagueName || ''),
+            country: String(item.data.leagueCountry || ''),
+            url
+          });
+          emitSoon();
+        }
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(concurrency, tasks.length) }, worker));
+  if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
+  if (typeof onResolved === 'function' && (pendingTeams.length || pendingLeagues.length)) {
+    try { onResolved({ teams: pendingTeams, leagues: pendingLeagues }); } catch (_) {}
+  }
 }

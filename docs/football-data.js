@@ -9,6 +9,8 @@
 // Corners, Cards, Shots on Target, 1st/2nd Half, HT/FT, Odd/Even, Player Props.
 // ============================================================================
 
+import { registerLiveTeamLogo, registerLiveLeagueLogo } from './sportsbook-i18n.js?v=5';
+
 const KAMBI_BASE = 'https://eu-offering-api.kambicdn.com/offering/v2018';
 const KAMBI_OPERATORS = [
   { slug: 'ub', name: 'Unibet', market: 'GB', lang: 'en_GB' },
@@ -1063,6 +1065,82 @@ function extractKambiStats(liveData) {
   };
 }
 
+function extractKambiOccurrences(liveData, homeName = '', awayName = '') {
+  const occs = Array.isArray(liveData?.occurrences) ? liveData.occurrences : [];
+  if (!occs.length) return { pitchEvents: [], keyEvents: [] };
+  const pitchEvents = [];
+  const keyEvents = [];
+  const evHomeId = String(liveData?.homeTeamId || '');
+  const evAwayId = String(liveData?.awayTeamId || '');
+
+  for (let i = 0; i < occs.length; i++) {
+    const o = occs[i];
+    const oid = String(o?.occurrenceTypeId || o?.type || '').toUpperCase();
+    const min = Number(o?.minute ?? o?.matchTime?.minute);
+    const sec = Number(o?.second ?? o?.matchTime?.second ?? 0);
+    const clk = Number.isFinite(min)
+      ? `${min}${Number.isFinite(sec) && sec > 0 ? ':' + String(sec).padStart(2, '0') : "'"}`
+      : '';
+    const isHomeById = (evHomeId && String(o?.teamId || '') === evHomeId) || (!evAwayId && oid.endsWith('_HOME'));
+    const isAwayById = (evAwayId && String(o?.teamId || '') === evAwayId) || oid.endsWith('_AWAY');
+    const sideRaw = String(o?.team || o?.side || '').toLowerCase();
+    const side = isHomeById || sideRaw === 'home' ? 'home' : (isAwayById || sideRaw === 'away' ? 'away' : '');
+    const team = side === 'home' ? homeName : (side === 'away' ? awayName : '');
+    const player = String(o?.playerName || o?.player || '').trim();
+    const isRight = side === 'home';
+
+    let type = '';
+    let label = '';
+    let x = isRight ? 74 : 26;
+    let y = 50;
+
+    if (oid.includes('OWN_GOAL')) {
+      type = 'goal'; label = 'OWN GOAL!'; x = isRight ? 92 : 8; y = 50;
+    } else if (oid.includes('PENALTY_GOAL') || (oid.includes('PENALTY') && oid.includes('SCOR'))) {
+      type = 'goal'; label = 'PENALTY GOAL!'; x = isRight ? 92 : 8; y = 50;
+    } else if (oid.includes('PENALTY')) {
+      type = 'penalty'; label = 'PENALTY'; x = isRight ? 86 : 14; y = 50;
+    } else if (oid.includes('GOAL') && !oid.includes('KICK') && !oid.includes('MISS')) {
+      type = 'goal'; label = 'GOAL!'; x = isRight ? 92 : 8; y = 50;
+    } else if (oid.includes('RED_CARD') || oid.includes('YELLOW_RED')) {
+      type = 'red'; label = 'RED CARD'; x = 50 + (isRight ? -10 : 10); y = 44;
+    } else if (oid.includes('YELLOW_CARD') || oid.includes('BOOKING')) {
+      type = 'yellow'; label = 'YELLOW CARD'; x = 50 + (isRight ? -8 : 8); y = 52;
+    } else if (oid.includes('CORNER')) {
+      type = 'corner'; label = 'CORNER'; x = isRight ? 95 : 5; y = i % 2 === 0 ? 12 : 88;
+    } else if (oid.includes('SUBSTITUT')) {
+      type = 'sub'; label = 'SUB'; x = 50; y = 92;
+    } else if (oid.includes('FREE_KICK')) {
+      type = 'free_kick'; label = 'FREE KICK'; x = isRight ? 74 : 26; y = 34 + (i % 3) * 16;
+    } else if (oid.includes('SHOT_ON_TARGET')) {
+      type = 'shot_on_target'; label = 'SHOT ON TARGET'; x = isRight ? 80 : 20; y = 44 + (i % 3) * 6;
+    } else if (oid.includes('SHOT_OFF_TARGET') || oid.includes('SHOT_WIDE')) {
+      type = 'shot_off_target'; label = 'SHOT OFF TARGET'; x = isRight ? 78 : 22; y = 38 + (i % 3) * 10;
+    } else if (oid.includes('OFFSIDE')) {
+      type = 'offside'; label = 'OFFSIDE'; x = isRight ? 76 : 24; y = 46;
+    } else if (oid.includes('VAR')) {
+      type = 'var'; label = 'VAR'; x = 50; y = 50;
+    }
+    if (!type) continue;
+    const item = {
+      type,
+      label,
+      side: side || 'home',
+      team,
+      player,
+      clock: clk,
+      minute: Number.isFinite(min) ? min : NaN,
+      x,
+      y,
+      text: `${clk ? clk + ' ' : ''}${label}${player ? ' — ' + player : (team ? ' — ' + team : '')}`,
+      source: 'kambi'
+    };
+    pitchEvents.push(item);
+    keyEvents.push(item);
+  }
+  return { pitchEvents, keyEvents };
+}
+
 async function fetchKambiLiveEventMap(forceFresh = false) {
   const ck = 'kb_live_map_all';
   if (!forceFresh) {
@@ -1184,6 +1262,31 @@ function sofaSportSlug(sp) {
   return 'football';
 }
 
+function registerSofaEventLogos(ev, catOverride = '', lgNameOverride = '') {
+  if (!ev) return;
+  const h = ev.homeTeam;
+  const a = ev.awayTeam;
+  if (h?.id) {
+    const hu = `${SOFA_BASE}/team/${h.id}/image`;
+    if (h.name) registerLiveTeamLogo(h.name, hu);
+    if (h.shortName) registerLiveTeamLogo(h.shortName, hu);
+  }
+  if (a?.id) {
+    const au = `${SOFA_BASE}/team/${a.id}/image`;
+    if (a.name) registerLiveTeamLogo(a.name, au);
+    if (a.shortName) registerLiveTeamLogo(a.shortName, au);
+  }
+  const ut = ev.tournament?.uniqueTournament;
+  const cat = String(catOverride || ev.tournament?.category?.name || '').trim();
+  if (ut?.id) {
+    const lu = `${SOFA_BASE}/unique-tournament/${ut.id}/image`;
+    if (ut.name) registerLiveLeagueLogo(ut.name, lu, cat);
+    if (lgNameOverride) registerLiveLeagueLogo(lgNameOverride, lu, cat);
+    if (ev.tournament?.name) registerLiveLeagueLogo(ev.tournament.name, lu, cat);
+    if (ut.slug) registerLiveLeagueLogo(ut.slug, lu, cat);
+  }
+}
+
 function normalizeSofaLiveEvent(ev, sportKey = 'football') {
   if (!ev || !ev.id) return null;
   const stType = String(ev.status?.type || '').toLowerCase();
@@ -1195,6 +1298,8 @@ function normalizeSofaLiveEvent(ev, sportKey = 'football') {
     : rawLgName;
   const lowCheck = `${cat} ${lgName} ${ev.homeTeam?.name || ''} ${ev.awayTeam?.name || ''}`;
   if (_ESPORTS_RE.test(lowCheck)) return null;
+
+  registerSofaEventLogos(ev, cat, lgName);
 
   const isLive = stType === 'inprogress';
   const desc = String(ev.status?.description || '');
@@ -1210,6 +1315,10 @@ function normalizeSofaLiveEvent(ev, sportKey = 'football') {
     clock = desc || (isLive ? 'LIVE' : '');
   }
 
+  const sfHomeId = ev.homeTeam?.id ? String(ev.homeTeam.id) : '';
+  const sfAwayId = ev.awayTeam?.id ? String(ev.awayTeam.id) : '';
+  const sfUtId = ev.tournament?.uniqueTournament?.id ? String(ev.tournament.uniqueTournament.id) : '';
+
   return {
     id: `sf_${ev.id}`,
     sport: sportKey,
@@ -1217,6 +1326,8 @@ function normalizeSofaLiveEvent(ev, sportKey = 'football') {
     leagueName: lgName,
     leagueCountry: cat,
     leagueFlag: sportKey === 'football' ? getCountryFlag(cat, '⚽') : ({ tennis: '🎾', basketball: '🏀', volleyball: '🏐', hockey: '🏒' }[sportKey] || '🏅'),
+    leagueLogo: sfUtId ? `${SOFA_BASE}/unique-tournament/${sfUtId}/image` : '',
+    sfTournamentId: sfUtId,
     date: ev.startTimestamp ? new Date(Number(ev.startTimestamp) * 1000).toISOString() : '',
     state: isLive ? 'in' : 'pre',
     completed: false,
@@ -1224,18 +1335,20 @@ function normalizeSofaLiveEvent(ev, sportKey = 'football') {
     statusDetail: desc || clock,
     periodId: desc,
     home: {
-      id: `sfh_${ev.homeTeam?.id || ev.id}`,
+      id: `sfh_${sfHomeId || ev.id}`,
+      sfId: sfHomeId,
       name: String(ev.homeTeam?.name || 'Home'),
       shortName: shortTeamName(ev.homeTeam?.name || 'Home'),
-      logo: '',
+      logo: sfHomeId ? `${SOFA_BASE}/team/${sfHomeId}/image` : '',
       score: Number.isFinite(Number(ev.homeScore?.current)) ? Number(ev.homeScore.current) : 0,
       htScore: Number.isFinite(Number(ev.homeScore?.period1)) ? Number(ev.homeScore.period1) : null
     },
     away: {
-      id: `sfa_${ev.awayTeam?.id || ev.id}`,
+      id: `sfa_${sfAwayId || ev.id}`,
+      sfId: sfAwayId,
       name: String(ev.awayTeam?.name || 'Away'),
       shortName: shortTeamName(ev.awayTeam?.name || 'Away'),
-      logo: '',
+      logo: sfAwayId ? `${SOFA_BASE}/team/${sfAwayId}/image` : '',
       score: Number.isFinite(Number(ev.awayScore?.current)) ? Number(ev.awayScore.current) : 0,
       htScore: Number.isFinite(Number(ev.awayScore?.period1)) ? Number(ev.awayScore.period1) : null
     },
@@ -1624,10 +1737,14 @@ async function findSofaEventId(homeName = '', awayName = '', sport = 'football',
   if (!liveRaw) {
     const j = await fetchSofaJson(`/sport/${spSlug}/events/live`, 5500);
     liveRaw = Array.isArray(j?.events) ? j.events : [];
-    if (liveRaw.length) setCached(liveCk, liveRaw, SOFA_LIVE_TTL_MS);
+    if (liveRaw.length) {
+      for (const lv of liveRaw) registerSofaEventLogos(lv);
+      setCached(liveCk, liveRaw, SOFA_LIVE_TTL_MS);
+    }
   }
   const liveHit = liveRaw.find(matchPair);
   if (liveHit) {
+    registerSofaEventLogos(liveHit);
     const flipped = liveHit.homeTeam?.name && !teamsMatchFuzzy(liveHit.homeTeam.name, homeName) && teamsMatchFuzzy(liveHit.homeTeam.name, awayName);
     return { ev: liveHit, flipped };
   }
@@ -1930,7 +2047,7 @@ export async function fetchMatchDetail(_leagueSlug, eventId, forceFresh = false,
     const wantLiveMap = Boolean(hintMatch?.state === 'in' || forceFresh);
     const [betOfferRes, liveMapRes] = await Promise.allSettled([
       fetchKambiJson(`betoffer/event/${encodeURIComponent(rawId)}.json?includeParticipants=true`),
-      wantLiveMap ? fetchKambiLiveEventMap(false) : Promise.resolve(null)
+      wantLiveMap ? fetchKambiLiveEventMap(forceFresh) : Promise.resolve(null)
     ]);
     if (betOfferRes.status === 'fulfilled' && betOfferRes.value) {
       data = betOfferRes.value.data;
@@ -1965,8 +2082,9 @@ export async function fetchMatchDetail(_leagueSlug, eventId, forceFresh = false,
 
   const ld = kambiLiveItem?.liveData || data?.liveData || ev.liveData || null;
   let { stats, rawStatsMap } = extractKambiStats(ld);
-  let pitchEvents = [];
-  let keyEvents = [];
+  const kambiOcc = extractKambiOccurrences(ld, homeName, awayName);
+  let pitchEvents = kambiOcc.pitchEvents;
+  let keyEvents = kambiOcc.keyEvents;
   let lineups = { home: { formation: '', starters: [], bench: [] }, away: { formation: '', starters: [], bench: [] } };
   let hScore = ld?.score?.home !== undefined && Number.isFinite(Number(ld.score.home)) ? Number(ld.score.home) : (hintMatch?.home?.score ?? null);
   let aScore = ld?.score?.away !== undefined && Number.isFinite(Number(ld.score.away)) ? Number(ld.score.away) : (hintMatch?.away?.score ?? null);
@@ -2056,8 +2174,20 @@ export async function fetchMatchDetail(_leagueSlug, eventId, forceFresh = false,
           if (trk.stats?.length) stats = trk.stats;
           if (trk.rawStatsMap?.home && Object.keys(trk.rawStatsMap.home).length) rawStatsMap = trk.rawStatsMap;
           else if (trk.rawStatsMap?.away && Object.keys(trk.rawStatsMap.away).length) rawStatsMap = trk.rawStatsMap;
-          if (trk.pitchEvents?.length) pitchEvents = trk.pitchEvents;
-          if (trk.keyEvents?.length) keyEvents = trk.keyEvents;
+          if (trk.pitchEvents?.length) {
+            if (!pitchEvents.length) {
+              pitchEvents = trk.pitchEvents;
+            } else {
+              // Keep Kambi liveData occurrences authoritative (zero lag behind odds!), append missing SofaScore details
+              const seenK = new Set(pitchEvents.map((e) => `${e.type}:${e.side}:${Math.round(Number(e.minute || 0))}`));
+              for (const se of trk.pitchEvents) {
+                const k = `${se.type}:${se.side}:${Math.round(Number(se.minute || 0))}`;
+                if (!seenK.has(k)) pitchEvents.push(se);
+              }
+              pitchEvents.sort((a, b) => (Number(a.minute) || 0) - (Number(b.minute) || 0));
+            }
+          }
+          if (trk.keyEvents?.length && !keyEvents.length) keyEvents = trk.keyEvents;
           if (trk.lineups?.home?.starters?.length || trk.lineups?.away?.starters?.length) lineups = trk.lineups;
           if (trk.htScore) { hHtScore = trk.htScore.home; aHtScore = trk.htScore.away; }
           if (trk.momentum) momentum = trk.momentum;
@@ -2188,6 +2318,7 @@ export async function fetchMatchInsights({ sfEventId = '', sfFlipped = false, ho
 
     const fullEv = (await fetchSofaJson(`/event/${evId}`, 5000))?.event || baseEv;
     if (!fullEv) return null;
+    registerSofaEventLogos(fullEv);
 
     const utId = fullEv.tournament?.uniqueTournament?.id;
     const seasonId = fullEv.season?.id;
