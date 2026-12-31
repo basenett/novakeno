@@ -112,6 +112,7 @@ import {
   DEFAULT_SPORTSBOOK_SETTINGS,
   getFootballCountries,
   todayIsoDate,
+  loadCachedFootballBoard,
   fetchFootballScoreboard,
   fetchMatchDetail,
   fetchMatchInsights,
@@ -128,7 +129,7 @@ import {
   resetFootballSimBalance,
   evaluateSimulatedBet,
   createVirtualBetId
-} from './football-data.js?v=26';
+} from './football-data.js?v=27';
 import {
   SPORTSBOOK_SPORTS,
   getDemoAdapterMatches,
@@ -158,7 +159,7 @@ import {
   translateFallbackMarketTitle,
   translateMarketTitle,
   warmLiveSportsLogos
-} from './sportsbook-i18n.js?v=2';
+} from './sportsbook-i18n.js?v=3';
 import {
   initAdminProAnalytics,
   applyAdminProAnalyticsLanguage,
@@ -11941,6 +11942,7 @@ function getFbCopy(lang = currentLang) {
       loading: 'Loading live matches...',
       emptyMatches: 'No matches found for this filter.',
       fetchErr: 'Could not load matches right now. Please retry.',
+      retryBtn: 'Retry',
       noOdds: 'Open match for more markets.',
       moreMarketsLbl: 'Full match markets →',
       statsBtn: 'Match Live →',
@@ -12059,6 +12061,7 @@ function getFbCopy(lang = currentLang) {
       loading: 'یارییە زیندووەکان دەهێنرێن...',
       emptyMatches: 'هیچ یارییەک نەدۆزرایەوە.',
       fetchErr: 'ئێستا نەتوانرا یارییەکان بهێنرێن.',
+      retryBtn: 'دووبارە هەوڵبدەرەوە',
       noOdds: 'یاری بکەرەوە بۆ بینینی هەموو بازاڕەکان.',
       moreMarketsLbl: 'هەموو بازاڕەکانی یاری →',
       statsBtn: 'یاریگای زیندوو →',
@@ -12177,6 +12180,7 @@ function getFbCopy(lang = currentLang) {
       loading: 'یاریێن زیندی دهێنە ئینان...',
       emptyMatches: 'چ یاری نەهاتنە دیتن.',
       fetchErr: 'نوکە یاری نەهاتنە ئینان.',
+      retryBtn: 'دوبارە هەولبدە',
       noOdds: 'یاریێ ڤەکە بو دیتنا هەمی بازاڕان.',
       moreMarketsLbl: 'هەمی بازاڕێن یاریێ →',
       statsBtn: 'یاریگایا زیندی →',
@@ -12295,6 +12299,7 @@ function getFbCopy(lang = currentLang) {
       loading: 'جارٍ تحميل المباريات المباشرة...',
       emptyMatches: 'لا توجد مباريات مطابقة.',
       fetchErr: 'تعذر تحميل المباريات حالياً.',
+      retryBtn: 'إعادة المحاولة',
       noOdds: 'افتح المباراة لعرض جميع الأسواق.',
       moreMarketsLbl: 'جميع أسواق المباراة ←',
       statsBtn: 'ملعب مباشر ←',
@@ -14024,7 +14029,8 @@ function renderFootballMatches() {
   }
   if (fbState.error) {
     const errDet = state.isProAdmin ? `<div class="muted-small mono" style="margin-top:6px;opacity:0.85;">${escapeHtml(fbState.error)}</div>` : '';
-    listEl.innerHTML = `<div class="fb-unavail-box">${escapeHtml(fc.fetchErr)}${errDet}</div>`;
+    listEl.innerHTML = `<div class="fb-unavail-box">${escapeHtml(fc.fetchErr)}${errDet}<div style="margin-top:10px;"><button type="button" id="btn-fb-retry-load" class="mini-action-btn emerald">${escapeHtml(fc.retryBtn || 'Retry')}</button></div></div>`;
+    listEl.querySelector('#btn-fb-retry-load')?.addEventListener('click', () => loadFootballBoard(true));
     return;
   }
 
@@ -14074,7 +14080,8 @@ function renderFootballMatches() {
   syncSportsbookPageChrome();
 
   if (!filtered.length) {
-    listEl.innerHTML = `<p class="panel-copy" style="text-align:center;padding:16px 0;">${escapeHtml(fc.emptyMatches)}</p>`;
+    listEl.innerHTML = `<div style="text-align:center;padding:16px 0;"><p class="panel-copy" style="margin:0 0 10px;">${escapeHtml(fc.emptyMatches)}</p><button type="button" id="btn-fb-retry-load" class="mini-action-btn emerald">${escapeHtml(fc.retryBtn || 'Retry')}</button></div>`;
+    listEl.querySelector('#btn-fb-retry-load')?.addEventListener('click', () => loadFootballBoard(true));
     return;
   }
 
@@ -17430,22 +17437,62 @@ async function loadFootballBoard(forceFresh = false, opts = {}) {
     return;
   }
   updateFootballOfflineBanner();
-  const silent = Boolean(opts?.silent);
+  const isLiveReq = Boolean(opts?.liveOnly ?? (fbState.viewMode === 'live' || fbState.status === 'in'));
+  const reqSport = isLiveReq ? 'live' : (fbState.sport === 'live' ? 'football' : fbState.sport);
+  const reqSeq = (fbState._loadSeq = (fbState._loadSeq || 0) + 1);
+  let silent = Boolean(opts?.silent);
+
+  // Instant 0ms first paint from last-known-good local cache before network resolves
+  if (!forceFresh && !fbState.matches.length) {
+    const cached = loadCachedFootballBoard(reqSport, isLiveReq);
+    if (Array.isArray(cached) && cached.length) {
+      fbState.matches = cached;
+      fbState.loading = false;
+      if (isLiveReq) fbState.liveTotalCount = cached.filter((m) => m.state === 'in').length;
+      renderFootballMatches();
+      syncSportsbookPageChrome();
+      silent = true;
+    }
+  }
+
   if (!silent) {
     fbState.loading = true;
     fbState.error = '';
     renderFootballMatches();
   }
-  const isLiveReq = Boolean(opts?.liveOnly ?? (fbState.viewMode === 'live' || fbState.status === 'in'));
+
+  // Safety guard so the UI can never stay stuck on shimmer skeleton cards
+  const loadingGuard = setTimeout(() => {
+    if (fbState._loadSeq === reqSeq && fbState.loading) {
+      fbState.loading = false;
+      renderFootballMatches();
+      syncSportsbookPageChrome();
+    }
+  }, 6500);
+
   try {
     const res = await sbAdapter.fetchScoreboard({
       league: isLiveReq ? 'all_top' : fbState.league,
       country: isLiveReq ? '' : fbState.country,
       isoDate: isLiveReq ? '' : (fbState.date || todayIsoDate()),
-      sport: isLiveReq ? 'live' : (fbState.sport === 'live' ? 'football' : fbState.sport),
+      sport: reqSport,
       liveOnly: isLiveReq,
-      forceFresh
+      forceFresh,
+      onPartial: (partial) => {
+        if (fbState._loadSeq !== reqSeq) return;
+        const pList = partial?.matches || [];
+        if (!pList.length) return;
+        clearTimeout(loadingGuard);
+        fbState.matches = pList;
+        fbState.loading = false;
+        fbState.error = '';
+        if (partial.fetchedAt) fbState.fetchedAt = partial.fetchedAt;
+        if (isLiveReq) fbState.liveTotalCount = pList.filter((m) => m.state === 'in').length;
+        renderFootballMatches();
+        syncSportsbookPageChrome();
+      }
     });
+    if (fbState._loadSeq !== reqSeq) return;
     const list = res.matches || [];
     inspectLiveEventChanges(list);
     if (list.length > 0 || !fbState.matches.length) {
@@ -17464,18 +17511,23 @@ async function loadFootballBoard(forceFresh = false, opts = {}) {
     if (fbState.tab === 'control') renderAdminMatchToggles();
     if (!isLiveReq && fbState.liveTotalCount === 0) {
       fetchFootballScoreboard({ sport: 'live', liveOnly: true }).then((lr) => {
+        if (fbState._loadSeq !== reqSeq) return;
         fbState.liveTotalCount = (lr.matches || []).length;
         syncSportsbookPageChrome();
       }).catch(() => {});
     }
   } catch (_err) {
+    if (fbState._loadSeq !== reqSeq) return;
     fbState.consecutiveFeedFailures = Number(fbState.consecutiveFeedFailures || 0) + 1;
     fbState.error = '';
     updateStaleFeedBanner();
   } finally {
-    fbState.loading = false;
-    renderFootballMatches();
-    syncSportsbookPageChrome();
+    clearTimeout(loadingGuard);
+    if (fbState._loadSeq === reqSeq) {
+      fbState.loading = false;
+      renderFootballMatches();
+      syncSportsbookPageChrome();
+    }
   }
 }
 

@@ -18,7 +18,7 @@ const KAMBI_OPERATORS = [
 ];
 const KAMBI_FOOTBALL_GROUP_ID = '1000093190';
 
-const REQUEST_TIMEOUT_MS = 10000;
+const REQUEST_TIMEOUT_MS = 4500;
 const SCOREBOARD_CACHE_TTL_MS = 35 * 1000;
 const LIVE_BOARD_CACHE_TTL_MS = 2500;
 const DETAIL_LIVE_TTL_MS = 1800;
@@ -55,6 +55,13 @@ function loadLastGoodBoard(key, maxAgeMs = 15 * 60 * 1000) {
     }
   } catch (_) {}
   return null;
+}
+
+export function loadCachedFootballBoard(sport = 'football', liveOnly = false) {
+  const sp = String(sport || 'football').toLowerCase();
+  const ck = `kb_board:${sp}:${liveOnly ? 'live' : 'all'}`;
+  const maxAge = liveOnly || sp === 'live' ? 5 * 60 * 1000 : 30 * 60 * 1000;
+  return loadLastGoodBoard(ck, maxAge) || [];
 }
 
 export const DEFAULT_SPORTSBOOK_SETTINGS = {
@@ -235,6 +242,7 @@ function kambiSportToPath(sport) {
 
 async function fetchKambiJson(pathSuffix, opts = {}) {
   const tryAll = opts.tryAll !== false;
+  const timeoutMs = Number(opts.timeoutMs) > 0 ? Number(opts.timeoutMs) : REQUEST_TIMEOUT_MS;
   const attempts = tryAll ? KAMBI_OPERATORS.length : 1;
   let lastErr = null;
   for (let i = 0; i < attempts; i++) {
@@ -243,7 +251,7 @@ async function fetchKambiJson(pathSuffix, opts = {}) {
     const sep = pathSuffix.includes('?') ? '&' : '?';
     const url = `${KAMBI_BASE}/${op.slug}/${pathSuffix}${sep}lang=${op.lang}&market=${op.market}`;
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
       const res = await fetch(url, { signal: ctrl.signal, mode: 'cors', headers: { Accept: 'application/json' } });
       if (!res.ok) {
@@ -773,13 +781,13 @@ async function fetchKambiSportMatches(sport = 'football', liveOnly = false) {
 
 async function fetchKambiAllFootballMatches() {
   const groups = await fetchKambiFootballGroups();
-  // Fetch all 63+ non-esports country groups in safe concurrency batches of 8 (~460ms!)
+  // Fetch all 63+ non-esports country groups in safe concurrency batches of 14
   const op = KAMBI_OPERATORS[_activeOperatorIdx] || KAMBI_OPERATORS[0];
-  const results = await mapPool(groups, 8, async (grp) => {
+  const results = await mapPool(groups, 14, async (grp) => {
     try {
       const { data } = await fetchKambiJson(
         `listView/football/${encodeURIComponent(grp.termKey)}/all/all/matches.json?useCombined=true`,
-        { tryAll: false }
+        { tryAll: false, timeoutMs: 3800 }
       );
       return { grp, events: data?.events || [] };
     } catch (_) {
@@ -811,6 +819,41 @@ async function fetchKambiAllFootballMatches() {
   return [...byId.values()];
 }
 
+function sortBoardMatches(list) {
+  list.sort((a, b) => {
+    const ra = a.state === 'in' ? 0 : 1;
+    const rb = b.state === 'in' ? 0 : 1;
+    if (ra !== rb) return ra - rb;
+    return String(a.date || '').localeCompare(String(b.date || ''));
+  });
+  return list;
+}
+
+function filterBoardMatches(matches, { country = '', league = 'all_top', isoDate = '', sp = 'football', liveOnly = false } = {}) {
+  let filtered = Array.isArray(matches) ? matches : [];
+  if (country) {
+    const cLow = String(country).toLowerCase();
+    filtered = filtered.filter((m) => String(m.leagueCountry || '').toLowerCase() === cLow);
+  }
+  if (league && league !== 'all_top' && league !== 'all') {
+    filtered = filtered.filter((m) => m.leagueSlug === league);
+  }
+  if (isoDate && String(isoDate).trim() && sp !== 'live' && !liveOnly) {
+    const targetDay = String(isoDate).trim().slice(0, 10);
+    // Keep live matches on Today, otherwise match local YYYY-MM-DD
+    const todayLocal = todayIsoDate();
+    filtered = filtered.filter((m) => {
+      if (m.state === 'in' && targetDay === todayLocal) return true;
+      if (!m.date) return false;
+      const dt = new Date(m.date);
+      if (Number.isNaN(dt.getTime())) return false;
+      const localYmd = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+      return localYmd === targetDay;
+    });
+  }
+  return filtered;
+}
+
 export async function fetchLeagueMatches(leagueSlug, _isoDate = '', forceFresh = false) {
   const board = await fetchFootballScoreboard({ sport: 'football', forceFresh });
   return board.matches.filter((m) => m.leagueSlug === leagueSlug);
@@ -822,32 +865,83 @@ export async function fetchFootballScoreboard({
   isoDate = '',
   sport = 'football',
   liveOnly = false,
-  forceFresh = false
+  forceFresh = false,
+  onPartial = null
 } = {}) {
   const sp = String(sport || 'football').toLowerCase();
   const ck = `kb_board:${sp}:${liveOnly ? 'live' : 'all'}`;
   let matches = !forceFresh ? getCached(ck) : null;
+  let finished = false;
+  let emittedPartial = false;
+
+  const emitPartial = (rawList) => {
+    if (finished || typeof onPartial !== 'function' || !Array.isArray(rawList) || !rawList.length) return;
+    const sorted = sortBoardMatches([...rawList]);
+    if (sp === 'live' || liveOnly || sorted.length >= 20) {
+      saveLastGoodBoard(ck, sorted);
+    }
+    const filteredPartial = filterBoardMatches(sorted, { country, league, isoDate, sp, liveOnly });
+    const op = KAMBI_OPERATORS[_activeOperatorIdx] || KAMBI_OPERATORS[0];
+    emittedPartial = true;
+    try {
+      onPartial({
+        matches: filteredPartial,
+        fetchedAt: new Date().toISOString(),
+        provider: `Kambi Direct (${op.name})`,
+        totalAvailable: sorted.length,
+        withOddsCount: filteredPartial.filter((m) => Boolean(m.odds?.moneyline)).length
+      });
+    } catch (_) {}
+  };
 
   if (!matches) {
     try {
       if (sp === 'live') {
         const r = await fetchKambiLiveAll();
         matches = r.matches;
+        if (matches.length) emitPartial(matches);
       } else if (sp === 'football' && !liveOnly) {
-        matches = await fetchKambiAllFootballMatches();
+        // Race fast single-request listView + live feed for immediate first paint
+        // while the full 63-country catalog loads in parallel.
+        const fullPromise = fetchKambiAllFootballMatches();
+        const fastById = new Map();
+        const mergeFast = (arr) => {
+          if (!Array.isArray(arr) || !arr.length) return false;
+          for (const m of arr) {
+            if (m && m.id) fastById.set(m.id, m);
+          }
+          return fastById.size > 0;
+        };
+        const fastMain = fetchKambiSportMatches('football', false)
+          .then((r) => {
+            if (mergeFast(r?.matches)) emitPartial([...fastById.values()]);
+            return r?.matches || [];
+          })
+          .catch(() => []);
+        const fastLive = fetchKambiLiveAll()
+          .then((r) => {
+            const fbOnly = (r?.matches || []).filter((m) => m.sport === 'football');
+            if (mergeFast(fbOnly) && !emittedPartial) emitPartial([...fastById.values()]);
+            return fbOnly;
+          })
+          .catch(() => []);
+        const fullMatches = await fullPromise.catch(() => []);
+        if (fullMatches.length) {
+          matches = fullMatches;
+        } else {
+          await Promise.allSettled([fastMain, fastLive]);
+          matches = [...fastById.values()];
+        }
       } else {
         const r = await fetchKambiSportMatches(sp, liveOnly);
         matches = r.matches;
+        if (matches.length && (liveOnly || sp === 'live')) emitPartial(matches);
       }
       if (Array.isArray(matches) && matches.length) {
-        matches.sort((a, b) => {
-          const ra = a.state === 'in' ? 0 : 1;
-          const rb = b.state === 'in' ? 0 : 1;
-          if (ra !== rb) return ra - rb;
-          return String(a.date || '').localeCompare(String(b.date || ''));
-        });
+        sortBoardMatches(matches);
         setCached(ck, matches, liveOnly || sp === 'live' ? LIVE_BOARD_CACHE_TTL_MS : SCOREBOARD_CACHE_TTL_MS);
         saveLastGoodBoard(ck, matches);
+        if (!emittedPartial) emitPartial(matches);
       }
     } catch (_) {
       matches = null;
@@ -870,12 +964,7 @@ export async function fetchFootballScoreboard({
           if (needOdds.length) {
             await hydrateSofaLiveOdds(needOdds);
           }
-          matches.sort((a, b) => {
-            const ra = a.state === 'in' ? 0 : 1;
-            const rb = b.state === 'in' ? 0 : 1;
-            if (ra !== rb) return ra - rb;
-            return String(a.date || '').localeCompare(String(b.date || ''));
-          });
+          sortBoardMatches(matches);
           setCached(ck, matches, liveOnly || sp === 'live' ? LIVE_BOARD_CACHE_TTL_MS : SCOREBOARD_CACHE_TTL_MS);
           saveLastGoodBoard(ck, matches);
         }
@@ -895,27 +984,8 @@ export async function fetchFootballScoreboard({
     }
   }
 
-  let filtered = matches;
-  if (country) {
-    const cLow = String(country).toLowerCase();
-    filtered = filtered.filter((m) => String(m.leagueCountry || '').toLowerCase() === cLow);
-  }
-  if (league && league !== 'all_top' && league !== 'all') {
-    filtered = filtered.filter((m) => m.leagueSlug === league);
-  }
-  if (isoDate && String(isoDate).trim() && sp !== 'live' && !liveOnly) {
-    const targetDay = String(isoDate).trim().slice(0, 10);
-    // Keep live matches on Today, otherwise match local YYYY-MM-DD
-    const todayLocal = todayIsoDate();
-    filtered = filtered.filter((m) => {
-      if (m.state === 'in' && targetDay === todayLocal) return true;
-      if (!m.date) return false;
-      const dt = new Date(m.date);
-      if (Number.isNaN(dt.getTime())) return false;
-      const localYmd = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
-      return localYmd === targetDay;
-    });
-  }
+  finished = true;
+  const filtered = filterBoardMatches(matches, { country, league, isoDate, sp, liveOnly });
 
   const op = KAMBI_OPERATORS[_activeOperatorIdx] || KAMBI_OPERATORS[0];
   return {
@@ -1087,7 +1157,7 @@ function teamsMatchFuzzy(a, b) {
 // ============================================================================
 // SILENT LIVE & HISTORICAL RESULTS ENGINE (Zero API key, ACAO: *)
 // ============================================================================
-async function fetchSofaJson(pathSuffix, timeoutMs = 6500) {
+async function fetchSofaJson(pathSuffix, timeoutMs = 3500) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
@@ -1184,7 +1254,7 @@ async function fetchSofaLiveAll(sport = 'all') {
   if (hit) return hit;
   const targets = sp === 'all' ? ['football', 'basketball', 'tennis', 'volleyball'] : [sp];
   const lists = await Promise.all(targets.map(async (sk) => {
-    const data = await fetchSofaJson(`/sport/${sofaSportSlug(sk)}/events/live`, 5500);
+    const data = await fetchSofaJson(`/sport/${sofaSportSlug(sk)}/events/live`, 3000);
     return (Array.isArray(data?.events) ? data.events : [])
       .map((e) => normalizeSofaLiveEvent(e, sk))
       .filter(Boolean);
@@ -1265,7 +1335,7 @@ async function fetchSofaDailyOddsMap(isoDate = '') {
   const ck = `sf_daily_odds_${ymd}`;
   const hit = getCached(ck);
   if (hit) return hit;
-  const data = await fetchSofaJson(`/sport/football/odds/1/${ymd}`, 6000);
+  const data = await fetchSofaJson(`/sport/football/odds/1/${ymd}`, 3500);
   const map = data && typeof data.odds === 'object' && data.odds ? data.odds : {};
   if (Object.keys(map).length) setCached(ck, map, 12 * 1000);
   return map;
@@ -1277,7 +1347,7 @@ async function fetchSofaEventOdds(rawEventId, isLive = false) {
   const ck = `sf_ev_odds_${rid}`;
   const hit = getCached(ck);
   if (hit) return hit;
-  const data = await fetchSofaJson(`/event/${rid}/odds/1/all`, 5500);
+  const data = await fetchSofaJson(`/event/${rid}/odds/1/all`, 3500);
   const markets = Array.isArray(data?.markets) ? data.markets : [];
   if (!markets.length) return null;
   const ftMarkets = markets.filter((m) => String(m?.marketGroup || '').toUpperCase() === '1X2' || String(m?.marketName || '').toLowerCase() === 'full time');
@@ -1322,9 +1392,9 @@ async function hydrateSofaLiveOdds(sfMatches) {
     }
     stillMissing.push(m);
   }
-  // Fallback per-event odds for up to 10 remaining live fixtures (e.g. UTC day boundary)
+  // Fallback per-event odds for up to 6 remaining live fixtures (e.g. UTC day boundary)
   if (stillMissing.length) {
-    await mapPool(stillMissing.slice(0, 10), 4, async (m) => {
+    await mapPool(stillMissing.slice(0, 6), 3, async (m) => {
       try {
         const rid = String(m.id || '').replace(/^sf_/, '');
         const od = await fetchSofaEventOdds(rid, m.state === 'in');
