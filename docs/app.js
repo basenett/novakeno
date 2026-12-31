@@ -131,7 +131,7 @@ import {
   resetFootballSimBalance,
   evaluateSimulatedBet,
   createVirtualBetId
-} from './football-data.js?v=30';
+} from './football-data.js?v=31';
 import {
   SPORTSBOOK_SPORTS,
   getDemoAdapterMatches,
@@ -4609,6 +4609,12 @@ function applyAdminRoleUi() {
     } else if (el.id === 'pro-unresolved-bets-wrap') {
       const hasUnres = Array.isArray(fbState?.unresolvedMatches) && fbState.unresolvedMatches.length > 0;
       el.classList.toggle('hidden', !(isPro && state.adminPage === 'hub' && hasUnres));
+    } else if (el.id === 'sb-unres-alert-banner') {
+      const hasUnres = Array.isArray(fbState?.unresolvedMatches) && fbState.unresolvedMatches.length > 0;
+      el.classList.toggle('hidden', !(isPro && hasUnres));
+    } else if (el.id === 'fb-unresolved-panel') {
+      const hasUnres = Array.isArray(fbState?.unresolvedMatches) && fbState.unresolvedMatches.length > 0;
+      if (!isPro || !hasUnres) el.classList.add('hidden');
     } else if (el.id === 'nav-tab-sportsbook') {
       el.classList.toggle('hidden', !canShowSb);
     } else if (el.id === 'tab-sportsbook') {
@@ -12628,7 +12634,7 @@ function inspectDetailLiveEvents(match, detail) {
 function startFootballAutoRefresh() {
   stopFootballAutoRefresh();
   if (!state.user || !state.isProAdmin || state.activeNavTab !== 'sportsbook') return;
-  const intervalMs = fbState.viewMode === 'live' ? 16_000 : 35_000;
+  const intervalMs = fbState.viewMode === 'live' ? 6_000 : 30_000;
   fbState.refreshTimer = setInterval(() => {
     if (!state.user || !state.isProAdmin || state.activeNavTab !== 'sportsbook') {
       stopFootballAutoRefresh();
@@ -12664,7 +12670,18 @@ function formatDetailClockText(detail, match) {
     if (isMetaHt) return 'HT';
     if (Number.isFinite(meta.minute) && meta.minute >= 0) {
       const elapsedSec = meta.running ? Math.max(0, Math.floor((Date.now() - Number(meta.syncedAt || Date.now())) / 1000)) : 0;
-      const totSec = (meta.minute * 60) + (Number(meta.second) || 0) + elapsedSec;
+      let totSec = (meta.minute * 60) + (Number(meta.second) || 0) + elapsedSec;
+      // Keep running clock monotonic within the same half so a brief cached poll never snaps the timer backwards
+      const midKey = String(detail?.id || match?.id || '');
+      const halfBucket = isSecondHalf || meta.minute >= 46 ? '2H' : '1H';
+      if (midKey && meta.running) {
+        if (!(fbState.liveClockFloor instanceof Map)) fbState.liveClockFloor = new Map();
+        const prev = fbState.liveClockFloor.get(midKey);
+        if (prev && prev.half === halfBucket && (Date.now() - prev.ts) < 90_000 && prev.totSec > totSec && (prev.totSec - totSec) <= 45) {
+          totSec = prev.totSec;
+        }
+        fbState.liveClockFloor.set(midKey, { half: halfBucket, totSec, ts: Date.now() });
+      }
       const mm = Math.floor(totSec / 60);
       const ss = totSec % 60;
       return `${mm}:${String(ss).padStart(2, '0')}`;
@@ -12735,6 +12752,9 @@ function startFootballLiveModalPolling() {
       if (fresh.home?.score !== null) fbState.activeMatch.home.score = fresh.home.score;
       if (fresh.away?.score !== null) fbState.activeMatch.away.score = fresh.away.score;
       if (fresh.clock) fbState.activeMatch.clock = fresh.clock;
+      if (fresh.matchClockMeta) fbState.activeMatch.matchClockMeta = fresh.matchClockMeta;
+      fbState.activeMatch.feedLagSuspended = Boolean(fresh.feedLagSuspended);
+      fbState.activeMatch.feedLagReason = fresh.feedLagReason || '';
       fbState.activeMatch.state = fresh.state;
       fbState.activeMatch.completed = fresh.completed;
       const bodyEl = document.getElementById('fb-detail-body');
@@ -12745,7 +12765,7 @@ function startFootballLiveModalPolling() {
     } finally {
       busy = false;
     }
-  }, 2400);
+  }, 2000);
 }
 
 function updateFootballOfflineBanner() {
@@ -13244,11 +13264,18 @@ function applyFootballLanguage(lang = currentLang) {
     kmr: ['ڤەکری', 'تمامبوی', 'بەهرەمەند', 'دۆراندی', 'کاشئاوت', 'ناڤێ تیپ یان خول یان کۆد بنڤیسە', 'ژ', 'هەتا', 'پشکنینا ئەنجامی', 'پشکنینا ئۆتۆماتیکی یا ئەنجامان'],
     ar: ['مفتوحة', 'مسوّاة', 'رابحة', 'خاسرة', 'سحب نقدي', 'ابحث عن فريق أو بطولة أو رقم', 'من', 'إلى', 'فحص النتائج', 'فحص تلقائي للنتائج بالخلفية']
   }[lang] || ['Open', 'Settled', 'Won', 'Lost', 'Cashout', 'Enter Team or Championship name', 'From', 'To', 'Check Results', 'Auto-checks results in background'];
-  setTxt('fb-bflt-open', bhTabLabels[0]);
-  setTxt('fb-bflt-settled', bhTabLabels[1]);
-  setTxt('fb-bflt-won', bhTabLabels[2]);
-  setTxt('fb-bflt-lost', bhTabLabels[3]);
-  setTxt('fb-bflt-cashout', bhTabLabels[4]);
+  const setBhTabTxt = (id, v) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const lbl = el.querySelector('.sb-bh-tab-lbl');
+    if (lbl) lbl.textContent = v;
+    else el.innerHTML = `<span class="sb-bh-tab-lbl">${escapeHtml(v)}</span>`;
+  };
+  setBhTabTxt('fb-bflt-open', bhTabLabels[0]);
+  setBhTabTxt('fb-bflt-settled', bhTabLabels[1]);
+  setBhTabTxt('fb-bflt-won', bhTabLabels[2]);
+  setBhTabTxt('fb-bflt-lost', bhTabLabels[3]);
+  setBhTabTxt('fb-bflt-cashout', bhTabLabels[4]);
   const bhSearch = document.getElementById('fb-bets-search');
   if (bhSearch) bhSearch.placeholder = bhTabLabels[5];
   const dateLbls = document.querySelectorAll('#tab-sportsbook .sb-bh-date-lbl');
@@ -13801,8 +13828,10 @@ function getEffectiveMoneyline(m) {
     const isLiveOdds = isDemo ? isMatchLive : Boolean(m?.odds?.isLive && !m?.odds?.isPreMatchFallback);
     // Never show pre-match odds on a live match row
     if (isMatchLive && !isDemo && !isLiveOdds) return null;
-    const mlSane = !isMatchLive || isDemo || isLive1x2SaneForScore(realMl, m?.home?.score, m?.away?.score, m?.clock, sp);
-    const isSusp = Boolean(realMl.suspended || realMl.homeSuspended || realMl.awaySuspended || (is3Way && realMl.drawSuspended) || !mlSane);
+    const redMeta = m?.liveMeta ? { redH: Number(m.liveMeta.redH || 0), redA: Number(m.liveMeta.redA || 0) } : null;
+    const mlSane = !isMatchLive || isDemo || isLive1x2SaneForScore(realMl, m?.home?.score, m?.away?.score, m?.clock, sp, redMeta);
+    const isFeedLag = Boolean(isMatchLive && !isDemo && m?.feedLagSuspended);
+    const isSusp = Boolean(realMl.suspended || realMl.homeSuspended || realMl.awaySuspended || (is3Way && realMl.drawSuspended) || !mlSane || isFeedLag);
     const bettable = hasAll && overroundOk && !isSusp && (isDemo || !isMatchLive || isLiveOdds);
     return {
       home: h,
@@ -14589,6 +14618,13 @@ async function verifyAndSyncSlipLive(opts = {}) {
     if (st === 'post' || det?.completed || liveMatch?.completed) {
       s.locked = true;
       s.lockReason = 'MATCH_ENDED';
+      anyLocked = true;
+      continue;
+    }
+
+    if (st === 'in' && (det?.feedLagSuspended || liveMatch?.feedLagSuspended)) {
+      s.locked = true;
+      s.lockReason = det?.feedLagReason || liveMatch?.feedLagReason || 'FEED_LAG_SYNC';
       anyLocked = true;
       continue;
     }
@@ -15884,8 +15920,25 @@ function renderFootballBetsHistory() {
 
   // Automatic settlement runs silently in background; no manual check status clutter.
 
+  const bhTabFallbacks = {
+    en: { open: 'Open', settled: 'Settled', won: 'Won', lost: 'Lost', cashout: 'Cashout' },
+    ckb: { open: 'کراوە', settled: 'یەکلاکراوە', won: 'براوە', lost: 'دۆڕاو', cashout: 'کاشئاوت' },
+    kmr: { open: 'ڤەکری', settled: 'تمامبوی', won: 'بەهرەمەند', lost: 'دۆراندی', cashout: 'کاشئاوت' },
+    ar: { open: 'مفتوحة', settled: 'مسوّاة', won: 'رابحة', lost: 'خاسرة', cashout: 'سحب نقدي' }
+  }[currentLang] || { open: 'Open', settled: 'Settled', won: 'Won', lost: 'Lost', cashout: 'Cashout' };
+
   document.querySelectorAll('[data-fb-bet-filter]').forEach((b) => {
-    b.classList.toggle('active', b.dataset.fbBetFilter === activeTab);
+    const key = b.dataset.fbBetFilter || '';
+    b.classList.toggle('active', key === activeTab);
+    const lblText = bhTabFallbacks[key];
+    if (lblText) {
+      const sp = b.querySelector('.sb-bh-tab-lbl');
+      if (sp) {
+        if (sp.textContent !== lblText) sp.textContent = lblText;
+      } else {
+        b.innerHTML = `<span class="sb-bh-tab-lbl">${escapeHtml(lblText)}</span>`;
+      }
+    }
   });
   const clearBtn = document.getElementById('btn-fb-bets-clear-dates');
   if (clearBtn) clearBtn.classList.toggle('hidden', !fbState.betDateFrom && !fbState.betDateTo);
@@ -16666,9 +16719,9 @@ function renderLivePitch3dStadium(match, detail, ctx) {
         <div class="db-3d-sb-meta">
           <div class="db-3d-sb-name">${escapeHtml(trHome)}</div>
           <div class="db-3d-sb-counters mono">
-            <span>⚑ ${sCor.homeNum}</span>
-            <span class="db-3d-card-mini red"></span><span>${sRed.homeNum}</span>
-            <span class="db-3d-card-mini yellow"></span><span>${sYel.homeNum}</span>
+            <span class="db-3d-cnt-pill" title="Corners"><span>⚑</span><span>${sCor.homeNum}</span></span>
+            <span class="db-3d-cnt-pill" title="Yellow Cards"><span class="db-3d-card-mini yellow"></span><span>${sYel.homeNum}</span></span>
+            <span class="db-3d-cnt-pill ${Number(sRed.homeNum) > 0 ? 'has-red' : 'is-zero'}" title="Red Cards"><span class="db-3d-card-mini red"></span><span>${sRed.homeNum}</span></span>
           </div>
         </div>
       </div>
@@ -16684,9 +16737,9 @@ function renderLivePitch3dStadium(match, detail, ctx) {
         <div class="db-3d-sb-meta away">
           <div class="db-3d-sb-name">${escapeHtml(trAway)}</div>
           <div class="db-3d-sb-counters mono">
-            <span>${sYel.awayNum}</span><span class="db-3d-card-mini yellow"></span>
-            <span>${sRed.awayNum}</span><span class="db-3d-card-mini red"></span>
-            <span>${sCor.awayNum} ⚑</span>
+            <span class="db-3d-cnt-pill" title="Corners"><span>⚑</span><span>${sCor.awayNum}</span></span>
+            <span class="db-3d-cnt-pill" title="Yellow Cards"><span class="db-3d-card-mini yellow"></span><span>${sYel.awayNum}</span></span>
+            <span class="db-3d-cnt-pill ${Number(sRed.awayNum) > 0 ? 'has-red' : 'is-zero'}" title="Red Cards"><span class="db-3d-card-mini red"></span><span>${sRed.awayNum}</span></span>
           </div>
         </div>
         ${teamCrestHtml(match.away, 26)}
@@ -17122,7 +17175,16 @@ function renderFootballLiveModal() {
   if (!bodyEl || !match) return;
   const oddsFmt = fbState.settings?.odds_format || 'decimal';
   const isLive = (d?.state || match.state) === 'in';
-  const autoLock = getMatchAutoLock(match.id);
+  const rawAutoLock = getMatchAutoLock(match.id);
+  const feedSyncReason = (isLive && !isDemoSportsbookMode() && (d?.feedLagSuspended || match?.feedLagSuspended))
+    ? (({
+        en: 'SYNCING LIVE ODDS',
+        ckb: 'نوێکردنەوەی ئۆدز و کاتی ڕاستەوخۆ',
+        kmr: 'نووکرنا ئۆدز و دەمێ ڕاستەوخۆ',
+        ar: 'مزامنة الوقت والأودز المباشر'
+      }[currentLang]) || 'SYNCING LIVE ODDS')
+    : '';
+  const autoLock = rawAutoLock || (feedSyncReason ? { reason: feedSyncReason } : null);
   const isLocked = fbState.manualLockedMatches.has(String(match.id)) || Boolean(autoLock);
 
   const trHomeShort = translateTeamName(match.home.shortName || match.home.name, currentLang);

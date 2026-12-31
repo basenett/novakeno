@@ -22,13 +22,13 @@ const KAMBI_FOOTBALL_GROUP_ID = '1000093190';
 
 const REQUEST_TIMEOUT_MS = 4500;
 const SCOREBOARD_CACHE_TTL_MS = 35 * 1000;
-const LIVE_BOARD_CACHE_TTL_MS = 2500;
-const DETAIL_LIVE_TTL_MS = 1800;
+const LIVE_BOARD_CACHE_TTL_MS = 1500;
+const DETAIL_LIVE_TTL_MS = 1200;
 const DETAIL_PRE_TTL_MS = 60 * 1000;
 const GROUPS_CACHE_TTL_MS = 15 * 60 * 1000;
 const ESPN_BOARD_TTL_MS = 10 * 1000;
 const SOFA_BASE = 'https://api.sofascore1.com/api/v1';
-const SOFA_LIVE_TTL_MS = 1800;
+const SOFA_LIVE_TTL_MS = 1200;
 const DEFAULT_VIRTUAL_BALANCE_VIQD = 1000000;
 
 const _lastGoodBoards = new Map();
@@ -251,11 +251,14 @@ async function fetchKambiJson(pathSuffix, opts = {}) {
     const idx = (_activeOperatorIdx + i) % KAMBI_OPERATORS.length;
     const op = KAMBI_OPERATORS[idx];
     const sep = pathSuffix.includes('?') ? '&' : '?';
+    const isLiveReq = Boolean(opts.noCache) || /(event\/live|in-play|betoffer\/event)/i.test(pathSuffix);
     const url = `${KAMBI_BASE}/${op.slug}/${pathSuffix}${sep}lang=${op.lang}&market=${op.market}`;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
-      const res = await fetch(url, { signal: ctrl.signal, mode: 'cors', headers: { Accept: 'application/json' } });
+      const fetchOpts = { signal: ctrl.signal, mode: 'cors', headers: { Accept: 'application/json' } };
+      if (isLiveReq) fetchOpts.cache = 'no-store';
+      const res = await fetch(url, fetchOpts);
       if (!res.ok) {
         lastErr = new Error(`HTTP ${res.status} (${op.slug})`);
         continue;
@@ -705,6 +708,15 @@ function normalizeKambiEvent(item, fallbackSport = 'football', fallbackCountry =
   if (odds) odds.provider = operatorName;
 
   const clock = isLive ? formatKambiClock(ld, e.start, sportKey) : '';
+  const kMc = ld?.matchClock || null;
+  const matchClockMeta = isLive && kMc ? {
+    minute: Number.isFinite(Number(kMc.minute)) ? Number(kMc.minute) : null,
+    second: Number.isFinite(Number(kMc.second)) ? Number(kMc.second) : 0,
+    running: Boolean(kMc.running),
+    period: String(kMc.period || ''),
+    periodId: String(kMc.periodId || ''),
+    syncedAt: Date.now()
+  } : null;
   const statusDetail = isLive
     ? (clock === 'HT' ? 'HT' : (ld?.matchClock?.period || clock || 'LIVE'))
     : (e.start ? new Date(e.start).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'PRE');
@@ -725,6 +737,7 @@ function normalizeKambiEvent(item, fallbackSport = 'football', fallbackCountry =
     date: e.start || '',
     state,
     clock,
+    matchClockMeta,
     periodId: String(ld?.matchClock?.periodId || ''),
     statusDetail,
     completed: false,
@@ -1258,15 +1271,18 @@ function teamsMatchFuzzy(a, b) {
 // ============================================================================
 // SILENT LIVE & HISTORICAL RESULTS ENGINE (Zero API key, ACAO: *)
 // ============================================================================
-async function fetchSofaJson(pathSuffix, timeoutMs = 3500) {
+async function fetchSofaJson(pathSuffix, timeoutMs = 3500, opts = {}) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), timeoutMs);
+  const isLivePath = opts?.noCache !== false && /(\/events\/live|\/event\/\d+|\/incidents|\/statistics|\/graph|\/odds)/i.test(String(pathSuffix || ''));
   try {
-    const res = await fetch(`${SOFA_BASE}${pathSuffix}`, {
+    const fetchOpts = {
       signal: ctrl.signal,
       mode: 'cors',
       headers: { Accept: 'application/json' }
-    });
+    };
+    if (isLivePath) fetchOpts.cache = 'no-store';
+    const res = await fetch(`${SOFA_BASE}${pathSuffix}`, fetchOpts);
     if (!res.ok) return null;
     return await res.json();
   } catch (_) {
@@ -1274,6 +1290,207 @@ async function fetchSofaJson(pathSuffix, timeoutMs = 3500) {
   } finally {
     clearTimeout(t);
   }
+}
+
+// Compute exact world-clock metadata (minute + second) from SofaScore event timestamps.
+export function computeSofaLiveClockMeta(sfEv, nowMs = Date.now(), sportKey = 'football') {
+  if (!sfEv) return null;
+  const stType = String(sfEv.status?.type || '').toLowerCase();
+  const desc = String(sfEv.status?.description || '').trim();
+  const isFt = stType === 'finished' || /\b(ft|ended|finished|full\s*time|aet|ap)\b/i.test(desc);
+  if (isFt) {
+    return {
+      minute: 90, second: 0, running: false, period: 'FT', periodId: 'ENDED',
+      syncedAt: nowMs, isHt: false, isFt: true, clockStr: 'FT'
+    };
+  }
+  const isHt = /\b(ht|half[\s_-]*time|halftime|interval|break)\b/i.test(desc);
+  if (isHt) {
+    return {
+      minute: 45, second: 0, running: false, period: 'Halftime', periodId: 'HALF_TIME',
+      syncedAt: nowMs, isHt: true, isFt: false, clockStr: 'HT'
+    };
+  }
+  const isLive = stType === 'inprogress';
+  if (!isLive || String(sportKey || 'football').toLowerCase() !== 'football') {
+    return null;
+  }
+  const curStart = Number(sfEv.time?.currentPeriodStartTimestamp);
+  if (Number.isFinite(curStart) && curStart > 0) {
+    const initSec = Number(sfEv.time?.initial);
+    let baseSec = Number.isFinite(initSec) && initSec >= 0 ? initSec : null;
+    if (baseSec === null) {
+      if (/2nd.*extra|extra.*2/i.test(desc)) baseSec = 105 * 60;
+      else if (/1st.*extra|extra.*1|overtime/i.test(desc)) baseSec = 90 * 60;
+      else if (/2nd|second/i.test(desc)) baseSec = 45 * 60;
+      else baseSec = 0;
+    }
+    const elapsedSec = Math.max(0, Math.floor((nowMs / 1000) - curStart));
+    const maxCapMin = baseSec >= 90 * 60 ? 130 : (baseSec >= 45 * 60 ? 105 : 58);
+    const totalSec = Math.min(maxCapMin * 60, Math.max(60, baseSec + elapsedSec));
+    const mm = Math.floor(totalSec / 60);
+    const ss = totalSec % 60;
+    const periodId = baseSec >= 90 * 60 ? 'EXTRA_TIME' : (baseSec >= 45 * 60 ? 'SECOND_HALF' : 'FIRST_HALF');
+    return {
+      minute: mm, second: ss, running: true, period: desc || (baseSec >= 45 * 60 ? '2nd half' : '1st half'),
+      periodId, syncedAt: nowMs, isHt: false, isFt: false, clockStr: `${mm}'`
+    };
+  }
+  return null;
+}
+
+// Reconcile Kambi odds-feed clock/score against real-time global clock/score (SofaScore + incident feed).
+// Keeps 3D pitch & scoreboard synced with global live time and flags feedLagSuspended whenever Kambi lags behind.
+export function reconcileLiveClockAndScore({
+  kambiMeta = null,
+  kambiClock = '',
+  kambiScore = null,
+  sofaMeta = null,
+  sofaScore = null,
+  pitchEvents = [],
+  sportKey = 'football',
+  nowMs = Date.now()
+} = {}) {
+  const isFootball = String(sportKey || 'football').toLowerCase() === 'football';
+  let outMeta = kambiMeta ? { ...kambiMeta } : null;
+  let outClock = String(kambiClock || '');
+  let outPeriodId = String(kambiMeta?.periodId || '');
+  let outStatusDetail = String(kambiMeta?.period || kambiClock || '');
+  let outH = kambiScore && Number.isFinite(Number(kambiScore.h)) ? Number(kambiScore.h) : null;
+  let outA = kambiScore && Number.isFinite(Number(kambiScore.a)) ? Number(kambiScore.a) : null;
+  let isPost = false;
+  let feedLagSuspended = false;
+  let feedLagReason = '';
+  let clockDriftMin = 0;
+
+  // 1. Finished match on authoritative live tracker -> lock immediately
+  if (sofaMeta?.isFt) {
+    if (sofaScore && Number.isFinite(Number(sofaScore.h)) && Number.isFinite(Number(sofaScore.a))) {
+      outH = Number(sofaScore.h);
+      outA = Number(sofaScore.a);
+    }
+    return {
+      isPost: true,
+      clock: 'FT',
+      periodId: 'ENDED',
+      statusDetail: 'FT',
+      matchClockMeta: { ...sofaMeta, running: false },
+      homeScore: outH,
+      awayScore: outA,
+      feedLagSuspended: true,
+      feedLagReason: 'MATCH_ENDED',
+      clockDriftMin: 0
+    };
+  }
+
+  // 2. Score freshness check: if SofaScore already registered a goal that Kambi hasn't processed yet,
+  //    adopt the fresher live score and suspend stale pre-goal Kambi odds until Kambi catches up!
+  if (sofaScore && Number.isFinite(Number(sofaScore.h)) && Number.isFinite(Number(sofaScore.a))) {
+    const sfH = Number(sofaScore.h);
+    const sfA = Number(sofaScore.a);
+    if (outH === null || outA === null) {
+      outH = sfH;
+      outA = sfA;
+    } else if ((sfH + sfA) > (outH + outA)) {
+      outH = sfH;
+      outA = sfA;
+      feedLagSuspended = true;
+      feedLagReason = 'SCORE_SYNC';
+    }
+  }
+
+  if (!isFootball) {
+    return {
+      isPost, clock: outClock, periodId: outPeriodId, statusDetail: outStatusDetail,
+      matchClockMeta: outMeta, homeScore: outH, awayScore: outA,
+      feedLagSuspended, feedLagReason, clockDriftMin
+    };
+  }
+
+  const kPeriodLow = `${outMeta?.period || ''} ${outMeta?.periodId || ''} ${outClock}`.toLowerCase();
+  const kIsHt = /\b(ht|half[\s_-]*time|halftime|interval|break)\b/i.test(kPeriodLow)
+    || (outMeta && !outMeta.running && !/\b(2nd|second|2h|overtime|extra)\b/i.test(kPeriodLow) && Number.isFinite(outMeta.minute) && outMeta.minute >= 45 && outMeta.minute <= 46);
+  const kRunning = Boolean(outMeta?.running) && !kIsHt;
+  const kMin = Number.isFinite(Number(outMeta?.minute)) ? Number(outMeta.minute) : parseLiveMinuteNum(outClock);
+  const sMin = Number.isFinite(Number(sofaMeta?.minute)) ? Number(sofaMeta.minute) : null;
+
+  // 3. Reconcile Halftime vs Active 2nd Half
+  if (sofaMeta?.isHt && !kRunning) {
+    outClock = 'HT';
+    outPeriodId = 'HALF_TIME';
+    outStatusDetail = 'Halftime';
+    outMeta = { minute: 45, second: 0, running: false, period: 'Halftime', periodId: 'HALF_TIME', syncedAt: nowMs };
+  } else if (sofaMeta?.running && Number.isFinite(sMin)) {
+    const kSec = Number(outMeta?.second) || 0;
+    const sSec = Number(sofaMeta.second) || 0;
+    if (kIsHt && sMin >= 46) {
+      // Real match already resumed 2nd half while Kambi still reports HT
+      clockDriftMin = Math.max(1, sMin - 45);
+      outMeta = { ...sofaMeta };
+      outClock = sofaMeta.clockStr;
+      outPeriodId = sofaMeta.periodId;
+      outStatusDetail = sofaMeta.period;
+    } else if (!outMeta || !Number.isFinite(kMin)) {
+      outMeta = { ...sofaMeta };
+      outClock = sofaMeta.clockStr;
+      outPeriodId = sofaMeta.periodId;
+      outStatusDetail = sofaMeta.period;
+    } else {
+      clockDriftMin = sMin - kMin;
+      const sofaAheadBySec = (sMin > kMin) || (sMin === kMin && sSec > kSec);
+      // Avoid pulling clock across 1st-half stoppage (e.g. 45+2 -> 47) vs 2nd half unless SofaScore is clearly ahead
+      const samePeriod = (kMin < 46 && sMin < 46) || (kMin >= 45 && sMin >= 45);
+      if (samePeriod && (!kRunning || sofaAheadBySec)) {
+        outMeta = { ...sofaMeta };
+        outClock = sofaMeta.clockStr;
+        outPeriodId = sofaMeta.periodId;
+        outStatusDetail = sofaMeta.period;
+      }
+    }
+    // If Kambi feed lags >= 3 full minutes behind real-world live time (e.g. 78' vs 83'),
+    // suspend betting on Kambi's delayed odds until feed re-syncs!
+    if (Number.isFinite(kMin) && !kIsHt && (sMin - kMin) >= 3) {
+      feedLagSuspended = true;
+      if (!feedLagReason) feedLagReason = 'CLOCK_SYNC';
+    }
+  }
+
+  // 4. Incident minute floor: live clock can never be behind a real recorded match event!
+  if (Array.isArray(pitchEvents) && pitchEvents.length && outClock !== 'HT') {
+    let maxEvMin = null;
+    for (const ev of pitchEvents) {
+      const em = Number(ev?.minute);
+      if (Number.isFinite(em) && em >= 1 && em <= 125) {
+        if (maxEvMin === null || em > maxEvMin) maxEvMin = em;
+      }
+    }
+    const curMin = Number.isFinite(Number(outMeta?.minute)) ? Number(outMeta.minute) : parseLiveMinuteNum(outClock);
+    if (maxEvMin !== null && curMin !== null && maxEvMin > curMin && maxEvMin <= curMin + 20) {
+      outClock = `${maxEvMin}'`;
+      if (outMeta) {
+        outMeta = { ...outMeta, minute: maxEvMin, second: 0, syncedAt: nowMs };
+      } else {
+        outMeta = { minute: maxEvMin, second: 0, running: true, period: maxEvMin > 45 ? '2nd half' : '1st half', periodId: maxEvMin > 45 ? 'SECOND_HALF' : 'FIRST_HALF', syncedAt: nowMs };
+      }
+      if (Number.isFinite(kMin) && (maxEvMin - kMin) >= 3) {
+        feedLagSuspended = true;
+        if (!feedLagReason) feedLagReason = 'CLOCK_SYNC';
+      }
+    }
+  }
+
+  return {
+    isPost,
+    clock: outClock,
+    periodId: outPeriodId,
+    statusDetail: outStatusDetail,
+    matchClockMeta: outMeta,
+    homeScore: outH,
+    awayScore: outA,
+    feedLagSuspended,
+    feedLagReason,
+    clockDriftMin
+  };
 }
 
 function sofaSportSlug(sp) {
@@ -1326,17 +1543,8 @@ function normalizeSofaLiveEvent(ev, sportKey = 'football') {
 
   const isLive = stType === 'inprogress';
   const desc = String(ev.status?.description || '');
-  let clock = '';
-  if (/halftime|half\s*time/i.test(desc)) {
-    clock = 'HT';
-  } else if (ev.time?.currentPeriodStartTimestamp && isLive && sportKey === 'football') {
-    const elapsed = Math.floor((Date.now() / 1000 - Number(ev.time.currentPeriodStartTimestamp)) / 60);
-    const offset = /2nd/i.test(desc) ? 45 : 0;
-    const min = Math.max(1, Math.min(120, offset + elapsed));
-    clock = `${min}'`;
-  } else {
-    clock = desc || (isLive ? 'LIVE' : '');
-  }
+  const sfClockMeta = computeSofaLiveClockMeta(ev, Date.now(), sportKey);
+  const clock = sfClockMeta?.clockStr || (/halftime|half\s*time/i.test(desc) ? 'HT' : (desc || (isLive ? 'LIVE' : '')));
 
   const sfHomeId = ev.homeTeam?.id ? String(ev.homeTeam.id) : '';
   const sfAwayId = ev.awayTeam?.id ? String(ev.awayTeam.id) : '';
@@ -1355,8 +1563,9 @@ function normalizeSofaLiveEvent(ev, sportKey = 'football') {
     state: isLive ? 'in' : 'pre',
     completed: false,
     clock,
+    matchClockMeta: sfClockMeta,
     statusDetail: desc || clock,
-    periodId: desc,
+    periodId: sfClockMeta?.periodId || desc,
     home: {
       id: `sfh_${sfHomeId || ev.id}`,
       sfId: sfHomeId,
@@ -1507,13 +1716,54 @@ function mergeMissingSofaLiveMatches(kambiMatches, sofaMatches) {
   const out = [...kambiMatches];
   for (const sm of sofaMatches) {
     if (!sm || sm.state !== 'in') continue;
-    const dup = out.some((km) => {
-      if (km.sport !== sm.sport) return false;
-      const direct = teamsMatchFuzzy(km.home?.name, sm.home?.name) && teamsMatchFuzzy(km.away?.name, sm.away?.name);
-      const flipped = teamsMatchFuzzy(km.home?.name, sm.away?.name) && teamsMatchFuzzy(km.away?.name, sm.home?.name);
-      return direct || flipped;
-    });
-    if (!dup) out.push(sm);
+    let matchedKm = null;
+    let flipped = false;
+    for (const km of out) {
+      if (km.sport !== sm.sport) continue;
+      if (teamsMatchFuzzy(km.home?.name, sm.home?.name) && teamsMatchFuzzy(km.away?.name, sm.away?.name)) {
+        matchedKm = km;
+        flipped = false;
+        break;
+      }
+      if (teamsMatchFuzzy(km.home?.name, sm.away?.name) && teamsMatchFuzzy(km.away?.name, sm.home?.name)) {
+        matchedKm = km;
+        flipped = true;
+        break;
+      }
+    }
+    if (!matchedKm) {
+      out.push(sm);
+    } else if (matchedKm.state === 'in' && matchedKm.sport === 'football') {
+      // Synchronize Kambi live board card clock & score with real-world SofaScore live clock!
+      const sfScore = {
+        h: flipped ? sm.away?.score : sm.home?.score,
+        a: flipped ? sm.home?.score : sm.away?.score
+      };
+      const rec = reconcileLiveClockAndScore({
+        kambiMeta: matchedKm.matchClockMeta || null,
+        kambiClock: matchedKm.clock || '',
+        kambiScore: { h: matchedKm.home?.score, a: matchedKm.away?.score },
+        sofaMeta: sm.matchClockMeta || null,
+        sofaScore: sfScore,
+        sportKey: matchedKm.sport
+      });
+      if (rec.clock) matchedKm.clock = rec.clock;
+      if (rec.matchClockMeta) matchedKm.matchClockMeta = rec.matchClockMeta;
+      if (rec.periodId) matchedKm.periodId = rec.periodId;
+      if (rec.statusDetail) matchedKm.statusDetail = rec.statusDetail;
+      if (rec.homeScore !== null) matchedKm.home.score = rec.homeScore;
+      if (rec.awayScore !== null) matchedKm.away.score = rec.awayScore;
+      if (rec.isPost) {
+        matchedKm.state = 'post';
+        matchedKm.completed = true;
+      }
+      if (rec.feedLagSuspended) {
+        matchedKm.feedLagSuspended = true;
+        matchedKm.feedLagReason = rec.feedLagReason || 'FEED_LAG_SYNC';
+        matchedKm.hasLiveOdds = false;
+        matchedKm.oddsStatus = 'live_suspended';
+      }
+    }
   }
   return out;
 }
@@ -2102,8 +2352,8 @@ export async function fetchMatchDetail(_leagueSlug, eventId, forceFresh = false,
   const ev = data?.events?.[0] || kambiLiveItem?.event || {};
   const offers = Array.isArray(data?.betOffers) ? data.betOffers : [];
   const rawState = String(ev.state || '').toUpperCase();
-  const isPost = rawState === 'FINISHED' || Boolean(hintMatch?.completed || hintMatch?.state === 'post');
-  const isLive = rawState === 'STARTED' || Boolean(kambiLiveItem) || (!isPost && hintMatch?.state === 'in');
+  let isPost = rawState === 'FINISHED' || Boolean(hintMatch?.completed || hintMatch?.state === 'post');
+  let isLive = rawState === 'STARTED' || Boolean(kambiLiveItem) || (!isPost && hintMatch?.state === 'in');
   const sportKey = mapKambiSport(ev.sport || hintMatch?.sport || 'football');
   const homeName = String(ev.homeName || hintMatch?.home?.name || '').trim() || String(ev.name || '').split(/\s+-\s+/)[0]?.trim() || 'Home';
   const awayName = String(ev.awayName || hintMatch?.away?.name || '').trim() || String(ev.name || '').split(/\s+-\s+/)[1]?.trim() || 'Away';
@@ -2128,7 +2378,7 @@ export async function fetchMatchDetail(_leagueSlug, eventId, forceFresh = false,
   let hHtScore = hintMatch?.home?.htScore ?? null;
   let aHtScore = hintMatch?.away?.htScore ?? null;
   const mc = ld?.matchClock || null;
-  const matchClockMeta = mc ? {
+  let matchClockMeta = mc ? {
     minute: Number.isFinite(Number(mc.minute)) ? Number(mc.minute) : null,
     second: Number.isFinite(Number(mc.second)) ? Number(mc.second) : 0,
     running: Boolean(mc.running),
@@ -2145,7 +2395,13 @@ export async function fetchMatchDetail(_leagueSlug, eventId, forceFresh = false,
   let sfFlipped = false;
   let sfLeagueName = '';
   let sfKickoffIso = String(ev.start || hintMatch?.date || '');
-  // Primary rich live tracker (covers Oman, Iraq, Saudi, Algeria, Europe, etc.!)
+  let sofaClockMeta = null;
+  let sofaLiveScore = null;
+  let feedLagSuspended = false;
+  let feedLagReason = '';
+  let clockDriftMin = 0;
+
+  // Primary rich live tracker (covers Oman, Iraq, Saudi, Algeria, Jamaica, Europe, etc.!)
   if (sportKey === 'football' && (isLive || isPost || isSofaOnlyId || kambiFailed)) {
     try {
       if (!sfEvId && homeName && awayName) {
@@ -2155,48 +2411,37 @@ export async function fetchMatchDetail(_leagueSlug, eventId, forceFresh = false,
           sfFlipped = pair.flipped;
           const evH = pair.ev.homeScore?.current;
           const evA = pair.ev.awayScore?.current;
-          if (evH !== undefined && Number.isFinite(Number(evH)) && (hScore === null || isSofaOnlyId || kambiFailed)) hScore = Number(sfFlipped ? evA : evH);
-          if (evA !== undefined && Number.isFinite(Number(evA)) && (aScore === null || isSofaOnlyId || kambiFailed)) aScore = Number(sfFlipped ? evH : evA);
+          if (evH !== undefined && evA !== undefined && Number.isFinite(Number(evH)) && Number.isFinite(Number(evA))) {
+            sofaLiveScore = {
+              h: Number(sfFlipped ? evA : evH),
+              a: Number(sfFlipped ? evH : evA)
+            };
+          }
+          if (sofaLiveScore && (hScore === null || isSofaOnlyId || kambiFailed)) hScore = sofaLiveScore.h;
+          if (sofaLiveScore && (aScore === null || isSofaOnlyId || kambiFailed)) aScore = sofaLiveScore.a;
           const p1h = pair.ev.homeScore?.period1;
           const p1a = pair.ev.awayScore?.period1;
           if (Number.isFinite(Number(p1h))) hHtScore = Number(sfFlipped ? p1a : p1h);
           if (Number.isFinite(Number(p1a))) aHtScore = Number(sfFlipped ? p1h : p1a);
-          const sfDesc = String(pair.ev.status?.description || '').trim();
-          const sfType = String(pair.ev.status?.type || '').toLowerCase();
           sfLeagueName = String(pair.ev.tournament?.name || pair.ev.tournament?.uniqueTournament?.name || '').trim();
           if (Number.isFinite(Number(pair.ev.startTimestamp)) && pair.ev.startTimestamp > 0) {
             sfKickoffIso = new Date(Number(pair.ev.startTimestamp) * 1000).toISOString();
           }
-          if (/halftime|half\s*time|\bht\b/i.test(sfDesc) && !mc?.running) {
-            clock = 'HT';
-            statusDetail = 'Halftime';
-            periodId = 'HALF_TIME';
-            if (matchClockMeta) {
-              matchClockMeta.period = 'Halftime';
-              matchClockMeta.periodId = 'HALF_TIME';
-              matchClockMeta.running = false;
-            }
-          } else if (sfType === 'finished' || /\b(ft|ended|finished|full\s*time)\b/i.test(sfDesc)) {
-            clock = 'FT';
-            statusDetail = 'FT';
-            periodId = 'ENDED';
-          } else if (!clock && sfDesc) {
-            clock = sfDesc;
-          }
+          sofaClockMeta = computeSofaLiveClockMeta(pair.ev, Date.now(), sportKey);
         }
       }
-      if (isSofaOnlyId && (hScore === null || aScore === null || !statusDetail)) {
+      if (isSofaOnlyId) {
         const evJ = await fetchSofaJson(`/event/${rawId}`, 4500);
         const sev = evJ?.event;
         if (sev) {
-          if (hScore === null && Number.isFinite(Number(sev.homeScore?.current))) hScore = Number(sev.homeScore.current);
-          if (aScore === null && Number.isFinite(Number(sev.awayScore?.current))) aScore = Number(sev.awayScore.current);
+          if (Number.isFinite(Number(sev.homeScore?.current)) && Number.isFinite(Number(sev.awayScore?.current))) {
+            sofaLiveScore = { h: Number(sev.homeScore.current), a: Number(sev.awayScore.current) };
+            hScore = sofaLiveScore.h;
+            aScore = sofaLiveScore.a;
+          }
           if (hHtScore === null && Number.isFinite(Number(sev.homeScore?.period1))) hHtScore = Number(sev.homeScore.period1);
           if (aHtScore === null && Number.isFinite(Number(sev.awayScore?.period1))) aHtScore = Number(sev.awayScore.period1);
-          const sfDesc = String(sev.status?.description || '').trim();
-          if (/halftime|half\s*time|\bht\b/i.test(sfDesc)) { clock = 'HT'; statusDetail = 'Halftime'; periodId = 'HALF_TIME'; }
-          else if (String(sev.status?.type || '').toLowerCase() === 'finished') { clock = 'FT'; statusDetail = 'FT'; periodId = 'ENDED'; }
-          else if (!clock && sfDesc) clock = sfDesc;
+          sofaClockMeta = computeSofaLiveClockMeta(sev, Date.now(), sportKey);
           if (!sfLeagueName) sfLeagueName = String(sev.tournament?.name || sev.tournament?.uniqueTournament?.name || '').trim();
           if (!sfKickoffIso && Number.isFinite(Number(sev.startTimestamp))) sfKickoffIso = new Date(Number(sev.startTimestamp) * 1000).toISOString();
         }
@@ -2252,6 +2497,33 @@ export async function fetchMatchDetail(_leagueSlug, eventId, forceFresh = false,
     } catch (_) {}
   }
 
+  // Reconcile Kambi odds-feed clock & score against global real-time clock (SofaScore + incidents)
+  // so 3D pitch, scoreboard clock, and live odds are always locked in sync with global match time!
+  if (isLive || isPost) {
+    const rec = reconcileLiveClockAndScore({
+      kambiMeta: matchClockMeta,
+      kambiClock: clock,
+      kambiScore: { h: hScore, a: aScore },
+      sofaMeta: sofaClockMeta,
+      sofaScore: sofaLiveScore,
+      pitchEvents,
+      sportKey
+    });
+    if (rec.isPost) {
+      isPost = true;
+      isLive = false;
+    }
+    if (rec.clock) clock = rec.clock;
+    if (rec.matchClockMeta) matchClockMeta = rec.matchClockMeta;
+    if (rec.periodId) periodId = rec.periodId;
+    if (rec.statusDetail) statusDetail = rec.statusDetail;
+    if (rec.homeScore !== null) hScore = rec.homeScore;
+    if (rec.awayScore !== null) aScore = rec.awayScore;
+    feedLagSuspended = Boolean(rec.feedLagSuspended);
+    feedLagReason = rec.feedLagReason || '';
+    clockDriftMin = Number(rec.clockDriftMin || 0);
+  }
+
   // Secondary enrichment: ESPN public live stats/commentary/lineups when still missing
   if (sportKey === 'football' && (isLive || isPost) && (!stats.length || !pitchEvents.length || (!lineups.home.starters.length && !lineups.away.starters.length))) {
     try {
@@ -2273,8 +2545,8 @@ export async function fetchMatchDetail(_leagueSlug, eventId, forceFresh = false,
         const cA = cs.find((x) => x.homeAway === 'away') || cs[1];
         if (hScore === null && Number.isFinite(Number(cH?.score))) hScore = Number(cH.score);
         if (aScore === null && Number.isFinite(Number(cA?.score))) aScore = Number(cA.score);
-        if (comp?.status?.displayClock && isLive) clock = String(comp.status.displayClock);
-        if (comp?.status?.type?.shortDetail && isLive) statusDetail = String(comp.status.type.shortDetail);
+        if (!matchClockMeta && comp?.status?.displayClock && isLive) clock = String(comp.status.displayClock);
+        if (!matchClockMeta && comp?.status?.type?.shortDetail && isLive) statusDetail = String(comp.status.type.shortDetail);
         const lgSlug = hitEv.season?.slug || comp?.league?.slug || hitEv.competitions?.[0]?.notes?.[0]?.slug || 'all';
         const sum = await fetchEspnEventSummary(lgSlug, hitEv.id);
         const rich = parseEspnRichTracker(sum, homeName, awayName);
@@ -2301,6 +2573,9 @@ export async function fetchMatchDetail(_leagueSlug, eventId, forceFresh = false,
     matchClockMeta,
     periodId,
     statusDetail,
+    feedLagSuspended,
+    feedLagReason,
+    clockDriftMin,
     home: { id: `h_${rawId}`, name: homeName, shortName: shortTeamName(homeName), logo: '', score: hScore, htScore: hHtScore },
     away: { id: `a_${rawId}`, name: awayName, shortName: shortTeamName(awayName), logo: '', score: aScore, htScore: aHtScore },
     provider: kambiFailed ? (hintMatch?.provider || 'Live Feed') : `Kambi (${operator.name})`,
@@ -2665,8 +2940,9 @@ function parseLiveMinuteNum(clockStr) {
 }
 
 // Defense-in-depth live 1x2 pricing sanity check:
-// Catches stale/pre-match odds leaked onto an in-play football match (e.g. score 1:3 at 87' showing 2.00 / 3.40 / 3.00).
-export function isLive1x2SaneForScore(ml, hScore, aScore, clock = '', sport = 'football') {
+// Catches stale/pre-match odds leaked onto an in-play football match (e.g. score 1:3 at 87' showing 2.00 / 3.40 / 3.00,
+// or a team down by 2+ red cards still priced as the favorite while tied/trailing).
+export function isLive1x2SaneForScore(ml, hScore, aScore, clock = '', sport = 'football', redMeta = null) {
   if (String(sport || 'football').toLowerCase() !== 'football') return true;
   if (!ml) return true;
   const h = Number(ml.home);
@@ -2675,12 +2951,38 @@ export function isLive1x2SaneForScore(ml, hScore, aScore, clock = '', sport = 'f
   if (hScore === null || hScore === undefined || aScore === null || aScore === undefined) return true;
   const hs = Number(hScore);
   const as = Number(aScore);
-  if (!Number.isFinite(hs) || !Number.isFinite(as) || hs === as) return true;
+  if (!Number.isFinite(hs) || !Number.isFinite(as)) return true;
 
+  const min = parseLiveMinuteNum(clock);
+
+  // Rule 3 (Red-Card Integrity): catches stale pre-card odds after red card(s).
+  if (redMeta) {
+    const rH = Math.max(0, Number(redMeta.redH || 0) || 0);
+    const rA = Math.max(0, Number(redMeta.redA || 0) || 0);
+    const redDiff = Math.abs(rH - rA);
+    if (redDiff > 0) {
+      const homeShorthanded = rH > rA;
+      const shortOdds = homeShorthanded ? h : a;
+      const fullOdds = homeShorthanded ? a : h;
+      const shortScore = homeShorthanded ? hs : as;
+      const fullScore = homeShorthanded ? as : hs;
+      // Down by 2+ players (e.g., 9 vs 11) and not leading -> cannot stay strongly favored over the 11-man opponent!
+      if (redDiff >= 2 && shortScore <= fullScore && (min === null || min >= 20)) {
+        if (shortOdds < fullOdds * 0.85) return false;
+        if (shortScore === fullScore && shortOdds < 1.85) return false;
+        if (shortScore < fullScore && shortOdds < fullOdds) return false;
+      }
+      // Down by 1+ player AND already trailing late in the match -> cannot have shorter odds than the leading full team
+      if (redDiff >= 1 && shortScore < fullScore && min !== null && min >= 55 && shortOdds < fullOdds) {
+        return false;
+      }
+    }
+  }
+
+  if (hs === as) return true;
   const diff = Math.abs(hs - as);
   const leadOdds = hs > as ? h : a;
   const trailOdds = hs > as ? a : h;
-  const min = parseLiveMinuteNum(clock);
 
   // Rule 1: Leading by 3+ goals at any minute, or 2+ goals after 15' (or unknown minute),
   // the trailing team can NEVER be shorter odds to win full time than the leading team.
@@ -2712,9 +3014,13 @@ export function buildSportsbookMarkets(match, detail = null, settings = DEFAULT_
   if (isMatchLive && !isDemoMode && !oddsIsTrueLive) return [];
   const sportSlug = String(match.sport || 'football').toLowerCase();
   const isThreeWaySport = sportSlug === 'football' || (sportSlug === 'hockey' && Number(realOdds?.moneyline?.draw || 0) > 1.01);
+  const globalLagReason = (isMatchLive && !isDemoMode && (detail?.feedLagSuspended || match?.feedLagSuspended))
+    ? (detail?.feedLagReason || match?.feedLagReason || 'FEED_LAG_SYNC')
+    : '';
 
   const mkGroup = (key, title, category, items, extraSusp = '') => {
-    const closed = isPost || Boolean(extraSusp);
+    const effReason = isPost ? 'MATCH_ENDED' : (globalLagReason || extraSusp);
+    const closed = isPost || Boolean(effReason);
     return {
       marketKey: key,
       title,
@@ -2725,7 +3031,7 @@ export function buildSportsbookMarkets(match, detail = null, settings = DEFAULT_
       oddsProvider: isDemoMode ? 'DEMO' : (realOdds?.provider || 'Unibet'),
       oddsUpdatedAt: realOdds?.updatedAt || null,
       suspended: closed,
-      suspendReason: isPost ? 'MATCH_ENDED' : extraSusp,
+      suspendReason: effReason,
       options: items.map((opt) => ({
         ...opt,
         marketKey: key,
@@ -2743,10 +3049,19 @@ export function buildSportsbookMarkets(match, detail = null, settings = DEFAULT_
   const hScore = detail?.home?.score ?? match.home?.score ?? null;
   const aScore = detail?.away?.score ?? match.away?.score ?? null;
   const clockStr = detail?.clock || match.clock || '';
+  const redRow = Array.isArray(detail?.stats) ? detail.stats.find((x) => x.labelKey === 'redCards') : null;
+  const redMeta = {
+    redH: Number.isFinite(Number(detail?.rawStatsMap?.home?.redCards))
+      ? Number(detail.rawStatsMap.home.redCards)
+      : (Number.isFinite(Number(redRow?.homeNum)) ? Number(redRow.homeNum) : Number(match.liveMeta?.redH || 0)),
+    redA: Number.isFinite(Number(detail?.rawStatsMap?.away?.redCards))
+      ? Number(detail.rawStatsMap.away.redCards)
+      : (Number.isFinite(Number(redRow?.awayNum)) ? Number(redRow.awayNum) : Number(match.liveMeta?.redA || 0))
+  };
 
   const ml = realOdds.moneyline;
   if (ml && (ml.home || ml.draw || ml.away)) {
-    const mlSane = !isMatchLive || isDemoMode || isLive1x2SaneForScore(ml, hScore, aScore, clockStr, sportSlug);
+    const mlSane = !isMatchLive || isDemoMode || isLive1x2SaneForScore(ml, hScore, aScore, clockStr, sportSlug, redMeta);
     const mlExtraSusp = !mlSane ? 'ODDS_STALE' : (ml.suspended ? 'SUSPENDED' : '');
     const mlOpts = [
       { pick: 'HOME', label: hName, odds: ml.home, line: null, suspended: Boolean(ml.suspended || ml.homeSuspended) },
