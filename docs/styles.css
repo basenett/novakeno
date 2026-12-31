@@ -15365,6 +15365,7 @@ body.light-mode #tab-sportsbook .db-mrow-score { color: #dc2626; }
   white-space: nowrap;
   flex: 1;
   min-width: 0;
+  unicode-bidi: plaintext;
 }
 .db-odd-val {
   color: var(--db-odd-text);
@@ -16907,7 +16908,7 @@ body.light-mode .db-odd-btn.odds-down {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 12px 14%;
+  padding: 8px 10%;
   z-index: 4;
   line-height: 1.3;
   user-select: none;

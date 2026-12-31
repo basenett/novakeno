@@ -156,8 +156,9 @@ import {
   translateTeamName,
   translatePickLabel,
   translateFallbackMarketTitle,
+  translateMarketTitle,
   warmLiveSportsLogos
-} from './sportsbook-i18n.js?v=1';
+} from './sportsbook-i18n.js?v=2';
 import {
   initAdminProAnalytics,
   applyAdminProAnalyticsLanguage,
@@ -13067,7 +13068,7 @@ function populateFootballCountrySelect() {
   const fc = getFbCopy();
   const countries = typeof getFootballCountries === 'function' ? getFootballCountries() : [];
   sel.innerHTML = `<option value="">${escapeHtml(fc.allCountries)}</option>` +
-    countries.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+    countries.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(translateCountryName(c, currentLang))}</option>`).join('');
   sel.value = fbState.country || '';
 }
 
@@ -13083,12 +13084,13 @@ function populateFootballLeagueSelect(forceRebuild = false) {
     if (!groups.has(l.group)) groups.set(l.group, []);
     groups.get(l.group).push(l);
   });
-  const topLabel = fbState.country ? `${fc.allTopLeagues.replace(/\s*\(.*\)/, '')} — ${fbState.country}` : fc.allTopLeagues;
+  const topLabel = fbState.country ? `${fc.allTopLeagues.replace(/\s*\(.*\)/, '')} — ${translateCountryName(fbState.country, currentLang)}` : fc.allTopLeagues;
   let html = `<option value="all_top">${escapeHtml(topLabel)}</option>`;
   groups.forEach((items, groupName) => {
-    html += `<optgroup label="${escapeHtml(groupName)}">`;
+    const trGrp = translateCountryName(groupName, currentLang);
+    html += `<optgroup label="${escapeHtml(trGrp)}">`;
     items.forEach((l) => {
-      html += `<option value="${escapeHtml(l.slug)}">${escapeHtml(l.flag)} ${escapeHtml(l.name)} (${escapeHtml(l.country)})</option>`;
+      html += `<option value="${escapeHtml(l.slug)}">${escapeHtml(l.flag)} ${escapeHtml(translateLeagueName(l.name, currentLang))} (${escapeHtml(translateCountryName(l.country, currentLang))})</option>`;
     });
     html += `</optgroup>`;
   });
@@ -13181,6 +13183,18 @@ function applyFootballLanguage(lang = currentLang) {
   setTxt('fb-flt-pre', fc.fltPre);
   setTxt('fb-flt-post', fc.fltPost);
   setTxt('fb-flt-fav', fc.fltFav);
+  const mktSel = document.getElementById('sb-market-select');
+  if (mktSel) {
+    const mktOptLabels = {
+      en: { '1x2': '1x2', total: 'Total', dc: 'Double chance', btts: 'Both teams to score', dnb: 'Draw no bet' },
+      ckb: { '1x2': '١X٢', total: 'کۆی گۆڵ', dc: 'شانسی دووانە', btts: 'هەردوو تیپ گۆڵ', dnb: 'بێ یەکسانبوون' },
+      kmr: { '1x2': '١X٢', total: 'کۆمێ گۆڵان', dc: 'شانسێ دووانە', btts: 'هەردوو تیپ گۆڵ', dnb: 'بێ وەکهەڤی' },
+      ar: { '1x2': '1X2', total: 'المجموع', dc: 'الفرصة المزدوجة', btts: 'كلا الفريقين يسجل', dnb: 'التعادل لا رهان' }
+    }[lang] || { '1x2': '1x2', total: 'Total', dc: 'Double chance', btts: 'Both teams to score', dnb: 'Draw no bet' };
+    Array.from(mktSel.options).forEach((opt) => {
+      if (mktOptLabels[opt.value]) opt.textContent = mktOptLabels[opt.value];
+    });
+  }
   const bhTabLabels = {
     en: ['Open', 'Settled', 'Won', 'Lost', 'Cashout', 'Enter Team or Championship name', 'From', 'To', 'Check Results', 'Auto-checks results in background'],
     ckb: ['کراوە', 'یەکلاکراوە', 'براوە', 'دۆڕاو', 'کاشئاوت', 'ناوی تیپ یان خول یان کۆد بنووسە', 'لە', 'تا', 'پشکنینی ئەنجام', 'پشکنینی ئۆتۆماتیکی ئەنجامەکان'],
@@ -13582,15 +13596,19 @@ function sbMarketCatLabel(key, fallback) {
   return cats[key] || fallback;
 }
 
-function humanMarketTitle(marketKey) {
+function humanMarketTitle(marketKey, rawTitle = '') {
   const raw = String(marketKey || '').toUpperCase().trim();
   const cleanedKey = raw.replace(/^KB_/, '');
   const map = getFbCopy()?.marketNames || {};
   if (map[raw]) return map[raw];
   if (map[cleanedKey]) return map[cleanedKey];
+  if (currentLang !== 'en') {
+    const tr = translateMarketTitle(rawTitle, cleanedKey, currentLang);
+    if (tr) return tr;
+  }
   const i18nTitle = translateFallbackMarketTitle(cleanedKey, currentLang);
   if (i18nTitle) return i18nTitle;
-  return cleanedKey.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+  return rawTitle || cleanedKey.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 function humanPickLabel(leg) {
@@ -13784,7 +13802,7 @@ function buildDbMarketCardHtml(m, g, oddsFmt, canBet, isOpen = true) {
   const isDc = mkKey === 'DOUBLE_CHANCE' || mkKey === 'DC';
   const is3 = g.options.length === 3 && !isDc;
   const colsCls = isDc ? 'cols-1' : (is3 ? 'cols-3' : 'cols-2');
-  const locTitle = humanMarketTitle(g.marketKey) || g.title;
+  const locTitle = humanMarketTitle(g.marketKey, g.title) || g.title;
   return `<details class="db-mkt-card" ${isOpen ? 'open' : ''}>
     <summary class="db-mkt-head">
       <span class="db-mkt-title"><span class="db-star">★</span>${escapeHtml(currentLang === 'en' ? (g.title || locTitle) : locTitle)}</span>
@@ -13830,7 +13848,13 @@ function buildSbMatchRowHtml(m, matchById, fc, oddsFmt, showLeagueChip = false) 
         ${buildDbOddTile(m, mkKey, 'AWAY', aLabel, ml.away, '', ml.source, oddsFmt, canBet, isLocked || !ml.bettable)}
       </div>`;
     } else {
-      primaryRowHtml = `<div class="db-no-odds-line">${isLocked ? `🔒 ${escapeHtml(autoLock?.reason || 'SUSPENDED')}` : (isLive ? '● Live' : 'Upcoming')}</div>`;
+      const uiLbl = {
+        en: { susp: 'SUSPENDED', live: '● Live', up: 'Upcoming' },
+        ckb: { susp: 'ڕاگیراوە', live: '● ڕاستەوخۆ', up: 'داهاتوو' },
+        kmr: { susp: 'ڕاوەستیایە', live: '● لایڤ', up: 'داهاتی' },
+        ar: { susp: 'موقوف', live: '● مباشر', up: 'قادم' }
+      }[currentLang] || { susp: 'SUSPENDED', live: '● Live', up: 'Upcoming' };
+      primaryRowHtml = `<div class="db-no-odds-line">${isLocked ? `🔒 ${escapeHtml(autoLock?.reason || uiLbl.susp)}` : (isLive ? uiLbl.live : uiLbl.up)}</div>`;
     }
   } else {
     const det = fbState.expandedDetails.get(String(m.id)) || null;
@@ -13846,7 +13870,13 @@ function buildSbMatchRowHtml(m, matchById, fc, oddsFmt, showLeagueChip = false) 
         }).join('')}
       </div>`;
     } else {
-      primaryRowHtml = `<div class="db-no-odds-line">${isLocked ? '🔒 Suspended' : 'Tap ▾'}</div>`;
+      const tapLbl = {
+        en: { susp: 'Suspended', tap: 'Tap ▾' },
+        ckb: { susp: 'ڕاگیراوە', tap: 'داگرە ▾' },
+        kmr: { susp: 'ڕاوەستیایە', tap: 'دەست بدە ▾' },
+        ar: { susp: 'موقوف', tap: 'اضغط ▾' }
+      }[currentLang] || { susp: 'Suspended', tap: 'Tap ▾' };
+      primaryRowHtml = `<div class="db-no-odds-line">${isLocked ? `🔒 ${tapLbl.susp}` : tapLbl.tap}</div>`;
     }
   }
 
@@ -13854,7 +13884,8 @@ function buildSbMatchRowHtml(m, matchById, fc, oddsFmt, showLeagueChip = false) 
   if (isExpanded && !isPost) {
     const detState = fbState.expandedDetails.get(String(m.id));
     if (detState === 'loading') {
-      expandedHtml = `<div class="db-inline-wrap"><div class="db-inline-loading">Loading markets...</div></div>`;
+      const loadTxt = { en: 'Loading markets...', ckb: 'بارکردنی مارکێتەکان...', kmr: 'بارکرنا مارکێتان...', ar: 'جاري تحميل الأسواق...' }[currentLang] || 'Loading markets...';
+      expandedHtml = `<div class="db-inline-wrap"><div class="db-inline-loading">${escapeHtml(loadTxt)}</div></div>`;
     } else {
       const detObj = detState && typeof detState === 'object' ? detState : null;
       const allMkts = buildSportsbookMarkets(m, detObj, fbState.settings);
@@ -13877,12 +13908,18 @@ function buildSbMatchRowHtml(m, matchById, fc, oddsFmt, showLeagueChip = false) 
       let icat = fbState.expandedCat.get(String(m.id)) || 'all';
       if (!tabs.some((t) => t.key === icat)) icat = 'all';
       const vis = icat === 'all' ? allMkts : allMkts.filter((g) => g.category === icat || (icat === 'main' && ['1X2', 'GOALS_OU', 'DOUBLE_CHANCE', 'BTTS', 'DRAW_NO_BET'].includes(g.marketKey)));
+      const viewAllTxt = {
+        en: `View all ${allMkts.length} markets ›`,
+        ckb: `بینینی هەموو ${allMkts.length} مارکێتەکان ›`,
+        kmr: `دیتنا هەمی ${allMkts.length} مارکێتان ›`,
+        ar: `عرض جميع الأسواق (${allMkts.length}) ›`
+      }[currentLang] || `View all ${allMkts.length} markets ›`;
       expandedHtml = allMkts.length ? `<div class="db-inline-wrap">
         <div class="db-icat-strip">
           ${tabs.map((t) => `<button type="button" class="db-icat-btn ${icat === t.key ? 'active' : ''}" data-sb-icat="${escapeHtml(m.id)}|${t.key}">${escapeHtml(t.label)}</button>`).join('')}
         </div>
         ${vis.slice(0, 14).map((g, idx) => buildDbMarketCardHtml(m, g, oddsFmt, canBet, idx < 6)).join('')}
-        <button type="button" class="db-more-link" data-fb-detail="${escapeHtml(m.id)}">View all ${allMkts.length} markets ›</button>
+        <button type="button" class="db-more-link" data-fb-detail="${escapeHtml(m.id)}">${escapeHtml(viewAllTxt)}</button>
       </div>` : '';
     }
   }
@@ -13892,11 +13929,12 @@ function buildSbMatchRowHtml(m, matchById, fc, oddsFmt, showLeagueChip = false) 
   const trAwayFull = translateTeamName(m.away.name, currentLang);
   const trLeague = translateLeagueName(m.leagueName, currentLang);
   const trCountry = translateCountryName(m.leagueCountry, currentLang);
+  const liveBoxTxt = { en: 'LIVE', ckb: 'ڕاستەوخۆ', kmr: 'لایڤ', ar: 'مباشر' }[currentLang] || 'LIVE';
   return `<div class="db-match-row ${isLive ? 'is-live' : ''} ${isLocked ? 'is-locked' : ''}">
     <div class="db-mrow-top" data-fb-detail="${escapeHtml(m.id)}">
       <div class="db-mrow-time mono ${isLive ? 'live' : ''}" dir="ltr">${isLive ? '<span class="sb-live-dot-sm"></span>' : ''}${escapeHtml(timeBadge)}${autoLock ? ` <span class="db-lock-chip">🔒 ${escapeHtml(autoLock.reason)}</span>` : ''}</div>
       <div class="db-mrow-icons">
-        ${isLive ? '<span class="db-live-box">LIVE</span>' : ''}
+        ${isLive ? `<span class="db-live-box">${escapeHtml(liveBoxTxt)}</span>` : ''}
         <button type="button" class="db-stat-ico" data-fb-detail="${escapeHtml(m.id)}" aria-label="Live Match Center">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><rect x="3" y="12" width="4" height="9" rx="1"></rect><rect x="10" y="6" width="4" height="15" rx="1"></rect><rect x="17" y="9" width="4" height="12" rx="1"></rect></svg>
         </button>
@@ -14894,11 +14932,13 @@ function renderSlipOpenBetsHtml() {
         const sels = Array.isArray(b.selections) ? b.selections : [];
         const first = sels[0] || {};
         const matchTxt = first.home_name && first.away_name
-          ? `${first.home_name} vs ${first.away_name}${sels.length > 1 ? ` (+${sels.length - 1})` : ''}`
+          ? `${translateTeamName(first.home_name, currentLang)} vs ${translateTeamName(first.away_name, currentLang)}${sels.length > 1 ? ` (+${sels.length - 1})` : ''}`
           : (b.bet_type || 'BET');
+        const bbTxt = { en: 'Bet Builder', ckb: 'بێت بیڵدەر', kmr: 'بێت بیڵدەر', ar: 'بناء الرهان' }[currentLang] || 'Bet Builder';
+        const multTxt = { en: 'Multiple', ckb: 'تێکەڵ', kmr: 'تێکەڵ', ar: 'متعدد' }[currentLang] || 'Multiple';
         const pickTxt = sels.length > 1
-          ? `${b.bet_type === 'BET_BUILDER' ? 'Bet Builder' : 'Multiple'} (${sels.length})`
-          : `${humanPickLabel({ pick: first.selection_key, market: first.market_key, line: first.line })} • ${humanMarketTitle(first.market_key || '')}`;
+          ? `${b.bet_type === 'BET_BUILDER' ? bbTxt : multTxt} (${sels.length})`
+          : `${humanPickLabel({ pick: first.selection_key, market: first.market_key, line: first.line, homeName: first.home_name, awayName: first.away_name })} • ${humanMarketTitle(first.market_key || '')}`;
         const oddNum = Number(b.combined_odds || 1);
         const pot = Number(b.potential_payout || Math.round(Number(b.stake || 0) * oddNum));
         const cur = b.currency || activeCurrency();
@@ -14961,12 +15001,18 @@ function renderBetBuilderCardHtml(group, oddsFmt, stakePerTicket, maxPay, showIn
     return `<span class="sb-db-odds" dir="ltr">${escapeHtml(curStr)}</span>`;
   };
 
+  const bbUi = {
+    en: { live: 'LIVE', win: 'Win:', bb: 'Bet Builder', conflict: 'Conflicting selections in the same match — remove one leg to place this bet.', conflictShort: 'CONFLICT' },
+    ckb: { live: 'ڕاستەوخۆ', win: 'بردنەوە:', bb: 'بێت بیڵدەر', conflict: 'هەڵبژاردنی دژبەیەک لە هەمان یاریدا — یەکێکیان لاببە.', conflictShort: 'دژبەیەک' },
+    kmr: { live: 'لایڤ', win: 'سەرکەوتن:', bb: 'بێت بیڵدەر', conflict: 'هەلبژارتنێن دژبەئێک د هەمان یاریێ دا — ئێک ژێ لابدە.', conflictShort: 'دژبەئێک' },
+    ar: { live: 'مباشر', win: 'الربح:', bb: 'بناء الرهان', conflict: 'اختيارات متعارضة في نفس المباراة — أزل أحد الاختيارات.', conflictShort: 'تعارض' }
+  }[currentLang] || { live: 'LIVE', win: 'Win:', bb: 'Bet Builder', conflict: 'Conflicting selections in the same match — remove one leg to place this bet.', conflictShort: 'CONFLICT' };
   const renderClickableMatchTitle = () => {
     const firstLeg = group.legs[0] || {};
     const mid = String(group.matchId || firstLeg.matchId || '').trim();
-    const label = `${group.homeName} vs. ${group.awayName}`;
+    const label = `${translateTeamName(group.homeName, currentLang)} vs. ${translateTeamName(group.awayName, currentLang)}`;
     if (!mid) return `<span class="sb-db-match">${escapeHtml(label)}</span>`;
-    return `<button type="button" class="sb-db-match-btn" data-bh-open-match="${escapeHtml(mid)}" data-bh-home="${escapeHtml(group.homeName)}" data-bh-away="${escapeHtml(group.awayName)}" data-bh-league="${escapeHtml(firstLeg.leagueSlug || '')}" data-bh-date="${escapeHtml(firstLeg.matchDate || '')}" data-bh-state="${escapeHtml(firstLeg.matchState || 'in')}" title="Open match"><span class="sb-db-match-txt">${escapeHtml(label)}</span><span class="sb-db-match-ext" aria-hidden="true">↗</span></button>`;
+    return `<button type="button" class="sb-db-match-btn" data-bh-open-match="${escapeHtml(mid)}" data-bh-home="${escapeHtml(group.homeName)}" data-bh-away="${escapeHtml(group.awayName)}" data-bh-league="${escapeHtml(firstLeg.leagueSlug || '')}" data-bh-date="${escapeHtml(firstLeg.matchDate || '')}" data-bh-state="${escapeHtml(firstLeg.matchState || 'in')}" title="${escapeHtml(label)}"><span class="sb-db-match-txt">${escapeHtml(label)}</span><span class="sb-db-match-ext" aria-hidden="true">↗</span></button>`;
   };
 
   if (!isBuilder) {
@@ -14981,13 +15027,13 @@ function renderBetBuilderCardHtml(group, oddsFmt, stakePerTicket, maxPay, showIn
       <div class="sb-db-mkt">${escapeHtml(humanMarketTitle(leg.market))}${legLocked ? ` • 🔒 ${escapeHtml(getLegLockLabel(leg))}` : (showInlineStake && isLowSingle ? ` • ${escapeHtml(sc.lowOddsBadge)}` : '')}</div>
       <div class="sb-db-bottom">
         <div class="sb-db-pick-wrap">
-          ${live ? `<span class="sb-db-live-pill">LIVE</span>` : ''}
+          ${live ? `<span class="sb-db-live-pill">${escapeHtml(bbUi.live)}</span>` : ''}
           <span class="sb-db-pick">${escapeHtml(humanPickLabel(leg))}</span>
         </div>
         <div class="sb-db-odds-wrap">${renderOddsPill(leg)}</div>
       </div>
       ${showInlineStake && !legLocked ? `<div class="sb-db-single-stake">
-        <span class="sb-bb-win-lbl">Win: <strong class="mono">${groupWin.toLocaleString('en-US')} ${activeCurrency()}</strong></span>
+        <span class="sb-bb-win-lbl">${escapeHtml(bbUi.win)} <strong class="mono">${groupWin.toLocaleString('en-US')} ${activeCurrency()}</strong></span>
         <div class="sb-bb-stake-box mono">${stakePerTicket.toLocaleString('en-US')}</div>
       </div>` : ''}
     </div>`;
@@ -15001,11 +15047,11 @@ function renderBetBuilderCardHtml(group, oddsFmt, stakePerTicket, maxPay, showIn
     </div>
     <div class="sb-db-bb-hdr">
       <div class="sb-db-pick-wrap">
-        ${anyLive ? `<span class="sb-db-live-pill">LIVE</span>` : ''}
-        <span class="sb-db-bb-tag">Bet Builder • ${group.legs.length}/10</span>
+        ${anyLive ? `<span class="sb-db-live-pill">${escapeHtml(bbUi.live)}</span>` : ''}
+        <span class="sb-db-bb-tag">${escapeHtml(bbUi.bb)} • ${group.legs.length}/10</span>
         ${anyLegLocked ? `<span class="sb-bb-lock-pill">🔒 ${escapeHtml(sc.lockedBadge)}</span>` : ''}
       </div>
-      <span class="sb-db-odds ${group.conflict || anyLegLocked ? 'is-down' : ''}" dir="ltr">${escapeHtml(groupOddStr)}</span>
+      <span class="sb-db-odds ${group.conflict || anyLegLocked ? 'is-down' : ''}" dir="ltr">${escapeHtml(group.conflict ? bbUi.conflictShort : groupOddStr)}</span>
     </div>
     <div class="sb-db-bb-legs">
       ${group.legs.map((leg) => {
@@ -15019,9 +15065,9 @@ function renderBetBuilderCardHtml(group, oddsFmt, stakePerTicket, maxPay, showIn
         </div>`;
       }).join('')}
     </div>
-    ${group.conflict ? `<div class="sb-bb-conflict-msg">Conflicting selections in the same match — remove one leg to place this bet.</div>` : ''}
+    ${group.conflict ? `<div class="sb-bb-conflict-msg">${escapeHtml(bbUi.conflict)}</div>` : ''}
     ${showInlineStake && !group.conflict && !anyLegLocked ? `<div class="sb-db-single-stake">
-      <span class="sb-bb-win-lbl">Win: <strong class="mono">${groupWin.toLocaleString('en-US')} ${activeCurrency()}</strong></span>
+      <span class="sb-bb-win-lbl">${escapeHtml(bbUi.win)} <strong class="mono">${groupWin.toLocaleString('en-US')} ${activeCurrency()}</strong></span>
       <div class="sb-bb-stake-box mono">${stakePerTicket.toLocaleString('en-US')}</div>
     </div>` : ''}
   </div>`;
@@ -15272,7 +15318,12 @@ function renderSbBetslipModal() {
       bannerEl.classList.add('is-err');
       bannerEl.classList.remove('hidden');
     } else if (evalRes.hasConflict) {
-      bannerEl.textContent = '⚠ Conflicting selections in the same match. Remove one leg.';
+      bannerEl.textContent = {
+        en: '⚠ Conflicting selections in the same match. Remove one leg.',
+        ckb: '⚠ هەڵبژاردنی دژبەیەک لە هەمان یاریدا. یەکێکیان لاببە.',
+        kmr: '⚠ هەلبژارتنێن دژبەئێک د هەمان یاریێ دا. ئێک ژێ لابدە.',
+        ar: '⚠ اختيارات متعارضة في نفس المباراة. أزل أحدها.'
+      }[currentLang] || '⚠ Conflicting selections in the same match. Remove one leg.';
       bannerEl.classList.add('is-err');
       bannerEl.classList.remove('hidden');
     } else if (anyLocked) {
@@ -15281,7 +15332,19 @@ function renderSbBetslipModal() {
       bannerEl.classList.remove('hidden');
     } else if (!minOddsCheck.ok) {
       if (minOddsCheck.needsMultiple) {
-        bannerEl.innerHTML = `<span>⚠ System splits 2 picks into singles (${Number(minOddsCheck.failingOdds || 0).toFixed(2)} &lt; 1.70).</span> <button type="button" class="sb-slip-switch-mult" id="btn-sb-switch-mult">Use Multiple (${Number(minOddsCheck.combinedOdds || 1).toFixed(2)}x)</button>`;
+        const sysMsg = {
+          en: `⚠ System splits 2 picks into singles (${Number(minOddsCheck.failingOdds || 0).toFixed(2)} < 1.70).`,
+          ckb: `⚠ سیستەم ٢ هەڵبژاردن دابەش دەکات بۆ تاک (${Number(minOddsCheck.failingOdds || 0).toFixed(2)} < ١.٧٠).`,
+          kmr: `⚠ سیستەم ٢ هەلبژارتنان پارڤە دکەت بو تاک (${Number(minOddsCheck.failingOdds || 0).toFixed(2)} < ١.٧٠).`,
+          ar: `⚠ النظام يقسم اختيارين إلى مفرد (${Number(minOddsCheck.failingOdds || 0).toFixed(2)} < 1.70).`
+        }[currentLang] || `⚠ System splits 2 picks into singles (${Number(minOddsCheck.failingOdds || 0).toFixed(2)} < 1.70).`;
+        const useMultMsg = {
+          en: `Use Multiple (${Number(minOddsCheck.combinedOdds || 1).toFixed(2)}x)`,
+          ckb: `تێکەڵ بەکاربهێنە (${Number(minOddsCheck.combinedOdds || 1).toFixed(2)}x)`,
+          kmr: `تێکەڵ بکاربینە (${Number(minOddsCheck.combinedOdds || 1).toFixed(2)}x)`,
+          ar: `استخدم متعدد (${Number(minOddsCheck.combinedOdds || 1).toFixed(2)}x)`
+        }[currentLang] || `Use Multiple (${Number(minOddsCheck.combinedOdds || 1).toFixed(2)}x)`;
+        bannerEl.innerHTML = `<span>${escapeHtml(sysMsg)}</span> <button type="button" class="sb-slip-switch-mult" id="btn-sb-switch-mult">${escapeHtml(useMultMsg)}</button>`;
         bannerEl.querySelector('#btn-sb-switch-mult')?.addEventListener('click', () => {
           fbState.slipMode = 'multiple';
           renderSbBetslipModal();
@@ -15478,14 +15541,31 @@ function renderSbDesktopSlip() {
   const minOddsCheck = checkSlipMinOdds(evalRes, mode);
   if (bannerEl) {
     if (evalRes.hasConflict) {
-      bannerEl.textContent = '⚠ Conflicting selections in the same match.';
+      bannerEl.textContent = {
+        en: '⚠ Conflicting selections in the same match.',
+        ckb: '⚠ هەڵبژاردنی دژبەیەک لە هەمان یاریدا.',
+        kmr: '⚠ هەلبژارتنێن دژبەئێک د هەمان یاریێ دا.',
+        ar: '⚠ اختيارات متعارضة في نفس المباراة.'
+      }[currentLang] || '⚠ Conflicting selections in the same match.';
       bannerEl.classList.remove('hidden');
     } else if (anyLocked) {
       bannerEl.textContent = `🔒 ${sc.lockedErr}`;
       bannerEl.classList.remove('hidden');
     } else if (!minOddsCheck.ok) {
       if (minOddsCheck.needsMultiple) {
-        bannerEl.innerHTML = `<span>⚠ System splits 2 picks into singles (${Number(minOddsCheck.failingOdds || 0).toFixed(2)} &lt; 1.70).</span> <button type="button" class="sb-slip-switch-mult" id="btn-sb-dswitch-mult">Use Multiple (${Number(minOddsCheck.combinedOdds || 1).toFixed(2)}x)</button>`;
+        const sysMsg = {
+          en: `⚠ System splits 2 picks into singles (${Number(minOddsCheck.failingOdds || 0).toFixed(2)} < 1.70).`,
+          ckb: `⚠ سیستەم ٢ هەڵبژاردن دابەش دەکات بۆ تاک (${Number(minOddsCheck.failingOdds || 0).toFixed(2)} < ١.٧٠).`,
+          kmr: `⚠ سیستەم ٢ هەلبژارتنان پارڤە دکەت بو تاک (${Number(minOddsCheck.failingOdds || 0).toFixed(2)} < ١.٧٠).`,
+          ar: `⚠ النظام يقسم اختيارين إلى مفرد (${Number(minOddsCheck.failingOdds || 0).toFixed(2)} < 1.70).`
+        }[currentLang] || `⚠ System splits 2 picks into singles (${Number(minOddsCheck.failingOdds || 0).toFixed(2)} < 1.70).`;
+        const useMultMsg = {
+          en: `Use Multiple (${Number(minOddsCheck.combinedOdds || 1).toFixed(2)}x)`,
+          ckb: `تێکەڵ بەکاربهێنە (${Number(minOddsCheck.combinedOdds || 1).toFixed(2)}x)`,
+          kmr: `تێکەڵ بکاربینە (${Number(minOddsCheck.combinedOdds || 1).toFixed(2)}x)`,
+          ar: `استخدم متعدد (${Number(minOddsCheck.combinedOdds || 1).toFixed(2)}x)`
+        }[currentLang] || `Use Multiple (${Number(minOddsCheck.combinedOdds || 1).toFixed(2)}x)`;
+        bannerEl.innerHTML = `<span>${escapeHtml(sysMsg)}</span> <button type="button" class="sb-slip-switch-mult" id="btn-sb-dswitch-mult">${escapeHtml(useMultMsg)}</button>`;
         bannerEl.querySelector('#btn-sb-dswitch-mult')?.addEventListener('click', () => {
           fbState.slipMode = 'multiple';
           renderSbDesktopSlip();
@@ -15714,7 +15794,7 @@ function renderFootballBetsHistory() {
       const fProg = sels.length === 1 ? formatBetLegLiveProgress(fSel, fInfo, currentLang) : '';
       if (fBadge) {
         collapsedPreviewHtml = `<div class="sb-bh-collapsed-score">
-          <span class="sb-bh-cs-teams">${escapeHtml(fSel.home_name || fSel.homeName || '')} vs ${escapeHtml(fSel.away_name || fSel.awayName || '')}${sels.length > 1 ? ` (+${sels.length - 1})` : ''}</span>
+          <span class="sb-bh-cs-teams">${escapeHtml(translateTeamName(fSel.home_name || fSel.homeName || '', currentLang))} vs ${escapeHtml(translateTeamName(fSel.away_name || fSel.awayName || '', currentLang))}${sels.length > 1 ? ` (+${sels.length - 1})` : ''}</span>
           <div class="sb-bh-live-row is-compact">
             <span class="sb-bh-score-pill ${fBadge.cls} mono" dir="ltr">${fBadge.isLive ? '<span class="sb-bh-live-dot" aria-hidden="true"></span>' : ''}${escapeHtml(fBadge.text)}</span>
             ${fProg ? `<span class="sb-bh-prog-pill mono">${escapeHtml(fProg)}</span>` : ''}
@@ -15739,8 +15819,8 @@ function renderFootballBetsHistory() {
           : (legCls === 'lost'
             ? `<span class="sb-bh-leg-res-pill is-lost">${escapeHtml(labelsByLang.stLost)}</span>`
             : (legCls === 'void' ? `<span class="sb-bh-leg-res-pill is-void">${escapeHtml(labelsByLang.stVoid)}</span>` : ''));
-        const home = s.home_name || s.homeName || '';
-        const away = s.away_name || s.awayName || '';
+        const home = translateTeamName(s.home_name || s.homeName || '', currentLang);
+        const away = translateTeamName(s.away_name || s.awayName || '', currentLang);
         const scoreBadge = formatBetScoreBadge(scoreInfo, currentLang);
         const progTxt = formatBetLegLiveProgress(s, scoreInfo, currentLang);
         const matchLine = scoreInfo.hasScore ? `${home} ${scoreInfo.h}:${scoreInfo.a} ${away}` : `${home} vs ${away}`;
@@ -15917,8 +15997,8 @@ function renderCorner3dSceneSvg(side, teamName, minBadge) {
       <!-- Dark Translucent Event Card (Exact IMG_0786 / IMG_0787!) -->
       <g transform="translate(3,28)">
         <rect x="0" y="0" width="25.5" height="10.2" rx="1.6" fill="rgba(12,18,16,0.82)" />
-        <text x="1.8" y="4.2" fill="#ffffff" font-size="2.75" font-weight="800" font-family="system-ui,-apple-system,sans-serif">Corner Kick</text>
-        <text x="1.8" y="7.9" fill="rgba(255,255,255,0.74)" font-size="2.15" font-weight="600" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(String(teamName || '').slice(0, 14))}</text>
+        <text x="1.8" y="4.2" fill="#ffffff" font-size="2.75" font-weight="800" font-family="system-ui,-apple-system,sans-serif">${escapeHtml({ en: 'Corner Kick', ckb: 'کۆڕنەر', kmr: 'کۆرنەر', ar: 'ركلة ركنية' }[currentLang] || 'Corner Kick')}</text>
+        <text x="1.8" y="7.9" fill="rgba(255,255,255,0.74)" font-size="2.15" font-weight="600" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(translateTeamName(teamName || '', currentLang).slice(0, 14))}</text>
         ${minBadge ? `<rect x="17.8" y="1.9" width="6.2" height="6.4" rx="1.1" fill="${badgeCol}" />
         <text x="20.9" y="6.1" text-anchor="middle" fill="#ffffff" font-size="2.5" font-weight="900" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(minBadge)}</text>` : ''}
       </g>
@@ -16008,15 +16088,23 @@ function computeImpliedWinProb(detail, match) {
 
 function renderHtInsightsOverlayHtml(detail, match, isHt, isPost) {
   const ins = fbState.activeInsights;
-  const hName = match.home?.name || 'Home';
-  const aName = match.away?.name || 'Away';
+  const ovUi = {
+    en: { ft: 'FT', ht: 'HT', vs: 'VS', winProb: 'WIN PROBABILITY', h2h: 'HEAD TO HEAD', standings: 'LEAGUE STANDINGS', draws: 'Draws', team: 'Team', pts: 'Pts' },
+    ckb: { ft: 'کۆتایی', ht: 'پشوو', vs: 'دژ', winProb: 'ئەگەری بردنەوە', h2h: 'ڕووبەڕووبوونەوە', standings: 'ڕیزبەندی خول', draws: 'یەکسان', team: 'تیپ', pts: 'خاڵ' },
+    kmr: { ft: 'دوماهی', ht: 'بێهنڤەدان', vs: 'دژ', winProb: 'ئەگەرا سەرکەوتنێ', h2h: 'ڕووبەڕووبوون', standings: 'ڕێزبەندا خولێ', draws: 'وەکهەڤی', team: 'تیپ', pts: 'خال' },
+    ar: { ft: 'النهاية', ht: 'الاستراحة', vs: 'ضد', winProb: 'احتمالات الفوز', h2h: 'المواجهات المباشرة', standings: 'ترتيب الدوري', draws: 'تعادل', team: 'الفريق', pts: 'نقاط' }
+  }[currentLang] || { ft: 'FT', ht: 'HT', vs: 'VS', winProb: 'WIN PROBABILITY', h2h: 'HEAD TO HEAD', standings: 'LEAGUE STANDINGS', draws: 'Draws', team: 'Team', pts: 'Pts' };
+  const hName = translateTeamName(match.home?.name || 'Home', currentLang);
+  const aName = translateTeamName(match.away?.name || 'Away', currentLang);
+  const hShort = translateTeamName(match.home?.shortName || match.home?.name || 'Home', currentLang);
+  const aShort = translateTeamName(match.away?.shortName || match.away?.name || 'Away', currentLang);
   const hScore = detail?.home?.score ?? ins?.score?.h ?? match.home?.score;
   const aScore = detail?.away?.score ?? ins?.score?.a ?? match.away?.score;
   const htH = detail?.home?.htScore ?? ins?.htScore?.h ?? null;
   const htA = detail?.away?.htScore ?? ins?.htScore?.a ?? null;
-  const lgName = ins?.leagueName || detail?.leagueName || match.leagueName || '';
+  const lgName = translateLeagueName(ins?.leagueName || detail?.leagueName || match.leagueName || '', currentLang);
   const koText = formatHtOverlayKickoff(detail?.kickoffIso || ins?.kickoffIso || match.date);
-  const periodLbl = isPost ? 'FT' : (isHt ? 'HT' : 'VS');
+  const periodLbl = isPost ? ovUi.ft : (isHt ? ovUi.ht : ovUi.vs);
 
   const slides = [];
   // Slide 1: Match Score / HT / Kickoff (100% matching IMG_0793!)
@@ -16034,7 +16122,7 @@ function renderHtInsightsOverlayHtml(detail, match, isHt, isPost) {
         </div>
         <span class="db-ht-team away">${escapeHtml(aName)}</span>
       </div>
-      ${(htH !== null && htA !== null) ? `<div class="db-ht-sub mono">HT ${htH} : ${htA}</div>` : ''}
+      ${(htH !== null && htA !== null) ? `<div class="db-ht-sub mono" dir="ltr">${escapeHtml(ovUi.ht)} ${htH} : ${htA}</div>` : ''}
     </div>
   `);
 
@@ -16049,7 +16137,7 @@ function renderHtInsightsOverlayHtml(detail, match, isHt, isPost) {
     slides.push(`
       <div class="db-ht-slide is-prob">
         ${prob ? `
-          <div class="db-ht-sec-title">WIN PROBABILITY</div>
+          <div class="db-ht-sec-title">${escapeHtml(ovUi.winProb)}</div>
           <div class="db-prob-nums mono" dir="ltr">
             <span>${prob.home}%</span><span>${prob.draw}%</span><span>${prob.away}%</span>
           </div>
@@ -16059,13 +16147,13 @@ function renderHtInsightsOverlayHtml(detail, match, isHt, isPost) {
             <span class="seg-a" style="width:${prob.away}%"></span>
           </div>
           <div class="db-prob-lbls">
-            <span>${escapeHtml(match.home?.shortName || hName)}</span>
-            <span>Draws</span>
-            <span>${escapeHtml(match.away?.shortName || aName)}</span>
+            <span>${escapeHtml(hShort)}</span>
+            <span>${escapeHtml(ovUi.draws)}</span>
+            <span>${escapeHtml(aShort)}</span>
           </div>
         ` : ''}
         ${h2hTot > 0 ? `
-          <div class="db-ht-sec-title" style="margin-top:8px;">HEAD TO HEAD</div>
+          <div class="db-ht-sec-title" style="margin-top:8px;">${escapeHtml(ovUi.h2h)}</div>
           <div class="db-prob-nums mono" dir="ltr">
             <span>${h2hH}%</span><span>${h2hD}%</span><span>${h2hA}%</span>
           </div>
@@ -16075,9 +16163,9 @@ function renderHtInsightsOverlayHtml(detail, match, isHt, isPost) {
             <span class="seg-a" style="width:${h2hA}%"></span>
           </div>
           <div class="db-prob-lbls">
-            <span>${escapeHtml(match.home?.shortName || hName)}</span>
-            <span>Draws</span>
-            <span>${escapeHtml(match.away?.shortName || aName)}</span>
+            <span>${escapeHtml(hShort)}</span>
+            <span>${escapeHtml(ovUi.draws)}</span>
+            <span>${escapeHtml(aShort)}</span>
           </div>
         ` : ''}
       </div>
@@ -16089,15 +16177,15 @@ function renderHtInsightsOverlayHtml(detail, match, isHt, isPost) {
   if (stRows.length) {
     slides.push(`
       <div class="db-ht-slide is-standings">
-        <div class="db-ht-sec-title">LEAGUE STANDINGS</div>
+        <div class="db-ht-sec-title">${escapeHtml(ovUi.standings)}</div>
         <div class="db-st-head">
-          <span>#</span><span>Team</span><span>±</span><span>Pts</span>
+          <span>#</span><span>${escapeHtml(ovUi.team)}</span><span>±</span><span>${escapeHtml(ovUi.pts)}</span>
         </div>
         ${stRows.map((r) => `
           <div class="db-st-row">
             <span class="db-st-pos mono">${r.pos || '-'}</span>
             <div class="db-st-team-wrap">
-              <div class="db-st-tname">${escapeHtml(r.name)}</div>
+              <div class="db-st-tname">${escapeHtml(translateTeamName(r.name, currentLang))}</div>
               <div class="db-st-form">
                 ${(r.form || []).map((f) => `<span class="db-form-pill is-${f.toLowerCase()}">${f}</span>`).join('')}
               </div>
@@ -16167,7 +16255,13 @@ function renderLivePitchSvg(detail, match) {
   const isHomeLead = activeEv?.side
     ? activeEv.side === 'home'
     : (mom?.side ? mom.side === 'home' : waveSide === 'home');
-  const activeTeamName = activeEv?.team || (isHomeLead ? match.home.name : match.away.name);
+  const evUi = {
+    en: { goal: 'GOAL!', pen: 'Penalty', red: 'Red Card', yellow: 'Yellow Card', sub: 'Substitution', var: 'VAR Check', throwIn: 'Throw-In', freeKick: 'Free Kick', goalKick: 'Goal Kick', sot: 'Shot on Target', soff: 'Shot off Target', offside: 'Offside', danger: 'Dangerous Attack', attack: 'Attack', poss: 'In Possession', ft: 'Full Time' },
+    ckb: { goal: 'گۆڵ!', pen: 'پێناڵتی', red: 'کارتی سوور', yellow: 'کارتی زەرد', sub: 'گۆڕینەوە', var: 'پشکنینی ڤار', throwIn: 'هاویشتنی دەرەوە', freeKick: 'لێدانی ڕاستەوخۆ', goalKick: 'لێدانی گۆڵ', sot: 'شوت بۆ سەر گۆڵ', soff: 'شوت دەرەوەی گۆڵ', offside: 'ئۆفساید', danger: 'هێرشی مەترسیدار', attack: 'هێرش', poss: 'تۆپ لە دەستی', ft: 'کۆتایی یاری' },
+    kmr: { goal: 'گۆڵ!', pen: 'پێناڵتی', red: 'کارتا سور', yellow: 'کارتا زەر', sub: 'گوهۆڕین', var: 'پشکنینا ڤار', throwIn: 'ئاڤێتنا ژ دەرڤە', freeKick: 'لێدانا ئازاد', goalKick: 'لێدانا گۆڵێ', sot: 'شوت بۆ سەر گۆڵێ', soff: 'شوت دەرڤەی گۆڵێ', offside: 'ئۆفساید', danger: 'هێرشا مەترسیدار', attack: 'هێرش', poss: 'تۆپ ل دەستێ', ft: 'دوماهیا یاریێ' },
+    ar: { goal: 'هدف!', pen: 'ركلة جزاء', red: 'بطاقة حمراء', yellow: 'بطاقة صفراء', sub: 'تبديل', var: 'فحص VAR', throwIn: 'رمية تماس', freeKick: 'ركلة حرة', goalKick: 'ركلة مرمى', sot: 'تسديدة على المرمى', soff: 'تسديدة خارج المرمى', offside: 'تسلل', danger: 'هجمة خطيرة', attack: 'هجمة', poss: 'الاستحواذ', ft: 'نهاية المباراة' }
+  }[currentLang] || { goal: 'GOAL!', pen: 'Penalty', red: 'Red Card', yellow: 'Yellow Card', sub: 'Substitution', var: 'VAR Check', throwIn: 'Throw-In', freeKick: 'Free Kick', goalKick: 'Goal Kick', sot: 'Shot on Target', soff: 'Shot off Target', offside: 'Offside', danger: 'Dangerous Attack', attack: 'Attack', poss: 'In Possession', ft: 'Full Time' };
+  const activeTeamName = translateTeamName(activeEv?.team || (isHomeLead ? match.home.name : match.away.name), currentLang);
   const minBadge = normalizePitchMinuteBadge(activeEv?.clock || formatDetailClockText(detail, match));
 
   // Dedicated 3D scenes for Corner Kick, Goal & Penalty (matching IMG_0786 / IMG_0787!)
@@ -16175,10 +16269,10 @@ function renderLivePitchSvg(detail, match) {
     return renderCorner3dSceneSvg(activeEv.side || (isHomeLead ? 'home' : 'away'), activeTeamName, minBadge);
   }
   if (activeEv?.type === 'goal') {
-    return renderGoal3dSceneSvg('goal', 'GOAL!', activeEv.player || activeTeamName, minBadge, '#16a34a');
+    return renderGoal3dSceneSvg('goal', evUi.goal, activeEv.player || activeTeamName, minBadge, '#16a34a');
   }
   if (activeEv?.type === 'penalty') {
-    return renderGoal3dSceneSvg('penalty', 'Penalty', activeEv.player || activeTeamName, minBadge, '#eab308');
+    return renderGoal3dSceneSvg('penalty', evUi.pen, activeEv.player || activeTeamName, minBadge, '#eab308');
   }
 
   // Top-down realistic mowed striped pitch (smooth AiScore / 365Scores motion!)
@@ -16208,19 +16302,19 @@ function renderLivePitchSvg(detail, match) {
     : (momPhase === 'dangerous_attack' ? '#ef4444'
     : (momPhase === 'attack' ? '#f59e0b' : '#ef4444'))))))));
 
-  const titleLabel = activeEv?.type === 'red' ? 'Red Card'
-    : (activeEv?.type === 'yellow' ? 'Yellow Card'
-    : (activeEv?.type === 'sub' ? 'Substitution'
-    : (activeEv?.type === 'var' ? 'VAR Check'
-    : (activeEv?.type === 'throw_in' ? 'Throw-In'
-    : (activeEv?.type === 'free_kick' ? 'Free Kick'
-    : (activeEv?.type === 'goal_kick' ? 'Goal Kick'
-    : (activeEv?.type === 'shot_on_target' ? 'Shot on Target'
-    : (activeEv?.type === 'shot_off_target' ? 'Shot off Target'
-    : (activeEv?.type === 'offside' ? 'Offside'
+  const titleLabel = activeEv?.type === 'red' ? evUi.red
+    : (activeEv?.type === 'yellow' ? evUi.yellow
+    : (activeEv?.type === 'sub' ? evUi.sub
+    : (activeEv?.type === 'var' ? evUi.var
+    : (activeEv?.type === 'throw_in' ? evUi.throwIn
+    : (activeEv?.type === 'free_kick' ? evUi.freeKick
+    : (activeEv?.type === 'goal_kick' ? evUi.goalKick
+    : (activeEv?.type === 'shot_on_target' ? evUi.sot
+    : (activeEv?.type === 'shot_off_target' ? evUi.soff
+    : (activeEv?.type === 'offside' ? evUi.offside
     : (isLive
-      ? (momPhase === 'dangerous_attack' ? 'Dangerous Attack' : (momPhase === 'attack' ? 'Attack' : 'In Possession'))
-      : (isPost ? 'Full Time' : '')))))))))));
+      ? (momPhase === 'dangerous_attack' ? evUi.danger : (momPhase === 'attack' ? evUi.attack : evUi.poss))
+      : (isPost ? evUi.ft : '')))))))))));
 
   const subLabel = activeEv?.player || activeTeamName;
   const showCardBadge = Boolean(activeEv && ['red', 'yellow', 'sub', 'var', 'throw_in', 'free_kick', 'goal_kick', 'shot_on_target', 'shot_off_target', 'offside'].includes(activeEv.type));
@@ -16433,9 +16527,15 @@ function renderLiveTrackerBlock(match, d, isLive, autoLock) {
   if (d && isLive && !isHt && !isPost && !autoLock && !hasRealLiveData && tab === 'pitch' && hasLineups) {
     tab = 'lineups';
   }
+  const trUi = {
+    en: { susp: 'Market Suspended', inProg: 'In Progress', ko: 'Kickoff', today: 'Today', stats: 'STATISTICS', poss: 'Possession%', shots: 'Shots', sot: 'On Target', noStats: 'Live stats appear as soon as the match broadcasts telemetry.', noEvs: 'Waiting for live match incidents.', noLu: 'Lineups not published yet.' },
+    ckb: { susp: 'مارکێت ڕاگیراوە', inProg: 'لە یاریدایە', ko: 'دەستپێک', today: 'ئەمڕۆ', stats: 'ئامارەکان', poss: 'کۆنترۆڵ٪', shots: 'شوت', sot: 'بۆ سەر گۆڵ', noStats: 'ئامارەکان دەردەکەون کاتێک یاری دەستپێدەکات.', noEvs: 'چاوەڕێی ڕووداوەکانی یاریین.', noLu: 'پێکهاتە هێشتا بڵاونەکراوەتەوە.' },
+    kmr: { susp: 'مارکێت ڕاوەستیایە', inProg: 'ل یاریێ دایە', ko: 'دەستپێک', today: 'ئەڤرۆ', stats: 'ئامار', poss: 'کۆنترۆڵ٪', shots: 'شوت', sot: 'بۆ سەر گۆڵێ', noStats: 'ئامار دێ دیاربن دەمێ یاری دەستپێدکەت.', noEvs: 'چاڤەرێی ڕوودانێن یاریێینە.', noLu: 'پێکهاتە هێشتا نەهاتیە بەلاڤکرن.' },
+    ar: { susp: 'السوق موقوف', inProg: 'جارية الآن', ko: 'بداية المباراة', today: 'اليوم', stats: 'الإحصائيات', poss: 'الاستحواذ٪', shots: 'التسديدات', sot: 'على المرمى', noStats: 'ستظهر الإحصائيات فور توفر بث المباراة.', noEvs: 'بانتظار أحداث المباراة المباشرة.', noLu: 'لم يتم نشر التشكيلات بعد.' }
+  }[currentLang] || { susp: 'Market Suspended', inProg: 'In Progress', ko: 'Kickoff', today: 'Today', stats: 'STATISTICS', poss: 'Possession%', shots: 'Shots', sot: 'On Target', noStats: 'Live stats appear as soon as the match broadcasts telemetry.', noEvs: 'Waiting for live match incidents.', noLu: 'Lineups not published yet.' };
   const periodBarTxt = autoLock
-    ? `🔒 Market Suspended — ${autoLock.reason}`
-    : (isLive ? (d?.statusDetail || d?.clock || 'In Progress') : `Kickoff ${formatShortMatchDate(match.date) || 'Today'}`);
+    ? `🔒 ${trUi.susp} — ${autoLock.reason}`
+    : (isLive ? (d?.statusDetail || d?.clock || trUi.inProg) : `${trUi.ko} ${formatShortMatchDate(match.date) || trUi.today}`);
 
   let panelHtml = '';
   if (tab === 'pitch') {
@@ -16451,32 +16551,32 @@ function renderLiveTrackerBlock(match, d, isLive, autoLock) {
     const red = findS('redCards');
     const hasStats = stats.length > 0;
     panelHtml = hasStats ? `<div class="db-stats-panel">
-      <div class="db-stats-title">STATISTICS</div>
+      <div class="db-stats-title">${escapeHtml(trUi.stats)}</div>
       <div class="db-rings-grid">
-        ${renderRingGaugeSvg('Possession%', poss.homeNum || 50, poss.awayNum || 50, '')}
-        ${renderRingGaugeSvg('Shots', shots.homeNum, shots.awayNum, '')}
-        ${renderRingGaugeSvg('On Target', sot.homeNum, sot.awayNum, '')}
+        ${renderRingGaugeSvg(trUi.poss, poss.homeNum || 50, poss.awayNum || 50, '')}
+        ${renderRingGaugeSvg(trUi.shots, shots.homeNum, shots.awayNum, '')}
+        ${renderRingGaugeSvg(trUi.sot, sot.homeNum, sot.awayNum, '')}
       </div>
       <div class="db-card-cor-row">
         <div class="db-cc-grp"><span class="mono">${red.homeNum}</span><span class="db-card-ico red"></span><span class="mono">${red.awayNum}</span></div>
         <div class="db-cc-grp"><span class="mono">${yel.homeNum}</span><span class="db-card-ico yellow"></span><span class="mono">${yel.awayNum}</span></div>
         <div class="db-cc-grp"><span class="mono">${cor.homeNum}</span><span class="db-cor-ico">⚑</span><span class="mono">${cor.awayNum}</span></div>
       </div>
-    </div>` : `<div class="db-tracker-empty">Live stats appear as soon as the match broadcasts telemetry.</div>`;
+    </div>` : `<div class="db-tracker-empty">${escapeHtml(trUi.noStats)}</div>`;
   } else if (tab === 'events') {
     const evs = Array.isArray(d?.keyEvents) && d.keyEvents.length ? d.keyEvents : (d?.pitchEvents || []);
     panelHtml = evs.length
       ? `<div class="db-events-list">${evs.slice(-10).reverse().map((e) => `<div class="db-ev-row"><span class="db-ev-clk mono">${escapeHtml(e.clock || '')}</span><span class="db-ev-txt">${escapeHtml(e.text || e.label || e.type || '')}</span></div>`).join('')}</div>`
-      : `<div class="db-tracker-empty">Waiting for live match incidents.</div>`;
+      : `<div class="db-tracker-empty">${escapeHtml(trUi.noEvs)}</div>`;
   } else if (tab === 'lineups') {
     const lh = d?.lineups?.home?.starters || [];
     const la = d?.lineups?.away?.starters || [];
     panelHtml = (lh.length || la.length)
       ? `<div class="db-lineups-grid">
-          <div><div class="db-lu-head">${escapeHtml(match.home.shortName)} ${escapeHtml(d.lineups.home.formation || '')}</div>${lh.slice(0, 11).map((p) => `<div class="db-lu-row"><span class="mono">${escapeHtml(p.jersey)}</span> ${escapeHtml(p.name)}</div>`).join('')}</div>
-          <div><div class="db-lu-head">${escapeHtml(match.away.shortName)} ${escapeHtml(d.lineups.away.formation || '')}</div>${la.slice(0, 11).map((p) => `<div class="db-lu-row"><span class="mono">${escapeHtml(p.jersey)}</span> ${escapeHtml(p.name)}</div>`).join('')}</div>
+          <div><div class="db-lu-head">${escapeHtml(translateTeamName(match.home.shortName || match.home.name, currentLang))} ${escapeHtml(d.lineups.home.formation || '')}</div>${lh.slice(0, 11).map((p) => `<div class="db-lu-row"><span class="mono">${escapeHtml(p.jersey)}</span> ${escapeHtml(p.name)}</div>`).join('')}</div>
+          <div><div class="db-lu-head">${escapeHtml(translateTeamName(match.away.shortName || match.away.name, currentLang))} ${escapeHtml(d.lineups.away.formation || '')}</div>${la.slice(0, 11).map((p) => `<div class="db-lu-row"><span class="mono">${escapeHtml(p.jersey)}</span> ${escapeHtml(p.name)}</div>`).join('')}</div>
         </div>`
-      : `<div class="db-tracker-empty">Lineups not published yet.</div>`;
+      : `<div class="db-tracker-empty">${escapeHtml(trUi.noLu)}</div>`;
   }
 
   const hudStats = Array.isArray(d?.stats) ? d.stats : [];
@@ -16551,8 +16651,15 @@ function renderFootballLiveModal() {
   if (liveBadge) liveBadge.classList.toggle('hidden', !isLive);
   if (lockBtn) {
     lockBtn.classList.toggle('hidden', !state.isProAdmin);
-    lockBtn.textContent = fbState.manualLockedMatches.has(String(match.id)) ? 'Unlock' : 'Lock';
-    lockBtn.className = `mini-action-btn ${fbState.manualLockedMatches.has(String(match.id)) ? 'emerald' : 'coral'}`;
+    const isManLocked = fbState.manualLockedMatches.has(String(match.id));
+    const lockTxt = {
+      en: { lock: 'Lock', unlock: 'Unlock' },
+      ckb: { lock: 'قفڵکردن', unlock: 'کردنەوە' },
+      kmr: { lock: 'قفلکرن', unlock: 'ڤەکرن' },
+      ar: { lock: 'قفل', unlock: 'فتح' }
+    }[currentLang] || { lock: 'Lock', unlock: 'Unlock' };
+    lockBtn.textContent = isManLocked ? lockTxt.unlock : lockTxt.lock;
+    lockBtn.className = `mini-action-btn ${isManLocked ? 'emerald' : 'coral'}`;
   }
 
   const hScore = d?.home?.score ?? match.home.score;
@@ -16612,10 +16719,16 @@ function renderFootballLiveModal() {
       ? allGroups
       : allGroups.filter((g) => g.category === fbState.marketCat || (fbState.marketCat === 'main' && ['1X2', 'GOALS_OU', 'DOUBLE_CHANCE', 'BTTS', 'DRAW_NO_BET'].includes(g.marketKey)));
     const matchLegs = fbState.slip.filter((s) => String(s.matchId) === String(match.id));
+    const bbDetTxt = {
+      en: { bb: 'Bet Builder', slip: 'Betslip →' },
+      ckb: { bb: 'بێت بیڵدەر', slip: 'پسوولە ←' },
+      kmr: { bb: 'بێت بیڵدەر', slip: 'پسوولە ←' },
+      ar: { bb: 'بناء الرهان', slip: 'قسيمة الرهان ←' }
+    }[currentLang] || { bb: 'Bet Builder', slip: 'Betslip →' };
     const builderBar = matchLegs.length
       ? `<div class="db-builder-bar">
-          <div><strong>Bet Builder (${matchLegs.length})</strong> • <span class="mono">${evaluateBetBuilderOdds(matchLegs, fbState.settings).toFixed(2)}x</span></div>
-          <button type="button" class="db-go-slip-btn" id="btn-fb-goto-slip">Betslip →</button>
+          <div><strong>${escapeHtml(bbDetTxt.bb)} (${matchLegs.length})</strong> • <span class="mono">${evaluateBetBuilderOdds(matchLegs, fbState.settings).toFixed(2)}x</span></div>
+          <button type="button" class="db-go-slip-btn" id="btn-fb-goto-slip">${escapeHtml(bbDetTxt.slip)}</button>
         </div>`
       : '';
     const groupsHtml = visGroups.map((g, gi) => {
@@ -16623,7 +16736,7 @@ function renderFootballLiveModal() {
       const isDc = mkKey === 'DOUBLE_CHANCE' || mkKey === 'DC';
       const is3 = g.options.length === 3 && !isDc;
       const colsCls = isDc ? 'cols-1' : (is3 ? 'cols-3' : 'cols-2');
-      const locTitle = humanMarketTitle(g.marketKey) || g.title;
+      const locTitle = humanMarketTitle(g.marketKey, g.title) || g.title;
       return `<details class="db-mkt-card" ${gi < 10 ? 'open' : ''}>
         <summary class="db-mkt-head">
           <span class="db-mkt-title"><span class="db-star">★</span>${escapeHtml(currentLang === 'en' ? (g.title || locTitle) : locTitle)}</span>
@@ -18408,7 +18521,12 @@ async function submitSportsbookBetFromUi(stakeInputId, policySelectId, feedbackE
 
   let evalRes = getSlipEvalResult();
   if (evalRes.hasConflict) {
-    showFb('Conflicting selections in the same match — remove one leg first.', false);
+    showFb({
+      en: 'Conflicting selections in the same match — remove one leg first.',
+      ckb: 'هەڵبژاردنی دژبەیەک لە هەمان یاریدا — یەکەم دانەیەکیان لاببە.',
+      kmr: 'هەلبژارتنێن دژبەئێک د هەمان یاریێ دا — ئێک ژێ لابدە.',
+      ar: 'اختيارات متعارضة في نفس المباراة — أزل أحدها أولاً.'
+    }[currentLang] || 'Conflicting selections in the same match — remove one leg first.', false);
     return;
   }
 
