@@ -301,6 +301,38 @@ body.battery-saver .nc-reel-col.is-spinning .nc-cell {
 .nc-reel-col.is-stopped .nc-cell {
   animation: ncReelBounce 0.24s cubic-bezier(0.22, 1.55, 0.36, 1);
 }
+.nc-reel-col.is-nudge-hold {
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 2px rgba(250, 204, 21, 0.9), 0 0 18px rgba(250, 204, 21, 0.45);
+  background: linear-gradient(180deg, rgba(250, 204, 21, 0.14), rgba(245, 158, 11, 0.08));
+}
+.nc-reel-col.is-anticipation {
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 2px rgba(253, 224, 71, 0.95), 0 0 24px rgba(251, 191, 36, 0.65);
+  background: linear-gradient(180deg, rgba(254, 240, 138, 0.22), rgba(245, 158, 11, 0.14));
+  animation: ncAnticipatePulse 0.42s ease-in-out infinite alternate;
+}
+@keyframes ncAnticipatePulse {
+  0% { box-shadow: inset 0 0 0 2px rgba(253, 224, 71, 0.65), 0 0 14px rgba(251, 191, 36, 0.35); }
+  100% { box-shadow: inset 0 0 0 2.5px rgba(254, 240, 138, 1), 0 0 28px rgba(251, 191, 36, 0.8); }
+}
+.nc-cell.is-scatter-nudge {
+  animation: ncScatterNudgeDown 0.34s cubic-bezier(0.22, 1.38, 0.36, 1) both;
+}
+@keyframes ncScatterNudgeDown {
+  0% { transform: translateY(-96%) scale(1.06); }
+  62% { transform: translateY(6%) scale(1.03); }
+  84% { transform: translateY(-2.5%) scale(1.01); }
+  100% { transform: translateY(0) scale(1); }
+}
+.nc-cell.is-land-pop {
+  animation: ncLandPop 0.28s cubic-bezier(0.2, 1.5, 0.35, 1) both;
+}
+@keyframes ncLandPop {
+  0% { transform: translateY(-16%) scale(0.92); }
+  55% { transform: translateY(3%) scale(1.12); }
+  100% { transform: translateY(0) scale(1); }
+}
 @keyframes ncReelBounce {
   0% { transform: translateY(-18%); }
   58% { transform: translateY(5.5%); }
@@ -1547,50 +1579,134 @@ body.battery-saver .nc-reel-col.is-spinning .nc-cell {
   text-shadow: 0 1.5px 0 #451a03, 0 0 6px rgba(0, 0, 0, 0.7);
 }
 
-/* ---- 3-Mode Spin Speed Selector (Normal | Fast | Super Fast) ---- */
+/* ---- Sleek 3-Tier Spin Speed Selector (Normal | Fast | Super Fast) ---- */
 .nc-speed-bar {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 3px;
+  gap: 2px;
+  padding: 2.5px;
   border-radius: 999px;
-  background: rgba(6, 15, 34, 0.72);
-  border: 1.2px solid rgba(125, 211, 252, 0.35);
-  backdrop-filter: blur(6px);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
-  margin: 4px 0 6px;
+  background: rgba(5, 14, 30, 0.78);
+  border: 1.2px solid rgba(125, 211, 252, 0.36);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  margin: 3px 0 5px;
+  direction: ltr;
 }
 .nc-speed-bar-settings {
   width: 100%;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  border-radius: 11px;
+  border-radius: 12px;
   padding: 4px;
   margin: 0;
 }
 .nc-speed-seg {
-  min-height: 30px;
-  padding: 4px 11px;
+  min-height: 28px;
+  padding: 4px 9px;
   border-radius: 999px;
   border: none;
   background: transparent;
-  color: #cbd5e1;
-  font-size: 10px;
+  color: rgba(226, 232, 240, 0.82);
+  font-size: 9px;
   font-weight: 900;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.05em;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease, transform 0.12s ease;
 }
+.nc-speed-seg:active { transform: scale(0.95); }
 .nc-speed-bar-settings .nc-speed-seg {
   min-height: 38px;
   border-radius: 8px;
-  font-size: 11px;
+  font-size: 10px;
+}
+.nc-spd-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 1.8px;
+  height: 10px;
+  flex-shrink: 0;
+}
+.nc-spd-bars i {
+  display: block;
+  width: 2.5px;
+  border-radius: 1.5px;
+  background: rgba(148, 163, 184, 0.32);
+  font-style: normal;
+  transition: background 0.16s ease, box-shadow 0.16s ease;
+}
+.nc-spd-bars i:nth-child(1) { height: 4.5px; }
+.nc-spd-bars i:nth-child(2) { height: 7.2px; }
+.nc-spd-bars i:nth-child(3) { height: 10px; }
+.nc-spd-bars i.on {
+  background: rgba(226, 232, 240, 0.72);
 }
 .nc-speed-seg.is-active {
   background: linear-gradient(180deg, #fde047 0%, #f59e0b 100%);
   color: #0f172a;
-  box-shadow: 0 2px 8px rgba(245, 158, 11, 0.55);
+  box-shadow: 0 2px 10px rgba(245, 158, 11, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+.nc-speed-seg.is-active .nc-spd-bars i.on {
+  background: #0f172a;
+}
+.nc-speed-seg.is-active .nc-spd-bars i:not(.on) {
+  background: rgba(15, 23, 42, 0.24);
+}
+.nc-speed-seg[data-nc-speed="super"].is-active {
+  background: linear-gradient(180deg, #fb923c 0%, #ef4444 100%);
+  color: #ffffff;
+  box-shadow: 0 2px 12px rgba(239, 68, 68, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.38);
+}
+.nc-speed-seg[data-nc-speed="super"].is-active .nc-spd-bars i.on {
+  background: #ffffff;
+}
+
+/* ---- Rules Modal Language Switcher (Game UI stays English, Rules support 4 langs) ---- */
+.nc-rules-lang-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  padding: 4px;
+  margin-bottom: 12px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.8);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  direction: ltr;
+}
+.nc-rules-lang-btn {
+  min-height: 30px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  font-family: 'Noto Sans Arabic', system-ui, sans-serif;
+}
+.nc-rules-lang-btn.is-active {
+  background: linear-gradient(180deg, #38bdf8, #0284c7);
+  color: #ffffff;
+}
+.nc-rules-wrap.is-rtl {
+  direction: rtl;
+  font-family: 'Noto Sans Arabic', system-ui, -apple-system, sans-serif;
+}
+.nc-rules-wrap.is-rtl .nc-rules-lead,
+.nc-rules-wrap.is-rtl .nc-rules-p,
+.nc-rules-wrap.is-rtl .nc-pt-special-row p {
+  text-align: right;
+  line-height: 1.6;
+}
+.nc-rules-wrap.is-rtl .nc-pt-grid-4,
+.nc-rules-wrap.is-rtl .nc-pt-lines,
+.nc-rules-wrap.is-rtl .nc-paylines-mini {
+  direction: ltr;
 }
 
 /* ---- Buy Free Spins Confirmation Modal ---- */

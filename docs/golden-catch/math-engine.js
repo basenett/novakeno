@@ -217,23 +217,86 @@ export function countSymbols(grid, symbolId) {
   return positions;
 }
 
-// Evaluate a full Base Game spin (with optional 2-scatter hook rescue!)
+function cloneGrid(grid) {
+  return grid.map((col) => col.map((cell) => ({ ...cell })));
+}
+
+// Evaluate a full Base Game spin (with authentic Big Bass Splash 2-Scatter Hold & Nudge Re-spin + Hook Rescue!)
 export function resolveBaseSpin(totalBet, opts = {}) {
   const forceScatters = Number(opts.forceScatters || 0);
-  const grid = generateBaseGrid(forceScatters);
+  const initialGrid = generateBaseGrid(forceScatters);
+  let grid = cloneGrid(initialGrid);
   let scatterPositions = countSymbols(grid, 'scatter');
   let rescueEvent = null;
+  const nudgeSteps = [];
 
-  // Optional 2-scatter hook rescue (observed in rules text)
-  if (scatterPositions.length === 2 && !forceScatters && rngFloat() < 0.08) {
-    const usedReels = new Set(scatterPositions.map((p) => p.reel));
-    const available = [0, 1, 2, 3, 4].filter((r) => !usedReels.has(r));
-    if (available.length) {
-      const reelIdx = available[rngInt(0, available.length - 1)];
-      const rowIdx = rngInt(0, GAME_META.numRows - 1);
-      grid[reelIdx][rowIdx] = makeCell('scatter');
-      scatterPositions = countSymbols(grid, 'scatter');
-      rescueEvent = { type: 'hook_scatter', reel: reelIdx, row: rowIdx };
+  // Authentic Big Bass Splash 2-Scatter Hold & Nudge Re-spin:
+  // If BOTH Scatters land above the bottom row (row 0 or row 1), they nudge DOWN by 1 row
+  // while the other 3 reels automatically re-spin for a fair extra chance (NOT 100% guaranteed!).
+  //   - Both on Row 0 (top): 2 consecutive nudge/re-spin chances (0->1, then 1->2 if still < 3)
+  //   - (Row 0, Row 1) or (Row 1, Row 1): 1 nudge/re-spin chance (0->1 & 1->2, or 1->2 & 1->2)
+  if (scatterPositions.length === 2 && !forceScatters) {
+    const canNudge = scatterPositions.every((p) => p.row < GAME_META.numRows - 1);
+    if (canNudge) {
+      const maxRow = Math.max(scatterPositions[0].row, scatterPositions[1].row);
+      const totalSteps = (GAME_META.numRows - 1) - maxRow; // 1 or 2 chances
+      const respinScatterChance = 0.088; // Realistic ~24% chance across 3 reels per re-spin (never guaranteed!)
+
+      for (let step = 1; step <= totalSteps; step++) {
+        const heldNow = countSymbols(grid, 'scatter');
+        const heldSet = new Set(heldNow.map((p) => p.reel));
+        const movedScatters = [];
+        const nextGrid = cloneGrid(grid);
+
+        // Nudge held scatter reels DOWN by 1 slot (pulling a fresh symbol into row 0)
+        for (const p of heldNow) {
+          const fromRow = p.row;
+          const toRow = Math.min(GAME_META.numRows - 1, fromRow + 1);
+          for (let r = GAME_META.numRows - 1; r >= 1; r--) {
+            nextGrid[p.reel][r] = { ...nextGrid[p.reel][r - 1] };
+          }
+          const topSym = pickWeighted(BASE_WEIGHTS).id;
+          nextGrid[p.reel][0] = makeCell(topSym);
+          movedScatters.push({ reel: p.reel, fromRow, toRow });
+        }
+
+        // Auto re-spin ONLY the remaining non-held reels
+        for (let c = 0; c < GAME_META.numReels; c++) {
+          if (heldSet.has(c)) continue;
+          for (let r = 0; r < GAME_META.numRows; r++) {
+            nextGrid[c][r] = makeCell(pickWeighted(BASE_WEIGHTS).id);
+          }
+          if (rngFloat() < respinScatterChance) {
+            const sr = rngInt(0, GAME_META.numRows - 1);
+            nextGrid[c][sr] = makeCell('scatter');
+          }
+        }
+
+        grid = nextGrid;
+        scatterPositions = countSymbols(grid, 'scatter');
+        const hitThird = scatterPositions.length >= 3;
+        nudgeSteps.push({
+          step,
+          totalSteps,
+          heldReels: [...heldSet],
+          movedScatters,
+          grid: cloneGrid(grid),
+          scatterPositions: scatterPositions.map((p) => ({ reel: p.reel, row: p.row })),
+          hitThirdScatter: hitThird
+        });
+        if (hitThird) break;
+      }
+    } else if (rngFloat() < 0.06) {
+      // Classic rare Hook Rescue when one Scatter is already on the bottom row
+      const usedReels = new Set(scatterPositions.map((p) => p.reel));
+      const available = [0, 1, 2, 3, 4].filter((r) => !usedReels.has(r));
+      if (available.length) {
+        const reelIdx = available[rngInt(0, available.length - 1)];
+        const rowIdx = rngInt(0, GAME_META.numRows - 1);
+        grid[reelIdx][rowIdx] = makeCell('scatter');
+        scatterPositions = countSymbols(grid, 'scatter');
+        rescueEvent = { type: 'hook_scatter', reel: reelIdx, row: rowIdx };
+      }
     }
   }
 
@@ -246,6 +309,7 @@ export function resolveBaseSpin(totalBet, opts = {}) {
   const baseSpins = triggeredBonus ? (FREE_SPINS_BY_SCATTERS[Math.min(5, scatterPositions.length)] || 10) : 0;
 
   return {
+    initialGrid: cloneGrid(initialGrid),
     grid,
     lineWins,
     totalWin: finalWin,
@@ -253,7 +317,8 @@ export function resolveBaseSpin(totalBet, opts = {}) {
     scatterPositions,
     triggeredBonus,
     baseSpins,
-    rescueEvent
+    rescueEvent,
+    nudgeSteps
   };
 }
 

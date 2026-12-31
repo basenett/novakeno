@@ -101,6 +101,8 @@ export const GC_I18N = {
       freeSpinsBody: '3, 4, or 5 Scatters award 10, 15, or 20 Free Spins. Buy Free Spins triggers the bonus immediately for 100× Total Bet. During Free Spins, every Fisherman Wild collects all visible Money Fish multiplied by the active level.',
       collectorTitle: '12-WILD COLLECTOR',
       collectorBody: 'Every 4th Fisherman Wild retriggers +10 Free Spins (+12 with Extra Spins) and upgrades the Fish multiplier: Level 2 (×2), Level 3 (×3), Level 4 (×10). Retriggers activate after the current spin batch completes.',
+      nudgeTitle: '2-SCATTER NUDGE & RE-SPIN',
+      nudgeBody: 'When 2 Scatters land in the base game and both are above the bottom row, they nudge down 1 row and lock in place while the other reels re-spin automatically for an extra chance to catch a 3rd Scatter! If both land on the top row, you get up to 2 chances (row 1→2, then row 2→3).',
       paytableTitle: 'PAYTABLE (× TOTAL BET)',
       paylinesTitle: '10 PAYLINES',
       freeNote: 'In Free Play mode, you start with $100,000.00 demo credits that reset on every refresh.'
@@ -199,6 +201,8 @@ export const GC_I18N = {
       freeSpinsBody: '٣، ٤ یان ٥ سکاتەر ١٠، ١٥ یان ٢٠ سپینێن بێ بەرامبەر ددەن. کڕینا بۆنسی ب ١٠٠× کۆمێ بێتێ ئێکسەر دەست پێدکەت. د ناڤ بۆنسێ دا هەر Wildەک هەمی ماسیێن دیار لێکدای ئاستێ چالاک کۆم دکەت.',
       collectorTitle: 'کۆمکەرا ١٢-WILD',
       collectorBody: 'هەر ٤ Wildێن نوی +١٠ سپینێن دی (+١٢ دگەل Extra Spins) زێدە دکەن و لێکدانا ماسیان بلند دکەن: ئاست ٢ (×2)، ئاست ٣ (×3)، ئاست ٤ (×10). پشتی سپینێن نوکە تەمام ببن چالاک دبیت.',
+      nudgeTitle: 'شانسا دووێ یا ٢ سکاتەر (NUDGE & RE-SPIN)',
+      nudgeBody: 'دەمێ ٢ سکاتەر د یاریێ دا ل سەری یان ناڤەڕاستێ بکەڤن، هەردوو ئێک رێز دهێنە خوارێ و قفل دبن و رێزێن دی خۆکارانە سپین دبنەڤە بۆ شانسەکا دی یا وەرگرتنا سکاتەرێ ٣! ئەگەر هەردوو ل رێزا ئێکێ (سەری) بکەڤن، دوو شانس دهێنە دان. (نە ١٠٠٪ مسۆگەرە — تەنێ شانسا زێدەترە).',
       paytableTitle: 'خشتێ قازانجان (× کۆمێ بێتێ)',
       paylinesTitle: '١٠ هێلێن قازانجێ',
       freeNote: 'د Free Play دا تە $100,000.00 یێن دیمۆ هەنە و هەر جارێ رێفرێش بکەی دزڤڕنەڤە.'
@@ -297,6 +301,8 @@ export const GC_I18N = {
       freeSpinsBody: '٣، ٤ یان ٥ سکاتەر ١٠، ١٥ یان ٢٠ سپینی بێ بەرامبەر دەدەن. کڕینی بۆنس بە ١٠٠× کۆی گرەو دەستبەجێ چالاک دەبێت. لە ناو بۆنسدا هەر Wildێک هەموو ماسییە دیارەکان کۆدەکاتەوە.',
       collectorTitle: 'کۆکەرەوەی ١٢-WILD',
       collectorBody: 'هەر ٤ Wildێکی نوێ +١٠ سپینی دیکە (+١٢ لەگەڵ Extra Spins) زیاد دەکات و لێکدان بەرز دەکاتەوە: ئاست ٢ (×2)، ئاست ٣ (×3)، ئاست ٤ (×10).',
+      nudgeTitle: 'شانسی دووەمی ٢ سکاتەر (NUDGE & RE-SPIN)',
+      nudgeBody: 'کاتێک ٢ سکاتەر لە ڕیزی سەرەوە یان ناوەڕاست دەکەون، هەردووکیان ڕیزێک دێنە خوارەوە و ڕیلەکانی تر خۆکارانە دووبارە سپین دەبنەوە بۆ شانسی وەرگرتنی سکاتەری ٣! ئەگەر هەردووکیان لە ڕیزی یەکەم بن، دوو شانست دەبێت. (مسۆگەر نییە ١٠٠٪ — تەنها شانسی زیاترە).',
       paytableTitle: 'خشتەی بردنەوە (× کۆی گرەو)',
       paylinesTitle: '١٠ هێڵی بردنەوە',
       freeNote: 'لە دۆخی Free Play دا $100,000.00 پارەی تاقیکارییەت هەیە و لە هەر ڕێفرێشێکدا دەگەڕێتەوە.'
@@ -395,6 +401,8 @@ export const GC_I18N = {
       freeSpinsBody: '٣ أو ٤ أو ٥ سكاتر تمنح ١٠ أو ١٥ أو ٢٠ لفة مجانية. شراء البونص يفعّل الجولة فوراً بـ ١٠٠× إجمالي الرهان. داخل البونص يجمع كل صياد Wild جميع أسماك المال الظاهرة مضروبة بمضاعف المستوى.',
       collectorTitle: 'مجمّع ١٢-WILD',
       collectorBody: 'كل ٤ Wild تضيف +١٠ لفات (+١٢ مع Extra Spins) وترفع المضاعف: مستوى ٢ (×2)، مستوى ٣ (×3)، مستوى ٤ (×10).',
+      nudgeTitle: 'الفرصة الثانية عند سكاترين (NUDGE & RE-SPIN)',
+      nudgeBody: 'عند سقوط رمزين سكاتر في الصف العلوي أو الأوسط، ينزلان صفاً واحداً ويثبتان بينما تعيد البكرات الأخرى الدوران تلقائياً لفرصة إضافية للحصول على السكاتر الثالث! وإذا سقط الاثنان في الصف العلوي تحصل على فرصتين متتاليتين. (الفرصة احتمالية وليست مضمونة 100%).',
       paytableTitle: 'جدول الأرباح (× إجمالي الرهان)',
       paylinesTitle: '١٠ خطوط ربح',
       freeNote: 'في وضع اللعب المجاني تبدأ برصيد $100,000.00 يُعاد ضبطه عند كل تحديث.'

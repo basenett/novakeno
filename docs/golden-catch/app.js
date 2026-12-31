@@ -41,15 +41,19 @@ const PLAY_MODE = URL_PARAMS.get('mode') === 'free' ? 'free' : 'real';
 const IS_FREE_PLAY = PLAY_MODE === 'free';
 const IS_EMBEDDED = window.self !== window.top;
 const SAME_ORIGIN = window.location.origin;
-let currentLang = normalizeGcLang(URL_PARAMS.get('lang') || document.documentElement.lang || 'en');
-const gcT = () => getGcCopy(currentLang);
+let rulesLang = normalizeGcLang(URL_PARAMS.get('lang') || document.documentElement.lang || 'en');
+// Keep the game canvas, intro splash & HUD 100% English (Big Bass Splash style);
+// localized Kurdish/Arabic/English instructions live strictly inside the Game Rules (i) modal!
+const gcT = () => getGcCopy('en');
+const gcRulesT = () => getGcCopy(rulesLang);
 
 function applyLanguage(nextLang) {
-  currentLang = normalizeGcLang(nextLang);
-  const t = gcT();
-  document.documentElement.lang = currentLang;
-  document.documentElement.dir = t.dir;
+  rulesLang = normalizeGcLang(nextLang);
+  document.documentElement.lang = 'en';
+  document.documentElement.dir = 'ltr';
 
+  // Ensure intro splash & main HUD stay crisp English at all times
+  const t = getGcCopy('en');
   const setT = (sel, txt) => {
     const el = document.querySelector(sel);
     if (el) el.textContent = txt;
@@ -65,10 +69,12 @@ function applyLanguage(nextLang) {
   setT('#nc-bonus-mult-pill', t.lvlPill(state.bonus.activeLevel || 1, getLevelMultiplier(state.bonus.activeLevel || 1)));
 
   document.querySelectorAll('[data-nc-speed]').forEach((b) => {
+    const lbl = b.querySelector('.nc-spd-lbl');
+    if (!lbl) return;
     const s = b.dataset.ncSpeed;
-    if (s === 'normal') b.textContent = t.speedNormal;
-    else if (s === 'fast') b.textContent = t.speedFast;
-    else if (s === 'super') b.textContent = t.speedSuper;
+    if (s === 'normal') lbl.textContent = t.speedNormal;
+    else if (s === 'fast') lbl.textContent = t.speedFast;
+    else if (s === 'super') lbl.textContent = t.speedSuper;
   });
 
   const telLabels = document.querySelectorAll('.nc-tel-lbl');
@@ -589,12 +595,19 @@ function startLineHighlightCycle(lineWins, totalWin) {
 const BLUR_POOL = ['yacht', 'rod', 'lure', 'tackle', 'fish', 'A', 'K', 'Q', 'J', '10'];
 const BLUR_FISH_MULTS = [2, 5, 10, 15, 20];
 
-function startVisualSpinLoops(bet, inBonus) {
+function startVisualSpinLoops(bet, inBonus, holdReelsSet = null) {
   const spd = getSpeed();
   const cols = [...document.querySelectorAll('.nc-reel-col')];
   const intervals = [];
   cols.forEach((col, c) => {
-    col.classList.remove('is-stopped');
+    col.classList.remove('is-anticipation');
+    if (holdReelsSet && holdReelsSet.has(c)) {
+      col.classList.remove('is-spinning');
+      col.classList.add('is-nudge-hold');
+      intervals[c] = null;
+      return;
+    }
+    col.classList.remove('is-stopped', 'is-nudge-hold');
     col.classList.add('is-spinning');
     let tick = c;
     intervals[c] = setInterval(() => {
@@ -611,19 +624,31 @@ function startVisualSpinLoops(bet, inBonus) {
 }
 
 async function stopVisualSpinLoops(loops, finalGrid, opts = {}) {
-  const spd = getSpeed();
   const bet = opts.bet || getTotalBet();
   const inBonus = Boolean(opts.inBonus);
-  let scatterCountSoFar = 0;
+  const holdReelsSet = opts.holdReelsSet || null;
+  let scatterCountSoFar = Number(opts.initialScatterCount || 0);
 
-  for (let i = 0; i < spd.spinTicks && !state.fastStop; i++) {
-    await sleep(spd.reelTick);
+  const initialTicks = opts.isNudge ? getSpeed().nudgeSpinTicks : getSpeed().spinTicks;
+  for (let i = 0; i < initialTicks && !state.fastStop; i++) {
+    await sleep(getSpeed().reelTick);
   }
 
   for (let c = 0; c < GAME_META.numReels; c++) {
-    clearInterval(loops.intervals[c]);
     const col = loops.cols[c];
-    col.classList.remove('is-spinning');
+    if (holdReelsSet && holdReelsSet.has(c)) {
+      continue;
+    }
+
+    // Highlight anticipation when 2 Scatters are already on the reels!
+    const anticipate = !inBonus && scatterCountSoFar === 2 && !state.fastStop;
+    if (anticipate) {
+      col.classList.add('is-anticipation');
+      await sleep(getSpeed().anticipationGap || 450);
+    }
+
+    if (loops.intervals[c]) clearInterval(loops.intervals[c]);
+    col.classList.remove('is-spinning', 'is-anticipation');
     col.classList.add('is-stopped');
 
     let hasScatter = false;
@@ -632,8 +657,17 @@ async function stopVisualSpinLoops(loops, finalGrid, opts = {}) {
       const cell = finalGrid[c][r];
       const el = col.querySelector(`.nc-cell[data-row="${r}"]`);
       renderCellEl(el, cell, bet, inBonus);
-      if (cell.symbol === 'scatter') hasScatter = true;
-      if (cell.symbol === 'wild') hasWild = true;
+      if (cell.symbol === 'scatter') {
+        hasScatter = true;
+        el.classList.remove('is-land-pop');
+        void el.offsetWidth;
+        el.classList.add('is-land-pop', 'is-scatter-hit');
+      } else if (cell.symbol === 'wild' && inBonus) {
+        hasWild = true;
+        el.classList.remove('is-land-pop');
+        void el.offsetWidth;
+        el.classList.add('is-land-pop');
+      }
     }
 
     sound.playReelStop(c);
@@ -641,11 +675,73 @@ async function stopVisualSpinLoops(loops, finalGrid, opts = {}) {
     if (hasWild && inBonus) sound.playWildLand();
 
     if (!state.fastStop) {
-      await sleep(c === 4 ? spd.stopGapLast : spd.stopGap);
+      const liveSpd = getSpeed();
+      await sleep(c === GAME_META.numReels - 1 ? liveSpd.stopGapLast : liveSpd.stopGap);
     } else {
-      await sleep(28);
+      await sleep(22);
     }
   }
+  loops.cols.forEach((col) => col.classList.remove('is-anticipation'));
+}
+
+async function animateScatterNudgeRespins(initialGrid, nudgeSteps, totalBet) {
+  if (!Array.isArray(nudgeSteps) || !nudgeSteps.length) return initialGrid;
+  let curGrid = initialGrid;
+
+  for (const st of nudgeSteps) {
+    const spd = getSpeed();
+    const heldSet = new Set(st.heldReels || []);
+    const label = st.totalSteps > 1
+      ? (st.step === 1 ? 'CHANCE 1 OF 2 • RESPIN!' : 'FINAL CHANCE • RESPIN!')
+      : '2 SCATTERS! RESPIN!';
+    setStatus(label, 'SCATTERS NUDGE DOWN!');
+
+    // Highlight the 2 held Scatters before nudging down
+    const preScatSet = new Set();
+    for (const mv of (st.movedScatters || [])) preScatSet.add(`${mv.reel},${mv.fromRow}`);
+    renderGridCells(curGrid, { scatterPositions: preScatSet, dimOthers: true, inBonus: false });
+    await sleep(spd.nudgePauseMs || 480);
+
+    // Visually nudge the held reels DOWN by 1 row while locking them!
+    sound.playReelStop(1);
+    const cols = [...document.querySelectorAll('.nc-reel-col')];
+    for (const c of heldSet) {
+      const col = cols[c];
+      if (!col) continue;
+      col.classList.add('is-nudge-hold');
+      for (let r = 0; r < GAME_META.numRows; r++) {
+        const el = col.querySelector(`.nc-cell[data-row="${r}"]`);
+        renderCellEl(el, st.grid[c][r], totalBet, false);
+        el.classList.remove('is-dim', 'is-scatter-nudge', 'is-scatter-hit');
+        void el.offsetWidth;
+        el.classList.add('is-scatter-nudge');
+        if (st.grid[c][r].symbol === 'scatter') el.classList.add('is-scatter-hit');
+      }
+    }
+
+    // Auto re-spin ONLY the remaining non-held reels (keep held reels locked!)
+    sound.playSpinStart();
+    const loops = startVisualSpinLoops(totalBet, false, heldSet);
+    await stopVisualSpinLoops(loops, st.grid, {
+      bet: totalBet,
+      inBonus: false,
+      holdReelsSet: heldSet,
+      initialScatterCount: 2,
+      isNudge: true
+    });
+
+    curGrid = st.grid;
+    cols.forEach((col) => col.classList.remove('is-nudge-hold', 'is-anticipation'));
+
+    if (st.hitThirdScatter) {
+      setStatus('BONUS TRIGGERED!', `${st.scatterPositions.length} SCATTERS!`);
+      break;
+    }
+    if (st.step < st.totalSteps) {
+      await sleep(Math.round((getSpeed().nudgePauseMs || 480) * 0.65));
+    }
+  }
+  return curGrid;
 }
 
 async function animateReelSpin(finalGrid, opts = {}) {
@@ -957,11 +1053,13 @@ function resolveFreePlayRound(betUsd, buyBonus = false) {
     balance_after_usd: balAfterUsd,
     is_bonus: base.triggeredBonus,
     is_bonus_buy: buyBonus,
+    initial_base_grid: base.initialGrid || base.grid,
     base_grid: base.grid,
     base_line_wins: base.lineWins,
     base_line_win_usd: base.totalWin,
     scatter_positions: base.scatterPositions.map((p) => ({ reel: p.reel, row: p.row })),
     base_rescue_event: base.rescueEvent,
+    nudge_respin_steps: Array.isArray(base.nudgeSteps) ? base.nudgeSteps : [],
     modifiers: activeMods,
     modifier_rolls: modRolls,
     initial_spins: initSpins,
@@ -1045,8 +1143,16 @@ async function executeServerSpin(opts = {}) {
   syncBetUi(false);
 
   const baseGrid = res.base_grid || state.grid;
+  const initialBaseGrid = (Array.isArray(res.nudge_respin_steps) && res.nudge_respin_steps.length && res.initial_base_grid)
+    ? res.initial_base_grid
+    : baseGrid;
   state.grid = baseGrid;
-  await stopVisualSpinLoops(loops, baseGrid, { bet: totalBet, inBonus: false });
+  await stopVisualSpinLoops(loops, initialBaseGrid, { bet: totalBet, inBonus: false });
+
+  // Authentic Big Bass Splash 2-Scatter Hold & Nudge Re-spin animation!
+  if (Array.isArray(res.nudge_respin_steps) && res.nudge_respin_steps.length) {
+    await animateScatterNudgeRespins(initialBaseGrid, res.nudge_respin_steps, totalBet);
+  }
 
   if (res.base_rescue_event?.type === 'hook_scatter') {
     await flashModBanner('HOOK BONUS!', '3RD BONUS SYMBOL PULLED IN!', true, Number(res.base_rescue_event.reel || 2));
@@ -1287,35 +1393,57 @@ function renderInfoModal() {
     return `<div class="nc-pl-item">L${pl.id}<div class="nc-pl-grid">${dots}</div></div>`;
   }).join('');
 
-  const r = gcT().rules;
-  $('nc-info-body').innerHTML = `
-    <p class="nc-rules-lead">${esc(r.overviewBody)}</p>
-    <div class="nc-pt-grid-4">${ptCards}</div>
-
-    <div class="nc-pt-special-row">
-      <img class="nc-sym-img" src="${SYMBOL_ASSETS.wild}" alt="Captain Wild" />
-      <p><strong>WILD</strong> — ${esc(r.collectorBody)}</p>
+  const rt = gcRulesT();
+  const r = rt.rules;
+  const isRtl = rt.dir === 'rtl';
+  const langBar = `
+    <div class="nc-rules-lang-bar" role="tablist" aria-label="Rules language">
+      <button type="button" class="nc-rules-lang-btn ${rulesLang === 'en' ? 'is-active' : ''}" data-nc-rlang="en">EN</button>
+      <button type="button" class="nc-rules-lang-btn ${rulesLang === 'kmr' ? 'is-active' : ''}" data-nc-rlang="kmr">بادینی</button>
+      <button type="button" class="nc-rules-lang-btn ${rulesLang === 'ckb' ? 'is-active' : ''}" data-nc-rlang="ckb">سۆرانی</button>
+      <button type="button" class="nc-rules-lang-btn ${rulesLang === 'ar' ? 'is-active' : ''}" data-nc-rlang="ar">عربي</button>
     </div>
-
-    <div class="nc-pt-special-row">
-      <img class="nc-sym-img" src="${SYMBOL_ASSETS.scatter}" alt="Bonus Scatter" />
-      <p><strong>SCATTER</strong> — ${esc(r.freeSpinsBody)}</p>
-    </div>
-
-    <div class="nc-rules-h">${esc(r.freeSpinsTitle)}</div>
-    <p class="nc-rules-p">${esc(r.freeSpinsBody)}</p>
-
-    <div class="nc-rules-h">${esc(r.collectorTitle)}</div>
-    <p class="nc-rules-p">${esc(r.collectorBody)}</p>
-
-    <div class="nc-rules-h">${esc(r.paytableTitle)}</div>
-    <p class="nc-rules-p" style="text-align:center;">${IS_FREE_PLAY
-      ? esc(r.freeNote)
-      : `<strong>${fmtIqd(state.iqdPer100Usd)} = $100.00 USD</strong> ($1.00 = ${fmtIqd(Math.round(getIqdPerUsd()))})`}</p>
-
-    <div class="nc-rules-h">${esc(r.paylinesTitle)}</div>
-    <div class="nc-paylines-mini">${paylineMini}</div>
   `;
+  $('nc-info-body').innerHTML = `
+    ${langBar}
+    <div class="nc-rules-wrap ${isRtl ? 'is-rtl' : ''}">
+      <p class="nc-rules-lead">${esc(r.overviewBody)}</p>
+      <div class="nc-pt-grid-4">${ptCards}</div>
+
+      <div class="nc-pt-special-row">
+        <img class="nc-sym-img" src="${SYMBOL_ASSETS.wild}" alt="Captain Wild" />
+        <p><strong>WILD</strong> — ${esc(r.collectorBody)}</p>
+      </div>
+
+      <div class="nc-pt-special-row">
+        <img class="nc-sym-img" src="${SYMBOL_ASSETS.scatter}" alt="Bonus Scatter" />
+        <p><strong>SCATTER</strong> — ${esc(r.freeSpinsBody)}</p>
+      </div>
+
+      ${r.nudgeTitle ? `<div class="nc-rules-h">${esc(r.nudgeTitle)}</div><p class="nc-rules-p">${esc(r.nudgeBody)}</p>` : ''}
+
+      <div class="nc-rules-h">${esc(r.freeSpinsTitle)}</div>
+      <p class="nc-rules-p">${esc(r.freeSpinsBody)}</p>
+
+      <div class="nc-rules-h">${esc(r.collectorTitle)}</div>
+      <p class="nc-rules-p">${esc(r.collectorBody)}</p>
+
+      <div class="nc-rules-h">${esc(r.paytableTitle)}</div>
+      <p class="nc-rules-p" style="text-align:center;">${IS_FREE_PLAY
+        ? esc(r.freeNote)
+        : `<strong>${fmtIqd(state.iqdPer100Usd)} = $100.00 USD</strong> ($1.00 = ${fmtIqd(Math.round(getIqdPerUsd()))})`}</p>
+
+      <div class="nc-rules-h">${esc(r.paylinesTitle)}</div>
+      <div class="nc-paylines-mini">${paylineMini}</div>
+    </div>
+  `;
+  $('nc-info-body').querySelectorAll('[data-nc-rlang]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      sound.playClick();
+      rulesLang = normalizeGcLang(btn.dataset.ncRlang);
+      renderInfoModal();
+    });
+  });
 }
 
 function renderHistoryModal() {
@@ -1543,7 +1671,7 @@ function bindEvents() {
 }
 
 async function boot() {
-  applyLanguage(currentLang);
+  applyLanguage(rulesLang);
   if (!IS_FREE_PLAY && !IS_EMBEDDED) {
     $('nc-loader').classList.add('hidden');
     $('nc-gate-overlay').classList.remove('hidden');
@@ -1557,7 +1685,7 @@ async function boot() {
   }
 
   if (IS_EMBEDDED) {
-    // Listen for live language changes even in Free Play!
+    // Keep game UI English; sync parent language strictly for the Game Rules (i) modal
     window.addEventListener('message', (event) => {
       if (event.origin !== SAME_ORIGIN) return;
       const msg = event.data;
@@ -1571,7 +1699,7 @@ async function boot() {
   state.grid = makeIdleDecorativeGrid();
   renderGridCells(state.grid, { inBonus: false });
   applyPrefsToUi();
-  applyLanguage(currentLang);
+  applyLanguage(rulesLang);
   bindEvents();
 
   const fill = $('nc-loader-fill');

@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@500;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=5" />
+  <link rel="stylesheet" href="./styles.css?v=6" />
 </head>
 <body>
   <div class="nc-viewport">
@@ -57,11 +57,20 @@
         <div class="nc-status-text" id="nc-status-text">PLACE YOUR BETS!</div>
         <div class="nc-status-sub" id="nc-status-sub"></div>
 
-        <!-- Compact 3-Mode Speed Selector (Works in BOTH Base Game & Free Spins!) -->
+        <!-- Sleek Compact 3-Tier Speed Selector (Normal | Fast | Super Fast) -->
         <div class="nc-speed-bar" role="group" aria-label="Spin speed mode">
-          <button type="button" class="nc-speed-seg is-active" data-nc-speed="normal">NORMAL</button>
-          <button type="button" class="nc-speed-seg" data-nc-speed="fast">FAST</button>
-          <button type="button" class="nc-speed-seg" data-nc-speed="super">SUPER FAST</button>
+          <button type="button" class="nc-speed-seg is-active" data-nc-speed="normal" aria-label="Normal speed">
+            <span class="nc-spd-bars" aria-hidden="true"><i class="on"></i><i></i><i></i></span>
+            <span class="nc-spd-lbl">NORMAL</span>
+          </button>
+          <button type="button" class="nc-speed-seg" data-nc-speed="fast" aria-label="Fast speed">
+            <span class="nc-spd-bars" aria-hidden="true"><i class="on"></i><i class="on"></i><i></i></span>
+            <span class="nc-spd-lbl">FAST</span>
+          </button>
+          <button type="button" class="nc-speed-seg" data-nc-speed="super" aria-label="Super fast speed">
+            <span class="nc-spd-bars" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i></span>
+            <span class="nc-spd-lbl">SUPER FAST</span>
+          </button>
         </div>
 
         <div class="nc-spin-row" id="nc-spin-row">
@@ -215,9 +224,18 @@
 
           <div class="nc-section-cyan">SPIN SPEED</div>
           <div class="nc-speed-bar nc-speed-bar-settings" role="group" aria-label="Spin speed setting">
-            <button type="button" class="nc-speed-seg is-active" data-nc-speed="normal">NORMAL</button>
-            <button type="button" class="nc-speed-seg" data-nc-speed="fast">FAST</button>
-            <button type="button" class="nc-speed-seg" data-nc-speed="super">SUPER FAST</button>
+            <button type="button" class="nc-speed-seg is-active" data-nc-speed="normal">
+              <span class="nc-spd-bars" aria-hidden="true"><i class="on"></i><i></i><i></i></span>
+              <span class="nc-spd-lbl">NORMAL</span>
+            </button>
+            <button type="button" class="nc-speed-seg" data-nc-speed="fast">
+              <span class="nc-spd-bars" aria-hidden="true"><i class="on"></i><i class="on"></i><i></i></span>
+              <span class="nc-spd-lbl">FAST</span>
+            </button>
+            <button type="button" class="nc-speed-seg" data-nc-speed="super">
+              <span class="nc-spd-bars" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i></span>
+              <span class="nc-spd-lbl">SUPER FAST</span>
+            </button>
           </div>
 
           <div class="nc-section-cyan">GENERAL SETTINGS</div>
@@ -327,6 +345,6 @@
     </main>
   </div>
 
-  <script type="module" src="./app.js?v=5"></script>
+  <script type="module" src="./app.js?v=6"></script>
 </body>
 </html>
