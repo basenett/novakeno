@@ -86,8 +86,9 @@ import {
   newRequestId,
   saveSupportChannelRow,
   consumePendingAuthUrlError,
-  syncAuthSessionNow
-} from './supabase-data.js?v=27';
+  syncAuthSessionNow,
+  recheckAuthSessionOnResume
+} from './supabase-data.js?v=28';
 import { KenoStudioRenderer } from './keno-studio.js?v=13';
 import { KenoAudioEngine } from './audio.js?v=7';
 import { AUTH_I18N } from './auth-i18n.js?v=2';
@@ -148,7 +149,7 @@ import {
   renderCasinoAdminCard,
   openCasinoGame,
   findCasinoGameById
-} from './casino-engine.js?v=7';
+} from './casino-engine.js?v=8';
 import {
   resolveTeamLogoUrl,
   resolveLeagueLogoUrl,
@@ -167,7 +168,7 @@ import {
   refreshUserRegistry,
   refreshPerUserProfits,
   sendPresenceHeartbeat
-} from './admin-pro-analytics.js?v=1';
+} from './admin-pro-analytics.js?v=2';
 
 // iOS Safari double-tap zoom guard (never blocks inputs or scrollable containers)
 (function installDoubleTapGuard() {
@@ -175,7 +176,7 @@ import {
   document.addEventListener('touchend', (ev) => {
     const target = ev.target;
     if (!target || typeof target.closest !== 'function') return;
-    if (target.closest('input, textarea, select, [contenteditable="true"], .add-set-btn, .q-chip, .rules-modal-body, .legal-modal-body, .staged-list, .ledger-list, .support-messages-box, .keno-grid-scroll')) {
+    if (target.closest('button, a, label, input, textarea, select, [role="button"], [contenteditable="true"], .add-set-btn, .q-chip, .rules-modal-body, .legal-modal-body, .staged-list, .ledger-list, .support-messages-box, .keno-grid-scroll')) {
       return;
     }
     const now = Date.now();
@@ -3995,19 +3996,40 @@ try {
 
 // Recover cleanly if Safari iOS restores from bfcache or resumes from background with stale auth screen visible
 function recoverShellVisibilityIfSignedIn() {
-  if (!state.user) return;
+  if (!state.user) return false;
   const authView = document.getElementById('auth-view');
   const shellView = document.getElementById('shell-view');
   const stuckOnAuth = (authView && !authView.classList.contains('hidden')) || (shellView && shellView.classList.contains('hidden'));
   if (stuckOnAuth) {
     transitionToShellView();
     try { renderMaintenanceUi(); } catch (_) {}
+    return true;
   }
+  return false;
 }
-window.addEventListener('pageshow', recoverShellVisibilityIfSignedIn);
+
+function recoverAndRecheckOnResume(fromBfcache = false) {
+  try {
+    if (fromBfcache && !window.__nkAppBooted) {
+      window.location.reload();
+      return;
+    }
+    if (state.user) {
+      recoverShellVisibilityIfSignedIn();
+      try { syncServerClock(false).catch(() => {}); } catch (_) {}
+      try { balanceStore.refresh().catch(() => {}); } catch (_) {}
+    } else {
+      recheckAuthSessionOnResume({ force: fromBfcache }).catch(() => {});
+    }
+  } catch (_) {}
+}
+
+window.addEventListener('pageshow', (ev) => recoverAndRecheckOnResume(Boolean(ev?.persisted)));
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') recoverShellVisibilityIfSignedIn();
+  if (document.visibilityState === 'visible') recoverAndRecheckOnResume(false);
 });
+window.addEventListener('focus', () => recoverAndRecheckOnResume(false));
+window.addEventListener('online', () => recoverAndRecheckOnResume(false));
 
 async function handleAuthSessionTransition(user) {
   const myGen = ++activeSessionGen;
@@ -4212,6 +4234,15 @@ onAuthSessionChanged((user) => {
     if (user) transitionToShellView();
   });
 });
+
+// Mark app module successfully booted so the index.html wake-up watchdog stands down
+try {
+  window.__nkAppBooted = true;
+  if (window.__nkBootWatchdog) {
+    clearTimeout(window.__nkBootWatchdog);
+    window.__nkBootWatchdog = null;
+  }
+} catch (_) {}
 
 async function ensureUserProfile(user) {
   const cleanEmail = (user.email || '').trim().slice(0, 120);

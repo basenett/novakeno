@@ -710,9 +710,9 @@ function readStoredAuthSessionFallback() {
       const parsed = JSON.parse(raw);
       const sess = parsed?.currentSession || parsed;
       const userObj = sess?.user || parsed?.user || null;
-      const token = sess?.access_token || parsed?.access_token || '';
+      const token = sess?.access_token || parsed?.access_token || sess?.refresh_token || parsed?.refresh_token || '';
       if (userObj?.id && typeof userObj.id === 'string' && token) {
-        return { user: userObj, access_token: token, refresh_token: sess?.refresh_token || parsed?.refresh_token || '' };
+        return { user: userObj, access_token: sess?.access_token || parsed?.access_token || '', refresh_token: sess?.refresh_token || parsed?.refresh_token || '' };
       }
     }
   } catch (_) {}
@@ -836,7 +836,7 @@ export function onAuthSessionChanged(callback) {
   }
 
   // Reconcile with Supabase auth state, capped so a slow/stalled request can never trap the user on Sign In
-  withAuthTimeout(supabase.auth.getSession(), 6000, 'GET_SESSION_TIMEOUT')
+  withAuthTimeout(supabase.auth.getSession(), 4000, 'GET_SESSION_TIMEOUT')
     .then(({ data, error }) => {
       settledFromServer = true;
       const session = data?.session || null;
@@ -861,13 +861,13 @@ export function onAuthSessionChanged(callback) {
       }
     });
 
-  // Safety guard: if neither getSession nor onAuthStateChange resolved within 6.5s and no stored user exists, show Sign In cleanly
+  // Safety guard: if neither getSession nor onAuthStateChange resolved within 4.5s and no stored user exists, show Sign In cleanly
   const fallbackTimer = setTimeout(() => {
     if (!settledFromServer && lastUid === undefined) {
       const latestStored = readStoredAuthSessionFallback();
       entry.emit(latestStored?.user ? mapAuthUser(latestStored.user) : null, false);
     }
-  }, 6500);
+  }, 4500);
 
   const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
     settledFromServer = true;
@@ -898,6 +898,51 @@ export function onAuthSessionChanged(callback) {
     authSessionListeners.delete(entry);
     sub?.subscription?.unsubscribe?.();
   };
+}
+
+let _resumeRecheckInFlight = false;
+let _lastResumeRecheckAt = 0;
+
+// Fast, deadlock-proof session check when returning from background / switching apps / BFCache restore
+export async function recheckAuthSessionOnResume({ force = false } = {}) {
+  if (!supabase) return null;
+  if (safeAuthStorage.getItem(EXPLICIT_SIGNOUT_KEY) === '1') return null;
+
+  const stored = readStoredAuthSessionFallback();
+  if (stored?.user) {
+    // Emit immediately from local token so UI enters the account instantaneously without waiting on network
+    broadcastAuthSession(stored.user, { force: false });
+  }
+
+  const now = Date.now();
+  if (!force && (_resumeRecheckInFlight || now - _lastResumeRecheckAt < 1200)) {
+    return stored?.user ? mapAuthUser(stored.user) : null;
+  }
+  _resumeRecheckInFlight = true;
+  _lastResumeRecheckAt = now;
+  try {
+    const { data, error } = await withAuthTimeout(supabase.auth.getSession(), 4000, 'RESUME_SESSION_TIMEOUT');
+    const session = data?.session || null;
+    if (session?.user) {
+      safeAuthStorage.removeItem(EXPLICIT_SIGNOUT_KEY);
+      const mapped = mapAuthUser(session.user);
+      broadcastAuthSession(mapped, { force: false });
+      return mapped;
+    }
+    if (error && isAuthInvalidSessionError(error)) {
+      broadcastAuthSession(null, { force: false });
+      return null;
+    }
+    if (!stored?.user) {
+      return null;
+    }
+    return mapAuthUser(stored.user);
+  } catch (_) {
+    // Preserve valid stored session on transient network failure during wake-up
+    return stored?.user ? mapAuthUser(stored.user) : null;
+  } finally {
+    _resumeRecheckInFlight = false;
+  }
 }
 
 export async function signInWithGoogleOAuth() {

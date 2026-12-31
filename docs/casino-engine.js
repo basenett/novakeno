@@ -13,7 +13,7 @@
 // - Default HIDDEN until Pro Admin enables Visible in Admin Pro.
 // ============================================================================
 
-import { supabase } from './supabase-data.js?v=27';
+import { supabase } from './supabase-data.js?v=28';
 
 export const DEFAULT_IQD_PER_100_USD = 168000;
 

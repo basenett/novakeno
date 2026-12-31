@@ -16,6 +16,8 @@
   <link rel="shortcut icon" href="./assets/app_icon_192.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+  <link rel="preconnect" href="https://gmwpcktgbmimtkhkllka.supabase.co" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700;800&family=Noto+Sans+Arabic:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
   <link rel="preload" as="image" href="./assets/app_icon_192.png?v=7" />
   <link rel="preload" as="image" href="./assets/studio_bg.jpg" />
@@ -43,22 +45,55 @@
   <script>
     (function(){
       try{
-        if(localStorage.getItem('novakeno_explicit_signout_v1')==='1')return;
-        for(var i=0;i<localStorage.length;i++){
-          var k=localStorage.key(i);
-          if(!k||!/^sb-.*-auth-token$/.test(k))continue;
-          var raw=localStorage.getItem(k);
-          if(!raw)continue;
-          var p=JSON.parse(raw);
-          var s=(p&&p.currentSession)||p;
-          var u=(s&&s.user)||(p&&p.user);
-          var tok=(s&&s.access_token)||(p&&p.access_token)||(s&&s.refresh_token)||(p&&p.refresh_token);
-          if(u&&u.id&&tok){
-            document.documentElement.classList.add('auth-restoring');
-            setTimeout(function(){document.documentElement.classList.remove('auth-restoring');},6500);
-            break;
+        var savedLang=localStorage.getItem('novakeno_lang');
+        if(savedLang==='ckb'||savedLang==='kmr'||savedLang==='ar'||savedLang==='en'){
+          document.documentElement.lang=savedLang;
+          document.documentElement.dir=(savedLang==='en'?'ltr':'rtl');
+        }
+        var hasToken=false;
+        if(localStorage.getItem('novakeno_explicit_signout_v1')!=='1'){
+          for(var i=0;i<localStorage.length;i++){
+            var k=localStorage.key(i);
+            if(!k||!/^sb-.*-auth-token$/.test(k))continue;
+            var raw=localStorage.getItem(k);
+            if(!raw)continue;
+            var p=JSON.parse(raw);
+            var s=(p&&p.currentSession)||p;
+            var u=(s&&s.user)||(p&&p.user);
+            var tok=(s&&s.access_token)||(p&&p.access_token)||(s&&s.refresh_token)||(p&&p.refresh_token);
+            if(u&&u.id&&tok){
+              hasToken=true;
+              document.documentElement.classList.add('auth-restoring');
+              setTimeout(function(){document.documentElement.classList.remove('auth-restoring');},5000);
+              break;
+            }
           }
         }
+        // Single-shot wake-up watchdog: if iOS Safari stalled the ES module load, auto-reload once
+        // instead of trapping the user on an unresponsive raw HTML Sign In screen.
+        function tryRecoverUnbooted(){
+          if(window.__nkAppBooted)return;
+          try{
+            if(navigator.onLine===false)return;
+            var lastTry=Number(sessionStorage.getItem('nk_boot_retry_at')||'0');
+            if(Date.now()-lastTry<25000)return;
+            sessionStorage.setItem('nk_boot_retry_at',String(Date.now()));
+            window.location.reload();
+          }catch(e){}
+        }
+        window.__nkBootWatchdog=setTimeout(tryRecoverUnbooted, hasToken ? 3500 : 4500);
+        window.addEventListener('pageshow', function(ev){
+          if(ev&&ev.persisted&&!window.__nkAppBooted){
+            clearTimeout(window.__nkBootWatchdog);
+            window.__nkBootWatchdog=setTimeout(tryRecoverUnbooted, 600);
+          }
+        });
+        document.addEventListener('visibilitychange', function(){
+          if(document.visibilityState==='visible'&&!window.__nkAppBooted){
+            clearTimeout(window.__nkBootWatchdog);
+            window.__nkBootWatchdog=setTimeout(tryRecoverUnbooted, 1200);
+          }
+        });
       }catch(e){}
     })();
   </script>
@@ -3418,6 +3453,6 @@
     <div id="cas-player-body" class="cas-player-body"></div>
   </div>
 
-  <script type="module" src="./app.js?v=91"></script>
+  <script type="module" src="./app.js?v=92"></script>
 </body>
 </html>
