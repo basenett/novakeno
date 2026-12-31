@@ -122,6 +122,7 @@ import {
   formatOdds,
   getCountryFlag,
   buildSportsbookMarkets,
+  isLive1x2SaneForScore,
   evaluateBetBuilderOdds,
   evaluateSingleMatchBetBuilder,
   evaluateBetBuilderGroups,
@@ -130,7 +131,7 @@ import {
   resetFootballSimBalance,
   evaluateSimulatedBet,
   createVirtualBetId
-} from './football-data.js?v=29';
+} from './football-data.js?v=30';
 import {
   SPORTSBOOK_SPORTS,
   getDemoAdapterMatches,
@@ -13797,8 +13798,12 @@ function getEffectiveMoneyline(m) {
     const ov = hasAll ? (is3Way ? ((1 / h) + (1 / d) + (1 / a)) : ((1 / h) + (1 / a))) : null;
     const overroundOk = hasAll && ov !== null && ov >= 0.90 && ov <= 1.45;
     const isMatchLive = m?.state === 'in';
-    const isLiveOdds = isDemo ? isMatchLive : Boolean(m?.odds?.isLive);
-    const bettable = hasAll && overroundOk && (isDemo || !isMatchLive || isLiveOdds);
+    const isLiveOdds = isDemo ? isMatchLive : Boolean(m?.odds?.isLive && !m?.odds?.isPreMatchFallback);
+    // Never show pre-match odds on a live match row
+    if (isMatchLive && !isDemo && !isLiveOdds) return null;
+    const mlSane = !isMatchLive || isDemo || isLive1x2SaneForScore(realMl, m?.home?.score, m?.away?.score, m?.clock, sp);
+    const isSusp = Boolean(realMl.suspended || realMl.homeSuspended || realMl.awaySuspended || (is3Way && realMl.drawSuspended) || !mlSane);
+    const bettable = hasAll && overroundOk && !isSusp && (isDemo || !isMatchLive || isLiveOdds);
     return {
       home: h,
       draw: d,
@@ -13808,6 +13813,7 @@ function getEffectiveMoneyline(m) {
       hasAll3: hasAll,
       overroundOk,
       isLiveOdds,
+      suspended: isSusp,
       bettable,
       source: isDemo ? 'DEMO' : 'PROVIDER_ODDS'
     };
@@ -14588,8 +14594,10 @@ async function verifyAndSyncSlipLive(opts = {}) {
     }
 
     const matchRef = liveMatch || (det ? { ...det, sport: det.sport || 'football', home: det.home, away: det.away } : null);
-    const oddsObj = det?.odds || liveMatch?.odds || null;
-    if (st === 'in' && !oddsObj?.isLive) {
+    const oddsObj = det
+      ? (det.odds || (det.fallbackLoaded ? liveMatch?.odds : null))
+      : (liveMatch?.odds || null);
+    if (st === 'in' && (!oddsObj?.isLive || oddsObj?.isPreMatchFallback)) {
       s.locked = true;
       s.lockReason = 'NO_LIVE_ODDS';
       anyLocked = true;
@@ -14597,6 +14605,12 @@ async function verifyAndSyncSlipLive(opts = {}) {
     }
 
     const mkts = matchRef ? buildSportsbookMarkets(matchRef, det, fbState.settings) : [];
+    if (st === 'in' && det && mkts.length === 0) {
+      s.locked = true;
+      s.lockReason = 'SUSPENDED';
+      anyLocked = true;
+      continue;
+    }
     const grp = mkts.find((g) => String(g.marketKey).toUpperCase() === String(s.market).toUpperCase());
     if (grp?.suspended) {
       s.locked = true;
@@ -14606,7 +14620,7 @@ async function verifyAndSyncSlipLive(opts = {}) {
     }
 
     const liveOpt = grp?.options?.find((o) => String(o.pick).toUpperCase() === String(s.pick).toUpperCase());
-    if (det && mkts.length > 0 && (!liveOpt || liveOpt.suspended || !Number.isFinite(Number(liveOpt.odds)) || Number(liveOpt.odds) <= 1.01)) {
+    if (det && (!liveOpt || liveOpt.suspended || !Number.isFinite(Number(liveOpt.odds)) || Number(liveOpt.odds) <= 1.01)) {
       s.locked = true;
       s.lockReason = 'SUSPENDED';
       anyLocked = true;
@@ -17208,7 +17222,7 @@ function renderFootballLiveModal() {
           <button type="button" class="db-go-slip-btn" id="btn-fb-goto-slip">${escapeHtml(bbDetTxt.slip)}</button>
         </div>`
       : '';
-    const groupsHtml = visGroups.map((g, gi) => {
+    const groupsHtml = visGroups.length ? visGroups.map((g, gi) => {
       const mkKey = String(g.marketKey || '').toUpperCase();
       const isDc = mkKey === 'DOUBLE_CHANCE' || mkKey === 'DC';
       const is3 = g.options.length === 3 && !isDc;
@@ -17236,7 +17250,12 @@ function renderFootballLiveModal() {
           }).join('')}
         </div>
       </details>`;
-    }).join('');
+    }).join('') : `<div class="db-mkt-card" style="padding:18px 14px;text-align:center;color:var(--muted,#94a3b8);font-weight:700;font-size:13px;">🔒 ${escapeHtml({
+      en: isLive ? 'Live markets are temporarily suspended or closed for this match.' : 'Markets are currently unavailable for this match.',
+      ckb: isLive ? 'مارکێتە ڕاستەوخۆکان بە شێوەیەکی کاتی ڕاگیراون یان داخراون بۆ ئەم یارییە.' : 'مارکێتەکان لە ئێستادا بەردەست نین بۆ ئەم یارییە.',
+      kmr: isLive ? 'مارکێتێن لایڤ ب شێوەیەکێ کاتی ڕاوەستیاینە یان هاتینە گرتن بو ئەڤێ یاریێ.' : 'مارکێت نوکە بەردەست نینن بو ئەڤێ یاریێ.',
+      ar: isLive ? 'الأسواق المباشرة موقوفة مؤقتاً أو مغلقة لهذه المباراة.' : 'الأسواق غير متاحة حالياً لهذه المباراة.'
+    }[currentLang] || 'Live markets are temporarily suspended or closed for this match.')}</div>`;
     contentHtml = `${builderBar}${groupsHtml}`;
   }
 

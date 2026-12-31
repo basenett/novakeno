@@ -356,6 +356,11 @@ function extractKambiBetOffers(betOffers, homeName, awayName, sportKey, isLive) 
   let home = null;
   let draw = null;
   let away = null;
+  let mlSuspended = false;
+  let homeSuspended = false;
+  let drawSuspended = false;
+  let awaySuspended = false;
+  let mlFoundOpen = false;
   let mainTotal = null;
   const extraMarkets = [];
   const marketMap = new Map();
@@ -391,25 +396,38 @@ function extractKambiBetOffers(betOffers, homeName, awayName, sportKey, isLive) 
     const outcomes = Array.isArray(bo.outcomes) ? bo.outcomes : [];
     if (!outcomes.length) continue;
 
-    // 1. Primary Full Time 1X2 / Match Winner
+    // 1. Primary Full Time 1X2 / Match Winner (strictly reject non-Full-Time criteria like "Rest of the Match")
     const isFullTimeMain =
       (critLower === 'full time' || critLower === 'match odds' || critLower === 'match result' || critLower === 'moneyline' || critLower === 'regular time') &&
       (typeLower === 'match' || outcomes.length === 3 || (!isFootball && outcomes.length === 2));
 
-    if (isFullTimeMain || (!home && bo.main && typeLower === 'match' && !critLower.includes('half') && !critLower.includes('set') && !critLower.includes('quarter'))) {
+    const isNonFullTimeCrit = /(half|set|quarter|period|inning|rest of|next|extra|penalt|corner|card|booking|handicap|shot|score|minute|interval|to qualify|lift|trophy)/i.test(critLower);
+    const isMainFallback = !home && bo.main && typeLower === 'match' && !isNonFullTimeCrit;
+
+    if ((isFullTimeMain || isMainFallback) && !mlFoundOpen) {
       let h = null; let d = null; let a = null;
+      let hSusp = isSusp; let dSusp = isSusp; let aSusp = isSusp;
       for (const oc of outcomes) {
         const odd = kambiOddsToDecimal(oc.odds);
         if (!odd) continue;
         const ot = String(oc.type || '').toUpperCase();
-        if (ot === 'OT_ONE' || oc.label === '1' || oc.participant === homeName) h = odd;
-        else if (ot === 'OT_CROSS' || oc.label === 'X' || oc.englishLabel === 'Draw') d = odd;
-        else if (ot === 'OT_TWO' || oc.label === '2' || oc.participant === awayName) a = odd;
+        const ocSusp = isSusp || (oc.status && String(oc.status).toUpperCase() !== 'OPEN');
+        if (ot === 'OT_ONE' || oc.label === '1' || oc.participant === homeName) { h = odd; hSusp = ocSusp; }
+        else if (ot === 'OT_CROSS' || oc.label === 'X' || oc.englishLabel === 'Draw') { d = odd; dSusp = ocSusp; }
+        else if (ot === 'OT_TWO' || oc.label === '2' || oc.participant === awayName) { a = odd; aSusp = ocSusp; }
       }
       if (h && a && (!isFootball || d)) {
-        home = h;
-        draw = d;
-        away = a;
+        const offerSusp = isSusp || (hSusp && aSusp && (!isFootball || dSusp));
+        if (!home || !offerSusp) {
+          home = h;
+          draw = d;
+          away = a;
+          mlSuspended = offerSusp;
+          homeSuspended = hSusp;
+          drawSuspended = dSusp;
+          awaySuspended = aSusp;
+          if (!offerSusp) mlFoundOpen = true;
+        }
         continue;
       }
     }
@@ -586,12 +604,17 @@ function extractKambiBetOffers(betOffers, homeName, awayName, sportKey, isLive) 
   return {
     provider: KAMBI_OPERATORS[_activeOperatorIdx]?.name || 'Unibet (Kambi)',
     isLive: Boolean(isLive),
+    isPreMatchFallback: false,
     updatedAt: new Date().toISOString(),
     moneyline: hasMoneyline
       ? {
           home,
           draw: isFootball ? draw : null,
           away,
+          suspended: mlSuspended,
+          homeSuspended,
+          drawSuspended: isFootball ? drawSuspended : false,
+          awaySuspended,
           hasAll3: is3Way,
           has2Way: Boolean(home && away),
           overroundOk: true
@@ -729,8 +752,8 @@ function normalizeKambiEvent(item, fallbackSport = 'football', fallbackCountry =
       corA: Number(kStats.away?.corners || 0)
     } : null,
     odds,
-    hasLiveOdds: Boolean(isLive && odds?.moneyline),
-    oddsStatus: odds ? (isLive ? 'live_odds' : 'pre_odds') : 'score_only',
+    hasLiveOdds: Boolean(isLive && odds?.moneyline && !odds.moneyline.suspended),
+    oddsStatus: odds ? (isLive ? (odds.moneyline && !odds.moneyline.suspended ? 'live_odds' : 'live_suspended') : 'pre_odds') : 'score_only',
     offerCount: Number(e.nonLiveBoCount || offers.length || 0)
   };
 }
@@ -1414,22 +1437,29 @@ function extractSofaMarket1x2(market) {
   return { home, draw, away, isLive: Boolean(market.isLive) };
 }
 
-function buildSofaOddsObject(liveMarket, preMarket, isLiveFallback = false) {
+function buildSofaOddsObject(liveMarket, preMarket, isMatchLive = false) {
   const liveM = extractSofaMarket1x2(liveMarket);
-  const preM = extractSofaMarket1x2(preMarket);
-  const active = liveM || preM;
+  const preM = isMatchLive ? null : extractSofaMarket1x2(preMarket);
+  // CRITICAL: When a match is LIVE, NEVER fall back to pre-match odds!
+  // Showing pre-match 1x2 (e.g. 2.00 / 3.40 / 3.00) on a 1:3 87' match is a critical pricing bug.
+  const active = isMatchLive ? liveM : (liveM || preM);
   if (!active) return null;
   const isLiveOdds = Boolean(liveM);
+  if (isMatchLive && !isLiveOdds) return null;
   const hasAll3 = Boolean(active.home && active.draw && active.away);
   return {
     provider: 'Live Feed',
-    isLive: isLiveOdds || Boolean(isLiveFallback),
-    isPreMatchFallback: !isLiveOdds && Boolean(preM),
+    isLive: isLiveOdds,
+    isPreMatchFallback: false,
     updatedAt: new Date().toISOString(),
     moneyline: {
       home: active.home,
       draw: active.draw || null,
       away: active.away,
+      suspended: false,
+      homeSuspended: false,
+      drawSuspended: false,
+      awaySuspended: false,
       hasAll3,
       has2Way: Boolean(active.home && active.away),
       overroundOk: true
@@ -1454,20 +1484,22 @@ async function fetchSofaDailyOddsMap(isoDate = '') {
   return map;
 }
 
-async function fetchSofaEventOdds(rawEventId, isLive = false) {
+async function fetchSofaEventOdds(rawEventId, isLive = false, forceFresh = false) {
   const rid = String(rawEventId || '').replace(/^sf_/, '').trim();
   if (!rid) return null;
-  const ck = `sf_ev_odds_${rid}`;
-  const hit = getCached(ck);
-  if (hit) return hit;
+  const ck = `sf_ev_odds_${rid}_${isLive ? 'in' : 'pre'}`;
+  if (!forceFresh) {
+    const hit = getCached(ck);
+    if (hit) return hit;
+  }
   const data = await fetchSofaJson(`/event/${rid}/odds/1/all`, 3500);
   const markets = Array.isArray(data?.markets) ? data.markets : [];
   if (!markets.length) return null;
   const ftMarkets = markets.filter((m) => String(m?.marketGroup || '').toUpperCase() === '1X2' || String(m?.marketName || '').toLowerCase() === 'full time');
   const liveM = ftMarkets.find((m) => m.isLive && !m.suspended) || null;
-  const preM = ftMarkets.find((m) => !m.isLive && !m.suspended) || ftMarkets.find((m) => !m.isLive) || null;
+  const preM = isLive ? null : (ftMarkets.find((m) => !m.isLive && !m.suspended) || ftMarkets.find((m) => !m.isLive) || null);
   const built = buildSofaOddsObject(liveM, preM, isLive);
-  if (built) setCached(ck, built, isLive ? 4000 : 30000);
+  if (built) setCached(ck, built, isLive ? 3000 : 30000);
   return built;
 }
 
@@ -1493,11 +1525,13 @@ async function hydrateSofaLiveOdds(sfMatches) {
   for (const m of sfMatches) {
     const rid = String(m.id || '').replace(/^sf_/, '');
     const dm = dailyMap?.[rid];
-    if (dm) {
-      const built = buildSofaOddsObject(dm.isLive ? dm : null, !dm.isLive ? dm : null, m.state === 'in');
+    const isMatchLive = m.state === 'in';
+    // Daily endpoint mostly holds pre-match odds (isLive: false). NEVER attach pre-match odds to a LIVE match!
+    if (dm && (!isMatchLive || (dm.isLive && !dm.suspended))) {
+      const built = buildSofaOddsObject(dm.isLive && !dm.suspended ? dm : null, !isMatchLive && !dm.isLive ? dm : null, isMatchLive);
       if (built?.moneyline) {
         m.odds = built;
-        m.hasLiveOdds = Boolean(dm.isLive && !dm.suspended);
+        m.hasLiveOdds = Boolean(isMatchLive && built.isLive);
         m.oddsStatus = m.hasLiveOdds ? 'live_odds' : 'pre_odds';
         m.offerCount = 1;
         continue;
@@ -1505,15 +1539,16 @@ async function hydrateSofaLiveOdds(sfMatches) {
     }
     stillMissing.push(m);
   }
-  // Fallback per-event odds for up to 6 remaining live fixtures (e.g. UTC day boundary)
+  // Fallback per-event odds for up to 6 remaining fixtures (strictly live-only when match is in-play)
   if (stillMissing.length) {
     await mapPool(stillMissing.slice(0, 6), 3, async (m) => {
       try {
         const rid = String(m.id || '').replace(/^sf_/, '');
-        const od = await fetchSofaEventOdds(rid, m.state === 'in');
-        if (od?.moneyline) {
+        const isMatchLive = m.state === 'in';
+        const od = await fetchSofaEventOdds(rid, isMatchLive);
+        if (od?.moneyline && (!isMatchLive || od.isLive)) {
           m.odds = od;
-          m.hasLiveOdds = Boolean(!od.isPreMatchFallback && m.state === 'in');
+          m.hasLiveOdds = Boolean(isMatchLive && od.isLive);
           m.oddsStatus = m.hasLiveOdds ? 'live_odds' : 'pre_odds';
           m.offerCount = 1;
         }
@@ -2074,7 +2109,9 @@ export async function fetchMatchDetail(_leagueSlug, eventId, forceFresh = false,
   const awayName = String(ev.awayName || hintMatch?.away?.name || '').trim() || String(ev.name || '').split(/\s+-\s+/)[1]?.trim() || 'Away';
 
   let odds = offers.length ? extractKambiBetOffers(offers, homeName, awayName, sportKey, isLive) : null;
-  if (!odds && hintMatch?.odds) {
+  // When Kambi succeeded on a live match and returned 0 open offers (e.g. markets suspended after a late goal),
+  // NEVER resurrect stale hintMatch.odds! Only fall back to hintMatch.odds when Kambi request itself failed.
+  if (!odds && (kambiFailed || isSofaOnlyId) && hintMatch?.odds && (!isLive || (hintMatch.odds.isLive && !hintMatch.odds.isPreMatchFallback))) {
     odds = hintMatch.odds;
   } else if (odds) {
     odds.provider = operator.name;
@@ -2165,9 +2202,10 @@ export async function fetchMatchDetail(_leagueSlug, eventId, forceFresh = false,
         }
       }
       if (sfEvId) {
+        const shouldFetchSofaOdds = isSofaOnlyId || kambiFailed;
         const [trkRes, sfOddsRes] = await Promise.allSettled([
           fetchSofaTrackerData(sfEvId, homeName, awayName, sfFlipped),
-          (!odds?.moneyline || isSofaOnlyId || kambiFailed) ? fetchSofaEventOdds(sfEvId, isLive) : Promise.resolve(null)
+          shouldFetchSofaOdds ? fetchSofaEventOdds(sfEvId, isLive, forceFresh) : Promise.resolve(null)
         ]);
         const trk = trkRes.status === 'fulfilled' ? trkRes.value : null;
         if (trk) {
@@ -2193,7 +2231,7 @@ export async function fetchMatchDetail(_leagueSlug, eventId, forceFresh = false,
           if (trk.momentum) momentum = trk.momentum;
         }
         const sfOdds = sfOddsRes.status === 'fulfilled' ? sfOddsRes.value : null;
-        if (sfOdds?.moneyline) {
+        if (sfOdds?.moneyline && (!isLive || (sfOdds.isLive && !sfOdds.isPreMatchFallback))) {
           if (sfFlipped) {
             const tmp = sfOdds.moneyline.home;
             sfOdds.moneyline.home = sfOdds.moneyline.away;
@@ -2204,7 +2242,11 @@ export async function fetchMatchDetail(_leagueSlug, eventId, forceFresh = false,
               sfOdds.preMatchMoneyline.away = ptmp;
             }
           }
-          odds = sfOdds;
+          if (odds && Array.isArray(odds.extraMarkets) && odds.extraMarkets.length) {
+            odds = { ...odds, moneyline: sfOdds.moneyline };
+          } else {
+            odds = sfOdds;
+          }
         }
       }
     } catch (_) {}
@@ -2611,6 +2653,46 @@ export function formatOdds(decimalOdds, format = 'decimal') {
   return d.toFixed(2);
 }
 
+function parseLiveMinuteNum(clockStr) {
+  const s = String(clockStr || '').trim().toUpperCase();
+  if (!s) return null;
+  if (s === 'HT' || s.includes('HALF')) return 45;
+  if (s === 'FT' || s.includes('END')) return 90;
+  const m = s.match(/(\d{1,3})/);
+  if (!m) return null;
+  const n = Number(m[1]);
+  return Number.isFinite(n) ? n : null;
+}
+
+// Defense-in-depth live 1x2 pricing sanity check:
+// Catches stale/pre-match odds leaked onto an in-play football match (e.g. score 1:3 at 87' showing 2.00 / 3.40 / 3.00).
+export function isLive1x2SaneForScore(ml, hScore, aScore, clock = '', sport = 'football') {
+  if (String(sport || 'football').toLowerCase() !== 'football') return true;
+  if (!ml) return true;
+  const h = Number(ml.home);
+  const a = Number(ml.away);
+  if (!Number.isFinite(h) || !Number.isFinite(a) || h <= 1 || a <= 1) return true;
+  if (hScore === null || hScore === undefined || aScore === null || aScore === undefined) return true;
+  const hs = Number(hScore);
+  const as = Number(aScore);
+  if (!Number.isFinite(hs) || !Number.isFinite(as) || hs === as) return true;
+
+  const diff = Math.abs(hs - as);
+  const leadOdds = hs > as ? h : a;
+  const trailOdds = hs > as ? a : h;
+  const min = parseLiveMinuteNum(clock);
+
+  // Rule 1: Leading by 3+ goals at any minute, or 2+ goals after 15' (or unknown minute),
+  // the trailing team can NEVER be shorter odds to win full time than the leading team.
+  if (diff >= 3 && trailOdds < leadOdds) return false;
+  if (diff >= 2 && (min === null || min >= 15) && trailOdds < leadOdds) return false;
+  // Rule 2: Late in the match, leading team's win odds cannot stay at pre-match levels.
+  if (min !== null && min >= 75 && diff >= 2 && leadOdds >= 1.85) return false;
+  if (min !== null && min >= 60 && diff >= 3 && leadOdds >= 1.50) return false;
+  if (min !== null && min >= 82 && diff >= 1 && leadOdds >= 2.20 && trailOdds <= leadOdds * 1.35) return false;
+  return true;
+}
+
 export function buildSportsbookMarkets(match, detail = null, settings = DEFAULT_SPORTSBOOK_SETTINGS) {
   if (!match) return [];
   const cfg = { ...DEFAULT_SPORTSBOOK_SETTINGS, ...(settings || {}) };
@@ -2619,11 +2701,15 @@ export function buildSportsbookMarkets(match, detail = null, settings = DEFAULT_
   const isDemoMode = Boolean(match.isDemoSample) && cfg.provider_mode === 'demo';
   if (match.isDemoSample && !isDemoMode) return [];
 
-  const realOdds = detail?.odds || match.odds || null;
+  const realOdds = detail
+    ? (detail.odds || (detail.fallbackLoaded ? match.odds : null))
+    : (match.odds || null);
   if (!realOdds) return [];
   const marketSource = isDemoMode ? 'DEMO' : 'PROVIDER_ODDS';
   const isMatchLive = state === 'in' && !isPost;
-  const oddsIsTrueLive = isDemoMode ? isMatchLive : Boolean(realOdds?.isLive);
+  const oddsIsTrueLive = isDemoMode ? isMatchLive : Boolean(realOdds?.isLive && !realOdds?.isPreMatchFallback);
+  // CRITICAL: Never expose pre-match odds on a LIVE match!
+  if (isMatchLive && !isDemoMode && !oddsIsTrueLive) return [];
   const sportSlug = String(match.sport || 'football').toLowerCase();
   const isThreeWaySport = sportSlug === 'football' || (sportSlug === 'hockey' && Number(realOdds?.moneyline?.draw || 0) > 1.01);
 
@@ -2654,16 +2740,21 @@ export function buildSportsbookMarkets(match, detail = null, settings = DEFAULT_
   const groups = [];
   const hName = match.home?.shortName || match.home?.name || 'Home';
   const aName = match.away?.shortName || match.away?.name || 'Away';
+  const hScore = detail?.home?.score ?? match.home?.score ?? null;
+  const aScore = detail?.away?.score ?? match.away?.score ?? null;
+  const clockStr = detail?.clock || match.clock || '';
 
   const ml = realOdds.moneyline;
   if (ml && (ml.home || ml.draw || ml.away)) {
+    const mlSane = !isMatchLive || isDemoMode || isLive1x2SaneForScore(ml, hScore, aScore, clockStr, sportSlug);
+    const mlExtraSusp = !mlSane ? 'ODDS_STALE' : (ml.suspended ? 'SUSPENDED' : '');
     const mlOpts = [
-      { pick: 'HOME', label: hName, odds: ml.home, line: null },
-      ...(isThreeWaySport ? [{ pick: 'DRAW', label: 'X', odds: ml.draw, line: null }] : []),
-      { pick: 'AWAY', label: aName, odds: ml.away, line: null }
+      { pick: 'HOME', label: hName, odds: ml.home, line: null, suspended: Boolean(ml.suspended || ml.homeSuspended) },
+      ...(isThreeWaySport ? [{ pick: 'DRAW', label: 'X', odds: ml.draw, line: null, suspended: Boolean(ml.suspended || ml.drawSuspended) }] : []),
+      { pick: 'AWAY', label: aName, odds: ml.away, line: null, suspended: Boolean(ml.suspended || ml.awaySuspended) }
     ].filter((o) => Number.isFinite(o.odds) && o.odds > 1.01);
     if (mlOpts.length) {
-      groups.push(mkGroup(isThreeWaySport ? '1X2' : 'MATCH_WINNER', isThreeWaySport ? '1x2' : 'Match Winner', 'main', mlOpts));
+      groups.push(mkGroup(isThreeWaySport ? '1X2' : 'MATCH_WINNER', isThreeWaySport ? '1x2' : 'Match Winner', 'main', mlOpts, mlExtraSusp));
     }
   }
 
