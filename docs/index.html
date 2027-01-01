@@ -2026,7 +2026,7 @@
               <h3 id="admin-sc-title" class="section-title" style="margin:0;">Support Button &amp; Logo</h3>
               <span id="badge-admin-sc" class="admin-badge-pill status-on">ON</span>
             </div>
-            <p id="admin-sc-copy" class="panel-copy" style="margin-bottom:12px;">Edit or hide the support button across the entire app (Home, Sign-In, Dashboard, Deposit, Withdraw, Social bar &amp; Menu). Switch to Telegram, WhatsApp, Instagram, or upload your own logo.</p>
+            <p id="admin-sc-copy" class="panel-copy" style="margin-bottom:12px;">Edit or hide the support button across the entire app (Home, Dashboard, Deposit, Withdraw, Social bar &amp; Menu). Switch to Telegram, WhatsApp, Instagram, or upload your own logo.</p>
             <div class="admin-form">
               <label class="check-pill" style="justify-content:space-between;width:100%;">
                 <span id="admin-sc-enabled-lbl" style="font-weight:700;">Show Support Button on App</span>
@@ -2562,12 +2562,6 @@
             </svg>
             <span id="google-btn-text">Continue with Google</span>
           </button>
-          <a id="signin-telegram-support-btn" class="tg-support-pill tg-signin-pill" href="https://t.me/Novvabetsupport" target="_blank" rel="noopener noreferrer" aria-label="Telegram Support">
-            <span class="tg-logo-badge" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/></svg>
-            </span>
-            <span id="signin-telegram-support-label">Telegram Support</span>
-          </a>
         </div>
       </div>
     </div>
@@ -2625,12 +2619,12 @@
         <p id="auth-otp-message" class="auth-modal-sub">We have sent a 6-digit verification code to your email address. Please enter the code below to verify your account.</p>
         <div id="auth-otp-email-pill" class="auth-email-pill" dir="ltr"></div>
         <div class="otp-box-row" id="reg-otp-boxes" dir="ltr">
-          <input type="text" inputmode="numeric" maxlength="1" class="otp-digit-box" aria-label="Digit 1" />
-          <input type="text" inputmode="numeric" maxlength="1" class="otp-digit-box" aria-label="Digit 2" />
-          <input type="text" inputmode="numeric" maxlength="1" class="otp-digit-box" aria-label="Digit 3" />
-          <input type="text" inputmode="numeric" maxlength="1" class="otp-digit-box" aria-label="Digit 4" />
-          <input type="text" inputmode="numeric" maxlength="1" class="otp-digit-box" aria-label="Digit 5" />
-          <input type="text" inputmode="numeric" maxlength="1" class="otp-digit-box" aria-label="Digit 6" />
+          <input type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" class="otp-digit-box" aria-label="Digit 1" />
+          <input type="text" inputmode="numeric" maxlength="6" class="otp-digit-box" aria-label="Digit 2" />
+          <input type="text" inputmode="numeric" maxlength="6" class="otp-digit-box" aria-label="Digit 3" />
+          <input type="text" inputmode="numeric" maxlength="6" class="otp-digit-box" aria-label="Digit 4" />
+          <input type="text" inputmode="numeric" maxlength="6" class="otp-digit-box" aria-label="Digit 5" />
+          <input type="text" inputmode="numeric" maxlength="6" class="otp-digit-box" aria-label="Digit 6" />
         </div>
         <div id="auth-otp-error" class="ios-error-pill hidden"></div>
         <button id="btn-otp-verify-submit" class="auth-submit-btn" type="button">Verify &amp; Continue</button>
@@ -2657,12 +2651,12 @@
           <p id="forgot-step2-sub" class="auth-modal-sub">Enter the 6-digit code sent to your email.</p>
           <div id="forgot-email-pill" class="auth-email-pill" dir="ltr"></div>
           <div class="otp-box-row" id="forgot-otp-boxes" dir="ltr">
-            <input type="text" inputmode="numeric" maxlength="1" class="otp-digit-box" aria-label="Digit 1" />
-            <input type="text" inputmode="numeric" maxlength="1" class="otp-digit-box" aria-label="Digit 2" />
-            <input type="text" inputmode="numeric" maxlength="1" class="otp-digit-box" aria-label="Digit 3" />
-            <input type="text" inputmode="numeric" maxlength="1" class="otp-digit-box" aria-label="Digit 4" />
-            <input type="text" inputmode="numeric" maxlength="1" class="otp-digit-box" aria-label="Digit 5" />
-            <input type="text" inputmode="numeric" maxlength="1" class="otp-digit-box" aria-label="Digit 6" />
+            <input type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" class="otp-digit-box" aria-label="Digit 1" />
+            <input type="text" inputmode="numeric" maxlength="6" class="otp-digit-box" aria-label="Digit 2" />
+            <input type="text" inputmode="numeric" maxlength="6" class="otp-digit-box" aria-label="Digit 3" />
+            <input type="text" inputmode="numeric" maxlength="6" class="otp-digit-box" aria-label="Digit 4" />
+            <input type="text" inputmode="numeric" maxlength="6" class="otp-digit-box" aria-label="Digit 5" />
+            <input type="text" inputmode="numeric" maxlength="6" class="otp-digit-box" aria-label="Digit 6" />
           </div>
           <button id="btn-forgot-verify-otp" class="auth-submit-btn" type="button">Verify &amp; Continue</button>
           <button id="btn-forgot-resend" class="auth-text-link" type="button" disabled>Resend in 60s</button>
@@ -3456,6 +3450,6 @@
     <div id="cas-player-body" class="cas-player-body"></div>
   </div>
 
-  <script type="module" src="./app.js?v=97"></script>
+  <script type="module" src="./app.js?v=98"></script>
 </body>
 </html>

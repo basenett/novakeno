@@ -7,7 +7,7 @@
 // 100% real Supabase RPCs protected by public.is_pro_admin(auth.uid()). Zero mock data.
 // ============================================================================
 
-import { supabase } from './supabase-data.js?v=28';
+import { supabase } from './supabase-data.js?v=29';
 
 const COPY = {
   en: {

@@ -88,7 +88,7 @@ import {
   consumePendingAuthUrlError,
   syncAuthSessionNow,
   recheckAuthSessionOnResume
-} from './supabase-data.js?v=28';
+} from './supabase-data.js?v=29';
 import { KenoStudioRenderer } from './keno-studio.js?v=13';
 import { KenoAudioEngine } from './audio.js?v=7';
 import { AUTH_I18N } from './auth-i18n.js?v=2';
@@ -150,7 +150,7 @@ import {
   renderCasinoAdminCard,
   openCasinoGame,
   findCasinoGameById
-} from './casino-engine.js?v=8';
+} from './casino-engine.js?v=9';
 import {
   resolveTeamLogoUrl,
   resolveLeagueLogoUrl,
@@ -171,7 +171,7 @@ import {
   refreshUserRegistry,
   refreshPerUserProfits,
   sendPresenceHeartbeat
-} from './admin-pro-analytics.js?v=2';
+} from './admin-pro-analytics.js?v=3';
 
 // iOS Safari double-tap zoom guard (never blocks inputs or scrollable containers)
 (function installDoubleTapGuard() {
@@ -3205,37 +3205,64 @@ function applyAuthSuiteLanguage() {
   document.querySelectorAll('[data-legal-link="privacy"]').forEach((el) => { el.textContent = t.privacy; });
 }
 
-function wireOtpBoxGroup(containerId) {
+function normalizeOtpInputDigits(raw) {
+  return String(raw || '')
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06F0))
+    .replace(/\D/g, '');
+}
+
+function wireOtpBoxGroup(containerId, submitBtnId = '') {
   const wrap = document.getElementById(containerId);
   if (!wrap) return;
   const boxes = Array.from(wrap.querySelectorAll('.otp-digit-box'));
+  const maybeAutoSubmit = () => {
+    if (!submitBtnId) return;
+    const code = boxes.map((b) => normalizeOtpInputDigits(b.value)).join('');
+    if (code.length === boxes.length) {
+      const btn = document.getElementById(submitBtnId);
+      if (btn && !btn.disabled) btn.click();
+    }
+  };
   boxes.forEach((box, idx) => {
     box.addEventListener('input', () => {
-      const digits = box.value.replace(/\D/g, '');
+      const digits = normalizeOtpInputDigits(box.value);
       if (digits.length > 1) {
         digits.slice(0, boxes.length).split('').forEach((d, i) => {
           if (boxes[i]) boxes[i].value = d;
         });
-        boxes[Math.min(digits.length, boxes.length - 1)]?.focus();
+        boxes[Math.min(digits.length - 1, boxes.length - 1)]?.focus();
+        maybeAutoSubmit();
         return;
       }
       box.value = digits;
       if (digits && idx < boxes.length - 1) boxes[idx + 1].focus();
+      maybeAutoSubmit();
     });
     box.addEventListener('keydown', (e) => {
       if (e.key === 'Backspace' && !box.value && idx > 0) {
         boxes[idx - 1].value = '';
         boxes[idx - 1].focus();
+      } else if (e.key === 'ArrowLeft' && idx > 0) {
+        e.preventDefault();
+        boxes[idx - 1].focus();
+      } else if (e.key === 'ArrowRight' && idx < boxes.length - 1) {
+        e.preventDefault();
+        boxes[idx + 1].focus();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        maybeAutoSubmit();
       }
     });
     box.addEventListener('paste', (e) => {
       e.preventDefault();
       const text = (e.clipboardData || window.clipboardData)?.getData('text') || '';
-      const digits = text.replace(/\D/g, '').slice(0, boxes.length);
+      const digits = normalizeOtpInputDigits(text).slice(0, boxes.length);
       digits.split('').forEach((d, i) => {
         if (boxes[i]) boxes[i].value = d;
       });
       if (digits.length) boxes[Math.min(digits.length - 1, boxes.length - 1)].focus();
+      maybeAutoSubmit();
     });
   });
 }
@@ -3243,7 +3270,7 @@ function wireOtpBoxGroup(containerId) {
 function readOtpValue(containerId) {
   const wrap = document.getElementById(containerId);
   if (!wrap) return '';
-  return Array.from(wrap.querySelectorAll('.otp-digit-box')).map((b) => b.value.replace(/\D/g, '')).join('');
+  return Array.from(wrap.querySelectorAll('.otp-digit-box')).map((b) => normalizeOtpInputDigits(b.value)).join('');
 }
 
 function clearOtpBoxes(containerId) {
@@ -3282,8 +3309,8 @@ function startCountdown(kind, seconds = 60) {
   else authFlow.forgotTimerId = id;
 }
 
-wireOtpBoxGroup('reg-otp-boxes');
-wireOtpBoxGroup('forgot-otp-boxes');
+wireOtpBoxGroup('reg-otp-boxes', 'btn-otp-verify-submit');
+wireOtpBoxGroup('forgot-otp-boxes', 'btn-forgot-verify-otp');
 
 // Password visibility toggles
 document.querySelectorAll('.auth-eye-btn').forEach((btn) => {
@@ -7517,7 +7544,6 @@ function applySupportChannelUi(lang = currentLang) {
 
   const targets = [
     'auth-telegram-support-btn',
-    'signin-telegram-support-btn',
     'dash-telegram-support-btn',
     'dash-social-support-btn',
     'deposit-telegram-support-btn',
@@ -7547,7 +7573,6 @@ function applySupportChannelUi(lang = currentLang) {
 
   const setText = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
   setText('auth-telegram-support-label', label);
-  setText('signin-telegram-support-label', label);
   setText('drawer-lbl-telegram-support', label);
   setText('dash-telegram-support-title', label);
   setText('dash-telegram-support-sub', handle || ch.url.replace(/^https?:\/\//i, '').slice(0, 40));

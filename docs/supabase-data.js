@@ -1034,12 +1034,24 @@ export async function signUpWithEmailPassword({ email, password, fullName = '', 
   };
 }
 
+function normalizeOtpDigits(raw) {
+  return String(raw || '')
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06F0))
+    .replace(/\D+/g, '');
+}
+
 export async function verifyEmailOtp(email, token, type = 'signup') {
   if (!supabase) throw new Error('Supabase client is not configured yet.');
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanToken = normalizeOtpDigits(token);
+  if (!cleanEmail || cleanToken.length < 6) {
+    throw new Error('INVALID_OTP_CODE');
+  }
   const { data, error } = await withAuthTimeout(
     supabase.auth.verifyOtp({
-      email: String(email || '').trim().toLowerCase(),
-      token: String(token || '').trim(),
+      email: cleanEmail,
+      token: cleanToken,
       type
     }),
     15000,
@@ -1059,10 +1071,18 @@ export async function verifyEmailOtp(email, token, type = 'signup') {
 
 export async function resendSignupOtp(email) {
   if (!supabase) throw new Error('Supabase client is not configured yet.');
-  const { error } = await supabase.auth.resend({
-    type: 'signup',
-    email: String(email || '').trim().toLowerCase()
-  });
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const { error } = await withAuthTimeout(
+    supabase.auth.resend({
+      type: 'signup',
+      email: cleanEmail,
+      options: {
+        emailRedirectTo: getCleanAuthRedirectUrl()
+      }
+    }),
+    15000,
+    'AUTH_TIMEOUT'
+  );
   if (error) throw error;
 }
 
