@@ -14,7 +14,7 @@ import {
   USERNAME_SYNTHETIC_DOMAIN,
   isSupabaseConfigured
 } from './supabase-config.js?v=2';
-import { DEFAULT_GAME_CONFIG, normalizeGameConfig, normalizeSupportChannel } from './keno-config.js?v=21';
+import { DEFAULT_GAME_CONFIG, normalizeGameConfig, normalizeSupportChannel } from './keno-config.js?v=22';
 
 export { SUPABASE_URL, BOOTSTRAP_ADMIN_EMAIL, USERNAME_SYNTHETIC_DOMAIN, isSupabaseConfigured };
 
@@ -641,7 +641,8 @@ function persistPublicConfigCache(cfg) {
           url: cfg.supportChannel.url || '',
           logoUrl: (cfg.supportChannel.logoUrl && cfg.supportChannel.logoUrl.length <= 80000) ? cfg.supportChannel.logoUrl : '',
           googleLoginEnabled: cfg.supportChannel.googleLoginEnabled !== false,
-          walletTelegramEnabled: cfg.supportChannel.walletTelegramEnabled !== false
+          walletTelegramEnabled: cfg.supportChannel.walletTelegramEnabled !== false,
+          sportsbookEnabled: cfg.supportChannel.sportsbookEnabled === true
         }
       } : {})
     }));
@@ -1886,7 +1887,8 @@ export async function saveGameConfigRow(cfg, updatedByUid) {
         url: cfg.supportChannel.url || '',
         logo_url: cfg.supportChannel.logoUrl || '',
         google_login_enabled: cfg.supportChannel.googleLoginEnabled !== false,
-        wallet_telegram_enabled: cfg.supportChannel.walletTelegramEnabled !== false
+        wallet_telegram_enabled: cfg.supportChannel.walletTelegramEnabled !== false,
+        sportsbook_enabled: cfg.supportChannel.sportsbookEnabled === true
       }
     } : {}),
     payout_table: cfg.payoutTable,
@@ -1942,7 +1944,8 @@ export async function saveSupportChannelRow(channel, updatedByUid) {
     url: finalChannel.url,
     logo_url: finalChannel.logoUrl,
     google_login_enabled: finalChannel.googleLoginEnabled !== false,
-    wallet_telegram_enabled: finalChannel.walletTelegramEnabled !== false
+    wallet_telegram_enabled: finalChannel.walletTelegramEnabled !== false,
+    sportsbook_enabled: finalChannel.sportsbookEnabled === true
   };
   let savedToDb = false;
   if (supabase) {

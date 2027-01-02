@@ -45,6 +45,7 @@
     .boot-splash-ring img{width:58px;height:58px;border-radius:15px;object-fit:cover;background:#0b0d12}
     .boot-splash-txt{color:#e2e8f0;font-family:Inter,system-ui,sans-serif;font-size:13px;font-weight:700;letter-spacing:.03em;opacity:.88}
     html.google-login-hidden #btn-google-signin,html.google-login-hidden #btn-google-signup,html.google-login-hidden .auth-or-divider{display:none!important}
+    html.sportsbook-hidden #nav-tab-sportsbook,html.sportsbook-hidden #tab-sportsbook,html.sportsbook-hidden #btn-sb-fab-slip{display:none!important}
     @keyframes bootSpin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
   </style>
   <script>
@@ -86,6 +87,16 @@
             }
           }
           if(glHidden) document.documentElement.classList.add('google-login-hidden');
+          var sbFlag=localStorage.getItem('novakeno_hide_sportsbook_nav_v1');
+          var sbHidden=(sbFlag!=='0');
+          if(sbFlag===null){
+            var sbCfgRaw=localStorage.getItem('novakeno_cfg_cache_v1');
+            if(sbCfgRaw){
+              var sbCfgObj=JSON.parse(sbCfgRaw);
+              if(sbCfgObj&&sbCfgObj.supportChannel&&sbCfgObj.supportChannel.sportsbookEnabled===true) sbHidden=false;
+            }
+          }
+          if(sbHidden) document.documentElement.classList.add('sportsbook-hidden');
         }catch(_e){}
         var hasToken=false;
         if(localStorage.getItem('novakeno_explicit_signout_v1')!=='1'){
@@ -3649,6 +3660,6 @@
     <div id="cas-player-body" class="cas-player-body"></div>
   </div>
 
-  <script type="module" src="./app.js?v=102"></script>
+  <script type="module" src="./app.js?v=103"></script>
 </body>
 </html>

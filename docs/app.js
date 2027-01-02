@@ -89,7 +89,7 @@ import {
   consumePendingAuthUrlError,
   syncAuthSessionNow,
   recheckAuthSessionOnResume
-} from './supabase-data.js?v=32';
+} from './supabase-data.js?v=33';
 import { KenoStudioRenderer } from './keno-studio.js?v=13';
 import { KenoAudioEngine } from './audio.js?v=7';
 import { AUTH_I18N } from './auth-i18n.js?v=3';
@@ -107,7 +107,7 @@ import {
   calcCappedMaxWin,
   validateBetPlacement,
   settleRoundPayouts
-} from './keno-config.js?v=21';
+} from './keno-config.js?v=22';
 import {
   FOOTBALL_LEAGUES,
   FOOTBALL_API_STATUS,
@@ -2462,6 +2462,7 @@ async function saveMaintenanceSettings({ maintenanceMode, depositMaintenance, wi
 // --- APP-WIDE CONFIGURABLE SUPPORT BUTTON CONSTANTS (hoisted before subscribeConfigOnce to avoid TDZ) ---
 const SUPPORT_CHANNEL_LS_KEY = 'novakeno_support_channel_v1';
 const GOOGLE_LOGIN_LS_KEY = 'novakeno_google_login_enabled_v1';
+const HIDE_SB_NAV_KEY = 'novakeno_hide_sportsbook_nav_v1';
 
 function isWalletTelegramEnabled() {
   const sc = state.config?.supportChannel || readSupportChannelCache();
@@ -2628,6 +2629,7 @@ try {
     renderMaintenanceUi();
     if (typeof applySupportChannelUi === 'function') applySupportChannelUi(currentLang);
     if (typeof applyGoogleLoginVisibilityUi === 'function') applyGoogleLoginVisibilityUi();
+    if (typeof applySportsbookVisibilityUi === 'function') applySportsbookVisibilityUi();
     if (state.user) {
       populateAdminConfigInputs();
       renderOutcomeSection();
@@ -4474,6 +4476,14 @@ function applyGuestModeUi() {
   document.getElementById('nav-tab-login')?.classList.toggle('hidden', !isGuest);
   document.getElementById('nav-tab-dashboard')?.classList.toggle('hidden', isGuest);
   document.getElementById('nav-tab-sportsbook')?.classList.toggle('hidden', !canShowSb);
+  if (!canShowSb && state.activeNavTab === 'sportsbook') {
+    document.getElementById('tab-sportsbook')?.classList.add('hidden');
+    document.getElementById('btn-sb-fab-slip')?.classList.add('hidden');
+    document.getElementById('fb-betslip-modal')?.classList.add('hidden');
+    if (typeof stopFootballAutoRefresh === 'function') stopFootballAutoRefresh();
+    if (typeof clearSportsbookUrlParam === 'function') clearSportsbookUrlParam();
+    if (typeof switchNavTab === 'function') switchNavTab('arena', true);
+  }
   document.getElementById('nav-tab-casino')?.classList.toggle('hidden', !casinoVisible);
   document.getElementById('nav-tab-admin')?.classList.toggle('hidden', isGuest || !isAdmin || casinoVisible);
 
@@ -5072,12 +5082,38 @@ function resetAdminSessionStateAndDom() {
   ].forEach((id) => document.getElementById(id)?.classList.add('hidden'));
 }
 
-const HIDE_SB_NAV_KEY = 'novakeno_hide_sportsbook_nav_v1';
 function isSportsbookNavHidden() {
+  if (!state._cfgHydrated) {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        const flag = localStorage.getItem(HIDE_SB_NAV_KEY);
+        if (flag === '1') return true;
+        if (flag === '0') return false;
+      }
+    } catch (_) {}
+  }
+  const sc = state.config?.supportChannel || (typeof readSupportChannelCache === 'function' ? readSupportChannelCache() : null);
+  if (sc && typeof sc.sportsbookEnabled === 'boolean') return !sc.sportsbookEnabled;
+  return true;
+}
+
+function applySportsbookVisibilityUi() {
+  const hidden = isSportsbookNavHidden();
   try {
-    return typeof localStorage !== 'undefined' && localStorage.getItem(HIDE_SB_NAV_KEY) === '1';
-  } catch (_) {
-    return false;
+    document.documentElement.classList.toggle('sportsbook-hidden', hidden);
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(HIDE_SB_NAV_KEY, hidden ? '1' : '0');
+    }
+  } catch (_) {}
+  if (hidden) {
+    document.getElementById('nav-tab-sportsbook')?.classList.add('hidden');
+    document.getElementById('tab-sportsbook')?.classList.add('hidden');
+    document.getElementById('btn-sb-fab-slip')?.classList.add('hidden');
+    document.getElementById('fb-betslip-modal')?.classList.add('hidden');
+  }
+  syncSportsbookNavToggleUi();
+  if (typeof applyAdminRoleUi === 'function') {
+    try { applyAdminRoleUi(); } catch (_) {}
   }
 }
 
@@ -5091,21 +5127,47 @@ function syncSportsbookNavToggleUi() {
     btn.setAttribute('aria-pressed', hidden ? 'true' : 'false');
   }
   if (statusEl) {
-    statusEl.textContent = hidden ? 'Hidden' : 'Visible';
+    const label = {
+      en: hidden ? 'Hidden' : 'Visible',
+      kmr: hidden ? 'ڤەشارتییە' : 'دیارە',
+      ckb: hidden ? 'شاراوەیە' : 'دیارە',
+      ar: hidden ? 'مخفي' : 'ظاهر'
+    }[currentLang] || (hidden ? 'Hidden' : 'Visible');
+    statusEl.textContent = label;
   }
-  if (cfgChk) cfgChk.checked = hidden;
+  if (cfgChk && document.activeElement !== cfgChk) cfgChk.checked = hidden;
 }
 
-function setSportsbookNavHidden(hide) {
+async function setSportsbookNavHidden(hide) {
   const next = Boolean(hide);
+  const nextEnabled = !next;
   try {
+    document.documentElement.classList.toggle('sportsbook-hidden', next);
     if (typeof localStorage !== 'undefined') {
-      if (next) localStorage.setItem(HIDE_SB_NAV_KEY, '1');
-      else localStorage.removeItem(HIDE_SB_NAV_KEY);
+      localStorage.setItem(HIDE_SB_NAV_KEY, next ? '1' : '0');
     }
   } catch (_) {}
+  const baseChannel = typeof getActiveSupportChannel === 'function'
+    ? getActiveSupportChannel()
+    : (state.config?.supportChannel || DEFAULT_SUPPORT_CHANNEL);
+  const nextChannel = normalizeSupportChannel({
+    ...baseChannel,
+    sportsbookEnabled: nextEnabled
+  });
+  if (state.config) state.config.supportChannel = nextChannel;
+  try { localStorage.setItem(SUPPORT_CHANNEL_LS_KEY, JSON.stringify(nextChannel)); } catch (_) {}
   syncSportsbookNavToggleUi();
   applyAdminRoleUi();
+  if (state.isProAdmin && state.user?.uid) {
+    try {
+      const res = await saveSupportChannelRow(nextChannel, state.user.uid);
+      if (state.config && res?.supportChannel) state.config.supportChannel = res.supportChannel;
+      try { localStorage.setItem(SUPPORT_CHANNEL_LS_KEY, JSON.stringify(state.config?.supportChannel || nextChannel)); } catch (_) {}
+      applySportsbookVisibilityUi();
+    } catch (err) {
+      console.warn('setSportsbookNavHidden save error:', err?.message || err);
+    }
+  }
 }
 
 function syncCasinoNavLayout() {
@@ -8153,7 +8215,8 @@ function readAdminSupportChannelDraft() {
     handle: (document.getElementById('admin-sc-handle')?.value || '').trim(),
     logoUrl: state.scLogoDataUrl || urlInput,
     googleLoginEnabled: isGoogleLoginEnabled(),
-    walletTelegramEnabled: isWalletTelegramEnabled()
+    walletTelegramEnabled: isWalletTelegramEnabled(),
+    sportsbookEnabled: !isSportsbookNavHidden()
   });
 }
 
@@ -13899,6 +13962,17 @@ function enforceSportsbookUrlGuard(isPro, fromRouteEvent = false) {
     return;
   }
   if (route.tab !== 'sportsbook') return;
+  const sbHidden = typeof isSportsbookNavHidden === 'function' && isSportsbookNavHidden();
+  if (sbHidden) {
+    window.__nkBooting = false;
+    clearSportsbookUrlParam();
+    document.getElementById('tab-sportsbook')?.classList.add('hidden');
+    document.getElementById('btn-sb-fab-slip')?.classList.add('hidden');
+    document.getElementById('fb-betslip-modal')?.classList.add('hidden');
+    if (typeof stopFootballAutoRefresh === 'function') stopFootballAutoRefresh();
+    if (state.activeNavTab === 'sportsbook') switchNavTab('arena', true);
+    return;
+  }
   if (route.sbView) fbState.viewMode = route.sbView;
   if (route.betFilter) fbState.betFilter = route.betFilter;
   if (isPro && state.user) {
@@ -13927,6 +14001,11 @@ function enforceSportsbookUrlGuard(isPro, fromRouteEvent = false) {
       }
     }
     syncAppUrlRoute();
+  } else if (!state.user) {
+    // Guest can only view Sportsbook when globally enabled (already checked !sbHidden above)
+    window.__sbInitialRouteHandled = true;
+    window.__nkBooting = false;
+    if (state.activeNavTab !== 'sportsbook') switchNavTab('sportsbook', true);
   } else if (state.roleResolved) {
     // Only clear if role actually finished resolving as non-Pro!
     window.__nkBooting = false;
@@ -19991,7 +20070,11 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
     if (state.isProAdmin && state.activeNavTab === 'sportsbook' && !fbState.loading) loadFootballBoard(true);
   });
   window.addEventListener('offline', () => updateFootballOfflineBanner());
-  window.addEventListener('hashchange', () => enforceSportsbookUrlGuard(Boolean(state.isAdmin && state.isProAdmin), true));
+  window.addEventListener('hashchange', () => {
+    const sbHidden = typeof isSportsbookNavHidden === 'function' && isSportsbookNavHidden();
+    const canShow = !state.user ? !sbHidden : Boolean(state.isAdmin && state.isProAdmin && !sbHidden);
+    enforceSportsbookUrlGuard(canShow, true);
+  });
 }
 if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
   document.addEventListener('visibilitychange', () => {
