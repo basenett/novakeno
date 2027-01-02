@@ -9792,8 +9792,8 @@ document.getElementById('admin-pm-qr-file')?.addEventListener('change', async (e
   }
 });
 
-// Admin Bento Hub Navigation, Filters, Search, PM Manager, Telegram & Balance Modal
-document.querySelectorAll('#admin-hub-grid [data-admin-page]').forEach((card) => {
+// Admin Bento Hub & Game Settings Navigation, Filters, Search, PM Manager, Telegram & Balance Modal
+document.querySelectorAll('#tab-admin [data-admin-page]').forEach((card) => {
   card.addEventListener('click', () => switchAdminPage(card.dataset.adminPage));
 });
 document.getElementById('btn-admin-back-hub')?.addEventListener('click', () => switchAdminPage('hub'));

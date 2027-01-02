@@ -85,7 +85,7 @@ export function renderSymbolSvg(symbolId, opts = {}) {
     const mult = moneyMult || 2;
     const sprite = getFishSprite(mult);
     const tierCls = getFishTierClass(mult);
-    const showMoney = inBonus && moneyMult != null;
+    const showMoney = moneyMult != null;
     const valText = formatShortMoney(totalBet * mult, currency);
     return `<div class="nc-sym nc-sym-fish-tile ${tierCls}">
       <div class="nc-fish-rays" aria-hidden="true"></div>

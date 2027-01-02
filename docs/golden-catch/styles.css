@@ -776,6 +776,15 @@ body.battery-saver .nc-reel-col.is-spinning .nc-cell {
   touch-action: none;
 }
 .nc-spin-btn:active { transform: scale(0.94); }
+.nc-spin-btn.is-bonus-ready {
+  border-color: #fde047;
+  box-shadow: 0 0 0 4px rgba(250, 204, 21, 0.35), 0 0 28px rgba(250, 204, 21, 0.72), inset 0 0 0 6px rgba(15, 23, 42, 0.55);
+  animation: ncBonusSpinPulse 1.1s ease-in-out infinite alternate;
+}
+@keyframes ncBonusSpinPulse {
+  from { transform: scale(1); box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.28), 0 0 20px rgba(250, 204, 21, 0.55), inset 0 0 0 6px rgba(15, 23, 42, 0.55); }
+  to { transform: scale(1.055); box-shadow: 0 0 0 6px rgba(250, 204, 21, 0.45), 0 0 34px rgba(250, 204, 21, 0.88), inset 0 0 0 6px rgba(15, 23, 42, 0.55); }
+}
 .nc-spin-ring {
   width: 78px;
   height: 78px;

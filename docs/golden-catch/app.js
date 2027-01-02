@@ -202,6 +202,8 @@ const state = {
   fastStop: false,
   inBonus: false,
   skipCeleb: false,
+  bonusSpinResolver: null,
+  bonusReelSpinning: false,
   grid: null,
   lineCycleTimer: null,
   betToastTimer: null,
@@ -615,7 +617,7 @@ function startVisualSpinLoops(bet, inBonus, holdReelsSet = null) {
       for (let r = 0; r < GAME_META.numRows; r++) {
         const el = col.querySelector(`.nc-cell[data-row="${r}"]`);
         const sym = BLUR_POOL[(tick + r * 3 + c) % BLUR_POOL.length];
-        const mult = sym === 'fish' && inBonus ? BLUR_FISH_MULTS[(tick + r) % BLUR_FISH_MULTS.length] : null;
+        const mult = sym === 'fish' ? BLUR_FISH_MULTS[(tick + r) % BLUR_FISH_MULTS.length] : null;
         renderCellEl(el, { symbol: sym, moneyMult: mult }, bet, inBonus);
       }
     }, spd.reelTick);
@@ -1206,13 +1208,44 @@ async function executeServerSpin(opts = {}) {
   state.fastStop = false;
 }
 
+async function waitForManualBonusSpinTap(remainingBeforeTap) {
+  const spinBtn = $('btn-nc-spin');
+  const spinCore = $('nc-spin-core');
+  if (spinBtn) {
+    spinBtn.classList.remove('is-spinning');
+    spinBtn.classList.add('is-bonus-ready');
+  }
+  if (spinCore) spinCore.innerHTML = renderSpinCenterGlyph(false);
+  setStatus(
+    state.bonus.totalWin > 0 ? `WIN ${fmtMoney(state.bonus.totalWin)}` : `FREE SPINS (${remainingBeforeTap})`,
+    `TAP SPIN • ${remainingBeforeTap} LEFT`,
+    state.bonus.totalWin > 0
+  );
+  return new Promise((resolve) => {
+    state.bonusSpinResolver = () => {
+      state.bonusSpinResolver = null;
+      if (spinBtn) spinBtn.classList.remove('is-bonus-ready');
+      sound.unlock();
+      sound.playSpinStart();
+      resolve();
+    };
+  });
+}
+
 // Replay exact server-generated Free Spins steps using the active Speed Mode!
+// Player manually taps SPIN for every Free Spin (no automatic spin advance).
 async function playServerBonusSequence(res, bonusBet) {
   state.inBonus = true;
+  state.bonusReelSpinning = false;
   clearWinHighlights();
   sound.setBonusMode(true);
-  $('nc-spin-row').classList.add('hidden');
+  // Keep Spin button visible for manual Free Spins; lock bet steppers & Buy Bonus
+  $('nc-spin-row').classList.remove('hidden');
+  $('btn-nc-bet-dec').classList.add('is-hidden-spin');
+  $('btn-nc-bet-inc').classList.add('is-hidden-spin');
   $('btn-nc-buy-bonus').classList.add('hidden');
+  $('btn-nc-spin').classList.remove('is-spinning');
+  $('nc-spin-core').innerHTML = renderSpinCenterGlyph(false);
 
   const activeMods = [];
   renderModifierTray(activeMods);
@@ -1259,14 +1292,27 @@ async function playServerBonusSequence(res, bonusBet) {
   renderCollectorBar();
   const steps = Array.isArray(res.bonus_steps) ? res.bonus_steps : [];
 
-  for (const step of steps) {
+  for (let i = 0; i < steps.length; i++) {
+    const step = steps[i];
+    const shownSpinsLeft = Math.max(0, Number(step.spinsLeftAfter || 0));
+    const remainingBeforeTap = step.retriggerEvent ? 1 : (shownSpinsLeft + 1);
+
+    // Wait for player to manually tap SPIN for this Free Spin!
+    await waitForManualBonusSpinTap(remainingBeforeTap);
+
     const spd = getSpeed(); // Live! Player can switch Normal/Fast/Super Fast mid-bonus!
     clearWinHighlights();
-    const shownSpinsLeft = Math.max(0, Number(step.spinsLeftAfter || 0));
+    state.bonusReelSpinning = true;
+    state.fastStop = false;
+    $('btn-nc-spin').classList.add('is-spinning');
+    $('nc-spin-core').innerHTML = renderSpinCenterGlyph(true);
     setStatus(`WIN ${fmtMoney(state.bonus.totalWin)}`, `FREE SPINS LEFT ${shownSpinsLeft}`, true);
 
     state.grid = step.grid;
     await animateReelSpin(step.grid, { bet: bonusBet, inBonus: true });
+    state.bonusReelSpinning = false;
+    $('btn-nc-spin').classList.remove('is-spinning');
+    $('nc-spin-core').innerHTML = renderSpinCenterGlyph(false);
 
     if (step.rescueEvent) {
       sound.playRescueBlast();
@@ -1360,11 +1406,17 @@ async function playServerBonusSequence(res, bonusBet) {
   );
 
   state.inBonus = false;
+  state.bonusReelSpinning = false;
+  state.bonusSpinResolver = null;
+  $('btn-nc-spin').classList.remove('is-bonus-ready', 'is-spinning');
+  $('nc-spin-core').innerHTML = renderSpinCenterGlyph(false);
   sound.setBonusMode(false);
   $('nc-collector-bar').classList.add('hidden');
   $('nc-mod-tray').classList.add('hidden');
   $('nc-bonus-mult-pill').classList.add('hidden');
   $('nc-spin-row').classList.remove('hidden');
+  $('btn-nc-bet-dec').classList.remove('is-hidden-spin');
+  $('btn-nc-bet-inc').classList.remove('is-hidden-spin');
   $('btn-nc-buy-bonus').classList.remove('hidden');
   clearWinHighlights();
   setStatus(gcT().placeYourBets, '');
@@ -1522,14 +1574,33 @@ function bindEvents() {
     $('nc-intro').classList.add('hidden');
   });
 
-  // Main spin + fast-stop red square + bet steppers
+  // Main spin + manual Free Spins trigger + fast-stop red square + bet steppers
+  const handlePrimarySpinPress = () => {
+    if (state.inBonus) {
+      if (state.bonusSpinResolver) {
+        state.bonusSpinResolver();
+      } else if (state.bonusReelSpinning) {
+        state.fastStop = true;
+      }
+      return;
+    }
+    if (state.spinning) { state.fastStop = true; return; }
+    executeServerSpin({ buyBonus: false });
+  };
   $('btn-nc-spin').addEventListener('click', () => {
     if ($('btn-nc-spin').dataset.justDragged === '1') {
       $('btn-nc-spin').dataset.justDragged = '0';
       return;
     }
-    if (state.spinning) { state.fastStop = true; return; }
-    executeServerSpin({ buyBonus: false });
+    handlePrimarySpinPress();
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space' && (state.inBonus || !state.spinning)) {
+      const tag = (e.target && e.target.tagName) || '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      e.preventDefault();
+      handlePrimarySpinPress();
+    }
   });
   $('btn-nc-bet-dec').addEventListener('click', () => stepTotalBet(-1));
   $('btn-nc-bet-inc').addEventListener('click', () => stepTotalBet(1));
