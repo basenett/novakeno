@@ -85,6 +85,7 @@ import {
   normalizeHttpsBaseUrl,
   newRequestId,
   saveSupportChannelRow,
+  uploadImageToStorageBucket,
   consumePendingAuthUrlError,
   syncAuthSessionNow,
   recheckAuthSessionOnResume
@@ -319,6 +320,11 @@ const state = {
   supportThreadUnsub: null,
   adminThreadUnsub: null,
   userSupportUnsub: null,
+  supportPendingImageDataUrl: '',
+  supportPendingImageName: '',
+  adminSupportPendingImageDataUrl: '',
+  adminSupportPendingImageName: '',
+  supportCompactDesktop: false,
   unsubs: [],
   adminUnsubs: []
 };
@@ -2845,14 +2851,39 @@ function applyLanguage(lang) {
   setText('tile-title-support-closed', t.tileSupportClosed || 'Closed Chats');
   setText('admin-support-title', t.adminSupportTitle || 'Customer Support Desk');
   setText('btn-admin-end-chat', t.supportEndChatBtn || 'End Chat');
-  setText('btn-user-end-support', t.supportEndChatBtn || 'End Chat');
-  setText('support-modal-title', t.supportModalTitle || 'Live Support');
-  setText('btn-send-support-msg', t.supportSendBtn || 'Send');
-  setText('btn-admin-send-support', t.supportSendBtn || 'Send');
+  setText('btn-user-end-support', { en: 'End', kmr: 'دویماهی', ckb: 'کۆتایی', ar: 'إنهاء' }[currentLang] || 'End');
+  setText('support-modal-title', { en: 'LIVE CHAT', kmr: 'چاتا ڕاستەوخۆ', ckb: 'چاتی ڕاستەوخۆ', ar: 'الدردشة المباشرة' }[currentLang] || 'LIVE CHAT');
+  setText('support-back-label', { en: 'BACK', kmr: 'زڤڕین', ckb: 'گەڕانەوە', ar: 'رجوع' }[currentLang] || 'BACK');
+  setText('support-online-label', { en: 'Online', kmr: 'ئۆنلاین', ckb: 'ئۆنلاین', ar: 'متصل' }[currentLang] || 'Online');
+  setText('support-attach-hint', {
+    en: 'Tap send to share with Nova Team',
+    kmr: 'کلیک لسەر فرێکرنێ بکە دا بگەهیتە تیمێ نوڤا',
+    ckb: 'کلیک لە ناردن بکە بۆ ناردنی بۆ تیمی نوڤا',
+    ar: 'اضغط إرسال لمشاركتها مع فريق نوفا'
+  }[currentLang] || 'Tap send to share with Nova Team');
+  const sendLabel = t.supportSendBtn || 'Send';
+  const uSendBtn = document.getElementById('btn-send-support-msg');
+  if (uSendBtn) { uSendBtn.setAttribute('aria-label', sendLabel); uSendBtn.setAttribute('title', sendLabel); }
+  const aSendBtn = document.getElementById('btn-admin-send-support');
+  if (aSendBtn) { aSendBtn.setAttribute('aria-label', sendLabel); aSendBtn.setAttribute('title', sendLabel); }
   const sInp = document.getElementById('support-chat-input');
-  if (sInp && t.supportInputPlaceholder) sInp.placeholder = t.supportInputPlaceholder;
+  if (sInp) {
+    sInp.placeholder = {
+      en: 'Type your message...',
+      kmr: 'نامەیا خۆ بنڤیسە...',
+      ckb: 'نامەکەت بنووسە...',
+      ar: 'اكتب رسالتك...'
+    }[currentLang] || 'Type your message...';
+  }
   const aSInp = document.getElementById('admin-support-reply-input');
-  if (aSInp && t.supportAdminReplyPlaceholder) aSInp.placeholder = t.supportAdminReplyPlaceholder;
+  if (aSInp) {
+    aSInp.placeholder = {
+      en: 'Type your reply...',
+      kmr: 'بەرسڤا خۆ بنڤیسە...',
+      ckb: 'وەڵامەکەت بنووسە...',
+      ar: 'اكتب ردك...'
+    }[currentLang] || 'Type your reply...';
+  }
   const tabOpen = document.getElementById('tab-support-open');
   if (tabOpen) {
     const cOpen = state.adminSupportChats.filter((c) => c.status !== 'CLOSED').length;
@@ -8397,15 +8428,29 @@ async function dispatchTelegramSupportAlert(info) {
     info.userEmail ? `Email: ${info.userEmail}` : '',
     info.userId ? `UID: ${info.userId}` : '',
     info.question ? `Message: ${String(info.question).slice(0, 350)}` : '',
+    info.imageUrl ? `Image: ${info.imageUrl}` : '',
     `Time: ${new Date().toLocaleString()}`
   ].filter(Boolean);
-  await relayTelegramAlert({ kind: 'SUPPORT', text: lines.join('\n') });
+  await relayTelegramAlert({
+    kind: 'SUPPORT',
+    text: lines.join('\n'),
+    imageDataUrl: info.imageDataUrl || ''
+  });
+}
+
+function syncSupportVisualViewport() {
+  const vv = window.visualViewport;
+  const h = vv ? Math.round(vv.height) : window.innerHeight;
+  if (h > 200) {
+    document.documentElement.style.setProperty('--support-vv-height', `${h}px`);
+  }
 }
 
 function syncSupportFullscreenBodyLock() {
   const userOpen = !document.getElementById('support-chat-modal')?.classList.contains('hidden');
   const adminOpen = !document.getElementById('admin-support-thread-modal')?.classList.contains('hidden');
   document.body.classList.toggle('support-fullscreen-open', Boolean(userOpen || adminOpen));
+  if (userOpen || adminOpen) syncSupportVisualViewport();
 }
 
 function getSupportSenderLabel(m, isViewerAdmin) {
@@ -8491,26 +8536,157 @@ function getVisibleUserSupportMessages() {
   });
 }
 
-function renderSupportMessagesInto(containerEl, messages, emptyText, isViewerAdmin = false) {
+const SUPPORT_IMG_TOKEN_RE = /\[\[IMG:(https?:\/\/[^\s\]]+)\]\]/i;
+const SUPPORT_SEND_ICON_SVG = '<svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true"><path d="M3.4 20.4l17.45-7.48a1 1 0 0 0 0-1.84L3.4 3.6a.993.993 0 0 0-1.39.91L2 9.12c0 .5.37.93.87.99L17 12 2.87 13.88c-.5.07-.87.5-.87 1l.01 4.61c0 .71.73 1.2 1.39.91z"></path></svg>';
+
+function parseSupportMessageContent(rawText) {
+  const txt = String(rawText || '');
+  const m = txt.match(SUPPORT_IMG_TOKEN_RE);
+  if (!m) return { caption: txt.trim(), imageUrl: '' };
+  const imageUrl = m[1].trim();
+  const caption = txt.replace(SUPPORT_IMG_TOKEN_RE, '').trim();
+  return { caption, imageUrl };
+}
+
+function formatSupportPreviewText(rawText) {
+  const { caption, imageUrl } = parseSupportMessageContent(rawText);
+  if (imageUrl && caption) return `📷 ${caption}`;
+  if (imageUrl) return '📷 Photo';
+  return caption;
+}
+
+function formatSupportTime(ts) {
+  const ms = getSupportTimestampMs(ts);
+  if (!ms) return '';
+  try {
+    const d = new Date(ms);
+    const now = new Date();
+    const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+    const timeStr = d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+    if (sameDay) return timeStr;
+    const dateStr = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    return `${dateStr} • ${timeStr}`;
+  } catch (_) {
+    return formatDateTime(ts);
+  }
+}
+
+function buildSupportWelcomeHtml() {
+  return `
+    <div class="novadesk-welcome-row" data-welcome-bubble="true">
+      <span class="support-msg-sender" dir="auto">Nova Team</span>
+      <div class="novadesk-welcome-bubble">
+        <p class="novadesk-welcome-line" dir="ltr">Welcome to Nova Team. Write your question or issue here and we will reply as soon as possible.</p>
+        <div class="novadesk-welcome-dots" aria-hidden="true">• • •</div>
+        <p class="novadesk-welcome-line" dir="rtl">أهلاً بك في فريق نوفا. اكتب سؤالك أو مشكلتك هنا وسنقوم بالرد عليك في أقرب وقت.</p>
+        <div class="novadesk-welcome-dots" aria-hidden="true">• • •</div>
+        <p class="novadesk-welcome-line" dir="rtl">بەخێربێیت بۆ تیمی نوڤا. هەر پرسیار یان کێشەیەکت هەیە لێرە بینووسە، بە زووترین کات وەڵامت دەدرێتەوە.</p>
+        <div class="novadesk-welcome-dots" aria-hidden="true">• • •</div>
+        <p class="novadesk-welcome-line" dir="rtl">بخێرهاتی بو تیمێ نوڤا. هەر پسیار یان ئاریشەکا تە هەبیت لڤێرە بنڤیسە، ب زیترین دەم دێ بەرسڤا تە هێتە دان.</p>
+      </div>
+    </div>
+  `;
+}
+
+function setSupportSendBusy(btnId, busy) {
+  const btn = document.getElementById(btnId);
+  if (!btn) return;
+  btn.disabled = Boolean(busy);
+  btn.innerHTML = busy ? '<span class="novadesk-spinner" aria-hidden="true"></span>' : SUPPORT_SEND_ICON_SVG;
+}
+
+function renderSupportAttachmentPreview(isAdmin = false) {
+  const wrap = document.getElementById(isAdmin ? 'admin-support-attach-preview' : 'support-attachment-preview');
+  const thumb = document.getElementById(isAdmin ? 'admin-support-attach-thumb' : 'support-attach-thumb');
+  const nameEl = document.getElementById(isAdmin ? 'admin-support-attach-name' : 'support-attach-name');
+  const dataUrl = isAdmin ? state.adminSupportPendingImageDataUrl : state.supportPendingImageDataUrl;
+  const name = isAdmin ? state.adminSupportPendingImageName : state.supportPendingImageName;
+  if (!wrap) return;
+  if (!dataUrl) {
+    wrap.classList.add('hidden');
+    if (thumb) thumb.src = '';
+    return;
+  }
+  if (thumb) thumb.src = dataUrl;
+  if (nameEl) nameEl.textContent = name || 'Image ready';
+  wrap.classList.remove('hidden');
+}
+
+function clearSupportAttachment(isAdmin = false) {
+  if (isAdmin) {
+    state.adminSupportPendingImageDataUrl = '';
+    state.adminSupportPendingImageName = '';
+    const f = document.getElementById('admin-support-reply-file');
+    if (f) f.value = '';
+  } else {
+    state.supportPendingImageDataUrl = '';
+    state.supportPendingImageName = '';
+    const f = document.getElementById('support-chat-file');
+    if (f) f.value = '';
+  }
+  renderSupportAttachmentPreview(isAdmin);
+}
+
+async function handleSupportFilePicked(file, isAdmin = false) {
+  if (!file) return;
+  if (!String(file.type || '').startsWith('image/')) {
+    if (!isAdmin) setSupportError('Please select a valid image file.');
+    return;
+  }
+  try {
+    const compressed = await fileToCompressedDataUrl(file, 960, 260000);
+    if (isAdmin) {
+      state.adminSupportPendingImageDataUrl = compressed;
+      state.adminSupportPendingImageName = file.name || 'Image';
+    } else {
+      state.supportPendingImageDataUrl = compressed;
+      state.supportPendingImageName = file.name || 'Image';
+      setSupportError('');
+    }
+    renderSupportAttachmentPreview(isAdmin);
+  } catch (err) {
+    const msg = formatFriendlyError(err, 'upload');
+    if (isAdmin) setBanner(msg);
+    else setSupportError(msg);
+  }
+}
+
+function renderSupportMessagesInto(containerEl, messages, emptyText, isViewerAdmin = false, showWelcome = false) {
   if (!containerEl) return;
-  if (!messages || !messages.length) {
+  const welcomeHtml = showWelcome ? buildSupportWelcomeHtml() : '';
+  const list = Array.isArray(messages) ? messages : [];
+  if (!list.length && !welcomeHtml) {
     containerEl.innerHTML = `<p class="panel-copy" dir="auto" style="margin:auto;text-align:center;padding:18px 8px;">${escapeHtml(emptyText)}</p>`;
     return;
   }
-  containerEl.innerHTML = messages.map((m) => {
+  const itemsHtml = list.map((m) => {
     const role = String(m.senderRole || 'USER').toLowerCase();
-    const dt = formatDateTime(m.createdAt);
-    const displayName = getSupportSenderLabel(m, isViewerAdmin);
-    const senderLabel = !displayName
-      ? ''
-      : `${escapeHtml(displayName)}${dt ? ` • <span dir="ltr">${escapeHtml(dt)}</span>` : ''}`;
+    const dt = formatSupportTime(m.createdAt);
+    const displayName = role === 'admin' && !isViewerAdmin
+      ? 'Nova Team'
+      : getSupportSenderLabel(m, isViewerAdmin);
+    const { caption, imageUrl } = parseSupportMessageContent(m.text || '');
+    const safeImg = imageUrl && /^https?:\/\//i.test(imageUrl) ? imageUrl : '';
+    const bubbleClass = safeImg ? 'support-msg-bubble has-image' : 'support-msg-bubble';
+    const bodyHtml = safeImg
+      ? `<button type="button" class="support-msg-img-btn" data-support-img="${escapeHtml(safeImg)}" data-support-cap="${escapeHtml(caption || displayName || 'Support Photo')}" aria-label="View image"><img src="${escapeHtml(safeImg)}" alt="${escapeHtml(caption || 'Attachment')}" class="support-msg-img" loading="lazy" /></button>${caption ? `<div class="support-msg-caption" dir="auto">${escapeHtml(caption)}</div>` : ''}`
+      : escapeHtml(caption);
+    const showSender = Boolean(displayName) && role !== 'user';
     return `
       <div class="support-msg-row ${role}">
-        ${senderLabel ? `<span class="support-msg-sender" dir="auto">${senderLabel}</span>` : ''}
-        <div class="support-msg-bubble" dir="auto">${escapeHtml(m.text || '')}</div>
+        ${showSender ? `<span class="support-msg-sender" dir="auto">${escapeHtml(displayName)}</span>` : ''}
+        <div class="${bubbleClass}" dir="auto">${bodyHtml}</div>
+        ${dt && role !== 'system' ? `<span class="novadesk-msg-time" dir="ltr">${escapeHtml(dt)}</span>` : ''}
       </div>
     `;
   }).join('');
+
+  containerEl.innerHTML = welcomeHtml + itemsHtml;
+  containerEl.querySelectorAll('[data-support-img]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      openImageLightbox(btn.dataset.supportImg, btn.dataset.supportCap || 'Support Photo');
+    });
+  });
   containerEl.scrollTop = containerEl.scrollHeight;
 }
 
@@ -8534,29 +8710,25 @@ function renderUserSupportUi() {
   const modePill = document.getElementById('support-mode-pill');
   const statusPill = document.getElementById('support-status-pill');
   const endUserBtn = document.getElementById('btn-user-end-support');
-  const sendBtn = document.getElementById('btn-send-support-msg');
 
   const isClosed = !isFreshReset && chat?.status === 'CLOSED';
   if (modePill) {
     modePill.textContent = tr.supportModeLive || 'LIVE SUPPORT';
-    modePill.className = 'status-pill approved';
   }
   if (statusPill) {
     statusPill.textContent = isClosed ? (tr.supportStatusClosed || 'CLOSED') : (tr.supportStatusOpen || 'OPEN');
-    statusPill.className = `status-pill ${isClosed ? 'rejected' : 'player'}`;
+    statusPill.className = `novadesk-status-pill ${isClosed ? 'closed' : 'open'}`;
   }
   if (endUserBtn) {
     endUserBtn.classList.toggle('hidden', !chat || isClosed || isFreshReset || visibleMsgs.length === 0);
-  }
-  if (sendBtn) {
-    sendBtn.disabled = false;
   }
 
   renderSupportMessagesInto(
     document.getElementById('support-messages-list'),
     visibleMsgs.filter((m) => String(m.senderRole || '').toUpperCase() !== 'AI'),
-    tr.supportEmptyMessages || 'Send a message to talk directly with our Live Admin Support team.',
-    false
+    '',
+    false,
+    true
   );
 }
 
@@ -8663,10 +8835,12 @@ async function markSupportReadForUser() {
 async function sendUserSupportMessage(forcedText = '') {
   if (!state.user) return;
   const inputEl = document.getElementById('support-chat-input');
-  const raw = (forcedText || inputEl?.value || '').trim().slice(0, 1500);
-  if (!raw) return;
-  if (!forcedText && inputEl) inputEl.value = '';
+  const rawText = (forcedText || inputEl?.value || '').trim().slice(0, 1500);
+  const pendingImgData = forcedText ? '' : String(state.supportPendingImageDataUrl || '');
+  if (!rawText && !pendingImgData) return;
+
   setSupportError('');
+  setSupportSendBusy('btn-send-support-msg', true);
 
   const uid = state.user.uid;
   const wasNewOrClosed = !state.supportChat || state.supportSessionCleared || state.supportChat?.status === 'CLOSED';
@@ -8674,7 +8848,25 @@ async function sendUserSupportMessage(forcedText = '') {
   state.supportSessionCleared = false;
 
   try {
-    await ensureUserSupportDoc(raw);
+    let uploadedUrl = '';
+    if (pendingImgData) {
+      uploadedUrl = await uploadImageToStorageBucket('deposit-receipts', uid, pendingImgData);
+      if (!uploadedUrl || !/^https?:\/\//i.test(uploadedUrl)) {
+        throw new Error('Image upload failed. Please try again.');
+      }
+    }
+
+    const composedText = uploadedUrl
+      ? (rawText ? `${rawText}\n[[IMG:${uploadedUrl}]]` : `[[IMG:${uploadedUrl}]]`)
+      : rawText;
+    const previewLastMsg = uploadedUrl
+      ? (rawText ? `📷 ${rawText}` : '📷 Photo')
+      : rawText;
+
+    if (!forcedText && inputEl) inputEl.value = '';
+    if (pendingImgData) clearSupportAttachment(false);
+
+    await ensureUserSupportDoc(previewLastMsg);
     const nextUnreadAdmin = Math.max(0, Number(state.supportChat?.unreadForAdmin || 0)) + 1;
     const nowIso = new Date().toISOString();
     await updateSupportChat(uid, {
@@ -8684,7 +8876,7 @@ async function sendUserSupportMessage(forcedText = '') {
       platform: 'Web',
       mode: 'LIVE',
       status: 'OPEN',
-      last_message: raw.slice(0, 200),
+      last_message: previewLastMsg.slice(0, 200),
       last_sender_role: 'USER',
       unread_for_admin: nextUnreadAdmin,
       unread_for_user: 0,
@@ -8699,7 +8891,7 @@ async function sendUserSupportMessage(forcedText = '') {
       senderUid: uid,
       senderRole: 'USER',
       senderName: displayName,
-      text: raw
+      text: composedText
     });
 
     // Dispatch on every user support message (DB trigger in Migration 6 handles server-side delivery with zero duplicates)
@@ -8708,12 +8900,16 @@ async function sendUserSupportMessage(forcedText = '') {
       userName: displayName,
       userEmail: state.profile?.email || state.user.email || '',
       userId: uid,
-      question: raw,
+      question: rawText || '📷 Sent a photo',
+      imageUrl: uploadedUrl,
+      imageDataUrl: pendingImgData,
       isNewChat: wasNewOrClosed
     });
   } catch (err) {
     setSupportError(formatFriendlyError(err, 'support'));
     renderUserSupportUi();
+  } finally {
+    setSupportSendBusy('btn-send-support-msg', false);
   }
 }
 
@@ -8848,7 +9044,7 @@ function renderAdminSupportInbox() {
               <strong>${escapeHtml(c.userName || 'Player')}</strong>
               ${unread > 0 ? `<span class="admin-badge-pill">${unread}</span>` : `<span class="muted-small">${escapeHtml(dt)}</span>`}
             </div>
-            <div class="support-user-preview" dir="auto">${escapeHtml(c.lastMessage || '')}</div>
+            <div class="support-user-preview" dir="auto">${escapeHtml(formatSupportPreviewText(c.lastMessage || ''))}</div>
             <div class="support-user-pills">
               <span class="status-pill approved">LIVE</span>
               <span class="status-pill player">${escapeHtml(c.platform || 'Web')}</span>
@@ -8869,26 +9065,44 @@ function renderAdminSupportInbox() {
 async function sendAdminSupportReply() {
   if (!state.isAdmin || !state.user || !state.selectedAdminChatId) return;
   const inp = document.getElementById('admin-support-reply-input');
-  const text = (inp?.value || '').trim().slice(0, 1500);
-  if (!text) return;
-  inp.value = '';
+  const rawText = (inp?.value || '').trim().slice(0, 1500);
+  const pendingImgData = String(state.adminSupportPendingImageDataUrl || '');
+  if (!rawText && !pendingImgData) return;
 
+  setSupportSendBusy('btn-admin-send-support', true);
   const chatId = state.selectedAdminChatId;
   const chat = state.adminSupportChats.find((c) => c.id === chatId);
-  const adminName = 'Support';
+  const adminName = 'Nova Team';
   try {
+    let uploadedUrl = '';
+    if (pendingImgData) {
+      uploadedUrl = await uploadImageToStorageBucket('deposit-receipts', state.user.uid, pendingImgData);
+      if (!uploadedUrl || !/^https?:\/\//i.test(uploadedUrl)) {
+        throw new Error('Image upload failed. Please try again.');
+      }
+    }
+    const composedText = uploadedUrl
+      ? (rawText ? `${rawText}\n[[IMG:${uploadedUrl}]]` : `[[IMG:${uploadedUrl}]]`)
+      : rawText;
+    const previewLastMsg = uploadedUrl
+      ? (rawText ? `📷 ${rawText}` : '📷 Photo')
+      : rawText;
+
+    if (inp) inp.value = '';
+    if (pendingImgData) clearSupportAttachment(true);
+
     const nowIso = new Date().toISOString();
     await insertSupportMessage({
       chatId,
       senderUid: state.user.uid,
       senderRole: 'ADMIN',
       senderName: adminName,
-      text
+      text: composedText
     });
     await updateSupportChat(chatId, {
       mode: 'LIVE',
       status: 'OPEN',
-      last_message: text.slice(0, 200),
+      last_message: previewLastMsg.slice(0, 200),
       last_sender_role: 'ADMIN',
       unread_for_admin: 0,
       unread_for_user: Math.max(1, Number(chat?.unreadForUser || 0) + 1),
@@ -8896,6 +9110,8 @@ async function sendAdminSupportReply() {
     });
   } catch (err) {
     setBanner(formatFriendlyError(err, 'support'));
+  } finally {
+    setSupportSendBusy('btn-admin-send-support', false);
   }
 }
 
@@ -9378,12 +9594,27 @@ document.getElementById('btn-close-support-chat')?.addEventListener('click', () 
 });
 document.getElementById('btn-user-end-support')?.addEventListener('click', endUserSupportChat);
 document.getElementById('btn-send-support-msg')?.addEventListener('click', () => sendUserSupportMessage());
+document.getElementById('btn-support-attach')?.addEventListener('click', () => {
+  document.getElementById('support-chat-file')?.click();
+});
+document.getElementById('support-chat-file')?.addEventListener('change', (e) => {
+  const file = e.target.files?.[0];
+  if (file) handleSupportFilePicked(file, false);
+});
+document.getElementById('btn-support-attach-clear')?.addEventListener('click', () => clearSupportAttachment(false));
+document.getElementById('btn-toggle-support-size')?.addEventListener('click', () => {
+  state.supportCompactDesktop = !state.supportCompactDesktop;
+  document.getElementById('support-chat-modal')?.classList.toggle('is-compact', state.supportCompactDesktop);
+});
 document.getElementById('support-chat-input')?.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();
     sendUserSupportMessage();
   }
 });
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', syncSupportVisualViewport);
+}
 
 document.querySelectorAll('#admin-support-tabs [data-support-tab]').forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -9396,10 +9627,19 @@ document.getElementById('admin-support-search')?.addEventListener('input', (e) =
   renderAdminSupportInbox();
 });
 document.getElementById('btn-admin-close-support-thread')?.addEventListener('click', () => {
+  clearSupportAttachment(true);
   selectAdminSupportChat('');
 });
 document.getElementById('btn-admin-end-chat')?.addEventListener('click', endAdminSupportChat);
 document.getElementById('btn-admin-send-support')?.addEventListener('click', sendAdminSupportReply);
+document.getElementById('btn-admin-support-attach')?.addEventListener('click', () => {
+  document.getElementById('admin-support-reply-file')?.click();
+});
+document.getElementById('admin-support-reply-file')?.addEventListener('change', (e) => {
+  const file = e.target.files?.[0];
+  if (file) handleSupportFilePicked(file, true);
+});
+document.getElementById('btn-admin-support-attach-clear')?.addEventListener('click', () => clearSupportAttachment(true));
 document.getElementById('admin-support-reply-input')?.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();

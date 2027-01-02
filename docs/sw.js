@@ -1,4 +1,4 @@
-const CACHE_NAME = 'novakeno-pwa-v90';
+const CACHE_NAME = 'novakeno-pwa-v91';
 const SUPABASE_CDN_HOST = 'cdn.jsdelivr.net';
 
 self.addEventListener('install', () => {
