@@ -45,7 +45,11 @@
     .boot-splash-ring img{width:58px;height:58px;border-radius:15px;object-fit:cover;background:#0b0d12}
     .boot-splash-txt{color:#e2e8f0;font-family:Inter,system-ui,sans-serif;font-size:13px;font-weight:700;letter-spacing:.03em;opacity:.88}
     html.google-login-hidden #btn-google-signin,html.google-login-hidden #btn-google-signup,html.google-login-hidden .auth-or-divider{display:none!important}
-    html.sportsbook-hidden #nav-tab-sportsbook,html.sportsbook-hidden #tab-sportsbook,html.sportsbook-hidden #btn-sb-fab-slip{display:none!important}
+    html.sportsbook-hidden #nav-tab-sportsbook,html.sportsbook-hidden:not(.sb-admin-preview) #tab-sportsbook,html.sportsbook-hidden:not(.sb-admin-preview) #btn-sb-fab-slip{display:none!important}
+    .sb-admin-preview-banner{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 12px;margin:0 0 8px;border-radius:12px;background:rgba(245,184,0,0.14);border:1px solid rgba(245,184,0,0.38);color:#ffe082;font-size:12px;font-weight:700;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+    .sb-admin-preview-info{display:flex;align-items:center;gap:7px;min-width:0;line-height:1.35}
+    .sb-admin-preview-back{flex-shrink:0;border:none;border-radius:9px;padding:7px 11px;min-height:36px;background:linear-gradient(180deg,#ffd34d,#f5b800);color:#0b0d12;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap}
+    body.light-theme .sb-admin-preview-banner,html.light-theme .sb-admin-preview-banner{background:rgba(245,158,11,0.14);border-color:rgba(217,119,6,0.35);color:#78350f}
     @keyframes bootSpin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
   </style>
   <script>
@@ -609,6 +613,13 @@
       <!-- SPORTSBOOK VIEW — FULL-SCREEN, VIDEO-MATCHED, REAL IQD WALLET -->
       <main id="tab-sportsbook" class="tab-content hidden" data-pro-only="true">
         <div class="fb-shell sb-shell-v4">
+          <div id="sb-admin-preview-banner" class="sb-admin-preview-banner hidden" data-pro-only="true" role="status">
+            <span class="sb-admin-preview-info">
+              <span aria-hidden="true">👁️</span>
+              <span id="sb-admin-preview-text">Admin Preview — Hidden from site &amp; users</span>
+            </span>
+            <button type="button" id="btn-sb-exit-admin-preview" class="sb-admin-preview-back">Back to Admin Pro</button>
+          </div>
           <div id="fb-offline-banner" class="fb-offline-banner hidden" role="alert">
             <span id="fb-offline-text">You appear to be offline — showing cached data when available.</span>
           </div>
@@ -3660,6 +3671,6 @@
     <div id="cas-player-body" class="cas-player-body"></div>
   </div>
 
-  <script type="module" src="./app.js?v=103"></script>
+  <script type="module" src="./app.js?v=104"></script>
 </body>
 </html>
