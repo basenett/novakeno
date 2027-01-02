@@ -9,7 +9,7 @@
 // Corners, Cards, Shots on Target, 1st/2nd Half, HT/FT, Odd/Even, Player Props.
 // ============================================================================
 
-import { registerLiveTeamLogo, registerLiveLeagueLogo } from './sportsbook-i18n.js?v=5';
+import { registerLiveTeamLogo, registerLiveLeagueLogo } from './sportsbook-i18n.js?v=6';
 
 const KAMBI_BASE = 'https://eu-offering-api.kambicdn.com/offering/v2018';
 const KAMBI_OPERATORS = [
@@ -435,22 +435,98 @@ function extractKambiBetOffers(betOffers, homeName, awayName, sportKey, isLive) 
       }
     }
 
-    // 2. Total Goals (main over/under)
-    if (critLower === 'total goals' && typeLower.includes('over/under')) {
-      const ov = outcomes.find((o) => String(o.type || '').toUpperCase() === 'OT_OVER' || /over/i.test(o.englishLabel || o.label || ''));
-      const un = outcomes.find((o) => String(o.type || '').toUpperCase() === 'OT_UNDER' || /under/i.test(o.englishLabel || o.label || ''));
+    // 2. Helper to extract Over/Under paired line into a canonical market key
+    const tryPushOuLine = (key, title, category, isPrimary = false) => {
+      const ov = outcomes.find((o) => String(o.type || '').toUpperCase() === 'OT_OVER' || /\bover\b/i.test(o.englishLabel || o.label || ''));
+      const un = outcomes.find((o) => String(o.type || '').toUpperCase() === 'OT_UNDER' || /\bunder\b/i.test(o.englishLabel || o.label || ''));
       const ovOdd = ov ? kambiOddsToDecimal(ov.odds) : null;
       const unOdd = un ? kambiOddsToDecimal(un.odds) : null;
       const line = kambiLineToNum(ov?.line ?? un?.line);
-      if (line !== null && (ovOdd || unOdd)) {
-        if (!mainTotal || Math.abs(line - 2.5) < Math.abs(mainTotal.line - 2.5)) {
-          mainTotal = { line, over: ovOdd, under: unOdd };
+      if (line === null || (!ovOdd && !unOdd)) return false;
+      const opts = [];
+      if (ovOdd) {
+        opts.push({ pick: `OVER_${line}`, label: `Over ${line}`, odds: ovOdd, line, suspended: isSusp || (ov.status && ov.status !== 'OPEN') });
+      } else {
+        opts.push({ pick: `OVER_${line}`, label: `Over ${line}`, odds: 0, line, suspended: true, isLockedPlaceholder: true });
+      }
+      if (unOdd) {
+        opts.push({ pick: `UNDER_${line}`, label: `Under ${line}`, odds: unOdd, line, suspended: isSusp || (un.status && un.status !== 'OPEN') });
+      } else {
+        opts.push({ pick: `UNDER_${line}`, label: `Under ${line}`, odds: 0, line, suspended: true, isLockedPlaceholder: true });
+      }
+      if (!marketMap.has(key)) {
+        const grp = { marketKey: key, title, category, options: [], isPrimary, isLadder: true };
+        marketMap.set(key, grp);
+        extraMarkets.push(grp);
+      }
+      const target = marketMap.get(key);
+      const existingPicks = new Map(target.options.map((x, idx) => [x.pick, idx]));
+      for (const o of opts) {
+        if (!existingPicks.has(o.pick)) {
+          existingPicks.set(o.pick, target.options.length);
+          target.options.push(o);
+        } else {
+          const prevIdx = existingPicks.get(o.pick);
+          if (target.options[prevIdx].isLockedPlaceholder && !o.isLockedPlaceholder) {
+            target.options[prevIdx] = o;
+          }
         }
-        const opts = [];
-        if (ovOdd) opts.push({ pick: `OVER_${line}`, label: `Over ${line}`, odds: ovOdd, line, suspended: isSusp || ov.status !== 'OPEN' });
-        if (unOdd) opts.push({ pick: `UNDER_${line}`, label: `Under ${line}`, odds: unOdd, line, suspended: isSusp || un.status !== 'OPEN' });
-        pushMarket('GOALS_OU', 'Total', 'goals', opts, true);
-        continue;
+      }
+      return { line, ovOdd, unOdd };
+    };
+
+    const hLow = String(homeName || '').toLowerCase();
+    const aLow = String(awayName || '').toLowerCase();
+    const hShortLow = String(shortTeamName(homeName) || '').toLowerCase();
+    const aShortLow = String(shortTeamName(awayName) || '').toLowerCase();
+    const isIntervalCrit = /\d{1,2}:\d{2}\s*-\s*\d{1,2}:\d{2}/.test(critLower);
+
+    // 2a. Total Goals (Full Time + Asian Total + 1H/2H + Team Totals)
+    if (typeLower.includes('over/under') && !isIntervalCrit) {
+      if (critLower === 'total goals' || critLower === 'asian total' || critLower === 'asian total goals' || critLower === 'total goals - asian') {
+        const res = tryPushOuLine('GOALS_OU', 'Total', 'goals', true);
+        if (res) {
+          if (res.ovOdd && res.unOdd && (!mainTotal || Math.abs(res.line - 2.5) < Math.abs(mainTotal.line - 2.5))) {
+            mainTotal = { line: res.line, over: res.ovOdd, under: res.unOdd };
+          }
+          continue;
+        }
+      }
+      if (/^total goals\s*-\s*(1st|first)\s*half/.test(critLower) || /^(1st|first)\s*half\s*total\s*goals/.test(critLower)) {
+        if (tryPushOuLine('1H_GOALS_OU', 'Total - 1st Half', 'half', false)) continue;
+      }
+      if (/^total goals\s*-\s*(2nd|second)\s*half/.test(critLower) || /^(2nd|second)\s*half\s*total\s*goals/.test(critLower)) {
+        if (tryPushOuLine('2H_GOALS_OU', 'Total - 2nd Half', 'half', false)) continue;
+      }
+      if (critLower.startsWith('total goals by ')) {
+        const teamPart = critLower.replace(/^total goals by\s+/, '').trim();
+        if (teamPart && (teamPart === hLow || (hShortLow.length >= 3 && teamPart.includes(hShortLow)))) {
+          if (tryPushOuLine('HOME_TOTAL', `${shortTeamName(homeName)} Total Goals`, 'goals', false)) continue;
+        }
+        if (teamPart && (teamPart === aLow || (aShortLow.length >= 3 && teamPart.includes(aShortLow)))) {
+          if (tryPushOuLine('AWAY_TOTAL', `${shortTeamName(awayName)} Total Goals`, 'goals', false)) continue;
+        }
+      }
+      if (critLower === 'total corners' || critLower === 'asian corners') {
+        if (tryPushOuLine('CORNERS_OU', 'Total corners', 'corners', true)) continue;
+      }
+      if (/total corners\s*-\s*(1st|first)\s*half/.test(critLower)) {
+        if (tryPushOuLine('1H_CORNERS_OU', 'Total Corners - 1st Half', 'corners', false)) continue;
+      }
+      if (/total corners\s*-\s*(2nd|second)\s*half/.test(critLower)) {
+        if (tryPushOuLine('2H_CORNERS_OU', 'Total Corners - 2nd Half', 'corners', false)) continue;
+      }
+      if (critLower === 'total cards' || critLower === 'total bookings') {
+        if (tryPushOuLine('CARDS_OU', 'Total cards', 'cards', true)) continue;
+      }
+      if (/total (cards|bookings)\s*-\s*(1st|first)\s*half/.test(critLower)) {
+        if (tryPushOuLine('1H_CARDS_OU', 'Total Cards - 1st Half', 'cards', false)) continue;
+      }
+      if (/total (cards|bookings)\s*-\s*(2nd|second)\s*half/.test(critLower)) {
+        if (tryPushOuLine('2H_CARDS_OU', 'Total Cards - 2nd Half', 'cards', false)) continue;
+      }
+      if (critLower.startsWith('total shots on target') && !critLower.includes(' by ')) {
+        if (tryPushOuLine('SOT_OU', 'Shots on target', 'shots', true)) continue;
       }
     }
 
@@ -467,23 +543,28 @@ function extractKambiBetOffers(betOffers, homeName, awayName, sportKey, isLive) 
         if (ot === 'OT_ONE_OR_CROSS' || lbl === '1X') { pick = '1X'; label = `${shortTeamName(homeName)} or draw`; }
         else if (ot === 'OT_ONE_OR_TWO' || lbl === '12') { pick = '12'; label = `${shortTeamName(homeName)} or ${shortTeamName(awayName)}`; }
         else if (ot === 'OT_CROSS_OR_TWO' || lbl === 'X2') { pick = 'X2'; label = `Draw or ${shortTeamName(awayName)}`; }
-        opts.push({ pick, label, odds: odd, line: null, suspended: isSusp || oc.status !== 'OPEN' });
+        opts.push({ pick, label, odds: odd, line: null, suspended: isSusp || (oc.status && oc.status !== 'OPEN') });
       }
-      pushMarket('DOUBLE_CHANCE', 'Double chance', 'main', opts, true);
+      if (opts.length >= 2) pushMarket('DOUBLE_CHANCE', 'Double chance', 'main', opts, true);
       continue;
     }
 
-    // 4. Both Teams To Score (Full Time)
-    if (critLower === 'both teams to score') {
+    // 4. Both Teams To Score (Full Time + Halves)
+    if (critLower === 'both teams to score' || critLower.startsWith('both teams to score - ')) {
+      const is1H = /1st|first/.test(critLower);
+      const is2H = /2nd|second/.test(critLower);
+      if (isIntervalCrit) continue;
+      const key = is1H ? '1H_BTTS' : (is2H ? '2H_BTTS' : 'BTTS');
+      const title = is1H ? 'Both Teams To Score - 1st Half' : (is2H ? 'Both Teams To Score - 2nd Half' : 'Both Teams To Score');
       const opts = [];
       for (const oc of outcomes) {
         const odd = kambiOddsToDecimal(oc.odds);
         if (!odd) continue;
         const lbl = String(oc.englishLabel || oc.label || '');
         const pick = /yes/i.test(lbl) || oc.type === 'OT_YES' ? 'YES' : 'NO';
-        opts.push({ pick, label: pick === 'YES' ? 'Yes' : 'No', odds: odd, line: null, suspended: isSusp || oc.status !== 'OPEN' });
+        opts.push({ pick, label: pick === 'YES' ? 'Yes' : 'No', odds: odd, line: null, suspended: isSusp || (oc.status && oc.status !== 'OPEN') });
       }
-      pushMarket('BTTS', 'Both teams to score', 'main', opts, true);
+      if (opts.length >= 2) pushMarket(key, title, is1H || is2H ? 'half' : 'main', opts, !is1H && !is2H);
       continue;
     }
 
@@ -495,74 +576,62 @@ function extractKambiBetOffers(betOffers, homeName, awayName, sportKey, isLive) 
         if (!odd) continue;
         const ot = String(oc.type || '').toUpperCase();
         const isHome = ot === 'OT_ONE' || oc.participant === homeName || oc.label === '1';
-        opts.push({ pick: isHome ? 'HOME' : 'AWAY', label: isHome ? homeName : awayName, odds: odd, line: null, suspended: isSusp || oc.status !== 'OPEN' });
+        opts.push({ pick: isHome ? 'HOME' : 'AWAY', label: isHome ? shortTeamName(homeName) : shortTeamName(awayName), odds: odd, line: null, suspended: isSusp || (oc.status && oc.status !== 'OPEN') });
       }
-      pushMarket('DRAW_NO_BET', 'Draw no bet', 'main', opts, true);
+      if (opts.length >= 2) pushMarket('DRAW_NO_BET', 'Draw no bet', 'main', opts, true);
       continue;
     }
 
-    // 6. Total Corners (Full Time)
-    if (critLower === 'total corners' && typeLower.includes('over/under')) {
-      const ov = outcomes.find((o) => String(o.type || '').toUpperCase() === 'OT_OVER' || /over/i.test(o.englishLabel || o.label || ''));
-      const un = outcomes.find((o) => String(o.type || '').toUpperCase() === 'OT_UNDER' || /under/i.test(o.englishLabel || o.label || ''));
-      const ovOdd = ov ? kambiOddsToDecimal(ov.odds) : null;
-      const unOdd = un ? kambiOddsToDecimal(un.odds) : null;
-      const line = kambiLineToNum(ov?.line ?? un?.line);
-      if (line !== null && (ovOdd || unOdd)) {
-        const opts = [];
-        if (ovOdd) opts.push({ pick: `OVER_${line}`, label: `Over ${line}`, odds: ovOdd, line, suspended: isSusp || ov.status !== 'OPEN' });
-        if (unOdd) opts.push({ pick: `UNDER_${line}`, label: `Under ${line}`, odds: unOdd, line, suspended: isSusp || un.status !== 'OPEN' });
-        pushMarket('CORNERS_OU', 'Total corners', 'corners', opts, true);
-        continue;
+    // 6. Asian Handicap (Full Time) — group all paired Home/Away lines into ONE ladder card!
+    if ((critLower === 'asian lines' || critLower === 'asian handicap' || critLower === 'handicap') && outcomes.length === 2 && !typeLower.includes('3-way')) {
+      let hOc = null; let aOc = null;
+      for (const oc of outcomes) {
+        const ot = String(oc.type || '').toUpperCase();
+        if (ot === 'OT_ONE' || oc.participant === homeName || oc.label === '1') hOc = oc;
+        else if (ot === 'OT_TWO' || oc.participant === awayName || oc.label === '2') aOc = oc;
+      }
+      if (hOc && aOc) {
+        const hOdd = kambiOddsToDecimal(hOc.odds);
+        const aOdd = kambiOddsToDecimal(aOc.odds);
+        const hLine = kambiLineToNum(hOc.line);
+        const aLine = kambiLineToNum(aOc.line);
+        if (hOdd && aOdd && hLine !== null && aLine !== null) {
+          const fmtLn = (v) => (v > 0 ? `+${v}` : String(v));
+          pushMarket('ASIAN_HANDICAP', 'Handicap', 'handicap', [
+            { pick: `HOME_${hLine}`, label: `${shortTeamName(homeName)} ${fmtLn(hLine)}`, odds: hOdd, line: hLine, suspended: isSusp || (hOc.status && hOc.status !== 'OPEN') },
+            { pick: `AWAY_${aLine}`, label: `${shortTeamName(awayName)} ${fmtLn(aLine)}`, odds: aOdd, line: aLine, suspended: isSusp || (aOc.status && aOc.status !== 'OPEN') }
+          ], true);
+          if (marketMap.has('ASIAN_HANDICAP')) marketMap.get('ASIAN_HANDICAP').isLadder = true;
+          continue;
+        }
       }
     }
 
-    // 7. Total Cards (Full Time)
-    if (critLower === 'total cards' && typeLower.includes('over/under')) {
-      const ov = outcomes.find((o) => String(o.type || '').toUpperCase() === 'OT_OVER' || /over/i.test(o.englishLabel || o.label || ''));
-      const un = outcomes.find((o) => String(o.type || '').toUpperCase() === 'OT_UNDER' || /under/i.test(o.englishLabel || o.label || ''));
-      const ovOdd = ov ? kambiOddsToDecimal(ov.odds) : null;
-      const unOdd = un ? kambiOddsToDecimal(un.odds) : null;
-      const line = kambiLineToNum(ov?.line ?? un?.line);
-      if (line !== null && (ovOdd || unOdd)) {
-        const opts = [];
-        if (ovOdd) opts.push({ pick: `OVER_${line}`, label: `Over ${line}`, odds: ovOdd, line, suspended: isSusp || ov.status !== 'OPEN' });
-        if (unOdd) opts.push({ pick: `UNDER_${line}`, label: `Under ${line}`, odds: unOdd, line, suspended: isSusp || un.status !== 'OPEN' });
-        pushMarket('CARDS_OU', 'Total cards', 'cards', opts, true);
-        continue;
-      }
-    }
+    // 7. Skip noisy short time-interval micro-props (e.g. "Fouls Committed By ... - 60:00-74:59")
+    if (isIntervalCrit) continue;
 
-    // 8. Total Shots on Target (Full Time)
-    if (critLower.startsWith('total shots on target') && !critLower.includes(' by ') && typeLower.includes('over/under')) {
-      const ov = outcomes.find((o) => String(o.type || '').toUpperCase() === 'OT_OVER' || /over/i.test(o.englishLabel || o.label || ''));
-      const un = outcomes.find((o) => String(o.type || '').toUpperCase() === 'OT_UNDER' || /under/i.test(o.englishLabel || o.label || ''));
-      const ovOdd = ov ? kambiOddsToDecimal(ov.odds) : null;
-      const unOdd = un ? kambiOddsToDecimal(un.odds) : null;
-      const line = kambiLineToNum(ov?.line ?? un?.line);
-      if (line !== null && (ovOdd || unOdd)) {
-        const opts = [];
-        if (ovOdd) opts.push({ pick: `OVER_${line}`, label: `Over ${line}`, odds: ovOdd, line, suspended: isSusp || ov.status !== 'OPEN' });
-        if (unOdd) opts.push({ pick: `UNDER_${line}`, label: `Under ${line}`, odds: unOdd, line, suspended: isSusp || un.status !== 'OPEN' });
-        pushMarket('SOT_OU', 'Total shots on target', 'shots', opts, true);
-        continue;
-      }
-    }
+    // 8. Drop 1-sided/incomplete orphan offers so NO card ever shows just 1 lonely button
+    const validOutcomes = outcomes.filter((oc) => kambiOddsToDecimal(oc.odds) > 1.01);
+    if (validOutcomes.length < 2) continue;
 
-    // 9. All other real Kambi markets (Handicap, Odd/Even, HT/FT, Team Corners, Player Shots, Cards, 1st/2nd Half, etc.)
+    // 9. All other legitimate multi-outcome Kambi markets (Odd/Even, HT/FT, Next Goal, First Goal, Corners 1x2, Correct Score, etc.)
     const cleanTitle = critLabel.replace(/\s*\(Settled using [^)]+\)/i, '').trim();
     if (!cleanTitle) continue;
     const cat = parseKambiMarketCategory(cleanTitle, typeName);
-    // Keep market list crisp & fast (max 80 unique market groups per match)
-    if (marketMap.size >= 85 && !marketMap.has(`KB_${slugify(cleanTitle).toUpperCase()}`)) continue;
+    const fullSlug = slugify(cleanTitle).toUpperCase();
+    // Deterministic short hash prevents collisions if slug exceeds 32 chars (e.g. two team props)
+    let hCode = 0;
+    for (let i = 0; i < fullSlug.length; i++) hCode = ((hCode * 31) + fullSlug.charCodeAt(i)) >>> 0;
+    const mKey = fullSlug.length <= 42 ? `KB_${fullSlug}` : `KB_${fullSlug.slice(0, 32)}_${hCode.toString(36).slice(0, 5).toUpperCase()}`;
+    if (marketMap.size >= 60 && !marketMap.has(mKey)) continue;
     const opts = [];
-    for (const oc of outcomes.slice(0, 36)) {
+    for (const oc of validOutcomes.slice(0, 36)) {
       const odd = kambiOddsToDecimal(oc.odds);
       if (!odd) continue;
       const lineVal = kambiLineToNum(oc.line);
       let lbl = String(oc.englishLabel || oc.label || '').trim();
       if (oc.participant && !lbl.toLowerCase().includes(String(oc.participant).toLowerCase())) {
-        lbl = lineVal !== null ? `${oc.participant} ${lbl} ${lineVal}` : `${oc.participant} — ${lbl}`;
+        lbl = lineVal !== null ? `${shortTeamName(oc.participant)} ${lbl} ${lineVal}` : `${shortTeamName(oc.participant)} — ${lbl}`;
       } else if (lineVal !== null && !lbl.includes(String(lineVal))) {
         lbl = `${lbl} ${lineVal > 0 && cat === 'handicap' ? `+${lineVal}` : lineVal}`;
       }
@@ -575,28 +644,75 @@ function extractKambiBetOffers(betOffers, homeName, awayName, sportKey, isLive) 
         label: lbl || 'Selection',
         odds: odd,
         line: lineVal,
-        suspended: isSusp || oc.status !== 'OPEN'
+        suspended: isSusp || (oc.status && oc.status !== 'OPEN')
       });
     }
-    if (opts.length) {
-      const mKey = `KB_${slugify(cleanTitle).toUpperCase().slice(0, 32)}`;
+    if (opts.length >= 2) {
       pushMarket(mKey, cleanTitle, cat, opts, false);
     }
   }
 
-  // Sort Goals/Corners/Cards/Shots Over/Under lines ascending numerically
+  // Sort paired O/U & Handicap ladder lines cleanly ascending (always pairing Over|Under or Home|Away on same row!)
   for (const g of extraMarkets) {
-    if (/^(GOALS_OU|CORNERS_OU|CARDS_OU|SOT_OU)$/.test(g.marketKey)) {
+    if (/^(GOALS_OU|CORNERS_OU|CARDS_OU|SOT_OU|HOME_TOTAL|AWAY_TOTAL|1H_GOALS_OU|2H_GOALS_OU|1H_CORNERS_OU|2H_CORNERS_OU|1H_CARDS_OU|2H_CARDS_OU)$/.test(g.marketKey)) {
+      g.isLadder = true;
       g.options.sort((a, b) => {
         const la = Number(a.line ?? 0); const lb = Number(b.line ?? 0);
         if (la !== lb) return la - lb;
         return String(a.pick).startsWith('OVER') ? -1 : 1;
       });
+      // Ensure every row is strictly paired [Over, Under] — drop orphan lines if still unpaired
+      const byLine = new Map();
+      for (const o of g.options) {
+        const lnKey = String(Number(o.line ?? 0));
+        if (!byLine.has(lnKey)) byLine.set(lnKey, { over: null, under: null });
+        const slot = byLine.get(lnKey);
+        if (String(o.pick).startsWith('OVER')) slot.over = o;
+        else if (String(o.pick).startsWith('UNDER')) slot.under = o;
+      }
+      const paired = [];
+      for (const [, slot] of [...byLine.entries()].sort((a, b) => Number(a[0]) - Number(b[0]))) {
+        const hasOpen = (slot.over && !slot.over.isLockedPlaceholder && slot.over.odds > 1.01)
+          || (slot.under && !slot.under.isLockedPlaceholder && slot.under.odds > 1.01);
+        if (!hasOpen) continue;
+        if (slot.over && slot.under) {
+          paired.push(slot.over, slot.under);
+        } else if (slot.over && !slot.under) {
+          paired.push(slot.over, { pick: `UNDER_${slot.over.line}`, label: `Under ${slot.over.line}`, odds: 0, line: slot.over.line, suspended: true, isLockedPlaceholder: true });
+        } else if (slot.under && !slot.over) {
+          paired.push({ pick: `OVER_${slot.under.line}`, label: `Over ${slot.under.line}`, odds: 0, line: slot.under.line, suspended: true, isLockedPlaceholder: true }, slot.under);
+        }
+      }
+      g.options = paired;
+    } else if (g.marketKey === 'ASIAN_HANDICAP') {
+      g.isLadder = true;
+      const byHomeLn = new Map();
+      for (const o of g.options) {
+        const isH = String(o.pick).startsWith('HOME_');
+        const ln = Number(o.line ?? 0);
+        const homeLnKey = String(isH ? ln : -ln);
+        if (!byHomeLn.has(homeLnKey)) byHomeLn.set(homeLnKey, { home: null, away: null });
+        const slot = byHomeLn.get(homeLnKey);
+        if (isH) slot.home = o;
+        else slot.away = o;
+      }
+      const paired = [];
+      for (const [, slot] of [...byHomeLn.entries()].sort((a, b) => Number(b[0]) - Number(a[0]))) {
+        if (slot.home && slot.away) paired.push(slot.home, slot.away);
+      }
+      g.options = paired;
     }
   }
 
-  // Put priority markets first
-  const order = { GOALS_OU: 1, DOUBLE_CHANCE: 2, BTTS: 3, DRAW_NO_BET: 4, CORNERS_OU: 5, CARDS_OU: 6, SOT_OU: 7 };
+  // Drop any market that ended up empty or with < 2 options after cleanup
+  for (let i = extraMarkets.length - 1; i >= 0; i--) {
+    if (!extraMarkets[i].options || extraMarkets[i].options.length < 2) {
+      extraMarkets.splice(i, 1);
+    }
+  }
+
+  // Put priority markets first matching NetWinBet order
+  const order = { GOALS_OU: 1, DOUBLE_CHANCE: 2, BTTS: 3, DRAW_NO_BET: 4, ASIAN_HANDICAP: 5, CORNERS_OU: 6, CARDS_OU: 7, SOT_OU: 8, HOME_TOTAL: 9, AWAY_TOTAL: 10, '1H_GOALS_OU': 11, '2H_GOALS_OU': 12 };
   extraMarkets.sort((a, b) => (order[a.marketKey] || 50) - (order[b.marketKey] || 50));
 
   const hasMoneyline = Boolean(home && away);
@@ -3452,10 +3568,33 @@ function generateCalibratedFootballMarkets(match, detail, realOdds, cfg, existin
     let pEven = 0;
     for (const c of mat) if ((c.h + c.a) % 2 === 0) pEven += c.p;
     const [oEven, oOdd] = twoWayBookOdds(pEven, marginPct + 0.01);
-    pushCal('ODD_EVEN', 'Goals Odd / Even', 'goals', [
+    pushCal('ODD_EVEN', 'Odd / Even Goals', 'goals', [
       { pick: 'EVEN', label: 'Even', odds: oEven, line: null },
       { pick: 'ODD', label: 'Odd', odds: oOdd, line: null }
     ]);
+  }
+
+  // 11. Handicap (Asian-style paired Home/Away ladder matching NetWinBet IMG_0979!)
+  if (!existingKeys.has('ASIAN_HANDICAP')) {
+    const hcpLines = [-2.5, -1.5, -0.5, 0.5, 1.5, 2.5];
+    const hcpOpts = [];
+    for (const hLn of hcpLines) {
+      let pHome = 0;
+      for (const c of mat) if ((c.h + hLn) > c.a) pHome += c.p;
+      if (pHome > 0.05 && pHome < 0.95) {
+        const [oH, oA] = twoWayBookOdds(pHome, marginPct + 0.005);
+        const aLn = -hLn;
+        const fmt = (v) => (v > 0 ? `+${v}` : String(v));
+        hcpOpts.push({ pick: `HOME_${hLn}`, label: `${hName} ${fmt(hLn)}`, odds: oH, line: hLn });
+        hcpOpts.push({ pick: `AWAY_${aLn}`, label: `${aName} ${fmt(aLn)}`, odds: oA, line: aLn });
+      }
+    }
+    if (hcpOpts.length >= 2) {
+      const grp = mkGroup('ASIAN_HANDICAP', 'Handicap', 'handicap', hcpOpts, '', 'MODEL_ESTIMATE', 'Nova Pricing Model');
+      grp.isLadder = true;
+      existingKeys.add('ASIAN_HANDICAP');
+      out.push(grp);
+    }
   }
 
   return out;
@@ -3487,16 +3626,20 @@ export function buildSportsbookMarkets(match, detail = null, settings = DEFAULT_
     ? (detail?.feedLagReason || match?.feedLagReason || 'FEED_LAG_SYNC')
     : '';
 
+  const LADDER_KEY_RE = /^(GOALS_OU|CORNERS_OU|CARDS_OU|SOT_OU|HOME_TOTAL|AWAY_TOTAL|1H_GOALS_OU|2H_GOALS_OU|1H_CORNERS_OU|2H_CORNERS_OU|1H_CARDS_OU|2H_CARDS_OU|ASIAN_HANDICAP)$/;
+
   const mkGroup = (key, title, category, items, extraSusp = '', overrideSource = null, overrideProvider = null) => {
     const effReason = isPost ? 'MATCH_ENDED' : (globalLagReason || extraSusp);
     const closed = isPost || Boolean(effReason);
     const src = overrideSource || marketSource;
     const prov = overrideProvider || (isDemoMode ? 'DEMO' : (realOdds?.provider || 'Unibet'));
     const liveFlag = overrideSource === 'MODEL_ESTIMATE' ? isMatchLive : oddsIsTrueLive;
+    const isLadder = LADDER_KEY_RE.test(String(key || '').toUpperCase());
     return {
       marketKey: key,
       title,
       category,
+      isLadder,
       source: src,
       isDemo: isDemoMode,
       isLiveOdds: liveFlag,
@@ -3510,7 +3653,7 @@ export function buildSportsbookMarkets(match, detail = null, settings = DEFAULT_
         source: src,
         isDemo: isDemoMode,
         isLiveOdds: liveFlag,
-        suspended: closed || Boolean(opt.suspended) || !Number.isFinite(opt.odds) || opt.odds <= 1.01
+        suspended: closed || Boolean(opt.suspended) || Boolean(opt.isLockedPlaceholder) || !Number.isFinite(opt.odds) || opt.odds <= 1.01
       }))
     };
   };
@@ -3520,6 +3663,10 @@ export function buildSportsbookMarkets(match, detail = null, settings = DEFAULT_
   const aName = match.away?.shortName || match.away?.name || 'Away';
   const hScore = detail?.home?.score ?? match.home?.score ?? null;
   const aScore = detail?.away?.score ?? match.away?.score ?? null;
+  const curTotalGoals = (Number(hScore) || 0) + (Number(aScore) || 0);
+  const corRowDet = Array.isArray(detail?.stats) ? detail.stats.find((x) => x.labelKey === 'corners') : null;
+  const curTotalCorners = (Number.isFinite(Number(detail?.rawStatsMap?.home?.wonCorners)) ? Number(detail.rawStatsMap.home.wonCorners) : (Number(corRowDet?.homeNum) || Number(match.liveMeta?.corH || 0)))
+    + (Number.isFinite(Number(detail?.rawStatsMap?.away?.wonCorners)) ? Number(detail.rawStatsMap.away.wonCorners) : (Number(corRowDet?.awayNum) || Number(match.liveMeta?.corA || 0)));
   const clockStr = detail?.clock || match.clock || '';
   const redRow = Array.isArray(detail?.stats) ? detail.stats.find((x) => x.labelKey === 'redCards') : null;
   const redMeta = {
@@ -3540,7 +3687,7 @@ export function buildSportsbookMarkets(match, detail = null, settings = DEFAULT_
       ...(isThreeWaySport ? [{ pick: 'DRAW', label: 'X', odds: ml.draw, line: null, suspended: Boolean(ml.suspended || ml.drawSuspended) }] : []),
       { pick: 'AWAY', label: aName, odds: ml.away, line: null, suspended: Boolean(ml.suspended || ml.awaySuspended) }
     ].filter((o) => Number.isFinite(o.odds) && o.odds > 1.01);
-    if (mlOpts.length) {
+    if (mlOpts.length >= (isThreeWaySport ? 3 : 2)) {
       groups.push(mkGroup(isThreeWaySport ? '1X2' : 'MATCH_WINNER', isThreeWaySport ? '1x2' : 'Match Winner', 'main', mlOpts, mlExtraSusp));
     }
   }
@@ -3550,16 +3697,30 @@ export function buildSportsbookMarkets(match, detail = null, settings = DEFAULT_
   for (const em of extras) {
     const key = String(em?.marketKey || '').toUpperCase();
     if (!key || added.has(key)) continue;
-    const opts = (Array.isArray(em.options) ? em.options : [])
-      .filter((o) => o && Number.isFinite(Number(o.odds)) && Number(o.odds) > 1.01)
+    let opts = (Array.isArray(em.options) ? em.options : [])
+      .filter((o) => o && (Boolean(o.isLockedPlaceholder) || (Number.isFinite(Number(o.odds)) && Number(o.odds) > 1.01)))
       .map((o) => ({
         pick: String(o.pick || ''),
         label: String(o.label || o.pick || ''),
-        odds: Number(Number(o.odds).toFixed(2)),
+        odds: o.isLockedPlaceholder ? 0 : Number(Number(o.odds).toFixed(2)),
         line: o.line !== null && o.line !== undefined && o.line !== '' ? Number(o.line) : null,
-        suspended: Boolean(o.suspended)
+        suspended: Boolean(o.suspended) || Boolean(o.isLockedPlaceholder),
+        isLockedPlaceholder: Boolean(o.isLockedPlaceholder)
       }));
-    if (opts.length) {
+    // Sanity-filter impossible live lines (e.g., Total Goals < current total score!)
+    if (isMatchLive && isFootball) {
+      if (key === 'GOALS_OU' && curTotalGoals > 0) {
+        opts = opts.filter((o) => o.line === null || o.line >= curTotalGoals);
+      } else if (key === 'HOME_TOTAL' && Number(hScore) > 0) {
+        opts = opts.filter((o) => o.line === null || o.line >= Number(hScore));
+      } else if (key === 'AWAY_TOTAL' && Number(aScore) > 0) {
+        opts = opts.filter((o) => o.line === null || o.line >= Number(aScore));
+      } else if (key === 'CORNERS_OU' && curTotalCorners > 0) {
+        opts = opts.filter((o) => o.line === null || o.line >= curTotalCorners);
+      }
+    }
+    const openOrValidCount = opts.filter((o) => !o.isLockedPlaceholder && o.odds > 1.01).length;
+    if (opts.length >= 2 && openOrValidCount >= 1 && (LADDER_KEY_RE.test(key) || openOrValidCount >= 2)) {
       groups.push(mkGroup(key, String(em.title || key), String(em.category || 'main'), opts));
       added.add(key);
     }
@@ -3568,34 +3729,56 @@ export function buildSportsbookMarkets(match, detail = null, settings = DEFAULT_
   // Fallback main Total if no GOALS_OU in extras
   if (!added.has('GOALS_OU') && realOdds?.total?.line) {
     const t = realOdds.total;
-    const tOpts = [];
-    if (t.over) tOpts.push({ pick: `OVER_${t.line}`, label: `Over ${t.line}`, odds: t.over, line: t.line });
-    if (t.under) tOpts.push({ pick: `UNDER_${t.line}`, label: `Under ${t.line}`, odds: t.under, line: t.line });
-    if (tOpts.length) {
-      groups.push(mkGroup('GOALS_OU', 'Total', 'main', tOpts));
-      added.add('GOALS_OU');
+    if (!isMatchLive || !isFootball || Number(t.line) >= curTotalGoals) {
+      const tOpts = [];
+      if (t.over && t.under) {
+        tOpts.push({ pick: `OVER_${t.line}`, label: `Over ${t.line}`, odds: t.over, line: t.line });
+        tOpts.push({ pick: `UNDER_${t.line}`, label: `Under ${t.line}`, odds: t.under, line: t.line });
+      }
+      if (tOpts.length === 2) {
+        groups.push(mkGroup('GOALS_OU', 'Total', 'main', tOpts));
+        added.add('GOALS_OU');
+      }
     }
   }
 
-  // Fill ALL missing football markets (1X2, Goals O/U, BTTS, DC, DNB, Team Totals, Corners, Cards)
+  // Fill ALL missing football markets (1X2, Goals O/U, BTTS, DC, DNB, Team Totals, Handicap, Corners, Cards)
   // using calibrated Dixon-Coles / Poisson pricing synced with live score, clock & red cards.
   if (isFootball && !isPost && !globalLagReason) {
     const calGroups = generateCalibratedFootballMarkets(match, detail, realOdds, cfg, added, mkGroup);
     if (calGroups.length) {
       groups.push(...calGroups);
-      // Sort market groups cleanly so Main -> Goals -> Corners -> Cards always appear in bookmaker order
-      const catRank = { main: 1, goals: 2, corners: 3, cards: 4, shots: 5, handicap: 6, half: 7, specials: 8 };
-      const keyRank = { '1X2': 1, DOUBLE_CHANCE: 2, DRAW_NO_BET: 3, GOALS_OU: 4, BTTS: 5, HOME_TOTAL: 6, AWAY_TOTAL: 7, ODD_EVEN: 8, CORNERS_OU: 9, CORNERS_1X2: 10, CARDS_OU: 11 };
-      groups.sort((a, b) => {
-        const ca = catRank[a.category] || 9;
-        const cb = catRank[b.category] || 9;
-        if (ca !== cb) return ca - cb;
-        return (keyRank[a.marketKey] || 50) - (keyRank[b.marketKey] || 50);
-      });
     }
   }
 
-  return groups;
+  // Final bookmaker ordering matching NetWinBet (1x2 -> Total -> DC -> BTTS -> DNB -> Handicap -> Corners -> Cards -> Team Totals)
+  const catRank = { main: 1, goals: 2, handicap: 3, corners: 4, cards: 5, shots: 6, half: 7, specials: 8 };
+  const keyRank = {
+    '1X2': 1, MATCH_WINNER: 1,
+    GOALS_OU: 2,
+    DOUBLE_CHANCE: 3,
+    BTTS: 4,
+    DRAW_NO_BET: 5,
+    ASIAN_HANDICAP: 6,
+    HOME_TOTAL: 7, AWAY_TOTAL: 8, ODD_EVEN: 9,
+    CORNERS_OU: 10, CORNERS_1X2: 11, '1H_CORNERS_OU': 12, '2H_CORNERS_OU': 13,
+    CARDS_OU: 14, '1H_CARDS_OU': 15, '2H_CARDS_OU': 16,
+    SOT_OU: 17,
+    '1H_GOALS_OU': 18, '2H_GOALS_OU': 19
+  };
+  groups.sort((a, b) => {
+    const ra = keyRank[a.marketKey];
+    const rb = keyRank[b.marketKey];
+    if (ra && rb) return ra - rb;
+    if (ra) return -1;
+    if (rb) return 1;
+    const ca = catRank[a.category] || 9;
+    const cb = catRank[b.category] || 9;
+    return ca - cb;
+  });
+
+  // Final safety filter: NEVER return orphan 1-option market cards
+  return groups.filter((g) => Array.isArray(g.options) && g.options.length >= 2);
 }
 
 // ============================================================================

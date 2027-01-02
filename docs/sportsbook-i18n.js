@@ -1323,10 +1323,9 @@ export function translatePickLabel(leg, lang, homeTxt, awayTxt) {
     }
     const unit = detectUnitLabel(m, L);
     if (!val) return { en: 'Over', ckb: 'زیاتر', kmr: 'پتر', ar: 'أكثر' }[L];
-    const numDisp = toLocalizedDigits(val, L);
-    if (L === 'ckb') return `${numDisp}${unit ? ` ${unit}` : ''} یان زیاتر`;
-    if (L === 'kmr') return `${numDisp}${unit ? ` ${unit}` : ''} یان پتر`;
-    if (L === 'ar') return `أكثر من ${val}${unit ? ` ${unit}` : ''}`;
+    if (L === 'ckb') return `سەرووی ${val}${unit ? ` ${unit}` : ''}`;
+    if (L === 'kmr') return `پتر ژ ${val}${unit ? ` ${unit}` : ''}`;
+    if (L === 'ar') return `أكثر ${val}${unit ? ` ${unit}` : ''}`;
     return `Over ${val}${unit ? ` ${unit}` : ''}`;
   }
   if (p.includes('UNDER')) {
@@ -1337,10 +1336,9 @@ export function translatePickLabel(leg, lang, homeTxt, awayTxt) {
     }
     const unit = detectUnitLabel(m, L);
     if (!val) return { en: 'Under', ckb: 'کەمتر', kmr: 'کێمتر', ar: 'أقل' }[L];
-    const numDisp = toLocalizedDigits(val, L);
-    if (L === 'ckb') return `کەمتر لە ${numDisp}${unit ? ` ${unit}` : ''}`;
-    if (L === 'kmr') return `کێمتر ژ ${numDisp}${unit ? ` ${unit}` : ''}`;
-    if (L === 'ar') return `أقل من ${val}${unit ? ` ${unit}` : ''}`;
+    if (L === 'ckb') return `ژێر ${val}${unit ? ` ${unit}` : ''}`;
+    if (L === 'kmr') return `کێمتر ژ ${val}${unit ? ` ${unit}` : ''}`;
+    if (L === 'ar') return `أقل ${val}${unit ? ` ${unit}` : ''}`;
     return `Under ${val}${unit ? ` ${unit}` : ''}`;
   }
   if (m === 'ODD_EVEN' || p === 'ODD' || p === 'EVEN') {
@@ -1349,9 +1347,9 @@ export function translatePickLabel(leg, lang, homeTxt, awayTxt) {
   }
   if (m === 'COMBOS') {
     if (p === 'HOME_AND_BTTS') return `${home} + ${yesTxt}`;
-    if (p === 'BTTS_AND_O25') return L === 'ckb' ? 'هەردوو گول + ٢.٥ زیاتر' : (L === 'kmr' ? 'هەردوو گول + ٢.٥ پتر' : (L === 'ar' ? 'كلاهما يسجل + أكثر من 2.5' : 'BTTS Yes & Over 2.5'));
-    if (p === 'HOME_AND_O15') return L === 'ckb' ? `${home} + ١.٥ زیاتر` : (L === 'kmr' ? `${home} + ١.٥ پتر` : (L === 'ar' ? `${home} + أكثر من 1.5` : `${home} & Over 1.5`));
-    if (p === 'O25_AND_COR85') return L === 'ckb' ? '٢.٥ گول + ٨.٥ کۆڕنەر زیاتر' : (L === 'kmr' ? '٢.٥ گول + ٨.٥ کۆرنەر پتر' : (L === 'ar' ? 'أكثر 2.5 هدف + 8.5 ركنية' : 'Over 2.5 & Over 8.5 Corners'));
+    if (p === 'BTTS_AND_O25') return L === 'ckb' ? 'هەردوو گول + 2.5 زیاتر' : (L === 'kmr' ? 'هەردوو گول + 2.5 پتر' : (L === 'ar' ? 'كلاهما يسجل + أكثر 2.5' : 'BTTS Yes & Over 2.5'));
+    if (p === 'HOME_AND_O15') return L === 'ckb' ? `${home} + 1.5 زیاتر` : (L === 'kmr' ? `${home} + 1.5 پتر` : (L === 'ar' ? `${home} + أكثر 1.5` : `${home} & Over 1.5`));
+    if (p === 'O25_AND_COR85') return L === 'ckb' ? '2.5 گول + 8.5 کۆڕنەر' : (L === 'kmr' ? '2.5 گول + 8.5 کۆرنەر' : (L === 'ar' ? 'أكثر 2.5 هدف + 8.5 ركنية' : 'Over 2.5 & Over 8.5 Corners'));
   }
   if (p === 'YES') return yesTxt;
   if (p === 'NO') return noTxt;
@@ -1371,31 +1369,74 @@ export function translatePickLabel(leg, lang, homeTxt, awayTxt) {
 }
 
 const MARKET_TITLE_DICT = {
-  TOTAL_GOALS_1ST_HALF: { en: 'Total Goals (1st Half)', ckb: 'کۆی گۆڵەکان (گێمی یەکەم)', kmr: 'کۆمێ گۆڵان (گێما ئێکێ)', ar: 'إجمالي الأهداف (الشوط الأول)' },
-  TOTAL_GOALS_2ND_HALF: { en: 'Total Goals (2nd Half)', ckb: 'کۆی گۆڵەکان (گێمی دووەم)', kmr: 'کۆمێ گۆڵان (گێما دویێ)', ar: 'إجمالي الأهداف (الشوط الثاني)' },
-  TOTAL_GOALS: { en: 'Total Goals', ckb: 'کۆی گۆڵەکان', kmr: 'کۆمێ گۆڵان', ar: 'إجمالي الأهداف' },
-  GOALS_OU: { en: 'Total Goals', ckb: 'کۆی گۆڵەکان', kmr: 'کۆمێ گۆڵان', ar: 'إجمالي الأهداف' },
-  TOTAL_CORNERS: { en: 'Total Corners', ckb: 'کۆی کۆڕنەرەکان', kmr: 'کۆمێ کۆرنەران', ar: 'إجمالي الركنيات' },
-  CORNERS_OU: { en: 'Total Corners', ckb: 'کۆی کۆڕنەرەکان', kmr: 'کۆمێ کۆرنەران', ar: 'إجمالي الركنيات' },
-  TOTAL_CARDS: { en: 'Total Cards', ckb: 'کۆی کارتەکان', kmr: 'کۆمێ کارتان', ar: 'إجمالي البطاقات' },
-  CARDS_OU: { en: 'Total Cards', ckb: 'کۆی کارتەکان', kmr: 'کۆمێ کارتان', ar: 'إجمالي البطاقات' },
-  TOTAL_SHOTS_ON_TARGET: { en: 'Shots on Target', ckb: 'شوت بۆ سەر گۆڵ', kmr: 'شوت بۆ سەر گۆڵێ', ar: 'التسديدات على المرمى' },
-  SOT_OU: { en: 'Shots on Target', ckb: 'شوت بۆ سەر گۆڵ', kmr: 'شوت بۆ سەر گۆڵێ', ar: 'التسديدات على المرمى' },
-  BOTH_TEAMS_TO_SCORE: { en: 'Both Teams to Score', ckb: 'هەردوو تیپ گۆڵ تۆمار بکەن', kmr: 'هەردوو تیپ گۆڵ تۆمار بکەن', ar: 'كلا الفريقين يسجل' },
-  BTTS: { en: 'Both Teams to Score', ckb: 'هەردوو تیپ گۆڵ تۆمار بکەن', kmr: 'هەردوو تیپ گۆڵ تۆمار بکەن', ar: 'كلا الفريقين يسجل' },
-  DOUBLE_CHANCE: { en: 'Double Chance', ckb: 'شانسی دووانە', kmr: 'شانسێ دووانە', ar: 'الفرصة المزدوجة' },
-  DRAW_NO_BET: { en: 'Draw No Bet', ckb: 'بێ یەکسانبوون', kmr: 'بێ وەکهەڤی', ar: 'التعادل لا رهان' },
+  '1X2': { en: '1x2', ckb: '1x2 ئەنجامی یاری', kmr: '1x2 ئەنجامێ یاریێ', ar: '1x2 نتيجة المباراة' },
+  MATCH_WINNER: { en: 'Match Winner', ckb: 'براوەی یاری', kmr: 'براوەیێ یاریێ', ar: 'الفائز بالمباراة' },
+  TOTAL_GOALS_1ST_HALF: { en: 'Total - 1st Half', ckb: 'کۆی گۆڵەکان — گێمی ١', kmr: 'کۆمێ گۆڵان — گێما ١', ar: 'إجمالي الأهداف — الشوط 1' },
+  '1H_GOALS_OU': { en: 'Total - 1st Half', ckb: 'کۆی گۆڵەکان — گێمی ١', kmr: 'کۆمێ گۆڵان — گێما ١', ar: 'إجمالي الأهداف — الشوط 1' },
+  TOTAL_GOALS_2ND_HALF: { en: 'Total - 2nd Half', ckb: 'کۆی گۆڵەکان — گێمی ٢', kmr: 'کۆمێ گۆڵان — گێما ٢', ar: 'إجمالي الأهداف — الشوط 2' },
+  '2H_GOALS_OU': { en: 'Total - 2nd Half', ckb: 'کۆی گۆڵەکان — گێمی ٢', kmr: 'کۆمێ گۆڵان — گێما ٢', ar: 'إجمالي الأهداف — الشوط 2' },
+  '1H_1X2': { en: '1st Half Result', ckb: 'ئەنجامی گێمی ١', kmr: 'ئەنجامێ گێما ١', ar: 'نتيجة الشوط 1' },
+  '2H_1X2': { en: '2nd Half Result', ckb: 'ئەنجامی گێمی ٢', kmr: 'ئەنجامێ گێما ٢', ar: 'نتيجة الشوط 2' },
+  '1H_BTTS': { en: 'Both Teams To Score - 1st Half', ckb: 'هەردوو تیپ گۆڵ بکەن — گێمی ١', kmr: 'هەردوو تیپ گۆڵ بکەن — گێما ١', ar: 'كلا الفريقين يسجل — الشوط 1' },
+  '2H_BTTS': { en: 'Both Teams To Score - 2nd Half', ckb: 'هەردوو تیپ گۆڵ بکەن — گێمی ٢', kmr: 'هەردوو تیپ گۆڵ بکەن — گێما ٢', ar: 'كلا الفريقين يسجل — الشوط 2' },
+  '1H_CORNERS_OU': { en: 'Total Corners - 1st Half', ckb: 'کۆی کۆڕنەرەکان — گێمی ١', kmr: 'کۆمێ کۆرنەران — گێما ١', ar: 'إجمالي الركنيات — الشوط 1' },
+  '2H_CORNERS_OU': { en: 'Total Corners - 2nd Half', ckb: 'کۆی کۆڕنەرەکان — گێمی ٢', kmr: 'کۆمێ کۆرنەران — گێما ٢', ar: 'إجمالي الركنيات — الشوط 2' },
+  '1H_CARDS_OU': { en: 'Total Cards - 1st Half', ckb: 'کۆی کارتەکان — گێمی ١', kmr: 'کۆمێ کارتان — گێما ١', ar: 'إجمالي البطاقات — الشوط 1' },
+  '2H_CARDS_OU': { en: 'Total Cards - 2nd Half', ckb: 'کۆی کارتەکان — گێمی ٢', kmr: 'کۆمێ کارتان — گێما ٢', ar: 'إجمالي البطاقات — الشوط 2' },
+  TOTAL_GOALS: { en: 'Total', ckb: 'کۆی گۆڵەکان', kmr: 'کۆمێ گۆڵان', ar: 'إجمالي الأهداف' },
+  GOALS_OU: { en: 'Total', ckb: 'کۆی گۆڵەکان', kmr: 'کۆمێ گۆڵان', ar: 'إجمالي الأهداف' },
+  HOME_TOTAL: { en: 'Home Team Total', ckb: 'کۆی گۆڵەکانی میواندار', kmr: 'کۆمێ گۆڵێن میڤاندار', ar: 'إجمالي أهداف صاحب الأرض' },
+  AWAY_TOTAL: { en: 'Away Team Total', ckb: 'کۆی گۆڵەکانی میوان', kmr: 'کۆمێ گۆڵێن میڤان', ar: 'إجمالي أهداف الفريق الضيف' },
+  TOTAL_CORNERS: { en: 'Total corners', ckb: 'کۆی کۆڕنەرەکان', kmr: 'کۆمێ کۆرنەران', ar: 'إجمالي الركنيات' },
+  CORNERS_OU: { en: 'Total corners', ckb: 'کۆی کۆڕنەرەکان', kmr: 'کۆمێ کۆرنەران', ar: 'إجمالي الركنيات' },
+  CORNERS_1X2: { en: 'Most corners (1x2)', ckb: 'زۆرترین کۆڕنەر (1x2)', kmr: 'پترین کۆرنەر (1x2)', ar: 'الأكثر ركنيات (1x2)' },
+  CORNERS_HANDICAP: { en: 'Corners Handicap', ckb: 'هاندیکاپی کۆڕنەر', kmr: 'هاندیکاپا کۆرنەران', ar: 'هانديكاب الركنيات' },
+  HOME_CORNERS_OU: { en: 'Home Team Corners', ckb: 'کۆڕنەرەکانی میواندار', kmr: 'کۆرنەرێن میڤاندار', ar: 'ركنيات صاحب الأرض' },
+  AWAY_CORNERS_OU: { en: 'Away Team Corners', ckb: 'کۆڕنەرەکانی میوان', kmr: 'کۆرنەرێن میڤان', ar: 'ركنيات الفريق الضيف' },
+  TOTAL_CARDS: { en: 'Total cards', ckb: 'کۆی کارتەکان', kmr: 'کۆمێ کارتان', ar: 'إجمالي البطاقات' },
+  CARDS_OU: { en: 'Total cards', ckb: 'کۆی کارتەکان', kmr: 'کۆمێ کارتان', ar: 'إجمالي البطاقات' },
+  HOME_CARDS_OU: { en: 'Home Team Cards', ckb: 'کارتەکانی میواندار', kmr: 'کارتێن میڤاندار', ar: 'بطاقات صاحب الأرض' },
+  AWAY_CARDS_OU: { en: 'Away Team Cards', ckb: 'کارتەکانی میوان', kmr: 'کارتێن میڤان', ar: 'بطاقات الفريق الضيف' },
+  CARDS_1X2: { en: 'Most cards (1x2)', ckb: 'زۆرترین کارت (1x2)', kmr: 'پترین کارت (1x2)', ar: 'الأكثر بطاقات (1x2)' },
+  TOTAL_SHOTS_ON_TARGET: { en: 'Shots on target', ckb: 'شوت بۆ سەر گۆڵ', kmr: 'شوت بۆ سەر گۆڵێ', ar: 'التسديدات على المرمى' },
+  SOT_OU: { en: 'Shots on target', ckb: 'شوت بۆ سەر گۆڵ', kmr: 'شوت بۆ سەر گۆڵێ', ar: 'التسديدات على المرمى' },
+  BOTH_TEAMS_TO_SCORE: { en: 'Both Teams To Score', ckb: 'هەردوو تیپ گۆڵ بکەن', kmr: 'هەردوو تیپ گۆڵ بکەن', ar: 'كلا الفريقين يسجل' },
+  BTTS: { en: 'Both Teams To Score', ckb: 'هەردوو تیپ گۆڵ بکەن', kmr: 'هەردوو تیپ گۆڵ بکەن', ar: 'كلا الفريقين يسجل' },
+  DOUBLE_CHANCE: { en: 'Double chance', ckb: 'شانسی دووانە', kmr: 'شانسێ دووانە', ar: 'الفرصة المزدوجة' },
+  DRAW_NO_BET: { en: 'Draw no bet', ckb: 'بێ یەکسانبوون', kmr: 'بێ وەکهەڤی', ar: 'التعادل لا رهان' },
   CORRECT_SCORE: { en: 'Correct Score', ckb: 'ئەنجامی دروست', kmr: 'ئەنجامێ دروست', ar: 'النتيجة الصحيحة' },
-  HALF_TIME_FULL_TIME: { en: 'Half Time / Full Time', ckb: 'گێمی یەکەم / کۆتایی', kmr: 'گێما ئێکێ / دوماهی', ar: 'الشوط الأول / النهاية' },
+  HALF_TIME_FULL_TIME: { en: 'Half Time / Full Time', ckb: 'گێمی ١ / کۆتایی', kmr: 'گێما ١ / دوماهی', ar: 'الشوط الأول / النهاية' },
   ODD_EVEN: { en: 'Odd / Even Goals', ckb: 'گۆڵی تاک / جووت', kmr: 'گۆڵێن تاک / جوت', ar: 'أهداف فردي / زوجي' },
-  FIRST_GOAL: { en: 'First Goal', ckb: 'گۆڵی یەکەم', kmr: 'گۆڵا ئێکێ', ar: 'الهدف الأول' },
-  LAST_GOAL: { en: 'Last Goal', ckb: 'گۆڵی کۆتایی', kmr: 'گۆڵا دوماهیێ', ar: 'الهدف الأخير' },
-  NEXT_GOAL: { en: 'Next Goal', ckb: 'گۆڵی داهاتوو', kmr: 'گۆڵا داهاتی', ar: 'الهدف القادم' },
-  ASIAN_HANDICAP: { en: 'Asian Handicap', ckb: 'هاندیکاپی ئاسیایی', kmr: 'هاندیکاپا ئاسیایی', ar: 'هانديكاب آسيوي' },
+  FIRST_GOAL: { en: 'First goal', ckb: 'گۆڵی یەکەم', kmr: 'گۆڵا ئێکێ', ar: 'الهدف الأول' },
+  LAST_GOAL: { en: 'Last goal', ckb: 'گۆڵی کۆتایی', kmr: 'گۆڵا دوماهیێ', ar: 'الهدف الأخير' },
+  NEXT_GOAL: { en: 'Next goal', ckb: 'گۆڵی داهاتوو', kmr: 'گۆڵا داهاتی', ar: 'الهدف القادم' },
+  ASIAN_HANDICAP: { en: 'Handicap', ckb: 'هاندیکاپ', kmr: 'هاندیکاپ', ar: 'هانديكاب آسيوي' },
+  HANDICAP_3WAY: { en: '3-Way Handicap', ckb: 'هاندیکاپی سێ لایەنە', kmr: 'هاندیکاپا سێ لایەنە', ar: 'هانديكاب ثلاثي' },
   HANDICAP: { en: 'Handicap', ckb: 'هاندیکاپ', kmr: 'هاندیکاپ', ar: 'هانديكاب' },
   CLEAN_SHEET: { en: 'Clean Sheet', ckb: 'گۆڵی خاوێن', kmr: 'گۆڵا پاقژ', ar: 'شباك نظيفة' },
-  WIN_TO_NIL: { en: 'To Win to Nil', ckb: 'بردنەوە بێ گۆڵی لێ تۆماربکرێت', kmr: 'بردن بێ گۆڵ لێ بهێتە تۆمارکرن', ar: 'الفوز بشباك نظيفة' }
+  WIN_TO_NIL: { en: 'To Win to Nil', ckb: 'بردنەوە بێ گۆڵی لێ تۆماربکرێت', kmr: 'بردن بێ گۆڵ لێ بهێتە تۆمارکرن', ar: 'الفوز بشباك نظيفة' },
+  ASIAN_TOTAL: { en: 'Asian Total Goals', ckb: 'کۆی گۆڵی ئاسیایی', kmr: 'کۆمێ گۆڵێن ئاسیایی', ar: 'إجمالي الأهداف الآسيوي' },
+  TOTAL_FOULS: { en: 'Total Fouls', ckb: 'کۆی فۆڵەکان', kmr: 'کۆمێ فۆڵان', ar: 'إجمالي الأخطاء' }
 };
+
+function _extractMarketScopeSuffix(text, L) {
+  const s = String(text || '');
+  const low = s.toLowerCase();
+  const parts = [];
+  if (/(1st\s*half|first\s*half|\b1h\b)/i.test(low)) {
+    parts.push({ ckb: 'گێمی ١', kmr: 'گێما ١', ar: 'الشوط 1', en: '1st Half' }[L]);
+  } else if (/(2nd\s*half|second\s*half|\b2h\b)/i.test(low)) {
+    parts.push({ ckb: 'گێمی ٢', kmr: 'گێما ٢', ar: 'الشوط 2', en: '2nd Half' }[L]);
+  }
+  const intv = s.match(/(\d{1,2}:\d{2}\s*-\s*\d{1,2}:\d{2})/);
+  if (intv) parts.push(intv[1].replace(/\s+/g, ''));
+  const byTeam = s.match(/\bby\s+([A-Za-z0-9 .'-]{2,28})$/i);
+  if (byTeam && byTeam[1]) {
+    const cleanT = byTeam[1].replace(/\s*-\s*\d.*/, '').trim();
+    if (cleanT) parts.push(L === 'en' ? cleanT : translateTeamName(cleanT, L));
+  }
+  return parts.filter(Boolean).join(' • ');
+}
 
 export function translateFallbackMarketTitle(marketKey, lang) {
   const L = normLang(lang);
@@ -1405,58 +1446,94 @@ export function translateFallbackMarketTitle(marketKey, lang) {
   if (k.includes('FIRST_GOAL') && k.includes('DRAW')) {
     return { ckb: 'گۆڵی یەکەم (بێ گۆڵ یەکسانە)', kmr: 'گۆڵا ئێکێ (بێ گۆڵ وەکهەڤە)', ar: 'الهدف الأول (لا أهداف تعادل)' }[L];
   }
-  if (k.includes('FIRST_GOAL')) return MARKET_TITLE_DICT.FIRST_GOAL[L];
-  if (k.includes('LAST_GOAL')) return MARKET_TITLE_DICT.LAST_GOAL[L];
-  if (k.includes('NEXT_GOAL')) return MARKET_TITLE_DICT.NEXT_GOAL[L];
-  if (k.includes('ASIAN_HANDICAP')) return MARKET_TITLE_DICT.ASIAN_HANDICAP[L];
-  if (k.includes('HANDICAP')) return MARKET_TITLE_DICT.HANDICAP[L];
-  if (k.includes('DRAW_NO_BET')) return MARKET_TITLE_DICT.DRAW_NO_BET[L];
-  if (k.includes('DOUBLE_CHANCE')) return MARKET_TITLE_DICT.DOUBLE_CHANCE[L];
-  if (k.includes('BOTH_TEAMS') || k.includes('BTTS')) return MARKET_TITLE_DICT.BOTH_TEAMS_TO_SCORE[L];
-  if (k.includes('CORRECT_SCORE')) return MARKET_TITLE_DICT.CORRECT_SCORE[L];
+  const is1H = k.includes('1ST_HALF') || k.includes('FIRST_HALF') || k.startsWith('1H_') || k.includes('_1H');
+  const is2H = k.includes('2ND_HALF') || k.includes('SECOND_HALF') || k.startsWith('2H_') || k.includes('_2H');
+  const halfTag = is1H ? ({ ckb: 'گێمی ١', kmr: 'گێما ١', ar: 'الشوط 1' }[L]) : (is2H ? ({ ckb: 'گێمی ٢', kmr: 'گێما ٢', ar: 'الشوط 2' }[L]) : '');
+  const withHalf = (base) => halfTag ? `${base} — ${halfTag}` : base;
+
+  if (k.includes('FIRST_GOAL')) return withHalf(MARKET_TITLE_DICT.FIRST_GOAL[L]);
+  if (k.includes('LAST_GOAL')) return withHalf(MARKET_TITLE_DICT.LAST_GOAL[L]);
+  if (k.includes('NEXT_GOAL')) return withHalf(MARKET_TITLE_DICT.NEXT_GOAL[L]);
+  if (k.includes('ASIAN_HANDICAP')) return withHalf(MARKET_TITLE_DICT.ASIAN_HANDICAP[L]);
+  if (k.includes('HANDICAP_3WAY')) return withHalf(MARKET_TITLE_DICT.HANDICAP_3WAY[L]);
+  if (k.includes('CORNER') && k.includes('HANDICAP')) return withHalf(MARKET_TITLE_DICT.CORNERS_HANDICAP[L]);
+  if (k.includes('HANDICAP')) return withHalf(MARKET_TITLE_DICT.HANDICAP[L]);
+  if (k.includes('DRAW_NO_BET')) return withHalf(MARKET_TITLE_DICT.DRAW_NO_BET[L]);
+  if (k.includes('DOUBLE_CHANCE')) return withHalf(MARKET_TITLE_DICT.DOUBLE_CHANCE[L]);
+  if (k.includes('BOTH_TEAMS') || k.includes('BTTS')) return withHalf(MARKET_TITLE_DICT.BOTH_TEAMS_TO_SCORE[L]);
+  if (k.includes('CORRECT_SCORE')) return withHalf(MARKET_TITLE_DICT.CORRECT_SCORE[L]);
   if (k.includes('HALF_TIME_FULL_TIME') || k.includes('HT_FT')) return MARKET_TITLE_DICT.HALF_TIME_FULL_TIME[L];
   if (k.includes('CLEAN_SHEET')) return MARKET_TITLE_DICT.CLEAN_SHEET[L];
-  if (k.includes('CORNER')) return MARKET_TITLE_DICT.TOTAL_CORNERS[L];
-  if (k.includes('CARD') || k.includes('BOOKING')) return MARKET_TITLE_DICT.TOTAL_CARDS[L];
-  if (k.includes('SHOT')) return MARKET_TITLE_DICT.TOTAL_SHOTS_ON_TARGET[L];
-  if (k.includes('ODD_EVEN')) return MARKET_TITLE_DICT.ODD_EVEN[L];
-  if (k.includes('TOTAL_GOALS') && (k.includes('1ST') || k.includes('FIRST'))) return MARKET_TITLE_DICT.TOTAL_GOALS_1ST_HALF[L];
-  if (k.includes('TOTAL_GOALS') && (k.includes('2ND') || k.includes('SECOND'))) return MARKET_TITLE_DICT.TOTAL_GOALS_2ND_HALF[L];
-  if (k.includes('TOTAL_GOALS')) return MARKET_TITLE_DICT.TOTAL_GOALS[L];
+  if (k.includes('CORNER')) return withHalf(MARKET_TITLE_DICT.TOTAL_CORNERS[L]);
+  if (k.includes('CARD') || k.includes('BOOKING')) return withHalf(MARKET_TITLE_DICT.TOTAL_CARDS[L]);
+  if (k.includes('FOUL')) return withHalf(MARKET_TITLE_DICT.TOTAL_FOULS[L]);
+  if (k.includes('SHOT')) return withHalf(MARKET_TITLE_DICT.TOTAL_SHOTS_ON_TARGET[L]);
+  if (k.includes('ODD_EVEN')) return withHalf(MARKET_TITLE_DICT.ODD_EVEN[L]);
+  if (k.includes('ASIAN_TOTAL')) return withHalf(MARKET_TITLE_DICT.ASIAN_TOTAL[L]);
+  if (k.includes('TOTAL_GOALS') && is1H) return MARKET_TITLE_DICT.TOTAL_GOALS_1ST_HALF[L];
+  if (k.includes('TOTAL_GOALS') && is2H) return MARKET_TITLE_DICT.TOTAL_GOALS_2ND_HALF[L];
+  if (k.includes('TOTAL_GOALS')) return withHalf(MARKET_TITLE_DICT.TOTAL_GOALS[L]);
   if (k.includes('WIN_TO_NIL')) return MARKET_TITLE_DICT.WIN_TO_NIL[L];
   return '';
 }
 
 export function translateMarketTitle(rawTitle, marketKey, lang) {
   const L = normLang(lang);
-  if (L === 'en') return String(rawTitle || marketKey || '');
-  const byKey = translateFallbackMarketTitle(marketKey, L);
-  if (byKey) return byKey;
-  const t = String(rawTitle || '').trim().toLowerCase();
-  if (!t) return '';
-  if (t.includes('first goal') && t.includes('draw')) {
-    return { ckb: 'گۆڵی یەکەم (بێ گۆڵ یەکسانە)', kmr: 'گۆڵا ئێکێ (بێ گۆڵ وەکهەڤە)', ar: 'الهدف الأول (لا أهداف تعادل)' }[L];
+  const rawStr = String(rawTitle || '').trim();
+  const kUpper = String(marketKey || '').toUpperCase().replace(/^KB_/, '');
+  if (L === 'en') return MARKET_TITLE_DICT[kUpper]?.en || rawStr || kUpper;
+  if (kUpper === 'HOME_TOTAL' || kUpper === 'AWAY_TOTAL') {
+    const cleanTeam = rawStr.replace(/\s*(total\s*goals?|goals?)\s*$/i, '').trim();
+    const base = { ckb: 'کۆی گۆڵەکان', kmr: 'کۆمێ گۆڵان', ar: 'إجمالي الأهداف' }[L];
+    if (cleanTeam && !/^(home|away)\s*team/i.test(cleanTeam)) {
+      return `${translateTeamName(cleanTeam, L)} — ${base}`;
+    }
+    return MARKET_TITLE_DICT[kUpper][L];
   }
-  if (t.includes('first goal')) return MARKET_TITLE_DICT.FIRST_GOAL[L];
-  if (t.includes('last goal')) return MARKET_TITLE_DICT.LAST_GOAL[L];
-  if (t.includes('next goal')) return MARKET_TITLE_DICT.NEXT_GOAL[L];
-  if (t.includes('draw no bet')) return MARKET_TITLE_DICT.DRAW_NO_BET[L];
-  if (t.includes('double chance')) return MARKET_TITLE_DICT.DOUBLE_CHANCE[L];
-  if (t.includes('both teams')) return MARKET_TITLE_DICT.BOTH_TEAMS_TO_SCORE[L];
-  if (t.includes('asian handicap')) return MARKET_TITLE_DICT.ASIAN_HANDICAP[L];
-  if (t.includes('handicap')) return MARKET_TITLE_DICT.HANDICAP[L];
-  if (t.includes('correct score')) return MARKET_TITLE_DICT.CORRECT_SCORE[L];
-  if (t.includes('half time') && t.includes('full time')) return MARKET_TITLE_DICT.HALF_TIME_FULL_TIME[L];
-  if (t.includes('odd') && t.includes('even')) return MARKET_TITLE_DICT.ODD_EVEN[L];
-  if (t.includes('clean sheet')) return MARKET_TITLE_DICT.CLEAN_SHEET[L];
-  if (t.includes('win to nil')) return MARKET_TITLE_DICT.WIN_TO_NIL[L];
-  if (t.includes('corner')) return MARKET_TITLE_DICT.TOTAL_CORNERS[L];
-  if (t.includes('card') || t.includes('booking')) return MARKET_TITLE_DICT.TOTAL_CARDS[L];
-  if (t.includes('shot')) return MARKET_TITLE_DICT.TOTAL_SHOTS_ON_TARGET[L];
-  if (t.includes('total') && (t.includes('1st half') || t.includes('first half'))) return MARKET_TITLE_DICT.TOTAL_GOALS_1ST_HALF[L];
-  if (t.includes('total') && (t.includes('2nd half') || t.includes('second half'))) return MARKET_TITLE_DICT.TOTAL_GOALS_2ND_HALF[L];
-  if (t.includes('total')) return MARKET_TITLE_DICT.TOTAL_GOALS[L];
-  return String(rawTitle || '').trim();
+  if (MARKET_TITLE_DICT[kUpper]?.[L]) return MARKET_TITLE_DICT[kUpper][L];
+
+  const t = rawStr.toLowerCase();
+  const scopeSuffix = _extractMarketScopeSuffix(rawStr, L);
+  const withScope = (base) => {
+    if (!scopeSuffix) return base;
+    return base.includes(scopeSuffix) ? base : `${base} — ${scopeSuffix}`;
+  };
+
+  if (t) {
+    if (t.includes('first goal') && t.includes('draw')) {
+      return withScope({ ckb: 'گۆڵی یەکەم (بێ گۆڵ یەکسانە)', kmr: 'گۆڵا ئێکێ (بێ گۆڵ وەکهەڤە)', ar: 'الهدف الأول (لا أهداف تعادل)' }[L]);
+    }
+    if (t.includes('first goal')) return withScope(MARKET_TITLE_DICT.FIRST_GOAL[L]);
+    if (t.includes('last goal')) return withScope(MARKET_TITLE_DICT.LAST_GOAL[L]);
+    if (t.includes('next goal')) {
+      const gNum = rawStr.match(/(\d+(?:st|nd|rd|th))/i)?.[1];
+      const base = MARKET_TITLE_DICT.NEXT_GOAL[L];
+      return withScope(gNum ? `${base} (${gNum})` : base);
+    }
+    if (t.includes('draw no bet')) return withScope(MARKET_TITLE_DICT.DRAW_NO_BET[L]);
+    if (t.includes('double chance')) return withScope(MARKET_TITLE_DICT.DOUBLE_CHANCE[L]);
+    if (t.includes('both teams')) return withScope(MARKET_TITLE_DICT.BOTH_TEAMS_TO_SCORE[L]);
+    if (t.includes('asian handicap')) return withScope(MARKET_TITLE_DICT.ASIAN_HANDICAP[L]);
+    if (t.includes('3-way handicap') || t.includes('three-way handicap')) return withScope(MARKET_TITLE_DICT.HANDICAP_3WAY[L]);
+    if (t.includes('corner') && t.includes('handicap')) return withScope(MARKET_TITLE_DICT.CORNERS_HANDICAP[L]);
+    if (t.includes('handicap')) return withScope(MARKET_TITLE_DICT.HANDICAP[L]);
+    if (t.includes('correct score')) return withScope(MARKET_TITLE_DICT.CORRECT_SCORE[L]);
+    if (t.includes('half time') && t.includes('full time')) return MARKET_TITLE_DICT.HALF_TIME_FULL_TIME[L];
+    if (t.includes('odd') && t.includes('even')) return withScope(MARKET_TITLE_DICT.ODD_EVEN[L]);
+    if (t.includes('clean sheet')) return withScope(MARKET_TITLE_DICT.CLEAN_SHEET[L]);
+    if (t.includes('win to nil')) return withScope(MARKET_TITLE_DICT.WIN_TO_NIL[L]);
+    if (t.includes('foul')) return withScope(MARKET_TITLE_DICT.TOTAL_FOULS[L]);
+    if (t.includes('corner')) return withScope(MARKET_TITLE_DICT.TOTAL_CORNERS[L]);
+    if (t.includes('card') || t.includes('booking')) return withScope(MARKET_TITLE_DICT.TOTAL_CARDS[L]);
+    if (t.includes('shot')) return withScope(MARKET_TITLE_DICT.TOTAL_SHOTS_ON_TARGET[L]);
+    if (t.includes('asian total')) return withScope(MARKET_TITLE_DICT.ASIAN_TOTAL[L]);
+    if (t.includes('total') && (t.includes('1st half') || t.includes('first half'))) return withScope(MARKET_TITLE_DICT.TOTAL_GOALS_1ST_HALF[L]);
+    if (t.includes('total') && (t.includes('2nd half') || t.includes('second half'))) return withScope(MARKET_TITLE_DICT.TOTAL_GOALS_2ND_HALF[L]);
+    if (t.includes('total')) return withScope(MARKET_TITLE_DICT.TOTAL_GOALS[L]);
+  }
+  const byKey = translateFallbackMarketTitle(marketKey, L);
+  if (byKey) return withScope(byKey);
+  return rawStr;
 }
 
 const SOFA_LOGO_API_BASE = 'https://api.sofascore1.com/api/v1';

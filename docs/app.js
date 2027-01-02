@@ -134,7 +134,7 @@ import {
   resetFootballSimBalance,
   evaluateSimulatedBet,
   createVirtualBetId
-} from './football-data.js?v=32';
+} from './football-data.js?v=33';
 import {
   SPORTSBOOK_SPORTS,
   getDemoAdapterMatches,
@@ -166,7 +166,7 @@ import {
   translateMarketTitle,
   warmLiveSportsLogos,
   hydrateMissingLogos
-} from './sportsbook-i18n.js?v=5';
+} from './sportsbook-i18n.js?v=6';
 import {
   initAdminProAnalytics,
   applyAdminProAnalyticsLanguage,
@@ -12892,6 +12892,9 @@ var fbState = {
   seenPitchEventTs: new Map(),
   detailAccordionOpen: new Map(),
   _detailTouchBusyUntil: 0,
+  _detailRenderSig: '',
+  marketSearch: '',
+  marketSearchOpen: false,
   detailPrevOdds: new Map(),
   detailOddsDir: new Map(),
   activeInsights: null,
@@ -13783,10 +13786,9 @@ function startFootballLiveModalPolling() {
       const bodyEl = document.getElementById('fb-detail-body');
       const isTouching = Date.now() < (fbState._detailTouchBusyUntil || 0);
       if (isTouching && bodyEl) {
-        // Defer full DOM rebuild while user is tapping inside the modal so clicks are never swallowed
         const clkEl = document.getElementById('db-live-clock-val');
         if (clkEl) clkEl.textContent = formatDetailClockText(fresh, fbState.activeMatch);
-      } else {
+      } else if (!patchFootballLiveModalInPlace()) {
         const prevScroll = bodyEl ? bodyEl.scrollTop : 0;
         renderFootballLiveModal();
         if (bodyEl && prevScroll > 0) bodyEl.scrollTop = prevScroll;
@@ -14601,12 +14603,14 @@ function renderSbDateStrip() {
   if (!el) return;
   const activeDate = fbState.date || todayIsoDate();
   const base = new Date();
+  const todayLbl = { en: 'Today', ckb: 'ئەمڕۆ', kmr: 'ئەڤرۆ', ar: 'اليوم' }[currentLang] || 'Today';
+  const locLocale = currentLang === 'en' ? 'en-GB' : (currentLang === 'ar' ? 'ar-IQ' : undefined);
   const chips = [];
   for (let i = 0; i < 8; i++) {
     const d = new Date(base.getTime() + i * 86400000);
     const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    const top = i === 0 ? 'Today' : d.toLocaleDateString([], { weekday: 'short' });
-    const bot = String(d.getDate());
+    const top = i === 0 ? todayLbl : d.toLocaleDateString(locLocale, { weekday: 'short' });
+    const bot = String(d.getDate()).padStart(2, '0');
     chips.push({ iso, top, bot });
   }
   el.innerHTML = chips.map((c) => `
@@ -15002,20 +15006,22 @@ function formatShortMatchDate(dateStr) {
   return `${dd}/${mm}  ${hh}:${min}`;
 }
 
-function buildDbOddTile(m, marketKey, pick, lbl, oddsVal, line, src, oddsFmt, canBet, disabled, fullWidth = false) {
+function buildDbOddTile(m, marketKey, pick, lbl, oddsVal, line, src, oddsFmt, canBet, disabled, fullWidth = false, stackedLive = false) {
+  const stackCls = stackedLive ? 'nwb-live-odd' : 'nwb-split-odd';
   if (!oddsVal || !canBet || disabled) {
-    return `<button type="button" class="db-odd-btn ${fullWidth ? 'full' : ''}" disabled>
-      <span class="db-odd-lbl">${escapeHtml(lbl)}</span>
-      <strong class="db-odd-val mono">${disabled ? '🔒' : '—'}</strong>
+    return `<button type="button" class="db-odd-btn ${stackCls} ${fullWidth ? 'full' : ''}" disabled>
+      ${stackedLive
+        ? `<strong class="db-odd-val mono">${disabled ? '🔒' : '—'}</strong><span class="db-odd-lbl">${escapeHtml(lbl)}</span>`
+        : `<span class="db-odd-lbl">${escapeHtml(lbl)}</span><strong class="db-odd-val mono">${disabled ? '🔒' : '—'}</strong>`}
     </button>`;
   }
   const sel = isSlipSelected(m.id, marketKey, pick);
   const dir = recordOddsMovement(`${m.id}:${marketKey}:${pick}`, oddsVal);
   const arrow = dir === 'up' ? '<span class="fb-odd-arrow up">▲</span>' : (dir === 'down' ? '<span class="fb-odd-arrow down">▼</span>' : '');
-  return `<button type="button" class="db-odd-btn ${fullWidth ? 'full' : ''} ${sel ? 'selected' : ''}" data-fb-pick="${escapeHtml(m.id)}|${escapeHtml(marketKey)}|${escapeHtml(pick)}|${oddsVal}|${escapeHtml(String(line ?? ''))}|${escapeHtml(src)}">
-    <span class="db-odd-lbl">${escapeHtml(lbl)}</span>
-    <strong class="db-odd-val mono" dir="ltr">${escapeHtml(formatOdds(oddsVal, oddsFmt))}${arrow}</strong>
-  </button>`;
+  const inner = stackedLive
+    ? `<strong class="db-odd-val mono" dir="ltr">${escapeHtml(formatOdds(oddsVal, oddsFmt))}${arrow}</strong><span class="db-odd-lbl">${escapeHtml(lbl)}</span>`
+    : `<span class="db-odd-lbl">${escapeHtml(lbl)}</span><strong class="db-odd-val mono" dir="ltr">${escapeHtml(formatOdds(oddsVal, oddsFmt))}${arrow}</strong>`;
+  return `<button type="button" class="db-odd-btn ${stackCls} ${fullWidth ? 'full' : ''} ${sel ? 'selected' : ''}" data-fb-pick="${escapeHtml(m.id)}|${escapeHtml(marketKey)}|${escapeHtml(pick)}|${oddsVal}|${escapeHtml(String(line ?? ''))}|${escapeHtml(src)}">${inner}</button>`;
 }
 
 function buildDbMarketCardHtml(m, g, oddsFmt, canBet, isOpen = true) {
@@ -15065,9 +15071,9 @@ function buildSbMatchRowHtml(m, matchById, fc, oddsFmt, showLeagueChip = false) 
     if (ml && ml.home && ml.away) {
       const mkKey = ml.is3Way ? '1X2' : 'MATCH_WINNER';
       primaryRowHtml = `<div class="db-odds-row ${ml.is3Way ? 'cols-3' : 'cols-2'}" dir="ltr">
-        ${buildDbOddTile(m, mkKey, 'HOME', hLabel, ml.home, '', ml.source, oddsFmt, canBet, isLocked || !ml.bettable)}
-        ${ml.is3Way ? buildDbOddTile(m, mkKey, 'DRAW', 'X', ml.draw, '', ml.source, oddsFmt, canBet, isLocked || !ml.bettable) : ''}
-        ${buildDbOddTile(m, mkKey, 'AWAY', aLabel, ml.away, '', ml.source, oddsFmt, canBet, isLocked || !ml.bettable)}
+        ${buildDbOddTile(m, mkKey, 'HOME', hLabel, ml.home, '', ml.source, oddsFmt, canBet, isLocked || !ml.bettable, false, isLive)}
+        ${ml.is3Way ? buildDbOddTile(m, mkKey, 'DRAW', 'X', ml.draw, '', ml.source, oddsFmt, canBet, isLocked || !ml.bettable, false, isLive) : ''}
+        ${buildDbOddTile(m, mkKey, 'AWAY', aLabel, ml.away, '', ml.source, oddsFmt, canBet, isLocked || !ml.bettable, false, isLive)}
       </div>`;
     } else {
       const uiLbl = {
@@ -15088,16 +15094,16 @@ function buildSbMatchRowHtml(m, matchById, fc, oddsFmt, showLeagueChip = false) 
           const optLbl = currentLang === 'en'
             ? opt.label
             : humanPickLabel({ market: grp.marketKey, pick: opt.pick, line: opt.line, homeName: m.home?.name, awayName: m.away?.name });
-          return buildDbOddTile(m, grp.marketKey, opt.pick, optLbl, opt.odds, opt.line ?? '', grp.source || 'PROVIDER_ODDS', oddsFmt, canBet, isLocked || Boolean(grp.suspended || opt.suspended));
+          return buildDbOddTile(m, grp.marketKey, opt.pick, optLbl, opt.odds, opt.line ?? '', grp.source || 'PROVIDER_ODDS', oddsFmt, canBet, isLocked || Boolean(grp.suspended || opt.suspended), false, isLive);
         }).join('')}
       </div>`;
     } else {
       const tapLbl = {
-        en: { susp: 'Suspended', tap: 'Tap ▾' },
-        ckb: { susp: 'ڕاگیراوە', tap: 'داگرە ▾' },
-        kmr: { susp: 'ڕاوەستیایە', tap: 'دەست بدە ▾' },
-        ar: { susp: 'موقوف', tap: 'اضغط ▾' }
-      }[currentLang] || { susp: 'Suspended', tap: 'Tap ▾' };
+        en: { susp: 'Suspended', tap: 'Tap ›' },
+        ckb: { susp: 'ڕاگیراوە', tap: 'داگرە ›' },
+        kmr: { susp: 'ڕاوەستیایە', tap: 'دەست بدە ›' },
+        ar: { susp: 'موقوف', tap: 'اضغط ›' }
+      }[currentLang] || { susp: 'Suspended', tap: 'Tap ›' };
       primaryRowHtml = `<div class="db-no-odds-line">${isLocked ? `🔒 ${tapLbl.susp}` : tapLbl.tap}</div>`;
     }
   }
@@ -15151,26 +15157,39 @@ function buildSbMatchRowHtml(m, matchById, fc, oddsFmt, showLeagueChip = false) 
   const trAwayFull = translateTeamName(m.away.name, currentLang);
   const trLeague = translateLeagueName(m.leagueName, currentLang);
   const trCountry = translateCountryName(m.leagueCountry, currentLang);
-  const liveBoxTxt = { en: 'LIVE', ckb: 'ڕاستەوخۆ', kmr: 'لایڤ', ar: 'مباشر' }[currentLang] || 'LIVE';
-  return `<div class="db-match-row ${isLive ? 'is-live' : ''} ${isLocked ? 'is-locked' : ''}">
+  const liveBoxTxt = { en: 'LIVE', ckb: 'LIVE', kmr: 'LIVE', ar: 'LIVE' }[currentLang] || 'LIVE';
+  const liveRowMeta = `<span class="nwb-lg-inline">${leagueBadgeHtml(m, 14)}<span>${escapeHtml(trLeague)}${trCountry ? ` • ${escapeHtml(trCountry)}` : ''}</span></span>`;
+  return `<div class="db-match-row ${isLive ? 'is-live nwb-live-card' : 'nwb-pre-card'} ${isLocked ? 'is-locked' : ''}">
     <div class="db-mrow-top" data-fb-detail="${escapeHtml(m.id)}">
-      <div class="db-mrow-time mono ${isLive ? 'live' : ''}" dir="ltr">${isLive ? '<span class="sb-live-dot-sm"></span>' : ''}${escapeHtml(timeBadge)}${autoLock ? ` <span class="db-lock-chip">🔒 ${escapeHtml(autoLock.reason)}</span>` : ''}</div>
-      <div class="db-mrow-icons">
+      <div class="db-mrow-time mono ${isLive ? 'live' : ''}" dir="ltr">
         ${isLive ? `<span class="db-live-box">${escapeHtml(liveBoxTxt)}</span>` : ''}
-        <button type="button" class="db-stat-ico" data-fb-detail="${escapeHtml(m.id)}" aria-label="Live Match Center">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><rect x="3" y="12" width="4" height="9" rx="1"></rect><rect x="10" y="6" width="4" height="15" rx="1"></rect><rect x="17" y="9" width="4" height="12" rx="1"></rect></svg>
-        </button>
+        <span class="nwb-clock-txt">${escapeHtml(timeBadge)}</span>
+        ${isLive ? liveRowMeta : ''}
+        ${autoLock ? ` <span class="db-lock-chip">🔒 ${escapeHtml(autoLock.reason)}</span>` : ''}
+      </div>
+      <div class="db-mrow-icons">
+        ${!isLive ? `<span class="nwb-pre-live-chip">LIVE</span>` : ''}
         <button type="button" class="sb-fav-ico ${isFav ? 'active' : ''}" data-fb-fav="${escapeHtml(m.id)}" aria-label="Favorite match">${isFav ? '★' : '☆'}</button>
+        <button type="button" class="db-stat-ico" data-fb-detail="${escapeHtml(m.id)}" aria-label="Live Match Center">
+          ${isLive
+            ? `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"></rect><path d="M8 21h8M12 17v4"></path></svg>`
+            : `<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><rect x="3" y="13" width="3.5" height="8" rx="1"></rect><rect x="10" y="7" width="3.5" height="14" rx="1"></rect><rect x="17" y="10" width="3.5" height="11" rx="1"></rect></svg>`}
+        </button>
       </div>
     </div>
-    ${showLeagueChip ? `<div class="db-mrow-sublg">${leagueBadgeHtml(m, 14)} <span>${escapeHtml(trLeague)}${trCountry ? ` • ${escapeHtml(trCountry)}` : ''}</span></div>` : ''}
+    ${!isLive ? `<div class="db-mrow-sublg">${leagueBadgeHtml(m, 14)} <span>${escapeHtml(trLeague)}${trCountry ? ` • ${escapeHtml(trCountry)}` : ''}</span></div>` : ''}
     <div class="db-mrow-teams" data-fb-detail="${escapeHtml(m.id)}">
-      <div class="db-mrow-tline"><span class="db-mrow-tname-wrap">${teamCrestHtml(m.home, 18)}<span class="db-mrow-tname">${escapeHtml(trHomeFull)}</span></span>${scoreShown ? `<strong class="db-mrow-score mono">${m.home.score ?? 0}</strong>` : ''}</div>
-      <div class="db-mrow-tline"><span class="db-mrow-tname-wrap">${teamCrestHtml(m.away, 18)}<span class="db-mrow-tname">${escapeHtml(trAwayFull)}</span></span>${scoreShown ? `<strong class="db-mrow-score mono">${m.away.score ?? 0}</strong>` : ''}</div>
+      ${isLive
+        ? `<div class="db-mrow-tline nwb-live-tline" dir="ltr"><strong class="db-mrow-score mono">${m.home.score ?? 0}</strong><span class="db-mrow-tname" dir="auto">${escapeHtml(trHomeFull)}</span></div>
+           <div class="db-mrow-tline nwb-live-tline" dir="ltr"><strong class="db-mrow-score mono">${m.away.score ?? 0}</strong><span class="db-mrow-tname" dir="auto">${escapeHtml(trAwayFull)}</span></div>`
+        : `<div class="db-mrow-tline"><span class="db-mrow-tname-wrap"><span class="db-mrow-tname">${escapeHtml(trHomeFull)}</span></span>${scoreShown ? `<strong class="db-mrow-score mono">${m.home.score ?? 0}</strong>` : ''}</div>
+           <div class="db-mrow-tline"><span class="db-mrow-tname-wrap"><span class="db-mrow-tname">${escapeHtml(trAwayFull)}</span></span>${scoreShown ? `<strong class="db-mrow-score mono">${m.away.score ?? 0}</strong>` : ''}</div>`}
     </div>
     <div class="db-odds-bar">
       <div class="db-odds-slot">${primaryRowHtml}</div>
-      <button type="button" class="db-exp-btn ${isExpanded ? 'open' : ''}" data-sb-expand="${escapeHtml(m.id)}" aria-label="All markets" aria-expanded="${isExpanded}">${isExpanded ? '—' : '⌄'}</button>
+      ${isLive
+        ? `<button type="button" class="db-exp-btn nwb-more-btn" data-fb-detail="${escapeHtml(m.id)}" aria-label="All markets">›</button>`
+        : `<button type="button" class="db-exp-btn ${isExpanded ? 'open' : ''}" data-sb-expand="${escapeHtml(m.id)}" aria-label="Quick markets" aria-expanded="${isExpanded}">${isExpanded ? '−' : '⌄'}</button>`}
     </div>
     ${expandedHtml}
   </div>`;
@@ -15388,9 +15407,8 @@ function renderFootballMatches() {
               <span class="sb-lg-acc-title">${escapeHtml(trLg)}${trCo ? ` <span class="sb-lg-country">• ${escapeHtml(trCo)}</span>` : ''}</span>
             </span>
             <span class="sb-lg-acc-right">
-              ${g.liveCount > 0 ? `<span class="sb-lg-live-pill mono">${g.liveCount} LIVE</span>` : ''}
-              <span class="sb-lg-cnt mono">${g.items.length}</span>
-              <span class="sb-lg-chev">${isCol ? '▸' : '▾'}</span>
+              ${g.liveCount > 0 ? `<span class="sb-lg-live-pill mono">${g.liveCount}</span>` : ''}
+              <span class="sb-lg-chev nwb-acc-toggle">${isCol ? '▸' : '−'}</span>
             </span>
           </button>
         </div>
@@ -15419,7 +15437,7 @@ function renderFootballMatches() {
       acc?.classList.toggle('collapsed', isCol);
       btn.setAttribute('aria-expanded', String(!isCol));
       const chev = btn.querySelector('.sb-lg-chev');
-      if (chev) chev.textContent = isCol ? '▸' : '▾';
+      if (chev) chev.textContent = isCol ? '▸' : '−';
     });
   });
   listEl.querySelectorAll('[data-sb-expand]').forEach((btn) => {
@@ -18235,6 +18253,127 @@ function syncDetailModalSelectionUi() {
   });
 }
 
+function getDetailVisibleGroups(match, d) {
+  const allGroups = buildSportsbookMarkets(match, d, fbState.settings);
+  const candidateCats = [
+    { key: 'all', label: sbMarketCatLabel('all', 'All') },
+    { key: 'main', label: sbMarketCatLabel('main', 'Main') },
+    { key: 'goals', label: sbMarketCatLabel('goals', 'Goals') },
+    { key: 'handicap', label: sbMarketCatLabel('handicap', 'Handicap') },
+    { key: 'corners', label: sbMarketCatLabel('corners', 'Corners') },
+    { key: 'cards', label: sbMarketCatLabel('cards', 'Cards') },
+    { key: 'shots', label: sbMarketCatLabel('shots', 'Shots') },
+    { key: 'half', label: sbMarketCatLabel('half', '1st / 2nd Half') },
+    { key: 'specials', label: sbMarketCatLabel('specials', 'Specials') }
+  ];
+  const catTabs = candidateCats.filter((c) => {
+    if (c.key === 'all') return true;
+    if (c.key === 'main') return allGroups.some((g) => g.category === 'main' || ['1X2', 'GOALS_OU', 'DOUBLE_CHANCE', 'BTTS', 'DRAW_NO_BET'].includes(g.marketKey));
+    return allGroups.some((g) => g.category === c.key);
+  });
+  if (!catTabs.some((c) => c.key === fbState.marketCat)) fbState.marketCat = 'all';
+  const mq = String(fbState.marketSearch || '').trim().toLowerCase();
+  const visGroups = allGroups.filter((g) => {
+    const catOk = fbState.marketCat === 'all'
+      || g.category === fbState.marketCat
+      || (fbState.marketCat === 'main' && ['1X2', 'GOALS_OU', 'DOUBLE_CHANCE', 'BTTS', 'DRAW_NO_BET'].includes(g.marketKey));
+    if (!catOk) return false;
+    if (!mq) return true;
+    const locTitle = String(humanMarketTitle(g.marketKey, g.title) || g.title || '').toLowerCase();
+    return locTitle.includes(mq) || String(g.title || '').toLowerCase().includes(mq) || String(g.marketKey || '').toLowerCase().includes(mq);
+  });
+  const sig = `${match.id}#${fbState.marketCat}#${mq}#${visGroups.map((g) => `${g.marketKey}:${g.options.map((o) => o.pick).join(',')}`).join('|')}`;
+  return { allGroups, catTabs, visGroups, sig };
+}
+
+function patchFootballLiveModalInPlace() {
+  const bodyEl = document.getElementById('fb-detail-body');
+  const match = fbState.activeMatch;
+  const d = fbState.activeDetail;
+  if (!bodyEl || !match || !d) return false;
+  if (!bodyEl.querySelector('.db-detail-list') || !bodyEl.querySelector('.db-mkt-card')) return false;
+
+  const { visGroups, sig } = getDetailVisibleGroups(match, d);
+  if (!fbState._detailRenderSig || fbState._detailRenderSig !== sig) return false;
+
+  const oddsFmt = fbState.settings?.odds_format || 'decimal';
+  const isLive = (d?.state || match.state) === 'in';
+  const rawAutoLock = getMatchAutoLock(match.id);
+  const feedSyncReason = (isLive && !isDemoSportsbookMode() && (d?.feedLagSuspended || match?.feedLagSuspended)) ? 'SYNCING' : '';
+  const isLocked = fbState.manualLockedMatches.has(String(match.id)) || Boolean(rawAutoLock || feedSyncReason);
+  const canBetDetail = !isLocked && (d?.state || match.state) !== 'post';
+
+  // 1. Update live clock & score in-place
+  const hScore = d?.home?.score ?? match.home.score;
+  const aScore = d?.away?.score ?? match.away.score;
+  const clkTxt = formatDetailClockText(d, match);
+  const clkEl = document.getElementById('db-live-clock-val');
+  if (clkEl) clkEl.textContent = clkTxt;
+  const clk3d = document.getElementById('db-3d-clock-val');
+  if (clk3d) clk3d.textContent = clkTxt;
+  const scoreEl = bodyEl.querySelector('.db-detail-score');
+  if (scoreEl && isLive) scoreEl.textContent = `${hScore !== null ? hScore : 0} : ${aScore !== null ? aScore : 0}`;
+
+  // 2. Patch 3D tracker slot ONLY if present and not interacting
+  if ((match.sport || 'football') === 'football') {
+    const trackerWrap = bodyEl.querySelector('.db-tracker-wrap');
+    if (trackerWrap && Date.now() >= (fbState._detailTouchBusyUntil || 0)) {
+      const nextHtml = renderLiveTrackerBlock(match, d, isLive, rawAutoLock || (feedSyncReason ? { reason: feedSyncReason } : null));
+      const tmp = document.createElement('div');
+      tmp.innerHTML = nextHtml;
+      const nextTracker = tmp.firstElementChild;
+      if (nextTracker && nextTracker.innerHTML !== trackerWrap.innerHTML) {
+        trackerWrap.innerHTML = nextTracker.innerHTML;
+        trackerWrap.querySelectorAll('[data-ht-slide]').forEach((btn) => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            fbState.htSlideIdx = Number(btn.dataset.htSlide) || 0;
+            fbState.htSlideManual = true;
+            renderFootballLiveModal();
+          });
+        });
+        trackerWrap.querySelectorAll('[data-fb-ttab]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            fbState.trackerTab = btn.dataset.fbTtab || 'pitch';
+            renderFootballLiveModal();
+          });
+        });
+      }
+    }
+  }
+
+  // 3. Patch every odd button in-place WITHOUT touching <details> open/closed state!
+  const optMap = new Map();
+  for (const g of visGroups) {
+    for (const opt of g.options) {
+      optMap.set(`${g.marketKey}|${opt.pick}`, { g, opt });
+    }
+  }
+  bodyEl.querySelectorAll('button.db-odd-btn[data-fb-mpick]').forEach((btn) => {
+    const parts = String(btn.dataset.fbMpick || '').split('|');
+    const mkKey = parts[0];
+    const pk = parts[1];
+    const rec = optMap.get(`${mkKey}|${pk}`);
+    if (!rec) return;
+    const { g, opt } = rec;
+    const dis = !canBetDetail || Boolean(g.suspended || opt.suspended || opt.isLockedPlaceholder || !Number.isFinite(opt.odds) || opt.odds <= 1.01);
+    const sel = !dis && isSlipSelected(match.id, g.marketKey, opt.pick);
+    const dirRec = fbState.detailOddsDir?.get(`${match.id}|${g.marketKey}|${opt.pick}`);
+    const dirCls = (!dis && dirRec && Date.now() < dirRec.expiresAt) ? `odds-${dirRec.dir}` : '';
+    btn.disabled = dis;
+    btn.classList.toggle('selected', sel);
+    btn.classList.toggle('odds-up', dirCls === 'odds-up');
+    btn.classList.toggle('odds-down', dirCls === 'odds-down');
+    btn.dataset.fbMpick = `${g.marketKey}|${opt.pick}|${opt.odds}|${opt.line ?? ''}|${g.source || 'PROVIDER_ODDS'}`;
+    const rightEl = btn.querySelector('.db-odd-right');
+    if (rightEl) {
+      const arrow = dirCls === 'odds-up' ? '<span class="db-odd-arr up" aria-hidden="true">▲</span>' : (dirCls === 'odds-down' ? '<span class="db-odd-arr down" aria-hidden="true">▼</span>' : '');
+      rightEl.innerHTML = `${arrow}<strong class="db-odd-val mono" dir="ltr">${dis ? '🔒' : escapeHtml(formatOdds(opt.odds, oddsFmt))}</strong>`;
+    }
+  });
+  return true;
+}
+
 function renderFootballLiveModal() {
   const bodyEl = document.getElementById('fb-detail-body');
   const titleEl = document.getElementById('fb-detail-title');
@@ -18266,17 +18405,31 @@ function renderFootballLiveModal() {
   const trAwayFull = translateTeamName(match.away.name, currentLang);
   const trLeague = translateLeagueName(match.leagueName, currentLang);
   const trCountry = translateCountryName(match.leagueCountry || 'World', currentLang);
+  const spLbl = (getFbCopy()?.sports?.[match.sport || 'football']) || 'Football';
 
   if (titleEl) {
     titleEl.setAttribute('dir', 'ltr');
     titleEl.innerHTML = `<bdi>${escapeHtml(trHomeShort)}</bdi> vs <bdi>${escapeHtml(trAwayShort)}</bdi>`;
   }
-  if (subEl) subEl.textContent = `${match.leagueFlag} ${trLeague}`;
+  if (subEl) subEl.textContent = `${match.leagueFlag || ''} ${trLeague}`;
+
+  // NetWinBet Breadcrumb Pills Row (IMG_0978): [<] [Football] [Country] [League] [Home vs. Away]
   const bcEl = document.getElementById('fb-detail-breadcrumb');
   if (bcEl) {
     bcEl.classList.remove('hidden');
     bcEl.setAttribute('dir', 'ltr');
-    bcEl.innerHTML = `<span>${escapeHtml(trCountry)}</span><span class="sb-bc-sep">/</span><span>${escapeHtml(trLeague)}</span><span class="sb-bc-sep">/</span><strong><bdi>${escapeHtml(trHomeShort)}</bdi> vs <bdi>${escapeHtml(trAwayShort)}</bdi></strong>`;
+    bcEl.innerHTML = `
+      <button type="button" class="nwb-bc-pill nwb-bc-back" id="btn-nwb-bc-back" aria-label="Back">‹</button>
+      <span class="nwb-bc-pill">${escapeHtml(spLbl)}</span>
+      <span class="nwb-bc-pill">${escapeHtml(trCountry)}</span>
+      <span class="nwb-bc-pill">${escapeHtml(trLeague)}</span>
+      <span class="nwb-bc-pill active"><bdi>${escapeHtml(trHomeShort)}</bdi> vs. <bdi>${escapeHtml(trAwayShort)}</bdi></span>
+    `;
+    bcEl.querySelector('#btn-nwb-bc-back')?.addEventListener('click', () => {
+      stopFootballLiveModalPolling();
+      document.getElementById('fb-match-detail-modal')?.classList.add('hidden');
+      if (typeof syncAppUrlRoute === 'function') syncAppUrlRoute();
+    });
   }
   if (liveBadge) liveBadge.classList.toggle('hidden', !isLive);
   if (lockBtn) {
@@ -18296,57 +18449,43 @@ function renderFootballLiveModal() {
   const aScore = d?.away?.score ?? match.away.score;
   const clockLbl = formatDetailClockText(d, match);
   const bannerHtml = `
-    <div class="db-detail-banner">
-      <div class="db-detail-lg-row">${leagueBadgeHtml(match, 17)} <span>${escapeHtml(trLeague)}${match.leagueCountry ? ` • ${escapeHtml(trCountry)}` : ''}</span></div>
-      <div class="db-detail-teams-row" dir="ltr">
-        <div class="db-detail-team-wrap">${teamCrestHtml(match.home, 30)}<strong class="db-detail-team" dir="auto">${escapeHtml(trHomeFull)}</strong></div>
+    <div class="db-detail-banner nwb-detail-banner">
+      <div class="db-detail-lg-row">${leagueBadgeHtml(match, 17)} <span>${escapeHtml(trLeague)}</span></div>
+      <div class="db-detail-teams-row nwb-banner-card" dir="ltr">
+        <div class="db-detail-team-wrap">${teamCrestHtml(match.home, 36)}<strong class="db-detail-team" dir="auto">${escapeHtml(trHomeFull)}</strong></div>
         <div class="db-detail-mid" dir="ltr">
           ${isLive
             ? `<div id="db-live-clock-val" class="db-detail-clock live mono" dir="ltr">${escapeHtml(clockLbl)}</div><div class="db-detail-score mono" dir="ltr">${hScore !== null ? hScore : 0} : ${aScore !== null ? aScore : 0}</div>`
             : `<div class="db-detail-today">${escapeHtml(currentLang === 'ckb' ? 'ئەمڕۆ' : (currentLang === 'kmr' ? 'ئەڤرۆ' : (currentLang === 'ar' ? 'اليوم' : 'Today')))}</div><div class="db-detail-clock mono" dir="ltr">${escapeHtml(clockLbl)}</div>`}
         </div>
-        <div class="db-detail-team-wrap">${teamCrestHtml(match.away, 30)}<strong class="db-detail-team away" dir="auto">${escapeHtml(trAwayFull)}</strong></div>
+        <div class="db-detail-team-wrap">${teamCrestHtml(match.away, 36)}<strong class="db-detail-team away" dir="auto">${escapeHtml(trAwayFull)}</strong></div>
       </div>
     </div>
     ${(match.sport || 'football') === 'football' ? renderLiveTrackerBlock(match, d, isLive, autoLock) : ''}
   `;
 
-  const allGroups = buildSportsbookMarkets(match, d, fbState.settings);
+  const { allGroups, catTabs, visGroups, sig } = getDetailVisibleGroups(match, d);
+  fbState._detailRenderSig = sig;
   const canBetDetail = !isLocked && (d?.state || match.state) !== 'post';
-  // Dynamically HIDE any category tab that has 0 real odds (never show empty Corners/Cards/Shots!)
-  const candidateCats = [
-    { key: 'all', label: sbMarketCatLabel('all', 'All') },
-    { key: 'main', label: sbMarketCatLabel('main', 'Main') },
-    { key: 'goals', label: sbMarketCatLabel('goals', 'Goals') },
-    { key: 'corners', label: sbMarketCatLabel('corners', 'Corners') },
-    { key: 'cards', label: sbMarketCatLabel('cards', 'Cards') },
-    { key: 'shots', label: sbMarketCatLabel('shots', 'Shots') },
-    { key: 'handicap', label: sbMarketCatLabel('handicap', 'Handicap') },
-    { key: 'half', label: sbMarketCatLabel('half', '1st / 2nd Half') },
-    { key: 'specials', label: sbMarketCatLabel('specials', 'Specials') }
-  ];
-  const catTabs = candidateCats.filter((c) => {
-    if (c.key === 'all') return true;
-    if (c.key === 'main') return allGroups.some((g) => g.category === 'main' || ['1X2', 'GOALS_OU', 'DOUBLE_CHANCE', 'BTTS', 'DRAW_NO_BET'].includes(g.marketKey));
-    return allGroups.some((g) => g.category === c.key);
-  });
-  if (!catTabs.some((c) => c.key === fbState.marketCat)) fbState.marketCat = 'all';
 
+  const srchPlaceholder = { en: 'Search markets...', ckb: 'گەڕان لە مارکێتەکان...', kmr: 'گەڕیان د مارکێتان دا...', ar: 'ابحث في الأسواق...' }[currentLang] || 'Search markets...';
   const catHtml = allGroups.length
-    ? `<div class="db-det-cat-strip">${catTabs.map((c) => `<button type="button" class="db-det-cat-btn ${fbState.marketCat === c.key ? 'active' : ''}" data-fb-mcat="${c.key}">${escapeHtml(c.label)}</button>`).join('')}</div>`
+    ? `<div class="db-det-cat-strip nwb-cat-strip">
+        <button type="button" class="nwb-cat-search-btn ${fbState.marketSearchOpen ? 'active' : ''}" id="btn-fb-mkt-search" aria-label="Search markets">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg>
+        </button>
+        ${catTabs.map((c) => `<button type="button" class="db-det-cat-btn ${fbState.marketCat === c.key ? 'active' : ''}" data-fb-mcat="${c.key}">${escapeHtml(c.label)}</button>`).join('')}
+      </div>
+      ${fbState.marketSearchOpen ? `<div class="nwb-mkt-search-row"><input id="fb-mkt-search-input" type="search" class="nwb-mkt-search-input" value="${escapeHtml(fbState.marketSearch || '')}" placeholder="${escapeHtml(srchPlaceholder)}" /></div>` : ''}`
     : '';
 
   let contentHtml = '';
-  // Render instant markets immediately from match.odds even before Kambi detail finishes loading!
   if (!d && !allGroups.length) {
     contentHtml = `<div class="db-mkt-skel-wrap" aria-label="Loading markets">
       <div class="db-mkt-skel-card"><div class="db-mkt-skel-bar" style="width:36%"></div><div class="db-mkt-skel-grid"><div class="db-mkt-skel-btn"></div><div class="db-mkt-skel-btn"></div><div class="db-mkt-skel-btn"></div></div></div>
       <div class="db-mkt-skel-card"><div class="db-mkt-skel-bar" style="width:44%"></div><div class="db-mkt-skel-grid"><div class="db-mkt-skel-btn"></div><div class="db-mkt-skel-btn"></div><div class="db-mkt-skel-btn"></div></div></div>
     </div>`;
   } else {
-    const visGroups = fbState.marketCat === 'all'
-      ? allGroups
-      : allGroups.filter((g) => g.category === fbState.marketCat || (fbState.marketCat === 'main' && ['1X2', 'GOALS_OU', 'DOUBLE_CHANCE', 'BTTS', 'DRAW_NO_BET'].includes(g.marketKey)));
     const matchLegs = fbState.slip.filter((s) => String(s.matchId) === String(match.id));
     const bbDetTxt = {
       en: { bb: 'Bet Builder', slip: 'Betslip →' },
@@ -18360,31 +18499,37 @@ function renderFootballLiveModal() {
           <button type="button" class="db-go-slip-btn" id="btn-fb-goto-slip">${escapeHtml(bbDetTxt.slip)}</button>
         </div>`
       : '';
+    const usedAccKeys = new Set();
     const groupsHtml = visGroups.length ? visGroups.map((g, gi) => {
       const mkKey = String(g.marketKey || '').toUpperCase();
-      const accKey = `${match.id}:${mkKey}`;
-      const isOpen = fbState.detailAccordionOpen.has(accKey) ? fbState.detailAccordionOpen.get(accKey) : (gi < 10);
+      let accKey = `${match.id}:${mkKey}`;
+      if (usedAccKeys.has(accKey)) accKey = `${match.id}:${mkKey}:${gi}`;
+      usedAccKeys.add(accKey);
+      const isOpen = fbState.detailAccordionOpen.has(accKey) ? fbState.detailAccordionOpen.get(accKey) : (gi < 8);
       const isDc = mkKey === 'DOUBLE_CHANCE' || mkKey === 'DC';
-      const is3 = g.options.length === 3 && !isDc;
-      const colsCls = isDc ? 'cols-1' : (is3 ? 'cols-3' : 'cols-2');
-      const isHomeAwayOrder = ['1X2', 'MATCH_WINNER', 'DRAW_NO_BET', 'CORNERS_1X2', '1H_1X2', '2H_1X2', 'FIRST_GOAL'].includes(mkKey);
+      const isLadder = Boolean(g.isLadder) || /^(GOALS_OU|CORNERS_OU|CARDS_OU|SOT_OU|HOME_TOTAL|AWAY_TOTAL|1H_GOALS_OU|2H_GOALS_OU|1H_CORNERS_OU|2H_CORNERS_OU|1H_CARDS_OU|2H_CARDS_OU|ASIAN_HANDICAP)$/.test(mkKey);
+      const is3 = !isLadder && g.options.length === 3 && !isDc;
+      const colsCls = isDc ? 'cols-1' : (isLadder ? 'cols-2 nwb-ladder-grid' : (is3 ? 'cols-3' : 'cols-2'));
+      const isHomeAwayOrder = ['1X2', 'MATCH_WINNER', 'DRAW_NO_BET', 'CORNERS_1X2', '1H_1X2', '2H_1X2', 'FIRST_GOAL', 'ASIAN_HANDICAP'].includes(mkKey);
       const locTitle = humanMarketTitle(g.marketKey, g.title) || g.title;
-      return `<details class="db-mkt-card" data-mkt-key="${escapeHtml(accKey)}" ${isOpen ? 'open' : ''}>
-        <summary class="db-mkt-head">
-          <span class="db-mkt-title"><span class="db-star">★</span>${escapeHtml(currentLang === 'en' ? (g.title || locTitle) : locTitle)}</span>
-          <span class="db-mkt-chev" aria-hidden="true">⌃</span>
+      const dispTitle = currentLang === 'en' ? (g.title || locTitle) : locTitle;
+      return `<details class="db-mkt-card nwb-mkt-card" data-mkt-key="${escapeHtml(accKey)}" ${isOpen ? 'open' : ''}>
+        <summary class="db-mkt-head nwb-mkt-head">
+          <span class="db-mkt-title"><span class="db-star">★</span>${escapeHtml(dispTitle)}</span>
+          <span class="nwb-mkt-toggle" aria-hidden="true">${isOpen ? '−' : '▾'}</span>
         </summary>
         <div class="db-mkt-grid ${colsCls}"${isHomeAwayOrder ? ' dir="ltr"' : ''}>
           ${g.options.slice(0, 36).map((opt) => {
-            const sel = isSlipSelected(match.id, g.marketKey, opt.pick);
-            const dis = !canBetDetail || Boolean(g.suspended || opt.suspended);
+            const isLockedPlaceholder = Boolean(opt.isLockedPlaceholder);
+            const dis = !canBetDetail || Boolean(g.suspended || opt.suspended || isLockedPlaceholder || !Number.isFinite(opt.odds) || opt.odds <= 1.01);
+            const sel = !dis && isSlipSelected(match.id, g.marketKey, opt.pick);
             const dirRec = fbState.detailOddsDir?.get(`${match.id}|${g.marketKey}|${opt.pick}`);
-            const dirCls = (dirRec && Date.now() < dirRec.expiresAt) ? `odds-${dirRec.dir}` : '';
+            const dirCls = (!dis && dirRec && Date.now() < dirRec.expiresAt) ? `odds-${dirRec.dir}` : '';
             const dirArrow = dirCls === 'odds-up' ? '<span class="db-odd-arr up" aria-hidden="true">▲</span>' : (dirCls === 'odds-down' ? '<span class="db-odd-arr down" aria-hidden="true">▼</span>' : '');
             const optLbl = currentLang === 'en'
               ? (opt.label || humanPickLabel({ market: g.marketKey, pick: opt.pick, line: opt.line, homeName: match.home?.name, awayName: match.away?.name }))
               : humanPickLabel({ market: g.marketKey, pick: opt.pick, line: opt.line, homeName: match.home?.name, awayName: match.away?.name });
-            return `<button type="button" class="db-odd-btn ${isDc ? 'full' : ''} ${sel ? 'selected' : ''} ${dirCls}" ${dis ? 'disabled' : ''} data-fb-mpick="${escapeHtml(g.marketKey)}|${escapeHtml(opt.pick)}|${opt.odds}|${opt.line ?? ''}|${g.source || 'PROVIDER_ODDS'}">
+            return `<button type="button" class="db-odd-btn nwb-split-odd ${isDc ? 'full' : ''} ${sel ? 'selected' : ''} ${dirCls}" ${dis ? 'disabled' : ''} data-fb-mpick="${escapeHtml(g.marketKey)}|${escapeHtml(opt.pick)}|${opt.odds}|${opt.line ?? ''}|${g.source || 'PROVIDER_ODDS'}">
               <span class="db-odd-lbl">${escapeHtml(optLbl)}</span>
               <span class="db-odd-right">${dirArrow}<strong class="db-odd-val mono" dir="ltr">${dis ? '🔒' : escapeHtml(formatOdds(opt.odds, oddsFmt))}</strong></span>
             </button>`;
@@ -18407,7 +18552,7 @@ function renderFootballLiveModal() {
 
   if (!bodyEl._nkTouchGuardBound) {
     bodyEl._nkTouchGuardBound = true;
-    const markBusy = () => { fbState._detailTouchBusyUntil = Date.now() + 650; };
+    const markBusy = () => { fbState._detailTouchBusyUntil = Date.now() + 750; };
     bodyEl.addEventListener('pointerdown', markBusy, { passive: true });
     bodyEl.addEventListener('touchstart', markBusy, { passive: true });
   }
@@ -18416,7 +18561,27 @@ function renderFootballLiveModal() {
     detEl.addEventListener('toggle', () => {
       const k = detEl.dataset.mktKey;
       if (k) fbState.detailAccordionOpen.set(k, detEl.open);
+      const tog = detEl.querySelector('.nwb-mkt-toggle');
+      if (tog) tog.textContent = detEl.open ? '−' : '▾';
     });
+  });
+  bodyEl.querySelector('#btn-fb-mkt-search')?.addEventListener('click', () => {
+    fbState.marketSearchOpen = !fbState.marketSearchOpen;
+    if (!fbState.marketSearchOpen) fbState.marketSearch = '';
+    renderFootballLiveModal();
+    if (fbState.marketSearchOpen) {
+      setTimeout(() => document.getElementById('fb-mkt-search-input')?.focus(), 40);
+    }
+  });
+  bodyEl.querySelector('#fb-mkt-search-input')?.addEventListener('input', (e) => {
+    fbState.marketSearch = e.target.value || '';
+    const cursorPos = e.target.selectionStart || fbState.marketSearch.length;
+    renderFootballLiveModal();
+    const inp = document.getElementById('fb-mkt-search-input');
+    if (inp) {
+      inp.focus();
+      try { inp.setSelectionRange(cursorPos, cursorPos); } catch (_) {}
+    }
   });
   bodyEl.querySelectorAll('[data-ht-slide]').forEach((btn) => {
     btn.addEventListener('click', (e) => {
@@ -18455,7 +18620,8 @@ function renderFootballLiveModal() {
   });
   bodyEl.querySelectorAll('[data-fb-mpick]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      fbState._detailTouchBusyUntil = Date.now() + 400;
+      if (btn.disabled) return;
+      fbState._detailTouchBusyUntil = Date.now() + 500;
       const [market, pick, oddsStr, lineStr, source] = String(btn.dataset.fbMpick || '').split('|');
       const odds = Number(oddsStr);
       if (!Number.isFinite(odds) || odds <= 1) return;
@@ -18500,6 +18666,9 @@ async function openFootballMatchDetail(match) {
   fbState.htSlideManual = false;
   fbState.liveTab = 'markets';
   fbState.marketCat = 'all';
+  fbState.marketSearch = '';
+  fbState.marketSearchOpen = false;
+  fbState._detailRenderSig = '';
   modal.classList.remove('hidden');
   if (typeof syncAppUrlRoute === 'function') syncAppUrlRoute();
   renderFootballLiveModal();

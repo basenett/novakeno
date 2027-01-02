@@ -20691,4 +20691,764 @@ html[dir="rtl"] .novadesk-send-btn svg {
   animation: bootSpin 0.8s linear infinite;
 }
 
+/* ==========================================================================
+   SPORTSBOOK — NETWINBET EXACT GEOMETRY & PROPORTIONS (NOVAKENO COLORS ONLY)
+   Strictly uses var(--db-*) tokens so dark & light modes stay 100% NovaKeno
+   while matching NetWinBet's layout, heights, radii, and button geometry.
+   ========================================================================== */
+
+/* ---- Top 3-Tab Bar (Home | LIVE | Sports) ---- */
+#tab-sportsbook .sb-top-bar,
+body.light-mode #tab-sportsbook .sb-top-bar {
+  padding: 0 !important;
+  gap: 0 !important;
+  background: var(--db-bg-elev) !important;
+  border-bottom: 1px solid var(--db-border) !important;
+  display: flex !important;
+  align-items: stretch !important;
+}
+
+#tab-sportsbook .sb-top-btn,
+body.light-mode #tab-sportsbook .sb-top-btn {
+  flex: 1 1 0 !important;
+  min-width: 0 !important;
+  min-height: 46px !important;
+  height: 46px !important;
+  border-radius: 0 !important;
+  border: none !important;
+  border-inline-end: 1px solid var(--db-border) !important;
+  border-bottom: 3px solid transparent !important;
+  background: transparent !important;
+  color: var(--db-text-soft) !important;
+  font-size: 13px !important;
+  font-weight: 800 !important;
+  padding: 0 8px !important;
+  gap: 5px !important;
+}
+
+#tab-sportsbook .sb-top-btn:last-child,
+body.light-mode #tab-sportsbook .sb-top-btn:last-child {
+  border-inline-end: none !important;
+}
+
+#tab-sportsbook .sb-top-btn.active,
+body.light-mode #tab-sportsbook .sb-top-btn.active {
+  background: var(--db-gold-soft) !important;
+  color: var(--db-gold) !important;
+  border-bottom-color: var(--db-gold) !important;
+}
+
+body.light-mode #tab-sportsbook .sb-top-btn.active {
+  color: var(--db-gold-ink) !important;
+}
+
+#tab-sportsbook .sb-top-btn.active *,
+body.light-mode #tab-sportsbook .sb-top-btn.active * {
+  color: inherit !important;
+}
+
+#tab-sportsbook .sb-top-btn .sb-live-pill-badge,
+#tab-sportsbook .sb-top-btn.active .sb-live-pill-badge,
+body.light-mode #tab-sportsbook .sb-top-btn.active .sb-live-pill-badge {
+  background: var(--db-red) !important;
+  color: #ffffff !important;
+  font-size: 10.5px !important;
+  font-weight: 900 !important;
+  padding: 2px 7px !important;
+  border-radius: 3px !important;
+  letter-spacing: 0.4px !important;
+  line-height: 1.3 !important;
+}
+
+/* ---- Pre-match Date Strip (Rounded Pills: Today 02, Sun 03...) ---- */
+#tab-sportsbook .sb-date-strip,
+body.light-mode #tab-sportsbook .sb-date-strip {
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  padding: 8px 10px !important;
+  background: var(--db-bg-elev) !important;
+  border-bottom: 1px solid var(--db-border) !important;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  scrollbar-width: none !important;
+}
+
+#tab-sportsbook .sb-date-chip,
+body.light-mode #tab-sportsbook .sb-date-chip {
+  flex: 0 0 auto !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 5px !important;
+  min-width: auto !important;
+  min-height: 36px !important;
+  height: 36px !important;
+  padding: 0 13px !important;
+  border-radius: 18px !important;
+  border: 1px solid var(--db-border-strong) !important;
+  background: var(--db-surface) !important;
+  color: var(--db-text-soft) !important;
+  font-size: 12.5px !important;
+  font-weight: 700 !important;
+  line-height: 1.2 !important;
+  white-space: nowrap !important;
+  cursor: pointer;
+}
+
+#tab-sportsbook .sb-date-chip strong,
+#tab-sportsbook .sb-date-chip span,
+body.light-mode #tab-sportsbook .sb-date-chip strong,
+body.light-mode #tab-sportsbook .sb-date-chip span {
+  color: inherit !important;
+  font-size: 12.5px !important;
+  font-weight: 700 !important;
+  line-height: 1.2 !important;
+}
+
+#tab-sportsbook .sb-date-chip.active,
+body.light-mode #tab-sportsbook .sb-date-chip.active {
+  background: var(--db-gold) !important;
+  border-color: var(--db-gold) !important;
+  color: var(--db-gold-ink) !important;
+  font-weight: 900 !important;
+}
+
+#tab-sportsbook .sb-date-chip.active strong,
+#tab-sportsbook .sb-date-chip.active span,
+body.light-mode #tab-sportsbook .sb-date-chip.active strong,
+body.light-mode #tab-sportsbook .sb-date-chip.active span {
+  color: var(--db-gold-ink) !important;
+  font-weight: 900 !important;
+}
+
+/* ---- Sport Icon Tiles (Square-ish Rounded Cards matching IMG_0973/IMG_0980) ---- */
+#tab-sportsbook .sb-sport-strip,
+body.light-mode #tab-sportsbook .sb-sport-strip {
+  padding: 8px 10px !important;
+  gap: 6px !important;
+  background: var(--db-bg) !important;
+  border-bottom: 1px solid var(--db-border) !important;
+}
+
+#tab-sportsbook .sb-sport-item,
+body.light-mode #tab-sportsbook .sb-sport-item {
+  flex: 0 0 auto !important;
+  min-width: 78px !important;
+  height: 62px !important;
+  min-height: 62px !important;
+  padding: 6px 8px !important;
+  border-radius: 7px !important;
+  border: 1px solid var(--db-border) !important;
+  background: var(--db-surface) !important;
+  color: var(--db-text-soft) !important;
+  display: inline-flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 4px !important;
+}
+
+#tab-sportsbook .sb-sport-item .sb-sport-circle,
+body.light-mode #tab-sportsbook .sb-sport-item .sb-sport-circle {
+  width: 28px !important;
+  height: 28px !important;
+  min-width: 28px !important;
+  min-height: 28px !important;
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  color: var(--db-text) !important;
+}
+
+#tab-sportsbook .sb-sport-item small,
+body.light-mode #tab-sportsbook .sb-sport-item small {
+  font-size: 11.5px !important;
+  font-weight: 700 !important;
+  line-height: 1.2 !important;
+  white-space: nowrap !important;
+  color: var(--db-text-soft) !important;
+}
+
+#tab-sportsbook .sb-sport-item.active,
+body.light-mode #tab-sportsbook .sb-sport-item.active {
+  background: var(--db-gold) !important;
+  border-color: var(--db-gold) !important;
+  color: var(--db-gold-ink) !important;
+}
+
+#tab-sportsbook .sb-sport-item.active .sb-sport-circle,
+#tab-sportsbook .sb-sport-item.active small,
+body.light-mode #tab-sportsbook .sb-sport-item.active .sb-sport-circle,
+body.light-mode #tab-sportsbook .sb-sport-item.active small {
+  background: transparent !important;
+  border: none !important;
+  color: var(--db-gold-ink) !important;
+  font-weight: 900 !important;
+}
+
+/* ---- Compact League Accordion Header (IMG_0973 / IMG_0981) ---- */
+#tab-sportsbook .sb-league-acc {
+  margin: 0 !important;
+  border-radius: 0 !important;
+  border: none !important;
+  border-bottom: 1px solid var(--db-border) !important;
+}
+
+#tab-sportsbook .sb-lg-acc-head-wrap,
+body.light-mode #tab-sportsbook .sb-lg-acc-head-wrap {
+  min-height: 40px !important;
+  border-radius: 0 !important;
+  margin: 0 !important;
+  padding: 0 10px 0 4px !important;
+  background: var(--db-surface-2) !important;
+  border: none !important;
+  border-bottom: 1px solid var(--db-border) !important;
+  display: flex !important;
+  align-items: center !important;
+}
+
+html[dir="rtl"] #tab-sportsbook .sb-lg-acc-head-wrap,
+html[dir="rtl"] body.light-mode #tab-sportsbook .sb-lg-acc-head-wrap {
+  padding: 0 4px 0 10px !important;
+}
+
+#tab-sportsbook .sb-lg-acc-head,
+body.light-mode #tab-sportsbook .sb-lg-acc-head {
+  min-height: 40px !important;
+  padding: 6px 6px !important;
+  background: transparent !important;
+  border: none !important;
+  font-size: 13px !important;
+  font-weight: 800 !important;
+  line-height: 1.25 !important;
+  color: var(--db-text) !important;
+}
+
+#tab-sportsbook .sb-lg-chev.nwb-acc-toggle {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 24px !important;
+  height: 24px !important;
+  font-size: 18px !important;
+  font-weight: 700 !important;
+  line-height: 1 !important;
+  color: var(--db-text-soft) !important;
+  transform: none !important;
+}
+
+/* ---- Match Cards: Live & Pre-Match (Full-Width Stacked Geometry) ---- */
+#tab-sportsbook .db-match-row.nwb-live-card,
+#tab-sportsbook .db-match-row.nwb-pre-card,
+body.light-mode #tab-sportsbook .db-match-row.nwb-live-card,
+body.light-mode #tab-sportsbook .db-match-row.nwb-pre-card {
+  margin: 0 !important;
+  border-radius: 0 !important;
+  border: none !important;
+  border-bottom: 1px solid var(--db-border) !important;
+  padding: 9px 10px 10px !important;
+  background: var(--db-surface) !important;
+  box-shadow: none !important;
+}
+
+#tab-sportsbook .db-match-row.nwb-live-card,
+body.light-mode #tab-sportsbook .db-match-row.nwb-live-card {
+  background: var(--db-live-row) !important;
+}
+
+#tab-sportsbook .nwb-live-card .db-mrow-top,
+#tab-sportsbook .nwb-pre-card .db-mrow-top {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  min-height: 22px !important;
+  margin-bottom: 4px !important;
+}
+
+#tab-sportsbook .nwb-live-card .db-mrow-time,
+#tab-sportsbook .nwb-pre-card .db-mrow-time {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  min-width: 0 !important;
+  flex: 1 1 auto !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  color: var(--db-muted) !important;
+  overflow: hidden !important;
+}
+
+#tab-sportsbook .nwb-live-card .db-live-box {
+  background: var(--db-red) !important;
+  color: #ffffff !important;
+  font-size: 10.5px !important;
+  font-weight: 900 !important;
+  letter-spacing: 0.35px !important;
+  padding: 2px 6px !important;
+  border-radius: 3px !important;
+  line-height: 1.25 !important;
+  flex-shrink: 0 !important;
+}
+
+#tab-sportsbook .nwb-clock-txt {
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  color: var(--db-text-soft) !important;
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+  font-variant-numeric: tabular-nums !important;
+}
+
+#tab-sportsbook .nwb-lg-inline {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+  min-width: 0 !important;
+  overflow: hidden !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  color: var(--db-muted) !important;
+}
+
+#tab-sportsbook .nwb-lg-inline > span {
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+#tab-sportsbook .nwb-pre-live-chip {
+  display: inline-flex !important;
+  align-items: center !important;
+  padding: 1px 6px !important;
+  border-radius: 3px !important;
+  border: 1px solid var(--db-border-strong) !important;
+  background: var(--db-surface-2) !important;
+  color: var(--db-muted) !important;
+  font-size: 10px !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.3px !important;
+  line-height: 1.3 !important;
+}
+
+#tab-sportsbook .nwb-pre-card .db-mrow-sublg {
+  display: flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  color: var(--db-muted) !important;
+  margin-bottom: 5px !important;
+  line-height: 1.25 !important;
+}
+
+#tab-sportsbook .nwb-live-card .db-mrow-icons,
+#tab-sportsbook .nwb-pre-card .db-mrow-icons {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  flex-shrink: 0 !important;
+}
+
+#tab-sportsbook .nwb-live-card .db-mrow-teams,
+#tab-sportsbook .nwb-pre-card .db-mrow-teams {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 2px !important;
+  margin: 4px 0 8px !important;
+}
+
+#tab-sportsbook .nwb-live-tline {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 8px !important;
+  min-height: 21px !important;
+  line-height: 1.3 !important;
+}
+
+#tab-sportsbook .nwb-live-tline .db-mrow-score {
+  min-width: 18px !important;
+  text-align: center !important;
+  font-size: 15px !important;
+  font-weight: 900 !important;
+  color: var(--db-gold) !important;
+  font-variant-numeric: tabular-nums !important;
+  flex-shrink: 0 !important;
+}
+
+body.light-mode #tab-sportsbook .nwb-live-tline .db-mrow-score {
+  color: var(--db-red-text) !important;
+}
+
+#tab-sportsbook .nwb-live-tline .db-mrow-tname,
+#tab-sportsbook .nwb-pre-card .db-mrow-tname {
+  font-size: 14px !important;
+  font-weight: 700 !important;
+  line-height: 1.3 !important;
+  color: var(--db-text) !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+/* ---- Odd Buttons Geometry: Live Stacked vs Pre-Match / Detail Split ---- */
+#tab-sportsbook .db-odds-bar {
+  display: flex !important;
+  align-items: stretch !important;
+  gap: 5px !important;
+}
+
+#tab-sportsbook .db-odds-row {
+  gap: 5px !important;
+}
+
+/* Live card: bold odd on TOP, label on BOTTOM (IMG_0973 exact geometry) */
+.db-odd-btn.nwb-live-odd {
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 1px !important;
+  min-height: 46px !important;
+  height: 46px !important;
+  padding: 4px 6px !important;
+  border-radius: 5px !important;
+  text-align: center !important;
+}
+
+.db-odd-btn.nwb-live-odd .db-odd-val {
+  font-size: 14px !important;
+  font-weight: 800 !important;
+  line-height: 1.15 !important;
+  font-variant-numeric: tabular-nums !important;
+  color: var(--db-odd-text) !important;
+}
+
+.db-odd-btn.nwb-live-odd .db-odd-lbl {
+  flex: 0 0 auto !important;
+  width: 100% !important;
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+  line-height: 1.2 !important;
+  color: var(--db-odd-lbl) !important;
+  text-align: center !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+/* Pre-match & Match Detail: horizontal split [Label ... Odd] (IMG_0981 / IMG_0975) */
+.db-odd-btn.nwb-split-odd {
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 6px !important;
+  min-height: 42px !important;
+  height: 42px !important;
+  padding: 0 9px !important;
+  border-radius: 5px !important;
+  text-align: start !important;
+}
+
+.db-odd-btn.nwb-split-odd .db-odd-lbl {
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  line-height: 1.25 !important;
+  color: var(--db-odd-lbl) !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+  min-width: 0 !important;
+}
+
+.db-odd-btn.nwb-split-odd .db-odd-val {
+  font-size: 13.5px !important;
+  font-weight: 800 !important;
+  line-height: 1.2 !important;
+  font-variant-numeric: tabular-nums !important;
+  color: var(--db-odd-text) !important;
+  flex-shrink: 0 !important;
+}
+
+.db-odd-right {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 3px !important;
+  flex-shrink: 0 !important;
+}
+
+.db-odd-arr {
+  font-size: 9px !important;
+  font-weight: 900 !important;
+  line-height: 1 !important;
+}
+.db-odd-arr.up { color: var(--db-green) !important; }
+.db-odd-arr.down { color: var(--db-red-text) !important; }
+
+/* Ensure selected & disabled always override stacked/split text colors */
+.db-odd-btn.nwb-live-odd.selected .db-odd-lbl,
+.db-odd-btn.nwb-live-odd.selected .db-odd-val,
+.db-odd-btn.nwb-split-odd.selected .db-odd-lbl,
+.db-odd-btn.nwb-split-odd.selected .db-odd-val {
+  color: var(--db-gold-ink) !important;
+}
+
+.db-odd-btn.nwb-live-odd:disabled .db-odd-lbl,
+.db-odd-btn.nwb-live-odd:disabled .db-odd-val,
+.db-odd-btn.nwb-split-odd:disabled .db-odd-lbl,
+.db-odd-btn.nwb-split-odd:disabled .db-odd-val {
+  color: var(--db-odd-dis-txt) !important;
+}
+
+/* Square ">" button on right of Live cards */
+#tab-sportsbook .db-exp-btn.nwb-more-btn {
+  flex: 0 0 40px !important;
+  min-width: 40px !important;
+  width: 40px !important;
+  min-height: 46px !important;
+  height: 46px !important;
+  border-radius: 5px !important;
+  border: 1px solid var(--db-border-strong) !important;
+  background: var(--db-surface-2) !important;
+  color: var(--db-text) !important;
+  font-size: 20px !important;
+  font-weight: 700 !important;
+  line-height: 1 !important;
+  padding: 0 !important;
+}
+
+#tab-sportsbook .nwb-pre-card .db-exp-btn {
+  flex: 0 0 40px !important;
+  min-width: 40px !important;
+  width: 40px !important;
+  min-height: 42px !important;
+  height: 42px !important;
+  border-radius: 5px !important;
+}
+
+/* ==========================================================================
+   MATCH DETAIL MODAL — NETWINBET PILL BREADCRUMB, BANNER, SEARCH & LADDERS
+   ========================================================================== */
+
+#fb-match-detail-modal #fb-detail-breadcrumb,
+body.light-mode #fb-match-detail-modal #fb-detail-breadcrumb {
+  display: flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+  padding: 7px 10px !important;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  scrollbar-width: none !important;
+  background: var(--db-bg-elev) !important;
+  border-bottom: 1px solid var(--db-border) !important;
+  flex-shrink: 0 !important;
+}
+#fb-match-detail-modal #fb-detail-breadcrumb::-webkit-scrollbar { display: none; }
+
+.nwb-bc-pill {
+  flex: 0 0 auto !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  height: 30px !important;
+  padding: 0 10px !important;
+  border-radius: 6px !important;
+  border: 1px solid var(--db-border) !important;
+  background: var(--db-surface) !important;
+  color: var(--db-text-soft) !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  line-height: 1.2 !important;
+  white-space: nowrap !important;
+}
+
+.nwb-bc-pill.nwb-bc-back {
+  width: 32px !important;
+  min-width: 32px !important;
+  padding: 0 !important;
+  font-size: 18px !important;
+  font-weight: 700 !important;
+  background: var(--db-surface-2) !important;
+  border-color: var(--db-border-strong) !important;
+  color: var(--db-text) !important;
+  cursor: pointer;
+}
+
+.nwb-bc-pill.active {
+  background: var(--db-gold-soft) !important;
+  border-color: var(--db-gold) !important;
+  color: var(--db-gold) !important;
+  font-weight: 800 !important;
+}
+
+body.light-mode .nwb-bc-pill.active {
+  color: var(--db-gold-ink) !important;
+}
+
+/* Match Detail Banner Card */
+#fb-match-detail-modal .nwb-detail-banner {
+  padding: 10px !important;
+  margin-bottom: 8px !important;
+  border-radius: 8px !important;
+  background: var(--db-surface) !important;
+  border: 1px solid var(--db-border) !important;
+}
+
+#fb-match-detail-modal .nwb-detail-banner .db-detail-lg-row {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 6px !important;
+  margin-bottom: 8px !important;
+  font-size: 12px !important;
+  font-weight: 800 !important;
+  color: var(--db-muted) !important;
+}
+
+#fb-match-detail-modal .nwb-banner-card {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) !important;
+  align-items: center !important;
+  gap: 8px !important;
+  padding: 10px 8px !important;
+  border-radius: 7px !important;
+  background: var(--db-banner-bg) !important;
+  border: 1px solid var(--db-border) !important;
+}
+
+/* Filter Strip with [🔍] Toggle Button */
+#fb-match-detail-modal .nwb-cat-strip {
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  min-height: 44px !important;
+  padding: 6px 0 8px !important;
+}
+
+#fb-match-detail-modal .nwb-cat-search-btn {
+  flex: 0 0 36px !important;
+  width: 36px !important;
+  min-width: 36px !important;
+  height: 36px !important;
+  min-height: 36px !important;
+  border-radius: 6px !important;
+  border: 1px solid var(--db-border-strong) !important;
+  background: var(--db-surface) !important;
+  color: var(--db-text) !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  cursor: pointer;
+}
+
+#fb-match-detail-modal .nwb-cat-search-btn.active {
+  background: var(--db-gold) !important;
+  border-color: var(--db-gold) !important;
+  color: var(--db-gold-ink) !important;
+}
+
+#fb-match-detail-modal .nwb-cat-strip .db-det-cat-btn {
+  min-height: 36px !important;
+  height: 36px !important;
+  padding: 0 12px !important;
+  border-radius: 6px !important;
+  font-size: 12.5px !important;
+  font-weight: 700 !important;
+}
+
+.nwb-mkt-search-row {
+  padding: 0 0 8px !important;
+}
+
+.nwb-mkt-search-input {
+  width: 100% !important;
+  height: 38px !important;
+  padding: 0 12px !important;
+  border-radius: 6px !important;
+  border: 1px solid var(--db-border-strong) !important;
+  background: var(--db-surface) !important;
+  color: var(--db-text) !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  outline: none !important;
+}
+
+.nwb-mkt-search-input::placeholder {
+  color: var(--db-muted) !important;
+}
+
+.nwb-mkt-search-input:focus {
+  border-color: var(--db-gold) !important;
+}
+
+/* Market Accordion Cards & Paired Ladders */
+#fb-match-detail-modal .nwb-mkt-card {
+  border-radius: 6px !important;
+  margin-bottom: 6px !important;
+  border: 1px solid var(--db-border) !important;
+  background: var(--db-surface) !important;
+}
+
+#fb-match-detail-modal .nwb-mkt-head {
+  min-height: 40px !important;
+  padding: 8px 12px !important;
+  background: var(--db-surface-2) !important;
+  color: var(--db-text) !important;
+  font-size: 13px !important;
+  font-weight: 800 !important;
+  line-height: 1.25 !important;
+}
+
+#fb-match-detail-modal .nwb-mkt-toggle {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 22px !important;
+  height: 22px !important;
+  font-size: 17px !important;
+  font-weight: 700 !important;
+  line-height: 1 !important;
+  color: var(--db-muted) !important;
+  flex-shrink: 0 !important;
+}
+
+#fb-match-detail-modal .nwb-mkt-card .db-mkt-grid {
+  padding: 6px !important;
+  gap: 5px !important;
+  background: var(--db-surface) !important;
+}
+
+#fb-match-detail-modal .nwb-mkt-card .db-mkt-grid.nwb-ladder-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 5px !important;
+}
+
+#fb-match-detail-modal .nwb-mkt-card .db-odd-btn.nwb-split-odd {
+  min-height: 40px !important;
+  height: 40px !important;
+  padding: 0 9px !important;
+}
+
+/* Mobile narrow screen safety so 3-col 1X2 & 2-col ladders never clip */
+@media (max-width: 390px) {
+  .db-odd-btn.nwb-live-odd {
+    padding: 4px 4px !important;
+  }
+  .db-odd-btn.nwb-live-odd .db-odd-lbl {
+    font-size: 11px !important;
+  }
+  .db-odd-btn.nwb-split-odd {
+    padding: 0 7px !important;
+  }
+  .db-odd-btn.nwb-split-odd .db-odd-lbl {
+    font-size: 11.5px !important;
+  }
+  .db-odd-btn.nwb-split-odd .db-odd-val {
+    font-size: 13px !important;
+  }
+}
+
+
 
