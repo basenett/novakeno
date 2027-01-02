@@ -660,11 +660,12 @@ function formatKambiClock(liveData, startIso = '', sportKey = 'football') {
     const st = Date.parse(startIso);
     if (Number.isFinite(st)) {
       const diffMin = Math.floor((Date.now() - st) / 60000);
-      if (diffMin >= 0 && diffMin <= 135) {
+      if (diffMin >= 0 && diffMin <= 130) {
         if (diffMin <= 45) return `${Math.max(1, diffMin)}'`;
         if (diffMin <= 63) return 'HT';
         const secondHalf = Math.min(90, diffMin - 18);
-        return diffMin > 108 ? `90+${Math.min(12, diffMin - 108)}'` : `${secondHalf}'`;
+        if (diffMin > 116) return 'FT?';
+        return diffMin > 108 ? `90+${Math.min(8, diffMin - 108)}'` : `${secondHalf}'`;
       }
     }
   }
@@ -857,11 +858,84 @@ async function fetchKambiAllFootballMatches() {
   return [...byId.values()];
 }
 
+// Global league prestige ranking so Champions League, Premier League, La Liga, Serie A,
+// Bundesliga, Ligue 1, etc. ALWAYS appear at the very top above minor/amateur leagues.
+export function getLeaguePriorityRank(matchOrLeague) {
+  if (!matchOrLeague) return 95;
+  const slug = String(matchOrLeague.leagueSlug || matchOrLeague.key || matchOrLeague.slug || '').toLowerCase();
+  const name = String(matchOrLeague.leagueName || matchOrLeague.name || '').toLowerCase();
+  const country = String(matchOrLeague.leagueCountry || matchOrLeague.country || '').toLowerCase();
+  const full = `${country} ${name} ${slug}`.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+  // Demote amateur, youth, reserve, regional & simulated competitions strictly to the bottom
+  const isYouthOrAmateur = /\b(u15|u16|u17|u18|u19|u20|u21|u22|u23|youth|reserve|reserves|amateur|regional|regionale|district|county|oberliga|tercera|eccellenza|serie d|national 2|national 3|liga 3|friendly|friendlies|club friendly|development|academy|premier league 2|division 3|division 4|3\. liga|4\. liga)\b/.test(full);
+  const isWomen = /\b(women|woman|womens|feminin|femenina|frauen|femminile|\(w\)|\bw\b)\b/.test(full);
+  if (isYouthOrAmateur) return isWomen ? 120 : 108;
+
+  // Tier 0: Premier UEFA / FIFA international competitions
+  if (/\b(uefa champions league|champions league)\b/.test(full) && !/\b(afc|concacaf|caf|ofc|asia|asian|africa|african|america|two|2|qualif|youth|women)\b/.test(full)) return 1;
+  if (/\b(fifa world cup|world cup)\b/.test(full) && !/\b(u17|u20|qualif|women)\b/.test(full)) return 2;
+  if (/\b(uefa euro|european championship|euro 202\d|copa america)\b/.test(full) && !/\b(u19|u21|women)\b/.test(full)) return 3;
+  if (/\b(europa league)\b/.test(full) && !/\b(qualif|women)\b/.test(full)) return 4;
+  if (/\b(conference league)\b/.test(full) && !/\b(qualif|women)\b/.test(full)) return 5;
+  if (/\b(nations league|club world cup)\b/.test(full)) return 6;
+
+  // Tier 1: Big-5 European Domestic Leagues (strictly ordered & pinned at the top!)
+  if (/\bengland\b/.test(full) && /\bpremier league\b/.test(full) && !/\b(2|cup|women|asia|summer)\b/.test(full)) return 10;
+  if (/\b(england_premier_league|eng\.1)\b/.test(slug)) return 10;
+
+  if (/\b(spain|espana)\b/.test(full) && /\b(la liga|laliga|primera division)\b/.test(full) && !/\b(2|segunda|hypermotion|b|rfef|women)\b/.test(full)) return 11;
+  if (/\b(spain_la_liga|esp\.1)\b/.test(slug)) return 11;
+
+  if (/\bitaly\b/.test(full) && /\bserie a\b/.test(full) && !/\b(women|b|c|d|enilive.*b|futsal|brazil)\b/.test(full)) return 12;
+  if (/\b(italy_serie_a|ita\.1)\b/.test(slug)) return 12;
+
+  if (/\bgermany\b/.test(full) && /\bbundesliga\b/.test(full) && !/\b(2\.|2 |3\.|austria|women)\b/.test(full)) return 13;
+  if (/\b(germany_bundesliga|ger\.1)\b/.test(slug)) return 13;
+
+  if (/\bfrance\b/.test(full) && /\b(ligue 1|league 1)\b/.test(full) && !/\b(2|national|women|algeria|tunisia|ivory|senegal)\b/.test(full)) return 14;
+  if (/\b(france_ligue_1|fra\.1)\b/.test(slug)) return 14;
+
+  // Tier 2: Regional Favorites & Top Secondary European / Continental Leagues
+  if (/\biraq\b/.test(full) && /\b(stars|premier|super|league)\b/.test(full)) return 18;
+  if (/\bsaudi\b/.test(full) && /\b(pro|professional|roshn|premier)\b/.test(full) && !/\b(division 1|first division)\b/.test(full)) return 19;
+  if (/\b(netherlands|holland)\b/.test(full) && /\beredivisie\b/.test(full)) return 20;
+  if (/\bportugal\b/.test(full) && /\b(primeira liga|liga portugal)\b/.test(full) && !/\b(2|sabseg)\b/.test(full)) return 21;
+  if (/\b(turkey|turkiye)\b/.test(full) && /\b(super lig|süper lig|trendyol)\b/.test(full) && !/\b(1\.|1st)\b/.test(full)) return 22;
+  if (/\b(copa libertadores|afc champions league)\b/.test(full)) return 23;
+  if (/\b(fa cup|copa del rey|coppa italia|dfb pokal|coupe de france|efl cup|carabao cup)\b/.test(full)) return 24;
+
+  // Tier 3: Strong Second Divisions & Major Global Top-Flights
+  if (/\bengland\b/.test(full) && /\bchampionship\b/.test(full)) return 30;
+  if (/\bspain\b/.test(full) && /\b(la liga 2|segunda|hypermotion)\b/.test(full)) return 31;
+  if (/\bitaly\b/.test(full) && /\bserie b\b/.test(full)) return 32;
+  if (/\bgermany\b/.test(full) && /\b2\.? bundesliga\b/.test(full)) return 33;
+  if (/\bfrance\b/.test(full) && /\bligue 2\b/.test(full)) return 34;
+  if (/\bbelgium\b/.test(full) && /\b(pro league|jupiler|first division a)\b/.test(full)) return 35;
+  if (/\bscotland\b/.test(full) && /\bpremiership\b/.test(full)) return 36;
+  if (/\bbrazil\b/.test(full) && /\bserie a\b/.test(full)) return 37;
+  if (/\bargentina\b/.test(full) && /\b(liga profesional|primera division)\b/.test(full)) return 38;
+  if (/\b(usa|united states)\b/.test(full) && /\bmls\b/.test(full)) return 39;
+  if (/\bmexico\b/.test(full) && /\bliga mx\b/.test(full)) return 40;
+  if (/\b(egypt|morocco|algeria|tunisia|uae|united arab emirates|qatar|jordan|iran)\b/.test(full) && /\b(premier|pro|ligue 1|botola|stars|gulf|persian|adnoc)\b/.test(full)) return 42;
+  if (/\b(greece|switzerland|austria|denmark|sweden|norway|poland|czech|croatia|serbia|ukraine|russia|romania|japan|south korea|australia|colombia|chile|uruguay)\b/.test(full) && /\b(super|pro|eliteserien|allsvenskan|ekstraklasa|j1|k league|a league|primera|premier|bundesliga)\b/.test(full)) return 46;
+
+  // Tier 4: Top-flight Women's leagues
+  if (isWomen) return 72;
+
+  // Default Tier 5: Regular domestic competitions
+  if (/\b(premier|primera|serie a|ligue 1|bundesliga|super lig|division 1|first division|liga)\b/.test(full)) return 58;
+  return 80;
+}
+
 function sortBoardMatches(list) {
   list.sort((a, b) => {
     const ra = a.state === 'in' ? 0 : 1;
     const rb = b.state === 'in' ? 0 : 1;
     if (ra !== rb) return ra - rb;
+    const pa = getLeaguePriorityRank(a);
+    const pb = getLeaguePriorityRank(b);
+    if (pa !== pb) return pa - pb;
     return String(a.date || '').localeCompare(String(b.date || ''));
   });
   return list;
@@ -2995,6 +3069,398 @@ export function isLive1x2SaneForScore(ml, hScore, aScore, clock = '', sport = 'f
   return true;
 }
 
+// Deterministic club strength prior (small realistic variance when no provider odds exist)
+function hashMatchSeed(str) {
+  let h = 2166136261;
+  const s = String(str || 'match');
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
+
+function probToBookOdds(prob, overround = 1.06, minO = 1.04, maxO = 45.0) {
+  const p = Math.max(0.015, Math.min(0.985, Number(prob) || 0));
+  const raw = 1 / Math.min(0.99, p * overround);
+  return Number(Math.max(minO, Math.min(maxO, raw)).toFixed(2));
+}
+
+function twoWayBookOdds(pA, margin = 0.06) {
+  const a = Math.max(0.03, Math.min(0.97, Number(pA) || 0.5));
+  const b = 1 - a;
+  const ov = 1 + Math.max(0.03, Math.min(0.14, margin));
+  return [
+    probToBookOdds(a, ov, 1.04, 28.0),
+    probToBookOdds(b, ov, 1.04, 28.0)
+  ];
+}
+
+function poissonCdf(k, lam) {
+  if (k < 0) return 0;
+  let sum = 0;
+  for (let i = 0; i <= k; i++) sum += poissonPmf(i, lam);
+  return Math.min(1, sum);
+}
+
+// Compute realistic Dixon-Coles goal rates (lamH, lamA) + live corner/card remaining rates
+function computeMatchRates(match, detail, realOdds) {
+  const state = detail?.state || match?.state || 'pre';
+  const isLive = state === 'in' && !(detail?.completed || match?.completed);
+  const hBase = isLive ? Math.max(0, Number(detail?.home?.score ?? match?.home?.score ?? 0) || 0) : 0;
+  const aBase = isLive ? Math.max(0, Number(detail?.away?.score ?? match?.away?.score ?? 0) || 0) : 0;
+  const clockStr = String(detail?.clock || match?.clock || '').trim();
+  const isHt = isLive && (clockStr === 'HT' || /\b(ht|half[\s_-]*time|halftime)\b/i.test(`${clockStr} ${detail?.statusDetail || ''}`));
+  const rawMin = isHt ? 45 : (parseLiveMinuteNum(clockStr) ?? (isLive ? 45 : 0));
+  const elapsedMin = isLive ? Math.max(0, Math.min(95, rawMin)) : 0;
+  const remMin = isLive ? Math.max(0, 93 - elapsedMin) : 93;
+  // Detect stale overdue clock (e.g. "FT?" or 90+10+)
+  const isStaleLate = isLive && (clockStr === 'FT?' || (rawMin !== null && rawMin >= 96 && !/\b(extra|et|ot)\b/i.test(`${detail?.periodId || ''} ${detail?.statusDetail || ''}`)));
+
+  const redRow = Array.isArray(detail?.stats) ? detail.stats.find((x) => x.labelKey === 'redCards') : null;
+  const yelRow = Array.isArray(detail?.stats) ? detail.stats.find((x) => x.labelKey === 'yellowCards') : null;
+  const corRow = Array.isArray(detail?.stats) ? detail.stats.find((x) => x.labelKey === 'corners') : null;
+  const sotRow = Array.isArray(detail?.stats) ? detail.stats.find((x) => x.labelKey === 'shotsOnTarget') : null;
+
+  const redH = Number.isFinite(Number(detail?.rawStatsMap?.home?.redCards)) ? Number(detail.rawStatsMap.home.redCards) : (Number.isFinite(Number(redRow?.homeNum)) ? Number(redRow.homeNum) : Number(match?.liveMeta?.redH || 0));
+  const redA = Number.isFinite(Number(detail?.rawStatsMap?.away?.redCards)) ? Number(detail.rawStatsMap.away.redCards) : (Number.isFinite(Number(redRow?.awayNum)) ? Number(redRow.awayNum) : Number(match?.liveMeta?.redA || 0));
+  const yelH = Number.isFinite(Number(detail?.rawStatsMap?.home?.yellowCards)) ? Number(detail.rawStatsMap.home.yellowCards) : (Number.isFinite(Number(yelRow?.homeNum)) ? Number(yelRow.homeNum) : Number(match?.liveMeta?.yelH || 0));
+  const yelA = Number.isFinite(Number(detail?.rawStatsMap?.away?.yellowCards)) ? Number(detail.rawStatsMap.away.yellowCards) : (Number.isFinite(Number(yelRow?.awayNum)) ? Number(yelRow.awayNum) : Number(match?.liveMeta?.yelA || 0));
+  const corH = Number.isFinite(Number(detail?.rawStatsMap?.home?.wonCorners)) ? Number(detail.rawStatsMap.home.wonCorners) : (Number.isFinite(Number(corRow?.homeNum)) ? Number(corRow.homeNum) : Number(match?.liveMeta?.corH || 0));
+  const corA = Number.isFinite(Number(detail?.rawStatsMap?.away?.wonCorners)) ? Number(detail.rawStatsMap.away.wonCorners) : (Number.isFinite(Number(corRow?.awayNum)) ? Number(corRow.awayNum) : Number(match?.liveMeta?.corA || 0));
+  const sotH = Number.isFinite(Number(detail?.rawStatsMap?.home?.shotsOnTarget)) ? Number(detail.rawStatsMap.home.shotsOnTarget) : (Number.isFinite(Number(sotRow?.homeNum)) ? Number(sotRow.homeNum) : 0);
+  const sotA = Number.isFinite(Number(detail?.rawStatsMap?.away?.shotsOnTarget)) ? Number(detail.rawStatsMap.away.shotsOnTarget) : (Number.isFinite(Number(sotRow?.awayNum)) ? Number(sotRow.awayNum) : 0);
+
+  let lamH, lamA;
+  const ml = realOdds?.moneyline;
+  const hasSaneProviderMl = ml && Number(ml.home) > 1.02 && Number(ml.away) > 1.02 && (!isLive || isLive1x2SaneForScore(ml, hBase, aBase, clockStr, 'football', { redH, redA }));
+  if (hasSaneProviderMl || (realOdds?.total?.line && Number(realOdds.total.over) > 1.02)) {
+    const cal = calibrateScorelineLambdas([], {
+      state: isLive ? 'in' : 'pre',
+      clock: clockStr,
+      home: { score: hBase },
+      away: { score: aBase },
+      odds: hasSaneProviderMl ? realOdds : { ...realOdds, moneyline: null }
+    });
+    lamH = cal.lamH;
+    lamA = cal.lamA;
+  } else {
+    // Realistic league-average total goals ~2.68 (slightly lower late if still 0-0)
+    const seed = hashMatchSeed(`${match?.id || ''}|${match?.home?.name || ''}|${match?.away?.name || ''}`);
+    const leagueRank = getLeaguePriorityRank(match);
+    const base90Total = leagueRank <= 14 ? 2.78 : (leagueRank <= 30 ? 2.66 : 2.55);
+    const skew = (((seed % 100) / 100) - 0.5) * 0.65; // realistic home/away strength spread
+    const remFrac = isLive ? Math.max(0.055, Math.min(0.98, remMin / 93)) : 1.0;
+    const tempoFactor = (isLive && elapsedMin >= 20 && (sotH + sotA) > 0)
+      ? Math.max(0.82, Math.min(1.22, ((sotH + sotA) / Math.max(1, elapsedMin / 90)) / 8.5))
+      : 1.0;
+    const scorePace = isLive && elapsedMin >= 55 && (hBase + aBase) === 0 ? 0.88 : (isLive && (hBase + aBase) >= 4 ? 1.12 : 1.0);
+    const totalRem = base90Total * remFrac * tempoFactor * scorePace;
+    let homeShare = Math.max(0.28, Math.min(0.74, 0.54 + skew * 0.22));
+    // Red-card strength adjustment
+    const redDiff = redH - redA;
+    if (redDiff !== 0) {
+      homeShare = Math.max(0.18, Math.min(0.84, homeShare - redDiff * 0.14));
+    }
+    lamH = Math.max(0.04, totalRem * homeShare);
+    lamA = Math.max(0.04, totalRem * (1 - homeShare));
+  }
+
+  // Remaining corners & cards rates calibrated to match elapsed pace + league average
+  const remFrac = isLive ? Math.max(0.04, Math.min(0.98, remMin / 93)) : 1.0;
+  const curCorners = Math.max(0, corH + corA);
+  const curCards = Math.max(0, yelH + yelA + (redH + redA) * 2);
+  const base90Corners = 9.7;
+  const curCorRate = isLive && elapsedMin >= 15 ? (curCorners / elapsedMin) * 93 : base90Corners;
+  const blendedCorRate = isLive ? (base90Corners * 0.58 + curCorRate * 0.42) : base90Corners;
+  const lamCorRem = Math.max(0.25, Math.min(13.5, blendedCorRate * remFrac));
+  const corHomeShare = Math.max(0.26, Math.min(0.74, lamH / Math.max(0.08, lamH + lamA)));
+
+  const base90Cards = 4.25;
+  const curCardRate = isLive && elapsedMin >= 18 ? (curCards / elapsedMin) * 93 : base90Cards;
+  // Tight / high-stakes matches produce slightly more bookings in final 30'
+  const closenessBoost = isLive && elapsedMin >= 60 && Math.abs(hBase - aBase) <= 1 ? 1.18 : 1.0;
+  const blendedCardRate = isLive ? (base90Cards * 0.55 + curCardRate * 0.45) * closenessBoost : base90Cards;
+  const lamCardsRem = Math.max(0.2, Math.min(7.5, blendedCardRate * remFrac));
+
+  return {
+    isLive, isStaleLate, hBase, aBase, elapsedMin, remMin,
+    redH, redA, yelH, yelA, corH, corA, curCorners, curCards,
+    lamH, lamA, lamCorRem, corHomeShare, lamCardsRem
+  };
+}
+
+function buildCalibratedScoreMatrix(lamH, lamA, hBase, aBase) {
+  const MAX_G = 8;
+  const pH = Array.from({ length: MAX_G + 1 }, (_, k) => poissonPmf(k, lamH));
+  const pA = Array.from({ length: MAX_G + 1 }, (_, k) => poissonPmf(k, lamA));
+  const rho = -0.06;
+  const mat = [];
+  let sum = 0;
+  for (let dh = 0; dh <= MAX_G; dh++) {
+    for (let da = 0; da <= MAX_G; da++) {
+      let dc = 1;
+      if (dh === 0 && da === 0) dc = Math.max(0.75, 1 - lamH * lamA * rho);
+      else if (dh === 0 && da === 1) dc = Math.max(0.75, 1 + lamH * rho);
+      else if (dh === 1 && da === 0) dc = Math.max(0.75, 1 + lamA * rho);
+      else if (dh === 1 && da === 1) dc = Math.max(0.75, 1 - rho);
+      const p = pH[dh] * pA[da] * dc;
+      mat.push({ h: hBase + dh, a: aBase + da, p });
+      sum += p;
+    }
+  }
+  if (sum > 0) for (const c of mat) c.p /= sum;
+  return mat;
+}
+
+// Returns displayable 1X2 moneyline for list rows & carousel (prefers real PROVIDER_ODDS,
+// falls back seamlessly to calibrated MODEL_ESTIMATE on active football matches).
+export function getDisplayFootballMoneyline(match, detail = null, settings = DEFAULT_SPORTSBOOK_SETTINGS) {
+  if (!match) return null;
+  const cfg = { ...DEFAULT_SPORTSBOOK_SETTINGS, ...(settings || {}) };
+  const state = detail?.state || match.state || 'pre';
+  const isPost = state === 'post' || Boolean(detail?.completed || match.completed);
+  if (isPost) return null;
+  const isDemo = Boolean(match.isDemoSample) && cfg.provider_mode === 'demo';
+  const isLive = state === 'in';
+  const sportSlug = String(match.sport || 'football').toLowerCase();
+  const isFeedLag = Boolean(isLive && !isDemo && (detail?.feedLagSuspended || match.feedLagSuspended));
+  const realMl = detail?.odds?.moneyline || match.odds?.moneyline || null;
+  const isLiveProvider = isDemo ? isLive : Boolean((detail?.odds || match.odds)?.isLive && !(detail?.odds || match.odds)?.isPreMatchFallback);
+  const redMeta = match.liveMeta ? { redH: Number(match.liveMeta.redH || 0), redA: Number(match.liveMeta.redA || 0) } : null;
+
+  if (realMl && Number(realMl.home) > 1.01 && Number(realMl.away) > 1.01 && (!isLive || isDemo || isLiveProvider)) {
+    const is3Way = sportSlug === 'football' || (sportSlug === 'hockey' && Number(realMl.draw) > 1.01);
+    const h = Number(realMl.home);
+    const d = is3Way ? Number(realMl.draw) : null;
+    const a = Number(realMl.away);
+    const hasAll = is3Way ? Boolean(h > 1.01 && d > 1.01 && a > 1.01) : Boolean(h > 1.01 && a > 1.01);
+    const ov = hasAll ? (is3Way ? (1 / h + 1 / d + 1 / a) : (1 / h + 1 / a)) : null;
+    const overroundOk = hasAll && ov !== null && ov >= 0.90 && ov <= 1.45;
+    const mlSane = !isLive || isDemo || isLive1x2SaneForScore(realMl, detail?.home?.score ?? match.home?.score, detail?.away?.score ?? match.away?.score, detail?.clock || match.clock, sportSlug, redMeta);
+    const isSusp = Boolean(realMl.suspended || realMl.homeSuspended || realMl.awaySuspended || (is3Way && realMl.drawSuspended) || !mlSane || isFeedLag);
+    if (hasAll && overroundOk && !isSusp) {
+      return {
+        home: h, draw: d, away: a, is3Way, isDemo,
+        hasAll3: hasAll, overroundOk: true, isLiveOdds: isLiveProvider,
+        suspended: false, bettable: true,
+        source: isDemo ? 'DEMO' : 'PROVIDER_ODDS'
+      };
+    }
+    // If real feed explicitly suspended after a red card / goal lag, respect the suspension!
+    if (isFeedLag || realMl.suspended) {
+      return {
+        home: h, draw: d, away: a, is3Way, isDemo,
+        hasAll3: hasAll, overroundOk: Boolean(overroundOk), isLiveOdds: isLiveProvider,
+        suspended: true, bettable: false,
+        source: isDemo ? 'DEMO' : 'PROVIDER_ODDS'
+      };
+    }
+  }
+
+  // Fill missing/unpriced active football matches with realistic calibrated odds (MODEL_ESTIMATE)
+  if (sportSlug !== 'football' || isFeedLag) return null;
+  const rates = computeMatchRates(match, detail, null);
+  if (rates.isStaleLate) return null;
+  const mat = buildCalibratedScoreMatrix(rates.lamH, rates.lamA, rates.hBase, rates.aBase);
+  let pH = 0, pD = 0, pA = 0;
+  for (const c of mat) {
+    if (c.h > c.a) pH += c.p;
+    else if (c.h === c.a) pD += c.p;
+    else pA += c.p;
+  }
+  const margin = 1 + Math.max(0.045, Math.min(0.11, Number(cfg.house_margin_pct ?? 6.5) / 100));
+  return {
+    home: probToBookOdds(pH, margin, 1.04, 30.0),
+    draw: probToBookOdds(pD, margin, 1.08, 22.0),
+    away: probToBookOdds(pA, margin, 1.04, 30.0),
+    is3Way: true,
+    isDemo: false,
+    hasAll3: true,
+    overroundOk: true,
+    isLiveOdds: isLive,
+    suspended: false,
+    bettable: true,
+    source: 'MODEL_ESTIMATE'
+  };
+}
+
+function generateCalibratedFootballMarkets(match, detail, realOdds, cfg, existingKeys, mkGroup) {
+  const out = [];
+  const sportSlug = String(match.sport || 'football').toLowerCase();
+  if (sportSlug !== 'football') return out;
+  const rates = computeMatchRates(match, detail, realOdds);
+  if (rates.isStaleLate) return out;
+  const { isLive, hBase, aBase, curCorners, curCards, lamH, lamA, lamCorRem, corHomeShare, lamCardsRem } = rates;
+  const hName = match.home?.shortName || match.home?.name || 'Home';
+  const aName = match.away?.shortName || match.away?.name || 'Away';
+  const marginPct = Math.max(0.045, Math.min(0.11, Number(cfg.house_margin_pct ?? 6.5) / 100));
+  const ov = 1 + marginPct;
+  const mat = buildCalibratedScoreMatrix(lamH, lamA, hBase, aBase);
+
+  let pH = 0, pD = 0, pA = 0, pBtts = 0;
+  for (const c of mat) {
+    if (c.h > c.a) pH += c.p;
+    else if (c.h === c.a) pD += c.p;
+    else pA += c.p;
+    if (c.h > 0 && c.a > 0) pBtts += c.p;
+  }
+
+  const pushCal = (key, title, category, options) => {
+    if (existingKeys.has(key) || !options.length) return;
+    existingKeys.add(key);
+    out.push(mkGroup(key, title, category, options, '', 'MODEL_ESTIMATE', 'Nova Pricing Model'));
+  };
+
+  // 1. 1X2 (only when missing from real provider odds)
+  if (!existingKeys.has('1X2')) {
+    pushCal('1X2', '1x2', 'main', [
+      { pick: 'HOME', label: hName, odds: probToBookOdds(pH, ov, 1.04, 30.0), line: null },
+      { pick: 'DRAW', label: 'X', odds: probToBookOdds(pD, ov, 1.08, 22.0), line: null },
+      { pick: 'AWAY', label: aName, odds: probToBookOdds(pA, ov, 1.04, 30.0), line: null }
+    ]);
+  }
+
+  // 2. Double Chance
+  if (!existingKeys.has('DOUBLE_CHANCE') && !existingKeys.has('DC')) {
+    pushCal('DOUBLE_CHANCE', 'Double Chance', 'main', [
+      { pick: '1X', label: `${hName} or Draw`, odds: probToBookOdds(pH + pD, ov * 0.995, 1.03, 14.0), line: null },
+      { pick: '12', label: `${hName} or ${aName}`, odds: probToBookOdds(pH + pA, ov * 0.995, 1.04, 14.0), line: null },
+      { pick: 'X2', label: `Draw or ${aName}`, odds: probToBookOdds(pD + pA, ov * 0.995, 1.03, 14.0), line: null }
+    ]);
+  }
+
+  // 3. Draw No Bet (only when Draw isn't nearly certain)
+  if (!existingKeys.has('DRAW_NO_BET') && !existingKeys.has('DNB') && (pH + pA) > 0.12) {
+    const [oH, oA] = twoWayBookOdds(pH / (pH + pA), marginPct);
+    pushCal('DRAW_NO_BET', 'Draw No Bet', 'main', [
+      { pick: 'HOME', label: hName, odds: oH, line: null },
+      { pick: 'AWAY', label: aName, odds: oA, line: null }
+    ]);
+  }
+
+  // 4. Goals Over/Under (0.5 .. 4.5, dynamically shifted above current total score!)
+  if (!existingKeys.has('GOALS_OU')) {
+    const curTot = hBase + aBase;
+    const targetLines = isLive
+      ? [curTot + 0.5, curTot + 1.5, curTot + 2.5, curTot + 3.5]
+      : [0.5, 1.5, 2.5, 3.5, 4.5];
+    const ouOpts = [];
+    for (const ln of targetLines) {
+      let pOver = 0;
+      for (const c of mat) if ((c.h + c.a) > ln) pOver += c.p;
+      if (pOver > 0.03 && pOver < 0.97) {
+        const [oOver, oUnder] = twoWayBookOdds(pOver, marginPct);
+        ouOpts.push({ pick: `OVER_${ln}`, label: `Over ${ln}`, odds: oOver, line: ln });
+        ouOpts.push({ pick: `UNDER_${ln}`, label: `Under ${ln}`, odds: oUnder, line: ln });
+      }
+    }
+    pushCal('GOALS_OU', 'Total Goals', 'goals', ouOpts);
+  }
+
+  // 5. Both Teams To Score (only when not already decided live!)
+  if (!existingKeys.has('BTTS') && !(hBase > 0 && aBase > 0) && pBtts > 0.04 && pBtts < 0.96) {
+    const [oY, oN] = twoWayBookOdds(pBtts, marginPct);
+    pushCal('BTTS', 'Both Teams To Score', 'goals', [
+      { pick: 'YES', label: 'Yes', odds: oY, line: null },
+      { pick: 'NO', label: 'No', odds: oN, line: null }
+    ]);
+  }
+
+  // 6. Team Totals (Home & Away O/U)
+  const buildTeamTotal = (isHomeSide, key, title) => {
+    if (existingKeys.has(key)) return;
+    const base = isHomeSide ? hBase : aBase;
+    const lines = [base + 0.5, base + 1.5];
+    const opts = [];
+    for (const ln of lines) {
+      let pOver = 0;
+      for (const c of mat) if ((isHomeSide ? c.h : c.a) > ln) pOver += c.p;
+      if (pOver > 0.05 && pOver < 0.95) {
+        const [oOver, oUnder] = twoWayBookOdds(pOver, marginPct + 0.01);
+        opts.push({ pick: `OVER_${ln}`, label: `Over ${ln}`, odds: oOver, line: ln });
+        opts.push({ pick: `UNDER_${ln}`, label: `Under ${ln}`, odds: oUnder, line: ln });
+      }
+    }
+    pushCal(key, title, 'goals', opts);
+  };
+  buildTeamTotal(true, 'HOME_TOTAL', `${hName} Total Goals`);
+  buildTeamTotal(false, 'AWAY_TOTAL', `${aName} Total Goals`);
+
+  // 7. Total Corners Over/Under (always available with realistic Poisson lines!)
+  if (!existingKeys.has('CORNERS_OU')) {
+    const expTotalCor = curCorners + lamCorRem;
+    const centerCor = Math.max(curCorners + 0.5, Math.round(expTotalCor - 0.5) + 0.5);
+    const corLines = [...new Set([centerCor - 1, centerCor, centerCor + 1, centerCor + 2].filter((l) => l > curCorners + 0.1))].slice(0, 4);
+    const corOpts = [];
+    for (const ln of corLines) {
+      const remNeeded = Math.floor(ln - curCorners);
+      const pOver = 1 - poissonCdf(remNeeded, lamCorRem);
+      if (pOver > 0.05 && pOver < 0.95) {
+        const [oOver, oUnder] = twoWayBookOdds(pOver, marginPct + 0.015);
+        corOpts.push({ pick: `OVER_${ln}`, label: `Over ${ln}`, odds: oOver, line: ln });
+        corOpts.push({ pick: `UNDER_${ln}`, label: `Under ${ln}`, odds: oUnder, line: ln });
+      }
+    }
+    pushCal('CORNERS_OU', 'Total Corners', 'corners', corOpts);
+  }
+
+  // 8. Most Corners (1X2)
+  if (!existingKeys.has('CORNERS_1X2') && lamCorRem >= 0.9) {
+    const chBase = Number(rates.corH || 0);
+    const caBase = Number(rates.corA || 0);
+    const lch = Math.max(0.2, lamCorRem * corHomeShare);
+    const lca = Math.max(0.2, lamCorRem * (1 - corHomeShare));
+    let pcH = 0, pcD = 0, pcA = 0;
+    for (let dh = 0; dh <= 14; dh++) {
+      const ph = poissonPmf(dh, lch);
+      for (let da = 0; da <= 14; da++) {
+        const p = ph * poissonPmf(da, lca);
+        if (chBase + dh > caBase + da) pcH += p;
+        else if (chBase + dh === caBase + da) pcD += p;
+        else pcA += p;
+      }
+    }
+    const cSum = pcH + pcD + pcA || 1;
+    pushCal('CORNERS_1X2', 'Most Corners (1x2)', 'corners', [
+      { pick: 'HOME', label: hName, odds: probToBookOdds(pcH / cSum, ov + 0.015, 1.06, 22.0), line: null },
+      { pick: 'DRAW', label: 'X', odds: probToBookOdds(pcD / cSum, ov + 0.015, 2.2, 22.0), line: null },
+      { pick: 'AWAY', label: aName, odds: probToBookOdds(pcA / cSum, ov + 0.015, 1.06, 22.0), line: null }
+    ]);
+  }
+
+  // 9. Total Cards / Bookings Over/Under (always available with realistic Poisson lines!)
+  if (!existingKeys.has('CARDS_OU')) {
+    const expTotalCards = curCards + lamCardsRem;
+    const centerCard = Math.max(curCards + 0.5, Math.round(expTotalCards - 0.5) + 0.5);
+    const cardLines = [...new Set([centerCard - 1, centerCard, centerCard + 1].filter((l) => l > curCards + 0.1))].slice(0, 3);
+    const cardOpts = [];
+    for (const ln of cardLines) {
+      const remNeeded = Math.floor(ln - curCards);
+      const pOver = 1 - poissonCdf(remNeeded, lamCardsRem);
+      if (pOver > 0.05 && pOver < 0.95) {
+        const [oOver, oUnder] = twoWayBookOdds(pOver, marginPct + 0.02);
+        cardOpts.push({ pick: `OVER_${ln}`, label: `Over ${ln}`, odds: oOver, line: ln });
+        cardOpts.push({ pick: `UNDER_${ln}`, label: `Under ${ln}`, odds: oUnder, line: ln });
+      }
+    }
+    pushCal('CARDS_OU', 'Total Cards', 'cards', cardOpts);
+  }
+
+  // 10. Goals Odd / Even
+  if (!existingKeys.has('ODD_EVEN')) {
+    let pEven = 0;
+    for (const c of mat) if ((c.h + c.a) % 2 === 0) pEven += c.p;
+    const [oEven, oOdd] = twoWayBookOdds(pEven, marginPct + 0.01);
+    pushCal('ODD_EVEN', 'Goals Odd / Even', 'goals', [
+      { pick: 'EVEN', label: 'Even', odds: oEven, line: null },
+      { pick: 'ODD', label: 'Odd', odds: oOdd, line: null }
+    ]);
+  }
+
+  return out;
+}
+
 export function buildSportsbookMarkets(match, detail = null, settings = DEFAULT_SPORTSBOOK_SETTINGS) {
   if (!match) return [];
   const cfg = { ...DEFAULT_SPORTSBOOK_SETTINGS, ...(settings || {}) };
@@ -3003,41 +3469,47 @@ export function buildSportsbookMarkets(match, detail = null, settings = DEFAULT_
   const isDemoMode = Boolean(match.isDemoSample) && cfg.provider_mode === 'demo';
   if (match.isDemoSample && !isDemoMode) return [];
 
-  const realOdds = detail
+  const rawRealOdds = detail
     ? (detail.odds || (detail.fallbackLoaded ? match.odds : null))
     : (match.odds || null);
-  if (!realOdds) return [];
-  const marketSource = isDemoMode ? 'DEMO' : 'PROVIDER_ODDS';
   const isMatchLive = state === 'in' && !isPost;
-  const oddsIsTrueLive = isDemoMode ? isMatchLive : Boolean(realOdds?.isLive && !realOdds?.isPreMatchFallback);
-  // CRITICAL: Never expose pre-match odds on a LIVE match!
-  if (isMatchLive && !isDemoMode && !oddsIsTrueLive) return [];
+  const oddsIsTrueLive = isDemoMode ? isMatchLive : Boolean(rawRealOdds?.isLive && !rawRealOdds?.isPreMatchFallback);
+  // NEVER leak pre-match provider odds onto a live match — treat them as null so live calibrated pricing applies cleanly!
+  const realOdds = (isMatchLive && !isDemoMode && !oddsIsTrueLive) ? null : rawRealOdds;
   const sportSlug = String(match.sport || 'football').toLowerCase();
-  const isThreeWaySport = sportSlug === 'football' || (sportSlug === 'hockey' && Number(realOdds?.moneyline?.draw || 0) > 1.01);
+  const isFootball = sportSlug === 'football';
+  // For non-football sports without provider odds, return empty
+  if (!realOdds && (!isFootball || isPost)) return [];
+
+  const marketSource = isDemoMode ? 'DEMO' : 'PROVIDER_ODDS';
+  const isThreeWaySport = isFootball || (sportSlug === 'hockey' && Number(realOdds?.moneyline?.draw || 0) > 1.01);
   const globalLagReason = (isMatchLive && !isDemoMode && (detail?.feedLagSuspended || match?.feedLagSuspended))
     ? (detail?.feedLagReason || match?.feedLagReason || 'FEED_LAG_SYNC')
     : '';
 
-  const mkGroup = (key, title, category, items, extraSusp = '') => {
+  const mkGroup = (key, title, category, items, extraSusp = '', overrideSource = null, overrideProvider = null) => {
     const effReason = isPost ? 'MATCH_ENDED' : (globalLagReason || extraSusp);
     const closed = isPost || Boolean(effReason);
+    const src = overrideSource || marketSource;
+    const prov = overrideProvider || (isDemoMode ? 'DEMO' : (realOdds?.provider || 'Unibet'));
+    const liveFlag = overrideSource === 'MODEL_ESTIMATE' ? isMatchLive : oddsIsTrueLive;
     return {
       marketKey: key,
       title,
       category,
-      source: marketSource,
+      source: src,
       isDemo: isDemoMode,
-      isLiveOdds: oddsIsTrueLive,
-      oddsProvider: isDemoMode ? 'DEMO' : (realOdds?.provider || 'Unibet'),
-      oddsUpdatedAt: realOdds?.updatedAt || null,
+      isLiveOdds: liveFlag,
+      oddsProvider: prov,
+      oddsUpdatedAt: realOdds?.updatedAt || new Date().toISOString(),
       suspended: closed,
       suspendReason: effReason,
       options: items.map((opt) => ({
         ...opt,
         marketKey: key,
-        source: marketSource,
+        source: src,
         isDemo: isDemoMode,
-        isLiveOdds: oddsIsTrueLive,
+        isLiveOdds: liveFlag,
         suspended: closed || Boolean(opt.suspended) || !Number.isFinite(opt.odds) || opt.odds <= 1.01
       }))
     };
@@ -3059,7 +3531,7 @@ export function buildSportsbookMarkets(match, detail = null, settings = DEFAULT_
       : (Number.isFinite(Number(redRow?.awayNum)) ? Number(redRow.awayNum) : Number(match.liveMeta?.redA || 0))
   };
 
-  const ml = realOdds.moneyline;
+  const ml = realOdds?.moneyline;
   if (ml && (ml.home || ml.draw || ml.away)) {
     const mlSane = !isMatchLive || isDemoMode || isLive1x2SaneForScore(ml, hScore, aScore, clockStr, sportSlug, redMeta);
     const mlExtraSusp = !mlSane ? 'ODDS_STALE' : (ml.suspended ? 'SUSPENDED' : '');
@@ -3073,7 +3545,7 @@ export function buildSportsbookMarkets(match, detail = null, settings = DEFAULT_
     }
   }
 
-  const extras = Array.isArray(realOdds.extraMarkets) ? realOdds.extraMarkets : [];
+  const extras = Array.isArray(realOdds?.extraMarkets) ? realOdds.extraMarkets : [];
   const added = new Set(groups.map((g) => g.marketKey));
   for (const em of extras) {
     const key = String(em?.marketKey || '').toUpperCase();
@@ -3094,12 +3566,33 @@ export function buildSportsbookMarkets(match, detail = null, settings = DEFAULT_
   }
 
   // Fallback main Total if no GOALS_OU in extras
-  if (!added.has('GOALS_OU') && realOdds.total?.line) {
+  if (!added.has('GOALS_OU') && realOdds?.total?.line) {
     const t = realOdds.total;
     const tOpts = [];
     if (t.over) tOpts.push({ pick: `OVER_${t.line}`, label: `Over ${t.line}`, odds: t.over, line: t.line });
     if (t.under) tOpts.push({ pick: `UNDER_${t.line}`, label: `Under ${t.line}`, odds: t.under, line: t.line });
-    if (tOpts.length) groups.push(mkGroup('GOALS_OU', 'Total', 'main', tOpts));
+    if (tOpts.length) {
+      groups.push(mkGroup('GOALS_OU', 'Total', 'main', tOpts));
+      added.add('GOALS_OU');
+    }
+  }
+
+  // Fill ALL missing football markets (1X2, Goals O/U, BTTS, DC, DNB, Team Totals, Corners, Cards)
+  // using calibrated Dixon-Coles / Poisson pricing synced with live score, clock & red cards.
+  if (isFootball && !isPost && !globalLagReason) {
+    const calGroups = generateCalibratedFootballMarkets(match, detail, realOdds, cfg, added, mkGroup);
+    if (calGroups.length) {
+      groups.push(...calGroups);
+      // Sort market groups cleanly so Main -> Goals -> Corners -> Cards always appear in bookmaker order
+      const catRank = { main: 1, goals: 2, corners: 3, cards: 4, shots: 5, handicap: 6, half: 7, specials: 8 };
+      const keyRank = { '1X2': 1, DOUBLE_CHANCE: 2, DRAW_NO_BET: 3, GOALS_OU: 4, BTTS: 5, HOME_TOTAL: 6, AWAY_TOTAL: 7, ODD_EVEN: 8, CORNERS_OU: 9, CORNERS_1X2: 10, CARDS_OU: 11 };
+      groups.sort((a, b) => {
+        const ca = catRank[a.category] || 9;
+        const cb = catRank[b.category] || 9;
+        if (ca !== cb) return ca - cb;
+        return (keyRank[a.marketKey] || 50) - (keyRank[b.marketKey] || 50);
+      });
+    }
   }
 
   return groups;
@@ -3238,29 +3731,178 @@ function calibrateScorelineLambdas(legs, matchHint = null) {
 
 function isScorelineMarket(marketKey) {
   const m = String(marketKey || '').toUpperCase();
-  return ['1X2', 'MATCH_WINNER', 'DC', 'DOUBLE_CHANCE', 'DNB', 'DRAW_NO_BET', 'BTTS', 'OU', 'TOTAL', 'GOALS_OU', 'CORRECT_SCORE'].includes(m);
+  if (/(CORNER|CARD|BOOKING|SHOT|FOUL|OFFSIDE|1ST_HALF|FIRST_HALF|_1H\b|\b1H_|2ND_HALF|SECOND_HALF|_2H\b|\b2H_|HT_)/.test(m)) return false;
+  return (
+    ['1X2', 'MATCH_WINNER', 'KB_FULL_TIME', 'DC', 'DOUBLE_CHANCE', 'DNB', 'DRAW_NO_BET',
+      'BTTS', 'KB_BOTH_TEAMS_TO_SCORE', 'OU', 'TOTAL', 'GOALS_OU', 'KB_TOTAL_GOALS',
+      'HOME_TOTAL', 'AWAY_TOTAL', 'HOME_TOTAL_GOALS', 'AWAY_TOTAL_GOALS', 'ODD_EVEN',
+      'GOALS_ODD_EVEN', 'WIN_TO_NIL', 'HANDICAP', 'ASIAN_HANDICAP', 'SPREAD', 'CORRECT_SCORE'].includes(m)
+    || m.startsWith('GOALS_OU')
+    || m.includes('TEAM_TOTAL')
+    || m.includes('TOTAL_GOALS')
+  );
+}
+
+function parseNumericLine(leg) {
+  const raw = leg?.line;
+  if (raw !== null && raw !== undefined && raw !== '' && Number.isFinite(Number(raw))) {
+    return Number(raw);
+  }
+  const p = String(leg?.pick || leg?.selection_key || '').replace(/^\d{6,}[\s_-]+/, '').replace(/(\d)_(\d)/g, '$1.$2');
+  const m = p.match(/(-?\d+(?:\.\d+)?)/);
+  return m ? Number(m[1]) : NaN;
 }
 
 function matchLegPredicate(leg, h, a) {
   const m = String(leg.market || leg.market_key || '').toUpperCase();
-  const p = String(leg.pick || leg.selection_key || '').toUpperCase();
-  const ln = Number(leg.line);
+  const p = String(leg.pick || leg.selection_key || '').replace(/^\d{6,}[\s_-]+/, '').toUpperCase();
+  const ln = parseNumericLine(leg);
   const tot = h + a;
-  if (m === '1X2' || m === 'MATCH_WINNER') return p === 'HOME' ? h > a : (p === 'DRAW' ? h === a : a > h);
-  if (m === 'DC' || m === 'DOUBLE_CHANCE') return p === '1X' ? h >= a : (p === '12' ? h !== a : a >= h);
-  if (m === 'DNB' || m === 'DRAW_NO_BET') return p === 'HOME' ? h > a : a > h;
-  if (m === 'BTTS') return p === 'YES' ? (h > 0 && a > 0) : (h === 0 || a === 0);
+  if (m === '1X2' || m === 'MATCH_WINNER' || m === 'KB_FULL_TIME') {
+    return (p === 'HOME' || p === '1') ? h > a : ((p === 'DRAW' || p === 'X') ? h === a : a > h);
+  }
+  if (m === 'DC' || m === 'DOUBLE_CHANCE') {
+    return p === '1X' ? h >= a : (p === '12' ? h !== a : a >= h);
+  }
+  if (m === 'DNB' || m === 'DRAW_NO_BET') {
+    return (p === 'HOME' || p === '1') ? h > a : a > h;
+  }
+  if (m === 'BTTS' || m === 'KB_BOTH_TEAMS_TO_SCORE') {
+    return p.includes('YES') ? (h > 0 && a > 0) : (h === 0 || a === 0);
+  }
+  if (m === 'ODD_EVEN' || m === 'GOALS_ODD_EVEN') {
+    return p.includes('EVEN') ? (tot % 2 === 0) : (tot % 2 === 1);
+  }
   if (m === 'CORRECT_SCORE') {
     const parts = p.split(/[-:]/).map(Number);
     if (parts.length === 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
       return h === parts[0] && a === parts[1];
     }
   }
-  if (m === 'OU' || m === 'TOTAL' || m.startsWith('GOALS_OU')) {
-    const lineVal = Number.isFinite(ln) ? ln : Number(p.split('_')[1]);
-    if (Number.isFinite(lineVal)) return p.startsWith('OVER') ? tot > lineVal : tot < lineVal;
+  if (m === 'HOME_TOTAL' || m === 'HOME_TOTAL_GOALS') {
+    if (Number.isFinite(ln)) return p.includes('OVER') ? h > ln : h < ln;
+  }
+  if (m === 'AWAY_TOTAL' || m === 'AWAY_TOTAL_GOALS') {
+    if (Number.isFinite(ln)) return p.includes('OVER') ? a > ln : a < ln;
+  }
+  if (m === 'HANDICAP' || m === 'ASIAN_HANDICAP' || m === 'SPREAD') {
+    if (Number.isFinite(ln)) {
+      const isAway = p === 'AWAY' || p === '2' || p.includes('AWAY');
+      return isAway ? ((a + ln) > h) : ((h + ln) > a);
+    }
+  }
+  if (m === 'WIN_TO_NIL') {
+    if (p.includes('HOME') || p === '1') return h > 0 && a === 0;
+    if (p.includes('AWAY') || p === '2') return a > 0 && h === 0;
+  }
+  if (m === 'OU' || m === 'TOTAL' || m === 'KB_TOTAL_GOALS' || m.startsWith('GOALS_OU') || m.includes('TOTAL_GOALS')) {
+    if (Number.isFinite(ln)) return p.includes('OVER') ? tot > ln : tot < ln;
   }
   return true;
+}
+
+function propFamilyKey(marketKey) {
+  const m = String(marketKey || '').toUpperCase();
+  if (m.includes('CORNER')) return 'corners';
+  if (m.includes('CARD') || m.includes('BOOKING')) return 'cards';
+  if (m.includes('SHOT')) return 'shots';
+  if (m.includes('FOUL')) return 'fouls';
+  if (/(1ST_HALF|FIRST_HALF|_1H\b|\b1H_|HT_)/.test(m)) return '1h';
+  if (/(2ND_HALF|SECOND_HALF|_2H\b|\b2H_)/.test(m)) return '2h';
+  return 'other';
+}
+
+// Check same-family prop ladders & contradictions (Corners O/U, Cards O/U, Shots O/U, etc.)
+function evaluatePropLegsCorrelated(otherLegs, hasScoreLegs, corrCfg) {
+  const byFamily = new Map();
+  for (const leg of otherLegs) {
+    const fam = propFamilyKey(leg.market || leg.market_key);
+    if (!byFamily.has(fam)) byFamily.set(fam, []);
+    byFamily.get(fam).push(leg);
+  }
+
+  let effectiveProbFactor = 1.0;
+  let redundantLegs = 0;
+  const activeFamilies = [];
+
+  for (const [fam, fLegs] of byFamily.entries()) {
+    const isOuFamily = fam === 'corners' || fam === 'cards' || fam === 'shots' || fam === 'fouls';
+    if (isOuFamily) {
+      let maxOverLine = -Infinity;
+      let minUnderLine = Infinity;
+      let ouOvers = [];
+      let ouUnders = [];
+      let nonOuLegs = [];
+      for (const l of fLegs) {
+        const p = String(l.pick || l.selection_key || '').toUpperCase();
+        const ln = parseNumericLine(l);
+        if (p.includes('OVER') && Number.isFinite(ln)) {
+          maxOverLine = Math.max(maxOverLine, ln);
+          ouOvers.push(l);
+        } else if (p.includes('UNDER') && Number.isFinite(ln)) {
+          minUnderLine = Math.min(minUnderLine, ln);
+          ouUnders.push(l);
+        } else {
+          nonOuLegs.push(l);
+        }
+      }
+      // Impossible contradictory ladder: e.g. Corners Over 9.5 + Corners Under 8.5 (or same line)
+      if (maxOverLine >= minUnderLine) {
+        return { conflict: true, multiplier: 0, redundantLegs };
+      }
+      // Same-direction redundant ladder: e.g. Corners Over 8.5 + Corners Over 9.5 -> price only the hardest leg!
+      if (ouOvers.length > 1) redundantLegs += (ouOvers.length - 1);
+      if (ouUnders.length > 1) redundantLegs += (ouUnders.length - 1);
+      const keepLegs = [];
+      if (ouOvers.length) {
+        ouOvers.sort((a, b) => Number(b.odds || 1) - Number(a.odds || 1));
+        keepLegs.push(ouOvers[0]);
+      }
+      if (ouUnders.length) {
+        ouUnders.sort((a, b) => Number(b.odds || 1) - Number(a.odds || 1));
+        keepLegs.push(ouUnders[0]);
+      }
+      keepLegs.push(...nonOuLegs);
+
+      // Combine retained legs inside same family with strong correlation haircut
+      keepLegs.forEach((l, i) => {
+        const legOdd = Math.max(1.02, Number(l.odds || 1));
+        const baseDamp = i === 0 ? 1.0 : 0.62;
+        effectiveProbFactor *= Math.max(1.02, 1 + (legOdd - 1) * baseDamp);
+      });
+    } else {
+      fLegs.forEach((l, i) => {
+        const legOdd = Math.max(1.02, Number(l.odds || 1));
+        const damp = i === 0 ? 1.0 : 0.72;
+        effectiveProbFactor *= Math.max(1.02, 1 + (legOdd - 1) * damp);
+      });
+    }
+    activeFamilies.push(fam);
+  }
+
+  // Pairwise cross-family correlation haircuts (realistic Bet365 / Kambi SGP covariance matrix)
+  // e.g. Score/Goals + Corners, Goals + Shots on Target, Corners + Shots, Score + 1H/2H, Cards + Fouls
+  let crossHaircut = 1.0;
+  if (hasScoreLegs) {
+    if (activeFamilies.includes('corners')) crossHaircut *= 0.88;
+    if (activeFamilies.includes('shots')) crossHaircut *= 0.82;
+    if (activeFamilies.includes('1h') || activeFamilies.includes('2h')) crossHaircut *= 0.76;
+    if (activeFamilies.includes('cards')) crossHaircut *= 0.93;
+  }
+  if (activeFamilies.includes('corners') && activeFamilies.includes('shots')) crossHaircut *= 0.85;
+  if (activeFamilies.includes('cards') && activeFamilies.includes('fouls')) crossHaircut *= 0.78;
+  // General extra-leg SGP margin haircut using configured combo_correlation_penalty
+  const extraCount = Math.max(0, activeFamilies.length - (hasScoreLegs ? 0 : 1));
+  if (extraCount > 0) {
+    const perLegScale = Math.max(0.76, Math.min(0.95, 0.92 * (corrCfg / 0.86)));
+    crossHaircut *= Math.pow(perLegScale, extraCount);
+  }
+
+  return {
+    conflict: false,
+    multiplier: Math.max(1.0, effectiveProbFactor * crossHaircut),
+    redundantLegs
+  };
 }
 
 export function evaluateSingleMatchBetBuilder(legs, settings = DEFAULT_SPORTSBOOK_SETTINGS, matchHint = null) {
@@ -3269,12 +3911,27 @@ export function evaluateSingleMatchBetBuilder(legs, settings = DEFAULT_SPORTSBOO
   }
   const cfg = { ...DEFAULT_SPORTSBOOK_SETTINGS, ...(settings || {}) };
   const margin = Number(cfg.house_margin_pct ?? 6.5);
+  const corrCfg = Math.max(0.55, Math.min(0.98, Number(cfg.combo_correlation_penalty ?? 0.86)));
   const maxC = Number(cfg.max_combo_odds ?? 250);
-  const overround = 1 + Math.max(0.03, Math.min(0.22, margin / 100));
+  const overround = 1 + Math.max(0.04, Math.min(0.22, margin / 100));
 
   if (legs.length === 1) {
     const o = Math.max(1.01, Math.min(maxC, Number(legs[0].odds || 1)));
     return { odds: Number(o.toFixed(2)), conflict: false, isBuilder: false, legCount: 1, redundantLegs: 0, engine: 'SINGLE' };
+  }
+
+  // Reject impossible opposite picks on identical market key immediately
+  const seenExactMkt = new Map();
+  for (const l of legs) {
+    const mk = String(l.market || l.market_key || '').toUpperCase();
+    const pk = String(l.pick || l.selection_key || '').toUpperCase();
+    if (seenExactMkt.has(mk) && seenExactMkt.get(mk) !== pk) {
+      const isLineLadder = mk.includes('OU') || mk.includes('TOTAL');
+      if (!isLineLadder) {
+        return { odds: 0, conflict: true, isBuilder: true, legCount: legs.length, redundantLegs: 0, engine: 'CONFLICT_CHECK' };
+      }
+    }
+    seenExactMkt.set(mk, pk);
   }
 
   const scoreLegs = legs.filter((l) => isScorelineMarket(l.market || l.market_key));
@@ -3287,7 +3944,6 @@ export function evaluateSingleMatchBetBuilder(legs, settings = DEFAULT_SPORTSBOO
     const MAX_G = 10;
     const pH = Array.from({ length: MAX_G + 1 }, (_, k) => poissonPmf(k, lamH));
     const pA = Array.from({ length: MAX_G + 1 }, (_, k) => poissonPmf(k, lamA));
-    // Dixon-Coles low-score correlation rho (-0.06 aligns draws/0-0/1-1 with real bookmakers)
     const rho = -0.06;
     const dcFactor = (dh, da) => {
       if (dh === 0 && da === 0) return Math.max(0.75, 1 - lamH * lamA * rho);
@@ -3324,23 +3980,34 @@ export function evaluateSingleMatchBetBuilder(legs, settings = DEFAULT_SPORTSBOO
     combinedFairProb = jointProb;
   }
 
-  let propMultiplier = 1.0;
-  for (let i = 0; i < otherLegs.length; i++) {
-    const legOdd = Math.max(1.02, Number(otherLegs[i].odds || 1));
-    const damp = (scoreLegs.length > 0 || i > 0) ? 0.90 : 1.0;
-    propMultiplier *= Math.max(1.01, 1 + (legOdd - 1) * damp);
+  const propEval = otherLegs.length > 0
+    ? evaluatePropLegsCorrelated(otherLegs, scoreLegs.length > 0, corrCfg)
+    : { conflict: false, multiplier: 1.0, redundantLegs: 0 };
+  if (propEval.conflict) {
+    return { odds: 0, conflict: true, isBuilder: true, legCount: legs.length, redundantLegs: 0, engine: 'PROP_CONFLICT' };
   }
+  redundantLegs += propEval.redundantLegs;
+
+  const naiveProd = legs.reduce((a, l) => a * Math.max(1.01, Number(l.odds || 1)), 1);
+  const maxSingle = Math.max(...legs.map((l) => Number(l.odds || 1)));
+  // Global bookmaker SGP ceiling: stacking legs from the same game ALWAYS receives a correlation discount
+  // below naive independent multiplication so odds never explode unrealistically!
+  const effectiveLegs = Math.max(1, legs.length - redundantLegs);
+  const globalSgpCapFactor = effectiveLegs > 1 ? Math.pow(Math.min(0.92, corrCfg + 0.03), effectiveLegs - 1) : 1.0;
 
   let finalOdds;
   if (scoreLegs.length > 0) {
-    const rawFromJoint = 1 / Math.min(0.99, Math.max(0.003, combinedFairProb * overround));
-    const maxSingle = Math.max(...scoreLegs.map((l) => Number(l.odds || 1)));
-    finalOdds = Math.max(maxSingle, rawFromJoint) * propMultiplier;
-    const naiveProd = legs.reduce((a, l) => a * Math.max(1.01, Number(l.odds || 1)), 1);
-    finalOdds = Math.min(finalOdds, naiveProd * 0.97);
+    const scoreOverround = overround * (scoreLegs.length > 1 ? 1.04 : 1.0);
+    const rawFromJoint = 1 / Math.min(0.99, Math.max(0.003, combinedFairProb * scoreOverround));
+    const maxScoreSingle = Math.max(...scoreLegs.map((l) => Number(l.odds || 1)));
+    finalOdds = Math.max(maxScoreSingle, rawFromJoint) * propEval.multiplier;
   } else {
-    finalOdds = propMultiplier;
+    finalOdds = propEval.multiplier;
   }
+
+  // Enforce strict bounds: never below strongest leg (if genuinely tighter), never wildly above correlated ceiling
+  const sgpCeiling = Math.max(maxSingle, naiveProd * globalSgpCapFactor);
+  finalOdds = Math.max(maxSingle * 1.0, Math.min(sgpCeiling, finalOdds));
 
   return {
     odds: Number(Math.max(1.04, Math.min(maxC, finalOdds)).toFixed(2)),
@@ -3348,7 +4015,8 @@ export function evaluateSingleMatchBetBuilder(legs, settings = DEFAULT_SPORTSBOO
     isBuilder: legs.length > 1,
     legCount: legs.length,
     redundantLegs,
-    engine: 'KAMBI_POISSON_DC'
+    correlationCap: Number(globalSgpCapFactor.toFixed(2)),
+    engine: 'NOVA_SGP_DC'
   };
 }
 

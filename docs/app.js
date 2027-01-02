@@ -123,6 +123,8 @@ import {
   formatOdds,
   getCountryFlag,
   buildSportsbookMarkets,
+  getLeaguePriorityRank,
+  getDisplayFootballMoneyline,
   isLive1x2SaneForScore,
   evaluateBetBuilderOdds,
   evaluateSingleMatchBetBuilder,
@@ -132,7 +134,7 @@ import {
   resetFootballSimBalance,
   evaluateSimulatedBet,
   createVirtualBetId
-} from './football-data.js?v=31';
+} from './football-data.js?v=32';
 import {
   SPORTSBOOK_SPORTS,
   getDemoAdapterMatches,
@@ -13692,10 +13694,21 @@ function formatDetailClockText(detail, match) {
       }
       const mm = Math.floor(totSec / 60);
       const ss = totSec % 60;
+      const isEt = /\b(extra|et|ot|overtime)\b/i.test(metaPeriod);
+      if (!isEt && mm > 90 && (isSecondHalf || mm >= 91)) {
+        const stopMin = Math.min(9, mm - 90);
+        return `90+${stopMin}'`;
+      }
       return `${mm}:${String(ss).padStart(2, '0')}`;
     }
   }
-  return detail?.clock || match?.clock || 'LIVE';
+  const rawClk = String(detail?.clock || match?.clock || 'LIVE').trim();
+  const stopMatch = rawClk.match(/^90\+(\d{1,2})'?$/);
+  if (stopMatch) {
+    const sm = Number(stopMatch[1]);
+    if (sm > 9) return `90+9'`;
+  }
+  return rawClk;
 }
 
 function recordDetailOddsDirections(match, detail) {
@@ -14841,41 +14854,10 @@ function safeExternalHttpUrl(raw) {
 }
 
 function getEffectiveMoneyline(m) {
-  const realMl = m?.odds?.moneyline;
-  if (realMl && (Number(realMl.home) > 1 || Number(realMl.draw) > 1 || Number(realMl.away) > 1)) {
-    const sp = String(m?.sport || 'football').toLowerCase();
-    const is3Way = sp === 'football' || (sp === 'hockey' && Number(realMl.draw) > 1.01);
-    const isDemo = Boolean(m?.isDemoSample) && isDemoSportsbookMode();
-    const h = Number(realMl.home) > 1 ? Number(realMl.home) : null;
-    const d = is3Way && Number(realMl.draw) > 1 ? Number(realMl.draw) : null;
-    const a = Number(realMl.away) > 1 ? Number(realMl.away) : null;
-    const hasAll = is3Way ? Boolean(h && d && a) : Boolean(h && a);
-    const ov = hasAll ? (is3Way ? ((1 / h) + (1 / d) + (1 / a)) : ((1 / h) + (1 / a))) : null;
-    const overroundOk = hasAll && ov !== null && ov >= 0.90 && ov <= 1.45;
-    const isMatchLive = m?.state === 'in';
-    const isLiveOdds = isDemo ? isMatchLive : Boolean(m?.odds?.isLive && !m?.odds?.isPreMatchFallback);
-    // Never show pre-match odds on a live match row
-    if (isMatchLive && !isDemo && !isLiveOdds) return null;
-    const redMeta = m?.liveMeta ? { redH: Number(m.liveMeta.redH || 0), redA: Number(m.liveMeta.redA || 0) } : null;
-    const mlSane = !isMatchLive || isDemo || isLive1x2SaneForScore(realMl, m?.home?.score, m?.away?.score, m?.clock, sp, redMeta);
-    const isFeedLag = Boolean(isMatchLive && !isDemo && m?.feedLagSuspended);
-    const isSusp = Boolean(realMl.suspended || realMl.homeSuspended || realMl.awaySuspended || (is3Way && realMl.drawSuspended) || !mlSane || isFeedLag);
-    const bettable = hasAll && overroundOk && !isSusp && (isDemo || !isMatchLive || isLiveOdds);
-    return {
-      home: h,
-      draw: d,
-      away: a,
-      is3Way,
-      isDemo,
-      hasAll3: hasAll,
-      overroundOk,
-      isLiveOdds,
-      suspended: isSusp,
-      bettable,
-      source: isDemo ? 'DEMO' : 'PROVIDER_ODDS'
-    };
-  }
-  return null;
+  if (!m) return null;
+  const det = fbState.expandedDetails?.get(String(m.id));
+  const detObj = det && typeof det === 'object' ? det : null;
+  return getDisplayFootballMoneyline(m, detObj, fbState.settings);
 }
 
 function renderSbFeaturedCarousel(matchById) {
@@ -14886,12 +14868,18 @@ function renderSbFeaturedCarousel(matchById) {
   const sportScoped = fbState.matches.filter((m) => (
     fbState.sport === 'live' ? m.state === 'in' : (m.sport || 'football') === fbState.sport
   ));
+  const sortFeat = (arr) => [...arr].sort((a, b) => {
+    const pa = getLeaguePriorityRank(a);
+    const pb = getLeaguePriorityRank(b);
+    if (pa !== pb) return pa - pb;
+    return String(a.date || '').localeCompare(String(b.date || ''));
+  });
   const liveFirst = [
-    ...sportScoped.filter((m) => m.state === 'in' && getEffectiveMoneyline(m)?.bettable),
-    ...sportScoped.filter((m) => m.state === 'in' && !getEffectiveMoneyline(m)?.bettable),
-    ...sportScoped.filter((m) => m.state === 'pre' && getEffectiveMoneyline(m)?.bettable),
-    ...sportScoped.filter((m) => m.state === 'pre' && !getEffectiveMoneyline(m)?.bettable)
-  ].slice(0, 8);
+    ...sortFeat(sportScoped.filter((m) => m.state === 'in' && getEffectiveMoneyline(m)?.bettable)),
+    ...sortFeat(sportScoped.filter((m) => m.state === 'in' && !getEffectiveMoneyline(m)?.bettable)),
+    ...sortFeat(sportScoped.filter((m) => m.state === 'pre' && getEffectiveMoneyline(m)?.bettable)),
+    ...sortFeat(sportScoped.filter((m) => m.state === 'pre' && !getEffectiveMoneyline(m)?.bettable))
+  ].slice(0, 10);
   if (!liveFirst.length) {
     wrap.classList.add('hidden');
     return;
@@ -15310,6 +15298,11 @@ function renderFootballMatches() {
       }
       const rank = (x) => x.state === 'in' ? 0 : (x.state === 'pre' ? 1 : 2);
       if (rank(a) !== rank(b)) return rank(a) - rank(b);
+      if (fbState.groupBy === 'featured') {
+        const pa = getLeaguePriorityRank(a);
+        const pb = getLeaguePriorityRank(b);
+        if (pa !== pb) return pa - pb;
+      }
       return String(a.date || '').localeCompare(String(b.date || ''));
     });
     listEl.innerHTML = `<div class="sb-league-acc">${sorted.map((m) => buildSbMatchRowHtml(m, matchById, fc, oddsFmt, true)).join('')}</div>`;
@@ -15324,6 +15317,7 @@ function renderFootballMatches() {
           country: m.leagueCountry || '',
           name: m.leagueName || key,
           sampleMatch: m,
+          priorityRank: getLeaguePriorityRank(m),
           liveCount: 0,
           items: []
         });
@@ -15333,21 +15327,40 @@ function renderFootballMatches() {
       g.items.push(m);
     });
 
-    // Keep first 6 + ALL live leagues expanded so worldwide fixtures are immediately visible
-    const autoCollapseKey = `${fbState.sport}|${fbState.date || 'live'}|${fbState.status}|${fbState.country || ''}`;
-    if (!q && groups.size > 10 && fbState._leagueAutoCollapseKey !== autoCollapseKey) {
-      fbState._leagueAutoCollapseKey = autoCollapseKey;
-      fbState.collapsedLeagues.clear();
-      let idx = 0;
-      for (const g of groups.values()) {
-        if (idx >= 6 && g.liveCount === 0) {
-          fbState.collapsedLeagues.add(g.key);
-        }
-        idx++;
-      }
+    // ALWAYS sort league groups so Pinned Leagues -> Champions League / Europa / Conference ->
+    // Premier League / La Liga / Serie A / Bundesliga / Ligue 1 -> Regional Favorites come FIRST!
+    const orderedGroups = [...groups.values()].sort((a, b) => {
+      const pinA = fbState.myLeagues.has(a.key) ? 0 : 1;
+      const pinB = fbState.myLeagues.has(b.key) ? 0 : 1;
+      if (pinA !== pinB) return pinA - pinB;
+      if (a.priorityRank !== b.priorityRank) return a.priorityRank - b.priorityRank;
+      if (a.liveCount !== b.liveCount) return b.liveCount - a.liveCount;
+      return String(a.name || '').localeCompare(String(b.name || ''));
+    });
+
+    // Sort matches inside each league (live first, then earliest kickoff)
+    for (const g of orderedGroups) {
+      g.items.sort((a, b) => {
+        const ra = a.state === 'in' ? 0 : 1;
+        const rb = b.state === 'in' ? 0 : 1;
+        if (ra !== rb) return ra - rb;
+        return String(a.date || '').localeCompare(String(b.date || ''));
+      });
     }
 
-    listEl.innerHTML = [...groups.values()].map((g) => {
+    // Keep top 8 + ALL live flagship leagues expanded immediately
+    const autoCollapseKey = `${fbState.sport}|${fbState.date || 'live'}|${fbState.status}|${fbState.country || ''}`;
+    if (!q && orderedGroups.length > 10 && fbState._leagueAutoCollapseKey !== autoCollapseKey) {
+      fbState._leagueAutoCollapseKey = autoCollapseKey;
+      fbState.collapsedLeagues.clear();
+      orderedGroups.forEach((g, idx) => {
+        if (idx >= 8 && g.liveCount === 0 && g.priorityRank > 25) {
+          fbState.collapsedLeagues.add(g.key);
+        }
+      });
+    }
+
+    listEl.innerHTML = orderedGroups.map((g) => {
       const isCol = !q && fbState.collapsedLeagues.has(g.key);
       const pinned = fbState.myLeagues.has(g.key);
       const trLg = translateLeagueName(g.name, currentLang);
@@ -15658,20 +15671,10 @@ async function verifyAndSyncSlipLive(opts = {}) {
     }
 
     const matchRef = liveMatch || (det ? { ...det, sport: det.sport || 'football', home: det.home, away: det.away } : null);
-    const oddsObj = det
-      ? (det.odds || (det.fallbackLoaded ? liveMatch?.odds : null))
-      : (liveMatch?.odds || null);
-    if (st === 'in' && (!oddsObj?.isLive || oddsObj?.isPreMatchFallback)) {
-      s.locked = true;
-      s.lockReason = 'NO_LIVE_ODDS';
-      anyLocked = true;
-      continue;
-    }
-
     const mkts = matchRef ? buildSportsbookMarkets(matchRef, det, fbState.settings) : [];
-    if (st === 'in' && det && mkts.length === 0) {
+    if (st === 'in' && mkts.length === 0) {
       s.locked = true;
-      s.lockReason = 'SUSPENDED';
+      s.lockReason = det ? 'SUSPENDED' : 'NO_LIVE_ODDS';
       anyLocked = true;
       continue;
     }
@@ -17502,47 +17505,65 @@ function renderLivePitch3dStadium(match, detail, ctx) {
 
   // Convert top-down coords (dotX: 0..100, dotY: 0..58) into logical 0..100 pitch space
   const bx = Math.max(4, Math.min(96, Number(dotX || 50)));
-  const by = Math.max(6, Math.min(94, (Number(dotY || 29) / 58) * 100));
+  const by = Math.max(8, Math.min(92, (Number(dotY || 29) / 58) * 100));
   const pt = (x, y) => {
     const p = project3dPitch(x, y);
     return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
   };
   const bPt = project3dPitch(bx, by);
-  const accent = isHomeLead ? '#38bdf8' : '#f59e0b';
-  const dangerCol = '#f97316';
+  const accent = activeEv?.type === 'red' ? '#ef4444'
+    : (activeEv?.type === 'yellow' ? '#facc15'
+    : (momPhase === 'dangerous_attack' ? '#ff453a'
+    : (isHomeLead ? '#38bdf8' : '#f59e0b')));
+  const dangerCol = '#ff453a';
 
-  // Mowed alternating perspective turf stripes (10 vertical bands)
+  // Mowed alternating broadcast turf stripes (12 crisp vertical perspective bands)
   const stripes = [];
-  for (let i = 0; i < 10; i++) {
-    const x0 = i * 10;
-    const x1 = x0 + 10;
-    const fill = i % 2 === 0 ? 'rgba(255,255,255,0.065)' : 'rgba(0,0,0,0.05)';
+  for (let i = 0; i < 12; i++) {
+    const x0 = (i * 100) / 12;
+    const x1 = ((i + 1) * 100) / 12;
+    const fill = i % 2 === 0 ? 'rgba(255,255,255,0.068)' : 'rgba(2,20,10,0.095)';
     stripes.push(`<polygon points="${pt(x0, 0)} ${pt(x1, 0)} ${pt(x1, 100)} ${pt(x0, 100)}" fill="${fill}" />`);
   }
 
-  // Build perspective crowd speckle dots along curved stadium tiers
-  const crowdDots = [];
-  for (let row = 0; row < 4; row++) {
-    const ry = 8.2 + row * 2.55;
-    for (let c = 0; c < 38; c++) {
-      const cx = 4 + c * 2.48 + (row % 2) * 0.9;
-      const op = 0.14 + ((c * 7 + row * 13) % 5) * 0.045;
-      crowdDots.push(`<rect x="${cx.toFixed(1)}" y="${(ry + Math.sin(c * 0.25) * 0.6).toFixed(1)}" width="1.3" height="1.2" rx="0.3" fill="rgba(226,232,240,${op.toFixed(2)})" />`);
-    }
+  // Subtle curved seating tiers (architectural night bowl — NO ugly speckled gray dot grid!)
+  const standTierPaths = [
+    '<path d="M-2,14.5 Q50,5.2 102,14.5 L102,22.2 L-2,22.2 Z" fill="url(#db3dBowlUpper)" />',
+    '<path d="M-2,16.8 Q50,9.5 102,16.8 L102,22.2 L-2,22.2 Z" fill="url(#db3dBowlLower)" />',
+    '<path d="M-2,14.5 Q50,5.2 102,14.5" fill="none" stroke="rgba(148,163,184,0.22)" stroke-width="0.35" />',
+    '<path d="M-2,16.8 Q50,9.5 102,16.8" fill="none" stroke="rgba(56,189,248,0.28)" stroke-width="0.32" />',
+    '<path d="M-2,19.1 Q50,13.6 102,19.1" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="0.22" />',
+    // Stadium roof structural ribs for 3D depth
+    '<path d="M-2,8.5 Q50,0.4 102,8.5 L102,12.2 Q50,3.2 -2,12.2 Z" fill="url(#db3dRoof)" />',
+    '<path d="M-2,12.2 Q50,3.2 102,12.2" fill="none" stroke="rgba(226,232,240,0.32)" stroke-width="0.38" />'
+  ];
+  for (let r = 0; r <= 8; r++) {
+    const t = r / 8;
+    const rxTop = 6 + t * 88;
+    const rxBot = 12 + t * 76;
+    const ryTop = 4.6 + Math.pow(t - 0.5, 2) * 18;
+    standTierPaths.push(`<line x1="${rxTop.toFixed(1)}" y1="${ryTop.toFixed(1)}" x2="${rxBot.toFixed(1)}" y2="19.5" stroke="rgba(255,255,255,0.055)" stroke-width="0.28" />`);
   }
 
-  // Pitch line center circle ellipse approximation in 3D space
+  // Center circle & penalty arc curves in true 3D perspective
   const ccPts = [];
-  for (let a = 0; a <= 32; a++) {
-    const ang = (a / 32) * Math.PI * 2;
+  for (let a = 0; a <= 40; a++) {
+    const ang = (a / 40) * Math.PI * 2;
     ccPts.push(pt(50 + Math.cos(ang) * 9.5, 50 + Math.sin(ang) * 16.5));
   }
+  const arcL = [];
+  const arcR = [];
+  for (let a = -8; a <= 8; a++) {
+    const ang = (a / 8) * 0.92;
+    arcL.push(pt(11 + Math.cos(ang) * 9.5, 50 + Math.sin(ang) * 16));
+    arcR.push(pt(89 - Math.cos(ang) * 9.5, 50 + Math.sin(ang) * 16));
+  }
 
-  // Pass trail & active phase overlays in true 3D perspective
+  // Pass trail & active tactical overlay in true 3D perspective
   const trailPts = (() => {
     const dir = isHomeLead ? 1 : -1;
     const p1 = project3dPitch(Math.max(8, Math.min(92, bx - dir * 24)), Math.max(14, Math.min(86, by + (by > 50 ? -18 : 18))));
-    const p2 = project3dPitch(Math.max(8, Math.min(92, bx - dir * 12)), Math.max(14, Math.min(86, by + (by > 50 ? -6 : 6))));
+    const p2 = project3dPitch(Math.max(8, Math.min(92, bx - dir * 12)), Math.max(14, Math.min(86, by + (by > 50 ? -7 : 7))));
     return { p1, p2 };
   })();
 
@@ -17555,80 +17576,98 @@ function renderLivePitch3dStadium(match, detail, ctx) {
       const tx = isHomeLead ? 98 : 2;
       const tp = project3dPitch(tx, 50);
       const midX = (gp.x + tp.x) / 2;
-      const midY = Math.min(gp.y, tp.y) - 9;
+      const midY = Math.min(gp.y, tp.y) - 9.5;
       actionOverlay = `<g>
-        <path d="M ${gp.x.toFixed(1)},${gp.y.toFixed(1)} Q ${midX.toFixed(1)},${midY.toFixed(1)} ${tp.x.toFixed(1)},${(tp.y - 2.2).toFixed(1)}" fill="none" stroke="#ffffff" stroke-width="0.72" stroke-dasharray="1.8,1.2" stroke-linecap="round" class="db-arc-dash" />
-        <ellipse cx="${gp.x.toFixed(1)}" cy="${gp.y.toFixed(1)}" rx="2.1" ry="0.95" fill="rgba(249,115,22,0.28)" stroke="${dangerCol}" stroke-width="0.5" />
+        <path d="M ${gp.x.toFixed(1)},${gp.y.toFixed(1)} Q ${midX.toFixed(1)},${midY.toFixed(1)} ${tp.x.toFixed(1)},${(tp.y - 2.2).toFixed(1)}" fill="none" stroke="rgba(255,255,255,0.92)" stroke-width="0.68" stroke-dasharray="1.8,1.2" stroke-linecap="round" class="db-arc-dash" />
+        <ellipse cx="${gp.x.toFixed(1)}" cy="${gp.y.toFixed(1)}" rx="2.6" ry="1.15" fill="rgba(249,115,22,0.22)" stroke="${dangerCol}" stroke-width="0.45" />
       </g>`;
     } else if (activeEv?.type === 'shot_on_target' || activeEv?.type === 'shot_off_target') {
       const tp = project3dPitch(isHomeLead ? 100 : 0, activeEv.type === 'shot_on_target' ? 50 : (by > 50 ? 30 : 70));
-      actionOverlay = `<line x1="${bPt.x.toFixed(1)}" y1="${bPt.y.toFixed(1)}" x2="${tp.x.toFixed(1)}" y2="${(tp.y - 2.4).toFixed(1)}" stroke="${dotCol}" stroke-width="0.85" stroke-dasharray="1.9,1.1" stroke-linecap="round" class="db-arc-dash" />`;
+      actionOverlay = `<line x1="${bPt.x.toFixed(1)}" y1="${bPt.y.toFixed(1)}" x2="${tp.x.toFixed(1)}" y2="${(tp.y - 2.4).toFixed(1)}" stroke="${dotCol}" stroke-width="0.92" stroke-dasharray="2,1.1" stroke-linecap="round" class="db-arc-dash" />`;
     } else if (activeEv?.type === 'offside') {
       const tTop = project3dPitch(bx, 0);
       const tBot = project3dPitch(bx, 100);
-      actionOverlay = `<line x1="${tTop.x.toFixed(1)}" y1="${tTop.y.toFixed(1)}" x2="${tBot.x.toFixed(1)}" y2="${tBot.y.toFixed(1)}" stroke="#f97316" stroke-width="0.7" stroke-dasharray="1.8,1.2" />`;
-    } else if (momPhase === 'dangerous_attack' || (!activeEv && bx > 68 && isHomeLead) || (!activeEv && bx < 32 && !isHomeLead)) {
+      actionOverlay = `<line x1="${tTop.x.toFixed(1)}" y1="${tTop.y.toFixed(1)}" x2="${tBot.x.toFixed(1)}" y2="${tBot.y.toFixed(1)}" stroke="#f97316" stroke-width="0.72" stroke-dasharray="1.8,1.2" />`;
+    } else if (momPhase === 'dangerous_attack' || (!activeEv && bx > 66 && isHomeLead) || (!activeEv && bx < 34 && !isHomeLead)) {
       const gx = isHomeLead ? 100 : 0;
-      const gTop = project3dPitch(gx, 22);
-      const gBot = project3dPitch(gx, 78);
+      const gTop = project3dPitch(gx, 18);
+      const gBot = project3dPitch(gx, 82);
+      const c1x = isHomeLead ? 88 : 12;
+      const c2x = isHomeLead ? 93.5 : 6.5;
       actionOverlay = `<g class="db-3d-danger-cone">
         <defs>
           <linearGradient id="db3dConeGrad" x1="${isHomeLead ? 0 : 1}" y1="0" x2="${isHomeLead ? 1 : 0}" y2="0">
-            <stop offset="0%" stop-color="${dangerCol}" stop-opacity="0.12" />
-            <stop offset="100%" stop-color="#ea580c" stop-opacity="0.58" />
+            <stop offset="0%" stop-color="${dangerCol}" stop-opacity="0.06" />
+            <stop offset="65%" stop-color="${dangerCol}" stop-opacity="0.32" />
+            <stop offset="100%" stop-color="#dc2626" stop-opacity="0.58" />
           </linearGradient>
         </defs>
         <polygon points="${bPt.x.toFixed(1)},${bPt.y.toFixed(1)} ${gTop.x.toFixed(1)},${gTop.y.toFixed(1)} ${gBot.x.toFixed(1)},${gBot.y.toFixed(1)}" fill="url(#db3dConeGrad)" />
-        <polyline points="${trailPts.p1.x.toFixed(1)},${trailPts.p1.y.toFixed(1)} ${trailPts.p2.x.toFixed(1)},${trailPts.p2.y.toFixed(1)} ${bPt.x.toFixed(1)},${bPt.y.toFixed(1)}" fill="none" stroke="rgba(255,255,255,0.88)" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round" />
-        <circle cx="${trailPts.p1.x.toFixed(1)}" cy="${trailPts.p1.y.toFixed(1)}" r="0.7" fill="${accent}" opacity="0.85" />
-        <circle cx="${trailPts.p2.x.toFixed(1)}" cy="${trailPts.p2.y.toFixed(1)}" r="0.85" fill="${accent}" />
+        <polyline points="${pt(c1x, 38)} ${pt(c2x, 50)} ${pt(c1x, 62)}" fill="none" stroke="rgba(255,255,255,0.65)" stroke-width="0.75" stroke-linecap="round" stroke-linejoin="round" />
+        <polyline points="${trailPts.p1.x.toFixed(1)},${trailPts.p1.y.toFixed(1)} ${trailPts.p2.x.toFixed(1)},${trailPts.p2.y.toFixed(1)} ${bPt.x.toFixed(1)},${bPt.y.toFixed(1)}" fill="none" stroke="rgba(255,255,255,0.88)" stroke-width="0.52" stroke-dasharray="1.6,1.2" class="db-arc-dash" />
+        <circle cx="${trailPts.p1.x.toFixed(1)}" cy="${trailPts.p1.y.toFixed(1)}" r="0.65" fill="${accent}" opacity="0.72" />
+        <circle cx="${trailPts.p2.x.toFixed(1)}" cy="${trailPts.p2.y.toFixed(1)}" r="0.82" fill="${accent}" />
       </g>`;
     } else {
+      // Half-field tactical possession glow + clean curved pass trail
+      const shadePoly = isHomeLead
+        ? `${pt(50, 0)} ${pt(100, 0)} ${pt(100, 100)} ${pt(50, 100)}`
+        : `${pt(0, 0)} ${pt(50, 0)} ${pt(50, 100)} ${pt(0, 100)}`;
+      const ctrlY = Math.min(trailPts.p1.y, bPt.y) - 3.5;
       actionOverlay = `<g>
-        <polyline points="${trailPts.p1.x.toFixed(1)},${trailPts.p1.y.toFixed(1)} ${trailPts.p2.x.toFixed(1)},${trailPts.p2.y.toFixed(1)} ${bPt.x.toFixed(1)},${bPt.y.toFixed(1)}" fill="none" stroke="rgba(255,255,255,0.82)" stroke-width="0.48" stroke-linecap="round" stroke-linejoin="round" />
-        <circle cx="${trailPts.p1.x.toFixed(1)}" cy="${trailPts.p1.y.toFixed(1)}" r="0.65" fill="${accent}" opacity="0.7" />
-        <circle cx="${trailPts.p2.x.toFixed(1)}" cy="${trailPts.p2.y.toFixed(1)}" r="0.85" fill="${accent}" />
+        <polygon points="${shadePoly}" fill="${isHomeLead ? 'rgba(56,189,248,0.09)' : 'rgba(245,158,11,0.09)'}" />
+        <path d="M ${trailPts.p1.x.toFixed(1)},${trailPts.p1.y.toFixed(1)} Q ${trailPts.p2.x.toFixed(1)},${ctrlY.toFixed(1)} ${bPt.x.toFixed(1)},${bPt.y.toFixed(1)}" fill="none" stroke="rgba(255,255,255,0.82)" stroke-width="0.5" stroke-dasharray="1.6,1.1" class="db-arc-dash" />
+        <circle cx="${trailPts.p1.x.toFixed(1)}" cy="${trailPts.p1.y.toFixed(1)}" r="0.7" fill="${accent}" opacity="0.75" />
+        <circle cx="${bPt.x.toFixed(1)}" cy="${bPt.y.toFixed(1)}" r="0.5" fill="#ffffff" />
       </g>`;
     }
   }
 
-  // Real attacking team crest for floating callout
-  const activeTeamObj = isHomeLead ? match.home : match.away;
-  const activeCrestUrl = resolveTeamLogoUrl(activeTeamObj) || '';
-  const showCardPill = Boolean(activeEv && ['red', 'yellow', 'sub', 'var', 'free_kick', 'goal_kick', 'shot_on_target', 'shot_off_target', 'offside'].includes(activeEv.type));
-  const labelTitle = titleLabel || (isPost ? evUi.ft : '');
-  const calloutRight = bx < 52;
-  const cX = calloutRight ? Math.min(62, Math.max(16, bPt.x + 5.2)) : Math.max(38, Math.min(84, bPt.x - 5.2));
-  const cY = Math.max(29, Math.min(44.5, bPt.y + 3.2));
-  const pillW = Math.max(30, Math.min(42, String(labelTitle || '').length * 1.9 + 12));
-  const pillX = Math.max(8, Math.min(92 - pillW, bPt.x - pillW / 2));
-  const pillY = Math.max(25, Math.min(40, bPt.y + 2.8));
-
-  const calloutHtml = !showHtOverlay && labelTitle ? (showCardPill
-    ? `<g transform="translate(${pillX.toFixed(1)},${pillY.toFixed(1)})">
-        <rect x="0" y="0" width="${pillW.toFixed(1)}" height="9.4" rx="1.6" fill="rgba(8,31,42,0.9)" stroke="rgba(255,255,255,0.18)" stroke-width="0.28" />
-        ${activeEv?.type === 'red' ? `<rect x="2.0" y="2.2" width="2.8" height="4.8" rx="0.4" fill="#ef4444" transform="rotate(-10 3.4 4.6)" />` : ''}
-        ${activeEv?.type === 'yellow' ? `<rect x="2.0" y="2.2" width="2.8" height="4.8" rx="0.4" fill="#facc15" transform="rotate(-10 3.4 4.6)" />` : ''}
-        <text x="${['red', 'yellow'].includes(activeEv?.type) ? '6.4' : '2.4'}" y="4.1" fill="#ffffff" font-size="2.7" font-weight="800" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(String(labelTitle).slice(0, 22))}</text>
-        <text x="${['red', 'yellow'].includes(activeEv?.type) ? '6.4' : '2.4'}" y="7.5" fill="rgba(226,232,240,0.88)" font-size="2.1" font-weight="600" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(String(subLabel || '').slice(0, 20))}</text>
-        ${minBadge ? `<text x="${(pillW - 2.2).toFixed(1)}" y="4.1" text-anchor="end" fill="#fbbf24" font-size="2.2" font-weight="800" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(minBadge)}</text>` : ''}
-      </g>`
-    : `<g class="db-3d-callout">
-        <text x="${cX.toFixed(1)}" y="${cY.toFixed(1)}" text-anchor="${calloutRight ? 'start' : 'end'}" fill="#ffffff" font-size="3.4" font-weight="800" font-family="system-ui,-apple-system,sans-serif" class="db-pitch-text-shadow">${escapeHtml(labelTitle)}</text>
-        <text x="${cX.toFixed(1)}" y="${(cY + 3.4).toFixed(1)}" text-anchor="${calloutRight ? 'start' : 'end'}" fill="rgba(255,255,255,0.92)" font-size="2.35" font-weight="700" font-family="system-ui,-apple-system,sans-serif" class="db-pitch-sub-shadow">${escapeHtml(String(subLabel || '').slice(0, 22))}</text>
-      </g>`) : '';
-
-  // Stats for integrated AiScore-style bottom scoreboard bar
+  // Stats & synced metadata for scoreboard + momentum bar
   const stats = Array.isArray(detail?.stats) ? detail.stats : [];
   const fS = (k) => stats.find((x) => x.labelKey === k) || { homeNum: 0, awayNum: 0 };
+  const sPoss = fS('possession');
   const sCor = fS('corners');
   const sYel = fS('yellowCards');
   const sRed = fS('redCards');
+  const hPossPct = (Number(sPoss.homeNum) + Number(sPoss.awayNum)) > 0
+    ? Math.max(15, Math.min(85, Math.round((Number(sPoss.homeNum) / (Number(sPoss.homeNum) + Number(sPoss.awayNum))) * 100)))
+    : (isHomeLead ? 54 : 46);
+  const aPossPct = 100 - hPossPct;
   const hScore = detail?.home?.score ?? match.home?.score ?? 0;
   const aScore = detail?.away?.score ?? match.away?.score ?? 0;
   const trHome = translateTeamName(match.home?.shortName || match.home?.name || 'Home', currentLang);
   const trAway = translateTeamName(match.away?.shortName || match.away?.name || 'Away', currentLang);
   const clkTxt = formatDetailClockText(detail, match) || (isLive ? 'LIVE' : '');
+
+  // ZERO-OVERLAP Broadcast Event HUD Pill (anchored cleanly inside upper stadium sky — NEVER over pitch/crest!)
+  const activeTeamObj = isHomeLead ? match.home : match.away;
+  const activeCrestUrl = resolveTeamLogoUrl(activeTeamObj) || '';
+  const labelTitle = titleLabel || (isPost ? evUi.ft : '');
+  const evKindCls = activeEv?.type === 'red' ? 'is-red'
+    : (activeEv?.type === 'yellow' ? 'is-yellow'
+    : (momPhase === 'dangerous_attack' ? 'is-danger' : 'is-poss'));
+  const hudPillHtml = (!showHtOverlay && labelTitle) ? `
+    <div class="db-3d-hud-pill ${evKindCls}" dir="auto">
+      <span class="db-3d-hud-dot" style="background:${accent};"></span>
+      ${activeCrestUrl ? `<img src="${escapeHtml(activeCrestUrl)}" alt="" class="db-3d-hud-crest" />` : ''}
+      <div class="db-3d-hud-txt">
+        <strong class="db-3d-hud-title">${escapeHtml(String(labelTitle).slice(0, 26))}</strong>
+        ${subLabel ? `<span class="db-3d-hud-sub">${escapeHtml(String(subLabel).slice(0, 26))}</span>` : ''}
+      </div>
+      ${minBadge ? `<span class="db-3d-hud-min mono" dir="ltr">${escapeHtml(minBadge)}</span>` : ''}
+    </div>` : '';
+
+  // Sync indicator pill inside top-right corner of stadium stage
+  const isFeedLag = Boolean(isLive && (detail?.feedLagSuspended || match?.feedLagSuspended));
+  const syncStatusLbl = isPost
+    ? 'FT'
+    : (isFeedLag
+      ? (currentLang === 'ckb' ? 'نوێکردنەوە' : (currentLang === 'kmr' ? 'نووکرن' : (currentLang === 'ar' ? 'مزامنة' : 'SYNC')))
+      : (isLive ? 'LIVE' : 'PRE'));
+  const syncBadgeHtml = `<div class="db-3d-sync-badge ${isFeedLag ? 'is-sync' : (isLive ? 'is-live' : 'is-pre')} mono" dir="ltr">
+    <span class="db-3d-sync-dot"></span><span>${escapeHtml(syncStatusLbl)}</span>
+  </div>`;
 
   // Goal posts projected in 3D perspective
   const lg1 = project3dPitch(0, 38), lg2 = project3dPitch(0, 62);
@@ -17640,107 +17679,142 @@ function renderLivePitch3dStadium(match, detail, ctx) {
       <svg class="db-pitch-svg db-pitch-3d-svg" viewBox="0 0 100 56" preserveAspectRatio="xMidYMid slice" aria-label="3D live match tracker">
         <defs>
           <linearGradient id="db3dSky" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#4e6378" />
-            <stop offset="48%" stop-color="#7c8ea0" />
-            <stop offset="100%" stop-color="#334155" />
+            <stop offset="0%" stop-color="#07111e" />
+            <stop offset="55%" stop-color="#0f2238" />
+            <stop offset="100%" stop-color="#0c1b2c" />
           </linearGradient>
-          <radialGradient id="db3dLightL" cx="18%" cy="6%" r="34%">
-            <stop offset="0%" stop-color="#ffffff" stop-opacity="0.72" />
-            <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+          <linearGradient id="db3dRoof" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#1e293b" />
+            <stop offset="100%" stop-color="#0f172a" />
+          </linearGradient>
+          <linearGradient id="db3dBowlUpper" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#16263a" />
+            <stop offset="100%" stop-color="#0d1826" />
+          </linearGradient>
+          <linearGradient id="db3dBowlLower" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#1e324a" />
+            <stop offset="100%" stop-color="#111d2e" />
+          </linearGradient>
+          <radialGradient id="db3dFloodL" cx="16%" cy="5%" r="36%">
+            <stop offset="0%" stop-color="#e0f2fe" stop-opacity="0.52" />
+            <stop offset="45%" stop-color="#bae6fd" stop-opacity="0.16" />
+            <stop offset="100%" stop-color="#bae6fd" stop-opacity="0" />
           </radialGradient>
-          <radialGradient id="db3dLightC" cx="50%" cy="2%" r="36%">
-            <stop offset="0%" stop-color="#f8fafc" stop-opacity="0.6" />
-            <stop offset="100%" stop-color="#f8fafc" stop-opacity="0" />
-          </radialGradient>
-          <radialGradient id="db3dLightR" cx="82%" cy="6%" r="34%">
-            <stop offset="0%" stop-color="#ffffff" stop-opacity="0.72" />
-            <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+          <radialGradient id="db3dFloodR" cx="84%" cy="5%" r="36%">
+            <stop offset="0%" stop-color="#e0f2fe" stop-opacity="0.52" />
+            <stop offset="45%" stop-color="#bae6fd" stop-opacity="0.16" />
+            <stop offset="100%" stop-color="#bae6fd" stop-opacity="0" />
           </radialGradient>
           <linearGradient id="db3dTurf" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#4a9121" />
-            <stop offset="50%" stop-color="#5ca729" />
-            <stop offset="100%" stop-color="#6dbb33" />
+            <stop offset="0%" stop-color="#14532d" />
+            <stop offset="28%" stop-color="#1f7a38" />
+            <stop offset="68%" stop-color="#27923f" />
+            <stop offset="100%" stop-color="#1b6b31" />
           </linearGradient>
-          <pattern id="db3dNet" width="1.8" height="1.8" patternUnits="userSpaceOnUse">
-            <path d="M1.8 0L0 0 0 1.8" fill="none" stroke="rgba(255,255,255,0.55)" stroke-width="0.28" />
+          <radialGradient id="db3dPitchGlow" cx="50%" cy="52%" r="54%">
+            <stop offset="0%" stop-color="#86efac" stop-opacity="0.18" />
+            <stop offset="70%" stop-color="#16a34a" stop-opacity="0.04" />
+            <stop offset="100%" stop-color="#052e16" stop-opacity="0.28" />
+          </radialGradient>
+          <linearGradient id="db3dLedRibbon" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#0284c7" stop-opacity="0.55" />
+            <stop offset="50%" stop-color="#22c55e" stop-opacity="0.65" />
+            <stop offset="100%" stop-color="#f59e0b" stop-opacity="0.55" />
+          </linearGradient>
+          <pattern id="db3dNet" width="1.5" height="1.5" patternUnits="userSpaceOnUse">
+            <path d="M1.5 0L0 0 0 1.5" fill="none" stroke="rgba(255,255,255,0.62)" stroke-width="0.24" />
           </pattern>
         </defs>
 
-        <!-- Panoramic Stadium Bowl & Floodlights -->
+        <!-- 2026 Night Broadcast Stadium Bowl & Floodlights -->
         <rect x="0" y="0" width="100" height="56" fill="url(#db3dSky)" />
-        <path d="M0,11 Q50,2 100,11 L100,22 L0,22 Z" fill="#3a4b5c" />
-        <path d="M0,16 Q50,10 100,16 L100,24 L0,24 Z" fill="#263342" />
-        ${crowdDots.join('')}
-        <rect x="0" y="0" width="100" height="24" fill="url(#db3dLightL)" />
-        <rect x="0" y="0" width="100" height="24" fill="url(#db3dLightC)" />
-        <rect x="0" y="0" width="100" height="24" fill="url(#db3dLightR)" />
-        <!-- Apron / Grass Base Surround -->
-        <rect x="0" y="21.5" width="100" height="34.5" fill="#4f9924" />
-        <!-- Clean Dark Stadium Perimeter Boards (Zero Watermarks!) -->
-        <polygon points="11.2,18.4 88.8,18.4 100,38.8 100,47.5 89.2,21.5 10.8,21.5 0,47.5 0,38.8" fill="#1e242c" />
-        <polygon points="13.8,19.1 86.2,19.1 86.2,21.5 13.8,21.5" fill="#28303b" />
-        <line x1="13.8" y1="19.1" x2="86.2" y2="19.1" stroke="rgba(255,255,255,0.22)" stroke-width="0.28" />
+        ${standTierPaths.join('')}
+        <!-- Volumetric Floodlight Beams -->
+        <polygon points="14,6 21,6 44,44 2,44" fill="url(#db3dFloodL)" opacity="0.55" />
+        <polygon points="79,6 86,6 98,44 56,44" fill="url(#db3dFloodR)" opacity="0.55" />
+        <circle cx="17.5" cy="6.2" r="1.4" fill="#f8fafc" opacity="0.9" />
+        <circle cx="82.5" cy="6.2" r="1.4" fill="#f8fafc" opacity="0.9" />
 
-        <!-- 3D Perspective Pitch Surface & Mowed Stripes -->
+        <!-- Turf Surround & Dark-Glass LED Perimeter Ribbon Boards -->
+        <rect x="0" y="21.0" width="100" height="35.0" fill="#103d22" />
+        <polygon points="11.4,18.2 88.6,18.2 100,38.4 100,48.0 89.2,21.5 10.8,21.5 0,48.0 0,38.4" fill="#0b1220" />
+        <polygon points="13.2,19.4 86.8,19.4 86.8,21.3 13.2,21.3" fill="#0f172a" stroke="rgba(255,255,255,0.12)" stroke-width="0.2" />
+        <line x1="13.4" y1="20.4" x2="86.6" y2="20.4" stroke="url(#db3dLedRibbon)" stroke-width="0.55" opacity="0.88" />
+
+        <!-- 3D Perspective Pitch Surface & 12 Mowed Emerald Stripes -->
         <polygon points="${pt(0, 0)} ${pt(100, 0)} ${pt(100, 100)} ${pt(0, 100)}" fill="url(#db3dTurf)" />
         ${stripes.join('')}
+        <polygon points="${pt(0, 0)} ${pt(100, 0)} ${pt(100, 100)} ${pt(0, 100)}" fill="url(#db3dPitchGlow)" />
 
-        <!-- Crisp Perspective White Pitch Markings -->
-        <g fill="none" stroke="rgba(255,255,255,0.82)" stroke-width="0.42" stroke-linejoin="round">
+        <!-- Crisp Anti-Aliased White Chalk Pitch Markings -->
+        <g fill="none" stroke="rgba(255,255,255,0.88)" stroke-width="0.44" stroke-linejoin="round">
           <polygon points="${pt(0, 0)} ${pt(100, 0)} ${pt(100, 100)} ${pt(0, 100)}" />
           <line x1="${project3dPitch(50, 0).x.toFixed(1)}" y1="${project3dPitch(50, 0).y.toFixed(1)}" x2="${project3dPitch(50, 100).x.toFixed(1)}" y2="${project3dPitch(50, 100).y.toFixed(1)}" />
           <polygon points="${ccPts.join(' ')}" />
-          <ellipse cx="${project3dPitch(50, 50).x.toFixed(1)}" cy="${project3dPitch(50, 50).y.toFixed(1)}" rx="0.9" ry="0.45" fill="rgba(255,255,255,0.9)" stroke="none" />
-          <!-- Left penalty & 6-yd box -->
+          <ellipse cx="${project3dPitch(50, 50).x.toFixed(1)}" cy="${project3dPitch(50, 50).y.toFixed(1)}" rx="0.95" ry="0.48" fill="#ffffff" stroke="none" />
+          <!-- Left penalty & 6-yd box + arc -->
           <polygon points="${pt(0, 20)} ${pt(16, 20)} ${pt(16, 80)} ${pt(0, 80)}" />
           <polygon points="${pt(0, 35)} ${pt(6, 35)} ${pt(6, 65)} ${pt(0, 65)}" />
-          <path d="M ${pt(16, 37)} Q ${pt(21.5, 50)} ${pt(16, 63)}" />
-          <!-- Right penalty & 6-yd box -->
+          <polyline points="${arcL.join(' ')}" />
+          <!-- Right penalty & 6-yd box + arc -->
           <polygon points="${pt(100, 20)} ${pt(84, 20)} ${pt(84, 80)} ${pt(100, 80)}" />
           <polygon points="${pt(100, 35)} ${pt(94, 35)} ${pt(94, 65)} ${pt(100, 65)}" />
-          <path d="M ${pt(84, 37)} Q ${pt(78.5, 50)} ${pt(84, 63)}" />
+          <polyline points="${arcR.join(' ')}" />
         </g>
 
         <!-- Corner Flags -->
         <g>
-          <line x1="${project3dPitch(0, 0).x.toFixed(1)}" y1="${project3dPitch(0, 0).y.toFixed(1)}" x2="${project3dPitch(0, 0).x.toFixed(1)}" y2="${(project3dPitch(0, 0).y - 3.6).toFixed(1)}" stroke="#f8fafc" stroke-width="0.35" />
-          <polygon points="${project3dPitch(0, 0).x.toFixed(1)},${(project3dPitch(0, 0).y - 3.6).toFixed(1)} ${(project3dPitch(0, 0).x + 2.0).toFixed(1)},${(project3dPitch(0, 0).y - 2.9).toFixed(1)} ${project3dPitch(0, 0).x.toFixed(1)},${(project3dPitch(0, 0).y - 2.2).toFixed(1)}" fill="#ef4444" />
-          <line x1="${project3dPitch(100, 0).x.toFixed(1)}" y1="${project3dPitch(100, 0).y.toFixed(1)}" x2="${project3dPitch(100, 0).x.toFixed(1)}" y2="${(project3dPitch(100, 0).y - 3.6).toFixed(1)}" stroke="#f8fafc" stroke-width="0.35" />
-          <polygon points="${project3dPitch(100, 0).x.toFixed(1)},${(project3dPitch(100, 0).y - 3.6).toFixed(1)} ${(project3dPitch(100, 0).x + 2.0).toFixed(1)},${(project3dPitch(100, 0).y - 2.9).toFixed(1)} ${project3dPitch(100, 0).x.toFixed(1)},${(project3dPitch(100, 0).y - 2.2).toFixed(1)}" fill="#ef4444" />
-          <line x1="${project3dPitch(0, 100).x.toFixed(1)}" y1="${project3dPitch(0, 100).y.toFixed(1)}" x2="${project3dPitch(0, 100).x.toFixed(1)}" y2="${(project3dPitch(0, 100).y - 4.0).toFixed(1)}" stroke="#f8fafc" stroke-width="0.38" />
-          <polygon points="${project3dPitch(0, 100).x.toFixed(1)},${(project3dPitch(0, 100).y - 4.0).toFixed(1)} ${(project3dPitch(0, 100).x + 2.1).toFixed(1)},${(project3dPitch(0, 100).y - 3.2).toFixed(1)} ${project3dPitch(0, 100).x.toFixed(1)},${(project3dPitch(0, 100).y - 2.5).toFixed(1)}" fill="#ef4444" />
-          <line x1="${project3dPitch(100, 100).x.toFixed(1)}" y1="${project3dPitch(100, 100).y.toFixed(1)}" x2="${project3dPitch(100, 100).x.toFixed(1)}" y2="${(project3dPitch(100, 100).y - 4.0).toFixed(1)}" stroke="#f8fafc" stroke-width="0.38" />
-          <polygon points="${project3dPitch(100, 100).x.toFixed(1)},${(project3dPitch(100, 100).y - 4.0).toFixed(1)} ${(project3dPitch(100, 100).x - 2.1).toFixed(1)},${(project3dPitch(100, 100).y - 3.2).toFixed(1)} ${project3dPitch(100, 100).x.toFixed(1)},${(project3dPitch(100, 100).y - 2.5).toFixed(1)}" fill="#ef4444" />
+          <line x1="${project3dPitch(0, 0).x.toFixed(1)}" y1="${project3dPitch(0, 0).y.toFixed(1)}" x2="${project3dPitch(0, 0).x.toFixed(1)}" y2="${(project3dPitch(0, 0).y - 3.3).toFixed(1)}" stroke="#f8fafc" stroke-width="0.34" />
+          <polygon points="${project3dPitch(0, 0).x.toFixed(1)},${(project3dPitch(0, 0).y - 3.3).toFixed(1)} ${(project3dPitch(0, 0).x + 1.8).toFixed(1)},${(project3dPitch(0, 0).y - 2.65).toFixed(1)} ${project3dPitch(0, 0).x.toFixed(1)},${(project3dPitch(0, 0).y - 2.0).toFixed(1)}" fill="#ef4444" />
+          <line x1="${project3dPitch(100, 0).x.toFixed(1)}" y1="${project3dPitch(100, 0).y.toFixed(1)}" x2="${project3dPitch(100, 0).x.toFixed(1)}" y2="${(project3dPitch(100, 0).y - 3.3).toFixed(1)}" stroke="#f8fafc" stroke-width="0.34" />
+          <polygon points="${project3dPitch(100, 0).x.toFixed(1)},${(project3dPitch(100, 0).y - 3.3).toFixed(1)} ${(project3dPitch(100, 0).x + 1.8).toFixed(1)},${(project3dPitch(100, 0).y - 2.65).toFixed(1)} ${project3dPitch(100, 0).x.toFixed(1)},${(project3dPitch(100, 0).y - 2.0).toFixed(1)}" fill="#ef4444" />
+          <line x1="${project3dPitch(0, 100).x.toFixed(1)}" y1="${project3dPitch(0, 100).y.toFixed(1)}" x2="${project3dPitch(0, 100).x.toFixed(1)}" y2="${(project3dPitch(0, 100).y - 3.9).toFixed(1)}" stroke="#f8fafc" stroke-width="0.38" />
+          <polygon points="${project3dPitch(0, 100).x.toFixed(1)},${(project3dPitch(0, 100).y - 3.9).toFixed(1)} ${(project3dPitch(0, 100).x + 2.0).toFixed(1)},${(project3dPitch(0, 100).y - 3.1).toFixed(1)} ${project3dPitch(0, 100).x.toFixed(1)},${(project3dPitch(0, 100).y - 2.3).toFixed(1)}" fill="#ef4444" />
+          <line x1="${project3dPitch(100, 100).x.toFixed(1)}" y1="${project3dPitch(100, 100).y.toFixed(1)}" x2="${project3dPitch(100, 100).x.toFixed(1)}" y2="${(project3dPitch(100, 100).y - 3.9).toFixed(1)}" stroke="#f8fafc" stroke-width="0.38" />
+          <polygon points="${project3dPitch(100, 100).x.toFixed(1)},${(project3dPitch(100, 100).y - 3.9).toFixed(1)} ${(project3dPitch(100, 100).x - 2.0).toFixed(1)},${(project3dPitch(100, 100).y - 3.1).toFixed(1)} ${project3dPitch(100, 100).x.toFixed(1)},${(project3dPitch(100, 100).y - 2.3).toFixed(1)}" fill="#ef4444" />
         </g>
 
-        <!-- 3D Perspective Left & Right Goal Frames + Cross-hatched Nets -->
+        <!-- 3D Extruded Left & Right Goal Frames + Cast Ground Shadows + Cross-Hatched Nets -->
         <g>
-          <polygon points="${lg1.x.toFixed(1)},${(lg1.y - 4.4).toFixed(1)} ${(lg1.x - 2.2).toFixed(1)},${(lg1.y - 3.5).toFixed(1)} ${(lg2.x - 2.4).toFixed(1)},${(lg2.y - 3.5).toFixed(1)} ${lg2.x.toFixed(1)},${(lg2.y - 4.4).toFixed(1)}" fill="url(#db3dNet)" stroke="rgba(255,255,255,0.65)" stroke-width="0.3" />
-          <polygon points="${lg1.x.toFixed(1)},${lg1.y.toFixed(1)} ${lg1.x.toFixed(1)},${(lg1.y - 4.4).toFixed(1)} ${lg2.x.toFixed(1)},${(lg2.y - 4.4).toFixed(1)} ${lg2.x.toFixed(1)},${lg2.y.toFixed(1)}" fill="url(#db3dNet)" stroke="#ffffff" stroke-width="0.65" />
-          <polygon points="${rg1.x.toFixed(1)},${(rg1.y - 4.4).toFixed(1)} ${(rg1.x + 2.2).toFixed(1)},${(rg1.y - 3.5).toFixed(1)} ${(rg2.x + 2.4).toFixed(1)},${(rg2.y - 3.5).toFixed(1)} ${rg2.x.toFixed(1)},${(rg2.y - 4.4).toFixed(1)}" fill="url(#db3dNet)" stroke="rgba(255,255,255,0.65)" stroke-width="0.3" />
-          <polygon points="${rg1.x.toFixed(1)},${rg1.y.toFixed(1)} ${rg1.x.toFixed(1)},${(rg1.y - 4.4).toFixed(1)} ${rg2.x.toFixed(1)},${(rg2.y - 4.4).toFixed(1)} ${rg2.x.toFixed(1)},${rg2.y.toFixed(1)}" fill="url(#db3dNet)" stroke="#ffffff" stroke-width="0.65" />
+          <polygon points="${(lg1.x - 2.8).toFixed(1)},${(lg1.y + 0.6).toFixed(1)} ${lg1.x.toFixed(1)},${(lg1.y + 0.2).toFixed(1)} ${lg2.x.toFixed(1)},${(lg2.y + 0.4).toFixed(1)} ${(lg2.x - 3.0).toFixed(1)},${(lg2.y + 0.9).toFixed(1)}" fill="rgba(0,0,0,0.28)" />
+          <polygon points="${lg1.x.toFixed(1)},${(lg1.y - 4.4).toFixed(1)} ${(lg1.x - 2.4).toFixed(1)},${(lg1.y - 3.4).toFixed(1)} ${(lg2.x - 2.6).toFixed(1)},${(lg2.y - 3.4).toFixed(1)} ${lg2.x.toFixed(1)},${(lg2.y - 4.4).toFixed(1)}" fill="url(#db3dNet)" stroke="rgba(255,255,255,0.68)" stroke-width="0.28" />
+          <polygon points="${lg1.x.toFixed(1)},${lg1.y.toFixed(1)} ${lg1.x.toFixed(1)},${(lg1.y - 4.4).toFixed(1)} ${lg2.x.toFixed(1)},${(lg2.y - 4.4).toFixed(1)} ${lg2.x.toFixed(1)},${lg2.y.toFixed(1)}" fill="url(#db3dNet)" stroke="#ffffff" stroke-width="0.72" />
+          <polygon points="${rg1.x.toFixed(1)},${(rg1.y + 0.2).toFixed(1)} ${(rg1.x + 2.8).toFixed(1)},${(rg1.y + 0.6).toFixed(1)} ${(rg2.x + 3.0).toFixed(1)},${(rg2.y + 0.9).toFixed(1)} ${rg2.x.toFixed(1)},${(rg2.y + 0.4).toFixed(1)}" fill="rgba(0,0,0,0.28)" />
+          <polygon points="${rg1.x.toFixed(1)},${(rg1.y - 4.4).toFixed(1)} ${(rg1.x + 2.4).toFixed(1)},${(rg1.y - 3.4).toFixed(1)} ${(rg2.x + 2.6).toFixed(1)},${(rg2.y - 3.4).toFixed(1)} ${rg2.x.toFixed(1)},${(rg2.y - 4.4).toFixed(1)}" fill="url(#db3dNet)" stroke="rgba(255,255,255,0.68)" stroke-width="0.28" />
+          <polygon points="${rg1.x.toFixed(1)},${rg1.y.toFixed(1)} ${rg1.x.toFixed(1)},${(rg1.y - 4.4).toFixed(1)} ${rg2.x.toFixed(1)},${(rg2.y - 4.4).toFixed(1)} ${rg2.x.toFixed(1)},${rg2.y.toFixed(1)}" fill="url(#db3dNet)" stroke="#ffffff" stroke-width="0.72" />
         </g>
 
         ${actionOverlay}
 
         ${!showHtOverlay ? `
-        <!-- Live 3D Soccer Ball + Pulsing Ground Anchor Ring -->
+        <!-- Live 3D Soccer Ball + Soft Drop Shadow + Pulsing Tactical Radar Ring -->
         <g class="db-pitch-dot-group db-3d-ball-grp" transform="translate(${bPt.x.toFixed(1)},${bPt.y.toFixed(1)})">
-          ${isLive ? `<ellipse class="db-3d-ring-pulse" cx="0" cy="0" rx="2.7" ry="1.25" fill="none" stroke="${accent}" stroke-width="0.5" />` : ''}
-          <ellipse cx="0" cy="0" rx="1.65" ry="0.72" fill="${accent}" stroke="#ffffff" stroke-width="0.38" />
-          <ellipse cx="0" cy="0.35" rx="1.15" ry="0.48" fill="rgba(0,0,0,0.28)" />
-          <g class="db-3d-ball-bob" transform="translate(0,-2.65)">
-            <circle cx="0" cy="0" r="1.65" fill="#ffffff" stroke="#0f172a" stroke-width="0.32" />
+          ${isLive ? `<ellipse class="db-3d-ring-pulse" cx="0" cy="0" rx="3.2" ry="1.4" fill="none" stroke="${accent}" stroke-width="0.52" />` : ''}
+          <ellipse cx="0" cy="0.25" rx="1.95" ry="0.82" fill="rgba(0,0,0,0.42)" />
+          <ellipse cx="0" cy="0" rx="1.55" ry="0.68" fill="${accent}" stroke="#ffffff" stroke-width="0.34" opacity="0.92" />
+          <g class="db-3d-ball-bob" transform="translate(0,-2.6)">
+            <circle cx="0" cy="0" r="1.7" fill="#ffffff" stroke="#0f172a" stroke-width="0.32" />
             <polygon points="0,-0.82 0.78,-0.25 0.48,0.66 -0.48,0.66 -0.78,-0.25" fill="#0f172a" />
+            <circle cx="-0.55" cy="-0.6" r="0.42" fill="#ffffff" opacity="0.75" />
           </g>
-        </g>
-        ${calloutHtml}` : ''}
+        </g>` : ''}
       </svg>
-      ${activeCrestUrl && !showHtOverlay && isLive && !showCardPill ? `<img src="${escapeHtml(activeCrestUrl)}" alt="" class="db-3d-floating-crest" style="left:${Math.max(10, Math.min(86, bPt.x)).toFixed(1)}%;top:${Math.max(36, Math.min(76, (bPt.y / 56) * 100)).toFixed(1)}%;" />` : ''}
+      ${hudPillHtml}
+      ${syncBadgeHtml}
       ${htOverlayHtml}
     </div>
 
-    <!-- Integrated AiScore-style Bottom Scoreboard Bar (dir="ltr" so score & teams never flip in RTL!) -->
+    <!-- Live Synced Possession / Momentum Split Bar -->
+    ${isLive ? `<div class="db-3d-mom-bar" dir="ltr" title="Possession">
+      <span class="db-3d-mom-pct mono">${hPossPct}%</span>
+      <div class="db-3d-mom-track">
+        <span class="db-3d-mom-home" style="width:${hPossPct}%"></span>
+        <span class="db-3d-mom-away" style="width:${aPossPct}%"></span>
+      </div>
+      <span class="db-3d-mom-pct mono">${aPossPct}%</span>
+    </div>` : ''}
+
+    <!-- Integrated Broadcast Bottom Scoreboard Bar (dir="ltr" so score & teams never flip in RTL!) -->
     <div class="db-3d-scoreboard" dir="ltr">
       <div class="db-3d-sb-team home">
         ${teamCrestHtml(match.home, 26)}
@@ -18308,7 +18382,7 @@ function renderFootballLiveModal() {
     }[currentLang] || { bb: 'Bet Builder', slip: 'Betslip →' };
     const builderBar = matchLegs.length
       ? `<div class="db-builder-bar">
-          <div><strong>${escapeHtml(bbDetTxt.bb)} (${matchLegs.length})</strong> • <span class="mono">${evaluateBetBuilderOdds(matchLegs, fbState.settings).toFixed(2)}x</span></div>
+          <div><strong>${escapeHtml(bbDetTxt.bb)} (${matchLegs.length})</strong> • <span class="mono">${evaluateBetBuilderOdds(matchLegs, fbState.settings, () => match).toFixed(2)}x</span></div>
           <button type="button" class="db-go-slip-btn" id="btn-fb-goto-slip">${escapeHtml(bbDetTxt.slip)}</button>
         </div>`
       : '';
