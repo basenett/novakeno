@@ -14,7 +14,7 @@ import {
   USERNAME_SYNTHETIC_DOMAIN,
   isSupabaseConfigured
 } from './supabase-config.js?v=2';
-import { DEFAULT_GAME_CONFIG, normalizeGameConfig, normalizeSupportChannel } from './keno-config.js?v=19';
+import { DEFAULT_GAME_CONFIG, normalizeGameConfig, normalizeSupportChannel } from './keno-config.js?v=20';
 
 export { SUPABASE_URL, BOOTSTRAP_ADMIN_EMAIL, USERNAME_SYNTHETIC_DOMAIN, isSupabaseConfigured };
 
@@ -639,7 +639,8 @@ function persistPublicConfigCache(cfg) {
           label: cfg.supportChannel.label || '',
           handle: cfg.supportChannel.handle || '',
           url: cfg.supportChannel.url || '',
-          logoUrl: (cfg.supportChannel.logoUrl && cfg.supportChannel.logoUrl.length <= 80000) ? cfg.supportChannel.logoUrl : ''
+          logoUrl: (cfg.supportChannel.logoUrl && cfg.supportChannel.logoUrl.length <= 80000) ? cfg.supportChannel.logoUrl : '',
+          googleLoginEnabled: cfg.supportChannel.googleLoginEnabled !== false
         }
       } : {})
     }));
@@ -1872,7 +1873,8 @@ export async function saveGameConfigRow(cfg, updatedByUid) {
         label: cfg.supportChannel.label || '',
         handle: cfg.supportChannel.handle || '',
         url: cfg.supportChannel.url || '',
-        logo_url: cfg.supportChannel.logoUrl || ''
+        logo_url: cfg.supportChannel.logoUrl || '',
+        google_login_enabled: cfg.supportChannel.googleLoginEnabled !== false
       }
     } : {}),
     payout_table: cfg.payoutTable,
@@ -1926,7 +1928,8 @@ export async function saveSupportChannelRow(channel, updatedByUid) {
     label: finalChannel.label,
     handle: finalChannel.handle,
     url: finalChannel.url,
-    logo_url: finalChannel.logoUrl
+    logo_url: finalChannel.logoUrl,
+    google_login_enabled: finalChannel.googleLoginEnabled !== false
   };
   let savedToDb = false;
   if (supabase) {

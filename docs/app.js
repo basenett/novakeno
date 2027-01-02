@@ -88,10 +88,10 @@ import {
   consumePendingAuthUrlError,
   syncAuthSessionNow,
   recheckAuthSessionOnResume
-} from './supabase-data.js?v=29';
+} from './supabase-data.js?v=30';
 import { KenoStudioRenderer } from './keno-studio.js?v=13';
 import { KenoAudioEngine } from './audio.js?v=7';
-import { AUTH_I18N } from './auth-i18n.js?v=2';
+import { AUTH_I18N } from './auth-i18n.js?v=3';
 import {
   DEFAULT_GAME_CONFIG,
   DEFAULT_SUPPORT_CHANNEL,
@@ -106,7 +106,7 @@ import {
   calcCappedMaxWin,
   validateBetPlacement,
   settleRoundPayouts
-} from './keno-config.js?v=19';
+} from './keno-config.js?v=20';
 import {
   FOOTBALL_LEAGUES,
   FOOTBALL_API_STATUS,
@@ -150,7 +150,7 @@ import {
   renderCasinoAdminCard,
   openCasinoGame,
   findCasinoGameById
-} from './casino-engine.js?v=9';
+} from './casino-engine.js?v=10';
 import {
   resolveTeamLogoUrl,
   resolveLeagueLogoUrl,
@@ -171,7 +171,7 @@ import {
   refreshUserRegistry,
   refreshPerUserProfits,
   sendPresenceHeartbeat
-} from './admin-pro-analytics.js?v=3';
+} from './admin-pro-analytics.js?v=4';
 
 // iOS Safari double-tap zoom guard (never blocks inputs or scrollable containers)
 (function installDoubleTapGuard() {
@@ -2395,6 +2395,91 @@ async function saveMaintenanceSettings({ maintenanceMode, depositMaintenance, wi
 
 // --- APP-WIDE CONFIGURABLE SUPPORT BUTTON CONSTANTS (hoisted before subscribeConfigOnce to avoid TDZ) ---
 const SUPPORT_CHANNEL_LS_KEY = 'novakeno_support_channel_v1';
+const GOOGLE_LOGIN_LS_KEY = 'novakeno_google_login_enabled_v1';
+
+function isGoogleLoginEnabled() {
+  if (!state._cfgHydrated) {
+    try {
+      const flag = localStorage.getItem(GOOGLE_LOGIN_LS_KEY);
+      if (flag === '0') return false;
+      if (flag === '1') return true;
+    } catch (_) {}
+  }
+  const sc = state.config?.supportChannel;
+  if (sc && typeof sc.googleLoginEnabled === 'boolean') return sc.googleLoginEnabled;
+  return true;
+}
+
+function applyGoogleLoginVisibilityUi() {
+  const enabled = isGoogleLoginEnabled();
+  try {
+    document.documentElement.classList.toggle('google-login-hidden', !enabled);
+    localStorage.setItem(GOOGLE_LOGIN_LS_KEY, enabled ? '1' : '0');
+  } catch (_) {}
+  const btn = document.getElementById('btn-google-signin');
+  const btnSu = document.getElementById('btn-google-signup');
+  const div = document.querySelector('#auth-signin-modal .auth-or-divider');
+  if (btn) btn.classList.toggle('hidden', !enabled);
+  if (btnSu) btnSu.classList.toggle('hidden', !enabled);
+  if (div) div.classList.toggle('hidden', !enabled);
+  syncGoogleLoginAdminToggleUi();
+}
+
+function syncGoogleLoginAdminToggleUi() {
+  const enabled = isGoogleLoginEnabled();
+  const chk = document.getElementById('cfg-google-login-enabled');
+  if (chk && document.activeElement !== chk) chk.checked = enabled;
+  const badge = document.getElementById('admin-google-login-badge');
+  if (badge) {
+    const visText = {
+      en: enabled ? 'VISIBLE' : 'HIDDEN',
+      kmr: enabled ? 'دیارە' : 'ڤەشارتییە',
+      ckb: enabled ? 'دیارە' : 'شاراوەیە',
+      ar: enabled ? 'ظاهر' : 'مخفي'
+    }[currentLang] || (enabled ? 'VISIBLE' : 'HIDDEN');
+    badge.textContent = visText;
+    badge.classList.toggle('on', !enabled);
+    badge.classList.toggle('off', enabled);
+  }
+  const copy = {
+    en: {
+      title: 'Visibility, Sportsbook & Casino Controls',
+      desc: 'Hide or show Google Sign-In, Sportsbook, and Casino across the entire app from one place.',
+      glTitle: 'Google Sign-In Button',
+      glSub: 'Show or completely hide Google Login for all users',
+      testOtp: 'Test 6-Digit OTP Verification Screen'
+    },
+    kmr: {
+      title: 'کۆنترۆلا دیارکرن، سپۆرتبووک و کاسینۆ',
+      desc: 'بوتونێ Google، سپۆرتبووک و کاسینۆ ل سەر هەمی سایتی ل ڤێرێ ڤەشێرە یان دیار بکە.',
+      glTitle: 'بوتونێ چوونا ژوور ب Google',
+      glSub: 'دیارکرن یان ڤەشارتنا تەمام یا چوونا ژوور ب Google بو هەمی بکارئینەران',
+      testOtp: 'تاقیکرنا پەیچێ کۆدێ ٦ ژمارەی (OTP Test)'
+    },
+    ckb: {
+      title: 'کۆنترۆڵی پیشاندان، سپۆرتبووک و کاسینۆ',
+      desc: 'دوگمەی Google، سپۆرتبووک و کاسینۆ لە تەواوی سایتەکە لێرە بشارەوە یان پیشانی بدە.',
+      glTitle: 'دوگمەی چوونەژوورەوە بە Google',
+      glSub: 'پیشاندان یان شاردنەوەی تەواوی چوونەژوورەوە بە Google بۆ هەموو بەکارهێنەران',
+      testOtp: 'تاقیکردنەوەی پەڕەی کۆدی ٦ ژمارەیی (OTP Test)'
+    },
+    ar: {
+      title: 'التحكم بالإظهار وسبورت بوك والكازينو',
+      desc: 'إخفاء أو إظهار زر جوجل وسبورت بوك والكازينو في كامل الموقع من مكان واحد.',
+      glTitle: 'زر تسجيل الدخول عبر Google',
+      glSub: 'إظهار أو إخفاء تسجيل الدخول عبر جوجل بالكامل لجميع المستخدمين',
+      testOtp: 'تجربة شاشة رمز التحقق (6 أرقام)'
+    }
+  }[currentLang] || null;
+  if (copy) {
+    const setT = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    setT('admin-vis-card-title', copy.title);
+    setT('admin-vis-card-desc', copy.desc);
+    setT('admin-lbl-google-login', copy.glTitle);
+    setT('admin-sub-google-login', copy.glSub);
+    setT('btn-admin-test-otp-modal', copy.testOtp);
+  }
+}
 
 const SUPPORT_PRESET_SVGS = {
   telegram: '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/></svg>',
@@ -2423,10 +2508,12 @@ const SUPPORT_PRESET_LABELS = {
 // Single shared real-time maintenance/config listener (cached in memory, runs even when signed out!)
 try {
   subscribeConfigOnce((cfg) => {
+    state._cfgHydrated = true;
     state.config = cfg;
     state.stake = Math.max(cfg.minStake, Math.min(cfg.maxStake, state.stake));
     renderMaintenanceUi();
     if (typeof applySupportChannelUi === 'function') applySupportChannelUi(currentLang);
+    if (typeof applyGoogleLoginVisibilityUi === 'function') applyGoogleLoginVisibilityUi();
     if (state.user) {
       populateAdminConfigInputs();
       renderOutcomeSection();
@@ -2448,7 +2535,8 @@ const authFlow = {
   forgotEmail: '',
   forgotResetToken: '',
   forgotCountdown: 0,
-  forgotTimerId: null
+  forgotTimerId: null,
+  adminOtpPreview: false
 };
 
 function aTr() {
@@ -2989,6 +3077,12 @@ function formatFriendlyError(err, fallbackKey = 'generic', customFallback = '') 
   if (code === 'auth/unauthorized-domain' || low.includes('unauthorized-domain')) {
     return dict.unauthorizedDomain;
   }
+  if (code === 'invalid_otp_code' || code === 'otp_expired' || low.includes('invalid_otp_code') || low.includes('token has expired or is invalid') || low.includes('token is invalid') || low.includes('invalid otp') || (low.includes('otp') && (low.includes('invalid') || low.includes('incorrect') || low.includes('wrong')))) {
+    return aTr().errOtpInvalid;
+  }
+  if (low.includes('otp_expired') || low.includes('otp expired') || low.includes('token has expired')) {
+    return aTr().errOtpExpired;
+  }
   if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found' || code === 'auth/invalid-email' || code === 'auth/invalid-login-credentials' || low.includes('invalid login credentials') || low.includes('invalid email or password')) {
     return dict.invalidCredentials;
   }
@@ -3033,7 +3127,31 @@ function formatAuthError(err) {
   return formatFriendlyError(err, 'signIn');
 }
 
+function formatOtpVerifyError(err) {
+  const code = String(err?.code || '').toLowerCase();
+  const raw = String(err?.message || (typeof err === 'string' ? err : '')).trim();
+  const low = raw.toLowerCase();
+  if (
+    code === 'auth/network-request-failed' || code === 'unavailable' ||
+    low.includes('failed to fetch') || low.includes('networkerror') ||
+    low.includes('offline') || low.includes('load failed')
+  ) {
+    return getFriendlyErrDict().network;
+  }
+  if (code === 'auth_timeout' || low.includes('timed out') || low.includes('auth_timeout')) {
+    return getFriendlyErrDict().timeout;
+  }
+  if (code === 'auth/too-many-requests' || low.includes('too many') || low.includes('rate limit')) {
+    return getFriendlyErrDict().tooManyRequests;
+  }
+  return aTr().errOtpInvalid;
+}
+
 async function handleGoogleLogin(isSignup = false) {
+  if (!isGoogleLoginEnabled()) {
+    applyGoogleLoginVisibilityUi();
+    return;
+  }
   const errBox = document.getElementById('auth-error-box');
   if (errBox) errBox.classList.add('hidden');
   if (isSignup) {
@@ -3143,6 +3261,7 @@ function applyAuthSuiteLanguage() {
   const t = I18N[currentLang] || I18N.en;
   const setText = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
   const setPh = (id, val) => { const el = document.getElementById(id); if (el) el.placeholder = val; };
+  applyGoogleLoginVisibilityUi();
 
   setText('home-signin-btn-text', at.homeSignInBtn);
   setText('btn-new-here-bonus', at.homeCreateAccount);
@@ -3333,7 +3452,15 @@ document.getElementById('btn-new-here-bonus')?.addEventListener('click', () => {
 });
 document.getElementById('btn-close-signin-modal')?.addEventListener('click', hideAllAuthModals);
 document.getElementById('btn-close-register-modal')?.addEventListener('click', hideAllAuthModals);
-document.getElementById('btn-close-otp-modal')?.addEventListener('click', hideAllAuthModals);
+document.getElementById('btn-close-otp-modal')?.addEventListener('click', () => {
+  const wasPreview = Boolean(authFlow.adminOtpPreview);
+  authFlow.adminOtpPreview = false;
+  hideAllAuthModals();
+  if (wasPreview && state.isAdmin && state.isProAdmin) {
+    switchNavTab('admin');
+    switchAdminPage('game');
+  }
+});
 document.getElementById('btn-close-forgot-modal')?.addEventListener('click', hideAllAuthModals);
 document.getElementById('btn-switch-to-register')?.addEventListener('click', () => {
   setAuthPill('auth-register-error', '', false);
@@ -3350,8 +3477,20 @@ document.getElementById('btn-open-forgot-modal')?.addEventListener('click', () =
   setAuthPill('auth-forgot-error', '', false);
   openAuthModal('auth-forgot-modal');
 });
-document.getElementById('btn-otp-back')?.addEventListener('click', () => openAuthModal('auth-register-modal'));
+document.getElementById('btn-otp-back')?.addEventListener('click', () => {
+  if (authFlow.adminOtpPreview) {
+    authFlow.adminOtpPreview = false;
+    hideAllAuthModals();
+    if (state.isAdmin && state.isProAdmin) {
+      switchNavTab('admin');
+      switchAdminPage('game');
+    }
+    return;
+  }
+  openAuthModal('auth-register-modal');
+});
 document.getElementById('btn-google-signin')?.addEventListener('click', () => {
+  if (!isGoogleLoginEnabled()) { applyGoogleLoginVisibilityUi(); return; }
   hideAllAuthModals();
   handleGoogleLogin(false);
 });
@@ -3499,8 +3638,33 @@ document.getElementById('btn-register-submit')?.addEventListener('click', async 
 // Verify Registration OTP -> Auto sign in
 document.getElementById('btn-otp-verify-submit')?.addEventListener('click', async () => {
   const at = aTr();
+  const otpErrEl = document.getElementById('auth-otp-error');
+  if (otpErrEl) { otpErrEl.style.color = ''; otpErrEl.style.borderColor = ''; otpErrEl.style.background = ''; }
   setAuthPill('auth-otp-error', '', false);
   const otp = readOtpValue('reg-otp-boxes');
+  if (authFlow.adminOtpPreview) {
+    if (otp.length !== 6) {
+      setAuthPill('auth-otp-error', at.errOtpIncomplete, true);
+      return;
+    }
+    if (otp === '123456') {
+      const okMsg = {
+        en: 'Test passed! Code accepted (preview mode).',
+        kmr: 'تێست سەرکەفت! کۆد هاتە قەبیلکرن.',
+        ckb: 'تێست سەرکەوتوو بوو! کۆد وەرگیرا.',
+        ar: 'نجح الاختبار! تم قبول الرمز.'
+      }[currentLang] || 'Test passed!';
+      if (otpErrEl) {
+        otpErrEl.style.color = '#30d158';
+        otpErrEl.style.borderColor = 'rgba(48, 209, 88, 0.45)';
+        otpErrEl.style.background = 'rgba(48, 209, 88, 0.14)';
+      }
+      setAuthPill('auth-otp-error', okMsg, true);
+      return;
+    }
+    setAuthPill('auth-otp-error', at.errOtpInvalid, true);
+    return;
+  }
   if (otp.length !== 6 || !authFlow.regPending) {
     setAuthPill('auth-otp-error', at.errOtpIncomplete, true);
     return;
@@ -3548,7 +3712,7 @@ document.getElementById('btn-otp-verify-submit')?.addEventListener('click', asyn
       }
     }
   } catch (err) {
-    setAuthPill('auth-otp-error', formatAuthError(err), true);
+    setAuthPill('auth-otp-error', formatOtpVerifyError(err), true);
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -3652,7 +3816,7 @@ document.getElementById('btn-forgot-verify-otp')?.addEventListener('click', asyn
     document.getElementById('forgot-step-2')?.classList.add('hidden');
     document.getElementById('forgot-step-3')?.classList.remove('hidden');
   } catch (err) {
-    setAuthPill('auth-forgot-error', formatAuthError(err), true);
+    setAuthPill('auth-forgot-error', formatOtpVerifyError(err), true);
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -4632,10 +4796,10 @@ function applyAdminRoleUi() {
     if (el.id === 'pro-finance-boxes') {
       el.classList.toggle('hidden', !(isPro && state.adminPage === 'hub'));
     } else if (el.id === 'pro-casino-admin-wrap') {
-      el.classList.toggle('hidden', !(isPro && state.adminPage === 'hub'));
+      el.classList.toggle('hidden', !(isPro && state.adminPage === 'game'));
     } else if (el.id === 'pro-unresolved-bets-wrap') {
       const hasUnres = Array.isArray(fbState?.unresolvedMatches) && fbState.unresolvedMatches.length > 0;
-      el.classList.toggle('hidden', !(isPro && state.adminPage === 'hub' && hasUnres));
+      el.classList.toggle('hidden', !(isPro && state.adminPage === 'game' && hasUnres));
     } else if (el.id === 'sb-unres-alert-banner') {
       const hasUnres = Array.isArray(fbState?.unresolvedMatches) && fbState.unresolvedMatches.length > 0;
       el.classList.toggle('hidden', !(isPro && hasUnres));
@@ -6780,10 +6944,10 @@ function switchAdminPage(page = 'hub') {
   const backBtn = document.getElementById('btn-admin-back-hub');
   if (hubEl) hubEl.classList.toggle('hidden', state.adminPage !== 'hub');
   if (finBoxesEl) finBoxesEl.classList.toggle('hidden', !(state.isProAdmin && state.adminPage === 'hub'));
-  if (casAdminEl) casAdminEl.classList.toggle('hidden', !(state.isProAdmin && state.adminPage === 'hub'));
+  if (casAdminEl) casAdminEl.classList.toggle('hidden', !(state.isProAdmin && state.adminPage === 'game'));
   if (unresAdminEl) {
     const hasUnres = Array.isArray(fbState?.unresolvedMatches) && fbState.unresolvedMatches.length > 0;
-    unresAdminEl.classList.toggle('hidden', !(state.isProAdmin && state.adminPage === 'hub' && hasUnres));
+    unresAdminEl.classList.toggle('hidden', !(state.isProAdmin && state.adminPage === 'game' && hasUnres));
   }
   if (backBtn) backBtn.classList.toggle('hidden', state.adminPage === 'hub');
   const isSupportPage = state.adminPage === 'support-open' || state.adminPage === 'support-closed';
@@ -6794,6 +6958,9 @@ function switchAdminPage(page = 'hub') {
 
   if (state.adminPage === 'game') {
     populateAdminConfigInputs();
+    syncGoogleLoginAdminToggleUi();
+    syncSportsbookNavToggleUi();
+    if (state.isProAdmin && typeof renderCasinoAdminCard === 'function') renderCasinoAdminCard();
     if (typeof renderAdminRtpAnalytics === 'function') renderAdminRtpAnalytics();
     if (typeof renderAdminRtpAuditLogs === 'function') renderAdminRtpAuditLogs();
   } else if (state.adminPage === 'telegram') {
@@ -7595,7 +7762,8 @@ function readAdminSupportChannelDraft() {
     url: (document.getElementById('admin-sc-url')?.value || '').trim(),
     label: (document.getElementById('admin-sc-label')?.value || '').trim(),
     handle: (document.getElementById('admin-sc-handle')?.value || '').trim(),
-    logoUrl: state.scLogoDataUrl || urlInput
+    logoUrl: state.scLogoDataUrl || urlInput,
+    googleLoginEnabled: isGoogleLoginEnabled()
   });
 }
 
@@ -18612,6 +18780,53 @@ document.getElementById('btn-pro-toggle-sportsbook-nav')?.addEventListener('clic
 document.getElementById('fb-cfg-hide-nav')?.addEventListener('change', (e) => {
   if (!state.isProAdmin) return;
   setSportsbookNavHidden(Boolean(e.target.checked));
+});
+document.getElementById('cfg-google-login-enabled')?.addEventListener('change', async (e) => {
+  if (!state.isProAdmin || !state.user) return;
+  const nextEnabled = Boolean(e.target.checked);
+  const fb = document.getElementById('admin-google-login-feedback');
+  const showFb = (msg, ok) => {
+    if (!fb) return;
+    fb.textContent = msg;
+    fb.style.color = ok ? '#30d158' : '#ff453a';
+    fb.classList.remove('hidden');
+  };
+  const nextChannel = normalizeSupportChannel({
+    ...getActiveSupportChannel(),
+    googleLoginEnabled: nextEnabled
+  });
+  if (state.config) state.config.supportChannel = nextChannel;
+  try { localStorage.setItem(SUPPORT_CHANNEL_LS_KEY, JSON.stringify(nextChannel)); } catch (_) {}
+  applyGoogleLoginVisibilityUi();
+  try {
+    const res = await saveSupportChannelRow(nextChannel, state.user.uid);
+    if (state.config && res?.supportChannel) state.config.supportChannel = res.supportChannel;
+    applyGoogleLoginVisibilityUi();
+    const okMsg = {
+      en: nextEnabled ? 'Google Login is now VISIBLE for all users.' : 'Google Login is now HIDDEN for all users.',
+      kmr: nextEnabled ? 'چوونا ژوور ب Google نوکە یا دیارە بو هەمی کەسان.' : 'چوونا ژوور ب Google نوکە یا ڤەشارتییە بو هەمی کەسان.',
+      ckb: nextEnabled ? 'چوونەژوورەوە بە Google ئێستا دیارە بۆ هەمووان.' : 'چوونەژوورەوە بە Google ئێستا شاراوەیە بۆ هەمووان.',
+      ar: nextEnabled ? 'تسجيل الدخول عبر جوجل ظاهر الآن للجميع.' : 'تسجيل الدخول عبر جوجل مخفي الآن للجميع.'
+    }[currentLang] || 'Saved.';
+    showFb(okMsg, true);
+  } catch (err) {
+    showFb(formatFriendlyError(err, 'save'), false);
+  }
+});
+document.getElementById('btn-admin-test-otp-modal')?.addEventListener('click', () => {
+  if (!state.isProAdmin) return;
+  authFlow.adminOtpPreview = true;
+  clearOtpBoxes('reg-otp-boxes');
+  const pill = document.getElementById('auth-otp-email-pill');
+  if (pill) pill.textContent = 'test@novvabet.com (TEST MODE)';
+  setAuthPill('auth-otp-error', '', false);
+  const resendBtn = document.getElementById('btn-otp-resend');
+  if (resendBtn) {
+    resendBtn.disabled = true;
+    resendBtn.textContent = { en: 'Preview Mode', kmr: 'تاقیکرن', ckb: 'تاقیکردنەوە', ar: 'وضع التجربة' }[currentLang] || 'Preview Mode';
+  }
+  openAuthModal('auth-otp-modal');
+  document.querySelector('#reg-otp-boxes .otp-digit-box')?.focus();
 });
 document.getElementById('btn-sb-quick-live')?.addEventListener('click', () => {
   activateSportsbookViewMode('live', true);

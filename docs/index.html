@@ -44,6 +44,7 @@
     .boot-splash-ring{width:64px;height:64px;border-radius:18px;padding:3px;background:conic-gradient(from 0deg,#f5b800,rgba(245,184,0,0.12),#ffd34d,#f5b800);animation:bootSpin 1.15s linear infinite;display:flex;align-items:center;justify-content:center}
     .boot-splash-ring img{width:58px;height:58px;border-radius:15px;object-fit:cover;background:#0b0d12}
     .boot-splash-txt{color:#e2e8f0;font-family:Inter,system-ui,sans-serif;font-size:13px;font-weight:700;letter-spacing:.03em;opacity:.88}
+    html.google-login-hidden #btn-google-signin,html.google-login-hidden #btn-google-signup,html.google-login-hidden .auth-or-divider{display:none!important}
     @keyframes bootSpin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
   </style>
   <script>
@@ -54,6 +55,18 @@
           document.documentElement.lang=savedLang;
           document.documentElement.dir=(savedLang==='en'?'ltr':'rtl');
         }
+        try{
+          var glFlag=localStorage.getItem('novakeno_google_login_enabled_v1');
+          var glHidden=(glFlag==='0');
+          if(glFlag===null){
+            var cfgRaw=localStorage.getItem('novakeno_cfg_cache_v1');
+            if(cfgRaw){
+              var cfgObj=JSON.parse(cfgRaw);
+              if(cfgObj&&cfgObj.supportChannel&&cfgObj.supportChannel.googleLoginEnabled===false) glHidden=true;
+            }
+          }
+          if(glHidden) document.documentElement.classList.add('google-login-hidden');
+        }catch(_e){}
         var hasToken=false;
         if(localStorage.getItem('novakeno_explicit_signout_v1')!=='1'){
           for(var i=0;i<localStorage.length;i++){
@@ -1622,30 +1635,6 @@
             </div>
           </button>
 
-          <!-- Row 8: Private Football Sports Hub (Pro Admin Only • Virtual Simulation) -->
-          <button type="button" class="admin-bento-card tone-blue fb-bento-wide" data-admin-page="football" data-pro-only="true">
-            <div class="admin-bento-top">
-              <span class="admin-bento-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="m12 7 3 2.5-1 4h-4l-1-4L12 7z"></path><path d="M12 2v5"></path><path d="m15 9.5 5.5-1.5"></path><path d="m14 13.5 3.5 5.5"></path><path d="m10 13.5-3.5 5.5"></path><path d="m9 9.5-5.5-1.5"></path></svg>
-              </span>
-              <span id="badge-admin-football-live" class="admin-badge-pill subtle">SIM</span>
-            </div>
-            <div class="admin-bento-text">
-              <strong id="tile-title-football">Sportsbook &amp; Analytics</strong>
-              <small id="sub-admin-football">Live Odds • Bet Builder • Admins P/L</small>
-            </div>
-          </button>
-          <div class="sb-pro-nav-ctrl fb-bento-wide" data-pro-only="true" id="pro-sb-nav-ctrl-wrap">
-            <div class="sb-pro-nav-ctrl-info">
-              <strong id="pro-sb-nav-ctrl-title">Sportsbook Top Button</strong>
-              <small id="pro-sb-nav-ctrl-desc">Completely hide or show the Sportsbook button in navigation</small>
-            </div>
-            <button type="button" id="btn-pro-toggle-sportsbook-nav" class="sb-nav-vis-btn" data-pro-only="true" aria-pressed="false">
-              <span id="pro-sb-nav-status">Visible</span>
-            </button>
-          </div>
-          <div id="pro-casino-admin-wrap" class="fb-bento-wide hidden" data-pro-only="true"></div>
-          <div id="pro-unresolved-bets-wrap" class="fb-bento-wide hidden" data-pro-only="true"></div>
         </section>
 
         <!-- SUBPAGE: DEPOSIT REQUESTS -->
@@ -1851,6 +1840,57 @@
             </label>
             <button id="btn-admin-save-maint" type="button" class="apple-pill-btn gold" style="width:100%;margin-top:10px;">Apply Maintenance Status</button>
             <div id="admin-maint-feedback" class="maint-inline-feedback hidden" role="status" aria-live="polite"></div>
+          </div>
+
+          <!-- PRO ADMIN: VISIBILITY, GOOGLE LOGIN, SPORTSBOOK & CASINO CONTROLS -->
+          <div class="glass-card" id="pro-visibility-hub-card" data-pro-only="true" style="margin-bottom:14px;">
+            <div class="card-header-row" style="margin-bottom:6px;">
+              <h3 id="admin-vis-card-title" class="section-title" style="margin:0;color:#60a5fa;">Visibility, Sportsbook &amp; Casino Controls</h3>
+              <span id="admin-google-login-badge" class="maint-chip off">VISIBLE</span>
+            </div>
+            <p id="admin-vis-card-desc" class="muted-small" style="margin:0 0 12px;">Hide or show Google Sign-In, Sportsbook, and Casino across the entire app from one place.</p>
+
+            <div class="maint-toggle-list" style="margin-bottom:12px;">
+              <label class="maint-toggle-row" id="pro-google-auth-ctrl-wrap" data-pro-only="true">
+                <div class="maint-toggle-meta">
+                  <strong id="admin-lbl-google-login">Google Sign-In Button</strong>
+                  <small id="admin-sub-google-login">Show or completely hide Google Login for all users</small>
+                </div>
+                <input id="cfg-google-login-enabled" type="checkbox" class="maint-switch-input" checked />
+                <span class="maint-switch-ui"></span>
+              </label>
+            </div>
+            <div id="admin-google-login-feedback" class="maint-inline-feedback hidden" role="status" aria-live="polite" style="margin-bottom:10px;"></div>
+
+            <button id="btn-admin-test-otp-modal" type="button" class="apple-pill-btn primary small" data-pro-only="true" style="width:100%;margin-bottom:12px;">Test 6-Digit OTP Verification Screen</button>
+
+            <div style="display:flex;flex-direction:column;gap:10px;">
+              <button type="button" class="admin-bento-card tone-blue fb-bento-wide" data-admin-page="football" data-pro-only="true" style="width:100%;">
+                <div class="admin-bento-top">
+                  <span class="admin-bento-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="m12 7 3 2.5-1 4h-4l-1-4L12 7z"></path><path d="M12 2v5"></path><path d="m15 9.5 5.5-1.5"></path><path d="m14 13.5 3.5 5.5"></path><path d="m10 13.5-3.5 5.5"></path><path d="m9 9.5-5.5-1.5"></path></svg>
+                  </span>
+                  <span id="badge-admin-football-live" class="admin-badge-pill subtle">SIM</span>
+                </div>
+                <div class="admin-bento-text">
+                  <strong id="tile-title-football">Sportsbook &amp; Analytics</strong>
+                  <small id="sub-admin-football">Live Odds • Bet Builder • Admins P/L</small>
+                </div>
+              </button>
+
+              <div class="sb-pro-nav-ctrl fb-bento-wide" data-pro-only="true" id="pro-sb-nav-ctrl-wrap" style="width:100%;">
+                <div class="sb-pro-nav-ctrl-info">
+                  <strong id="pro-sb-nav-ctrl-title">Sportsbook Top Button</strong>
+                  <small id="pro-sb-nav-ctrl-desc">Completely hide or show the Sportsbook button in navigation</small>
+                </div>
+                <button type="button" id="btn-pro-toggle-sportsbook-nav" class="sb-nav-vis-btn" data-pro-only="true" aria-pressed="false">
+                  <span id="pro-sb-nav-status">Visible</span>
+                </button>
+              </div>
+
+              <div id="pro-casino-admin-wrap" class="fb-bento-wide hidden" data-pro-only="true" style="width:100%;"></div>
+              <div id="pro-unresolved-bets-wrap" class="fb-bento-wide hidden" data-pro-only="true" style="width:100%;"></div>
+            </div>
           </div>
 
           <div class="glass-card">
@@ -3450,6 +3490,6 @@
     <div id="cas-player-body" class="cas-player-body"></div>
   </div>
 
-  <script type="module" src="./app.js?v=98"></script>
+  <script type="module" src="./app.js?v=99"></script>
 </body>
 </html>
