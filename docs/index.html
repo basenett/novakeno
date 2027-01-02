@@ -27,7 +27,7 @@
   <link rel="preload" as="image" href="./assets/studio_bg.jpg" />
   <link rel="preload" as="audio" href="./assets/keno_music.mp3?v=5" />
   <link rel="preload" as="audio" href="./assets/keno_voices_en.mp3?v=1" />
-  <link rel="stylesheet" href="./styles.css?v=57" />
+  <link rel="stylesheet" href="./styles.css?v=58" />
   <link rel="stylesheet" href="./casino.css?v=6" />
   <style>
     html,body{background:#0b0d12;color:#f8fafc;margin:0}
@@ -1232,6 +1232,16 @@
                 </span>
                 <span class="tg-support-card-cta" aria-hidden="true">↗</span>
               </a>
+              <button id="btn-deposit-customer-support" class="tg-support-card compact cs-support-card" type="button" aria-label="Customer Support">
+                <span class="cs-logo-badge" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
+                </span>
+                <span class="tg-support-card-text">
+                  <strong id="deposit-customer-support-label">Customer Support</strong>
+                  <small id="deposit-customer-support-sub">Chat live with our team for deposit help</small>
+                </span>
+                <span class="tg-support-card-cta" aria-hidden="true">→</span>
+              </button>
             </div>
           </div>
 
@@ -1329,6 +1339,16 @@
                 </span>
                 <span class="tg-support-card-cta" aria-hidden="true">↗</span>
               </a>
+              <button id="btn-withdraw-customer-support" class="tg-support-card compact cs-support-card" type="button" aria-label="Customer Support">
+                <span class="cs-logo-badge" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
+                </span>
+                <span class="tg-support-card-text">
+                  <strong id="withdraw-customer-support-label">Customer Support</strong>
+                  <small id="withdraw-customer-support-sub">Chat live with our team for withdrawal help</small>
+                </span>
+                <span class="tg-support-card-cta" aria-hidden="true">→</span>
+              </button>
             </div>
           </div>
 
@@ -1859,8 +1879,20 @@
                 <input id="cfg-google-login-enabled" type="checkbox" class="maint-switch-input" checked />
                 <span class="maint-switch-ui"></span>
               </label>
+              <label class="maint-toggle-row" id="pro-wallet-tg-ctrl-wrap" data-pro-only="true">
+                <div class="maint-toggle-meta">
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <strong id="admin-lbl-wallet-tg">Telegram Button on Deposit &amp; Withdraw</strong>
+                    <span id="admin-wallet-tg-badge" class="maint-chip off" style="font-size:10px;padding:2px 7px;">VISIBLE</span>
+                  </div>
+                  <small id="admin-sub-wallet-tg">Hide or show the Telegram button on Deposit and Withdraw pages</small>
+                </div>
+                <input id="cfg-wallet-tg-enabled" type="checkbox" class="maint-switch-input" checked />
+                <span class="maint-switch-ui"></span>
+              </label>
             </div>
             <div id="admin-google-login-feedback" class="maint-inline-feedback hidden" role="status" aria-live="polite" style="margin-bottom:10px;"></div>
+            <div id="admin-wallet-tg-feedback" class="maint-inline-feedback hidden" role="status" aria-live="polite" style="margin-bottom:10px;"></div>
 
             <button id="btn-admin-test-otp-modal" type="button" class="apple-pill-btn primary small" data-pro-only="true" style="width:100%;margin-bottom:12px;">Test 6-Digit OTP Verification Screen</button>
 
@@ -2139,6 +2171,7 @@
                 <label class="check-pill"><input id="admin-tg-enabled" type="checkbox" /> <span id="admin-tg-enabled-lbl">Alerts Enabled</span></label>
                 <label class="check-pill"><input id="admin-tg-notify-deposit" type="checkbox" checked /> <span id="admin-tg-dep-lbl">Deposit Requests</span></label>
                 <label class="check-pill"><input id="admin-tg-notify-withdraw" type="checkbox" checked /> <span id="admin-tg-wd-lbl">Withdraw Requests</span></label>
+                <label class="check-pill"><input id="admin-tg-notify-support" type="checkbox" checked /> <span id="admin-tg-support-lbl">Support Messages</span></label>
               </div>
               <div id="admin-tg-feedback" class="promo-feedback hidden"></div>
               <div class="two-col-grid">
@@ -3490,6 +3523,6 @@
     <div id="cas-player-body" class="cas-player-body"></div>
   </div>
 
-  <script type="module" src="./app.js?v=99"></script>
+  <script type="module" src="./app.js?v=100"></script>
 </body>
 </html>

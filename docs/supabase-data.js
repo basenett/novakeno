@@ -14,7 +14,7 @@ import {
   USERNAME_SYNTHETIC_DOMAIN,
   isSupabaseConfigured
 } from './supabase-config.js?v=2';
-import { DEFAULT_GAME_CONFIG, normalizeGameConfig, normalizeSupportChannel } from './keno-config.js?v=20';
+import { DEFAULT_GAME_CONFIG, normalizeGameConfig, normalizeSupportChannel } from './keno-config.js?v=21';
 
 export { SUPABASE_URL, BOOTSTRAP_ADMIN_EMAIL, USERNAME_SYNTHETIC_DOMAIN, isSupabaseConfigured };
 
@@ -640,7 +640,8 @@ function persistPublicConfigCache(cfg) {
           handle: cfg.supportChannel.handle || '',
           url: cfg.supportChannel.url || '',
           logoUrl: (cfg.supportChannel.logoUrl && cfg.supportChannel.logoUrl.length <= 80000) ? cfg.supportChannel.logoUrl : '',
-          googleLoginEnabled: cfg.supportChannel.googleLoginEnabled !== false
+          googleLoginEnabled: cfg.supportChannel.googleLoginEnabled !== false,
+          walletTelegramEnabled: cfg.supportChannel.walletTelegramEnabled !== false
         }
       } : {})
     }));
@@ -1821,22 +1822,30 @@ export async function loadTelegramSettings() {
     botToken: String(data.bot_token || ''),
     chatId: String(data.chat_id || ''),
     notifyDeposit: data.notify_deposit !== false,
-    notifyWithdraw: data.notify_withdraw !== false
+    notifyWithdraw: data.notify_withdraw !== false,
+    notifySupport: data.notify_support !== false
   };
 }
 
-export async function saveTelegramSettings({ enabled, botToken, chatId, notifyDeposit, notifyWithdraw, updatedByUid }) {
+export async function saveTelegramSettings({ enabled, botToken, chatId, notifyDeposit, notifyWithdraw, notifySupport = true, updatedByUid }) {
   if (!supabase) throw new Error('Supabase client is not configured yet.');
-  const { error } = await supabase.from('integration_settings').upsert({
+  const payload = {
     id: 'telegram',
     enabled: Boolean(enabled),
     bot_token: String(botToken || '').slice(0, 140),
     chat_id: String(chatId || '').slice(0, 64),
     notify_deposit: Boolean(notifyDeposit),
     notify_withdraw: Boolean(notifyWithdraw),
+    notify_support: Boolean(notifySupport),
     updated_by: updatedByUid || null,
     updated_at: new Date().toISOString()
-  }, { onConflict: 'id' });
+  };
+  let { error } = await supabase.from('integration_settings').upsert(payload, { onConflict: 'id' });
+  if (error && /notify_support/i.test(String(error.message || ''))) {
+    const legacy = { ...payload };
+    delete legacy.notify_support;
+    ({ error } = await supabase.from('integration_settings').upsert(legacy, { onConflict: 'id' }));
+  }
   if (error) throw error;
 }
 
@@ -1874,7 +1883,8 @@ export async function saveGameConfigRow(cfg, updatedByUid) {
         handle: cfg.supportChannel.handle || '',
         url: cfg.supportChannel.url || '',
         logo_url: cfg.supportChannel.logoUrl || '',
-        google_login_enabled: cfg.supportChannel.googleLoginEnabled !== false
+        google_login_enabled: cfg.supportChannel.googleLoginEnabled !== false,
+        wallet_telegram_enabled: cfg.supportChannel.walletTelegramEnabled !== false
       }
     } : {}),
     payout_table: cfg.payoutTable,
@@ -1929,7 +1939,8 @@ export async function saveSupportChannelRow(channel, updatedByUid) {
     handle: finalChannel.handle,
     url: finalChannel.url,
     logo_url: finalChannel.logoUrl,
-    google_login_enabled: finalChannel.googleLoginEnabled !== false
+    google_login_enabled: finalChannel.googleLoginEnabled !== false,
+    wallet_telegram_enabled: finalChannel.walletTelegramEnabled !== false
   };
   let savedToDb = false;
   if (supabase) {

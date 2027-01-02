@@ -36,7 +36,8 @@ export const DEFAULT_GAME_CONFIG = {
     handle: '@Novvabetsupport',
     url: 'https://t.me/Novvabetsupport',
     logoUrl: '',
-    googleLoginEnabled: true
+    googleLoginEnabled: true,
+    walletTelegramEnabled: true
   },
   // Calibrated 75% RTP Payout Table (every pick count row 1..10 is strictly within 74%-76% RTP)
   payoutTable: {
@@ -149,7 +150,8 @@ export const DEFAULT_SUPPORT_CHANNEL = {
   handle: '@Novvabetsupport',
   url: 'https://t.me/Novvabetsupport',
   logoUrl: '',
-  googleLoginEnabled: true
+  googleLoginEnabled: true,
+  walletTelegramEnabled: true
 };
 
 const ALLOWED_SUPPORT_PRESETS = new Set([
@@ -196,7 +198,9 @@ export function normalizeSupportChannel(raw = {}) {
   const logoUrl = sanitizeSupportLogoUrl(src.logoUrl ?? src.logo_url ?? '');
   const rawGoogle = src.googleLoginEnabled ?? src.google_login_enabled;
   const googleLoginEnabled = rawGoogle === undefined ? true : Boolean(rawGoogle !== false && rawGoogle !== 'false' && rawGoogle !== 0);
-  return { enabled, preset, label, handle, url, logoUrl, googleLoginEnabled };
+  const rawWalletTg = src.walletTelegramEnabled ?? src.wallet_telegram_enabled;
+  const walletTelegramEnabled = rawWalletTg === undefined ? true : Boolean(rawWalletTg !== false && rawWalletTg !== 'false' && rawWalletTg !== 0);
+  return { enabled, preset, label, handle, url, logoUrl, googleLoginEnabled, walletTelegramEnabled };
 }
 
 export function formatIqdConfig(n) {

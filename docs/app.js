@@ -88,7 +88,7 @@ import {
   consumePendingAuthUrlError,
   syncAuthSessionNow,
   recheckAuthSessionOnResume
-} from './supabase-data.js?v=30';
+} from './supabase-data.js?v=31';
 import { KenoStudioRenderer } from './keno-studio.js?v=13';
 import { KenoAudioEngine } from './audio.js?v=7';
 import { AUTH_I18N } from './auth-i18n.js?v=3';
@@ -106,7 +106,7 @@ import {
   calcCappedMaxWin,
   validateBetPlacement,
   settleRoundPayouts
-} from './keno-config.js?v=20';
+} from './keno-config.js?v=21';
 import {
   FOOTBALL_LEAGUES,
   FOOTBALL_API_STATUS,
@@ -150,7 +150,7 @@ import {
   renderCasinoAdminCard,
   openCasinoGame,
   findCasinoGameById
-} from './casino-engine.js?v=10';
+} from './casino-engine.js?v=11';
 import {
   resolveTeamLogoUrl,
   resolveLeagueLogoUrl,
@@ -171,7 +171,7 @@ import {
   refreshUserRegistry,
   refreshPerUserProfits,
   sendPresenceHeartbeat
-} from './admin-pro-analytics.js?v=4';
+} from './admin-pro-analytics.js?v=5';
 
 // iOS Safari double-tap zoom guard (never blocks inputs or scrollable containers)
 (function installDoubleTapGuard() {
@@ -294,7 +294,8 @@ const state = {
     botToken: '',
     chatId: '',
     notifyDeposit: true,
-    notifyWithdraw: true
+    notifyWithdraw: true,
+    notifySupport: true
   },
   showTop3: false,
   zoomCam: false,
@@ -2397,6 +2398,53 @@ async function saveMaintenanceSettings({ maintenanceMode, depositMaintenance, wi
 const SUPPORT_CHANNEL_LS_KEY = 'novakeno_support_channel_v1';
 const GOOGLE_LOGIN_LS_KEY = 'novakeno_google_login_enabled_v1';
 
+function isWalletTelegramEnabled() {
+  const sc = state.config?.supportChannel || readSupportChannelCache();
+  if (sc && typeof sc.walletTelegramEnabled === 'boolean') return sc.walletTelegramEnabled;
+  return true;
+}
+
+function syncWalletTelegramAdminToggleUi() {
+  const enabled = isWalletTelegramEnabled();
+  const chk = document.getElementById('cfg-wallet-tg-enabled');
+  if (chk && document.activeElement !== chk) chk.checked = enabled;
+  const badge = document.getElementById('admin-wallet-tg-badge');
+  if (badge) {
+    const visText = {
+      en: enabled ? 'VISIBLE' : 'HIDDEN',
+      kmr: enabled ? 'دیارە' : 'ڤەشارتییە',
+      ckb: enabled ? 'دیارە' : 'شاراوەیە',
+      ar: enabled ? 'ظاهر' : 'مخفي'
+    }[currentLang] || (enabled ? 'VISIBLE' : 'HIDDEN');
+    badge.textContent = visText;
+    badge.classList.toggle('on', !enabled);
+    badge.classList.toggle('off', enabled);
+  }
+  const copy = {
+    en: {
+      title: 'Telegram Button on Deposit & Withdraw',
+      sub: 'Hide or show the Telegram button on Deposit and Withdraw pages'
+    },
+    kmr: {
+      title: 'بوتونێ تیلیگرام ل دیپۆست و وێدراو',
+      sub: 'ڤەشارتن یان دیارکرنا بوتونێ تیلیگرام ل پەیچێن دیپۆست و وێدراو بتنێ'
+    },
+    ckb: {
+      title: 'دوگمەی تێلێگرام لە دیپۆست و وێدراو',
+      sub: 'شاردنەوە یان پیشاندانی دوگمەی تێلێگرام لە پەڕەکانی دیپۆست و وێدراو تەنها'
+    },
+    ar: {
+      title: 'زر تيليجرام في الإيداع والسحب',
+      sub: 'إخفاء أو إظهار زر تيليجرام في صفحتي الإيداع والسحب فقط'
+    }
+  }[currentLang] || null;
+  if (copy) {
+    const setT = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    setT('admin-lbl-wallet-tg', copy.title);
+    setT('admin-sub-wallet-tg', copy.sub);
+  }
+}
+
 function isGoogleLoginEnabled() {
   if (!state._cfgHydrated) {
     try {
@@ -2479,6 +2527,7 @@ function syncGoogleLoginAdminToggleUi() {
     setT('admin-sub-google-login', copy.glSub);
     setT('btn-admin-test-otp-modal', copy.testOtp);
   }
+  syncWalletTelegramAdminToggleUi();
 }
 
 const SUPPORT_PRESET_SVGS = {
@@ -2763,6 +2812,12 @@ function applyLanguage(lang) {
   setText('admin-tg-enabled-lbl', t.adminTgEnabledLbl);
   setText('admin-tg-dep-lbl', t.adminTgDepLbl);
   setText('admin-tg-wd-lbl', t.adminTgWdLbl);
+  setText('admin-tg-support-lbl', {
+    en: 'Support Messages',
+    kmr: 'نامەیێن پشتەڤانیێ',
+    ckb: 'نامەکانی پشتگیری',
+    ar: 'رسائل الدعم'
+  }[currentLang] || 'Support Messages');
   setText('btn-admin-save-tg', t.adminTgSaveBtn);
   setText('btn-admin-test-tg', t.adminTgTestBtn);
   setText('tile-title-notify', t.tileNotify || 'Notify / Ad');
@@ -7667,11 +7722,13 @@ function renderAdminTelegramForm() {
   const enabledEl = document.getElementById('admin-tg-enabled');
   const depEl = document.getElementById('admin-tg-notify-deposit');
   const wdEl = document.getElementById('admin-tg-notify-withdraw');
+  const supEl = document.getElementById('admin-tg-notify-support');
   if (tokenEl && document.activeElement !== tokenEl) tokenEl.value = cfg.botToken || '';
   if (chatEl && document.activeElement !== chatEl) chatEl.value = cfg.chatId || '';
   if (enabledEl) enabledEl.checked = Boolean(cfg.enabled);
   if (depEl) depEl.checked = cfg.notifyDeposit !== false;
   if (wdEl) wdEl.checked = cfg.notifyWithdraw !== false;
+  if (supEl) supEl.checked = cfg.notifySupport !== false;
 }
 
 // --- APP-WIDE CONFIGURABLE SUPPORT BUTTON (Telegram / WhatsApp / Custom Logo / ON-OFF) ---
@@ -7703,11 +7760,15 @@ function renderSupportBadgeInner(ch) {
 function applySupportChannelUi(lang = currentLang) {
   const ch = getActiveSupportChannel();
   const visible = Boolean(ch.enabled && ch.url);
+  const walletTgVisible = Boolean(visible && ch.walletTelegramEnabled !== false);
   const presetNames = SUPPORT_PRESET_LABELS[ch.preset] || SUPPORT_PRESET_LABELS.telegram;
   const label = ch.label || presetNames[lang] || presetNames.en;
   const handle = ch.handle || '';
   const depSubPrefix = { kmr: 'پێدڤی ب هاریکاریێیە بۆ دیپۆست؟', ckb: 'پێویستت بە هاوکارییە بۆ دیپۆست؟', ar: 'تحتاج مساعدة في الإيداع؟', en: 'Need help with your deposit?' }[lang] || 'Need help with your deposit?';
   const wdSubPrefix = { kmr: 'پێدڤی ب هاریکاریێیە بۆ وێدراو؟', ckb: 'پێویستت بە هاوکارییە بۆ وێدراو؟', ar: 'تحتاج مساعدة في السحب؟', en: 'Need help with your withdrawal?' }[lang] || 'Need help with your withdrawal?';
+  const csLabel = { kmr: 'پشتەڤانیا کڕیاران (چات)', ckb: 'پشتگیری کڕیاران (چات)', ar: 'دعم العملاء (دردشة)', en: 'Customer Support' }[lang] || 'Customer Support';
+  const csDepSub = { kmr: 'نامەکێ بۆ مە بنێرە دەمێ کێشەیەکا دیپۆست هەبیت', ckb: 'نامەمان بۆ بنێرە بۆ هاوکاری لە دیپۆست', ar: 'راسلنا مباشرة للمساعدة في الإيداع', en: 'Chat live with our team for deposit help' }[lang] || 'Chat live with our team for deposit help';
+  const csWdSub = { kmr: 'نامەکێ بۆ مە بنێرە دەمێ کێشەیەکا وێدراو هەبیت', ckb: 'نامەمان بۆ بنێرە بۆ هاوکاری لە وێدراو', ar: 'راسلنا مباشرة للمساعدة في السحب', en: 'Chat live with our team for withdrawal help' }[lang] || 'Chat live with our team for withdrawal help';
 
   const targets = [
     'auth-telegram-support-btn',
@@ -7721,8 +7782,10 @@ function applySupportChannelUi(lang = currentLang) {
   targets.forEach((id) => {
     const el = document.getElementById(id);
     if (!el) return;
-    el.classList.toggle('hidden', !visible);
-    if (!visible) return;
+    const isWalletBtn = (id === 'deposit-telegram-support-btn' || id === 'withdraw-telegram-support-btn');
+    const showThis = isWalletBtn ? walletTgVisible : visible;
+    el.classList.toggle('hidden', !showThis);
+    if (!showThis) return;
     el.setAttribute('href', ch.url);
     el.setAttribute('aria-label', label);
     el.setAttribute('data-sc-preset', ch.preset);
@@ -7747,11 +7810,20 @@ function applySupportChannelUi(lang = currentLang) {
   setText('deposit-telegram-support-sub', handle ? `${depSubPrefix} ${handle}` : depSubPrefix);
   setText('withdraw-telegram-support-label', label);
   setText('withdraw-telegram-support-sub', handle ? `${wdSubPrefix} ${handle}` : wdSubPrefix);
+  setText('deposit-customer-support-label', csLabel);
+  setText('deposit-customer-support-sub', csDepSub);
+  setText('withdraw-customer-support-label', csLabel);
+  setText('withdraw-customer-support-sub', csWdSub);
+  const depCsBtn = document.getElementById('btn-deposit-customer-support');
+  const wdCsBtn = document.getElementById('btn-withdraw-customer-support');
+  if (depCsBtn) depCsBtn.setAttribute('aria-label', csLabel);
+  if (wdCsBtn) wdCsBtn.setAttribute('aria-label', csLabel);
   const drawerHandle = document.querySelector('#drawer-item-telegram-support .drawer-tg-handle');
   if (drawerHandle) {
     drawerHandle.textContent = handle;
     drawerHandle.classList.toggle('hidden', !handle);
   }
+  syncWalletTelegramAdminToggleUi();
 }
 
 function readAdminSupportChannelDraft() {
@@ -7763,7 +7835,8 @@ function readAdminSupportChannelDraft() {
     label: (document.getElementById('admin-sc-label')?.value || '').trim(),
     handle: (document.getElementById('admin-sc-handle')?.value || '').trim(),
     logoUrl: state.scLogoDataUrl || urlInput,
-    googleLoginEnabled: isGoogleLoginEnabled()
+    googleLoginEnabled: isGoogleLoginEnabled(),
+    walletTelegramEnabled: isWalletTelegramEnabled()
   });
 }
 
@@ -7860,6 +7933,9 @@ async function saveAdminTelegramSettings() {
   const enabled = Boolean(document.getElementById('admin-tg-enabled')?.checked);
   const notifyDeposit = Boolean(document.getElementById('admin-tg-notify-deposit')?.checked);
   const notifyWithdraw = Boolean(document.getElementById('admin-tg-notify-withdraw')?.checked);
+  const notifySupport = document.getElementById('admin-tg-notify-support')
+    ? Boolean(document.getElementById('admin-tg-notify-support').checked)
+    : true;
 
   if (enabled && (!botToken || !chatId)) {
     showFb('Enter both Bot Token and Chat ID before enabling alerts.', false);
@@ -7873,9 +7949,10 @@ async function saveAdminTelegramSettings() {
       chatId,
       notifyDeposit,
       notifyWithdraw,
+      notifySupport,
       updatedByUid: state.user.uid
     });
-    state.telegramConfig = { enabled, botToken, chatId, notifyDeposit, notifyWithdraw };
+    state.telegramConfig = { enabled, botToken, chatId, notifyDeposit, notifyWithdraw, notifySupport };
     renderAdminHubBadges();
     showFb('Telegram bot settings saved!', true);
   } catch (err) {
@@ -8625,15 +8702,15 @@ async function sendUserSupportMessage(forcedText = '') {
       text: raw
     });
 
-    if (wasNewOrClosed) {
-      dispatchTelegramSupportAlert({
-        platform: 'Web',
-        userName: displayName,
-        userEmail: state.profile?.email || state.user.email || '',
-        userId: uid,
-        question: raw
-      });
-    }
+    // Dispatch on every user support message (DB trigger in Migration 6 handles server-side delivery with zero duplicates)
+    dispatchTelegramSupportAlert({
+      platform: 'Web',
+      userName: displayName,
+      userEmail: state.profile?.email || state.user.email || '',
+      userId: uid,
+      question: raw,
+      isNewChat: wasNewOrClosed
+    });
   } catch (err) {
     setSupportError(formatFriendlyError(err, 'support'));
     renderUserSupportUi();
@@ -9285,6 +9362,8 @@ function openSupportChatModal() {
   markSupportReadForUser();
 }
 document.getElementById('btn-open-support-chat')?.addEventListener('click', openSupportChatModal);
+document.getElementById('btn-deposit-customer-support')?.addEventListener('click', openSupportChatModal);
+document.getElementById('btn-withdraw-customer-support')?.addEventListener('click', openSupportChatModal);
 document.getElementById('btn-close-support-chat')?.addEventListener('click', () => {
   document.getElementById('support-chat-modal')?.classList.add('hidden');
   if (typeof state.userSupportUnsub === 'function') {
@@ -18807,6 +18886,39 @@ document.getElementById('cfg-google-login-enabled')?.addEventListener('change', 
       kmr: nextEnabled ? 'چوونا ژوور ب Google نوکە یا دیارە بو هەمی کەسان.' : 'چوونا ژوور ب Google نوکە یا ڤەشارتییە بو هەمی کەسان.',
       ckb: nextEnabled ? 'چوونەژوورەوە بە Google ئێستا دیارە بۆ هەمووان.' : 'چوونەژوورەوە بە Google ئێستا شاراوەیە بۆ هەمووان.',
       ar: nextEnabled ? 'تسجيل الدخول عبر جوجل ظاهر الآن للجميع.' : 'تسجيل الدخول عبر جوجل مخفي الآن للجميع.'
+    }[currentLang] || 'Saved.';
+    showFb(okMsg, true);
+  } catch (err) {
+    showFb(formatFriendlyError(err, 'save'), false);
+  }
+});
+document.getElementById('cfg-wallet-tg-enabled')?.addEventListener('change', async (e) => {
+  if (!state.isProAdmin || !state.user) return;
+  const nextEnabled = Boolean(e.target.checked);
+  const fb = document.getElementById('admin-wallet-tg-feedback');
+  const showFb = (msg, ok) => {
+    if (!fb) return;
+    fb.textContent = msg;
+    fb.style.color = ok ? '#30d158' : '#ff453a';
+    fb.classList.remove('hidden');
+  };
+  const nextChannel = normalizeSupportChannel({
+    ...getActiveSupportChannel(),
+    walletTelegramEnabled: nextEnabled
+  });
+  if (state.config) state.config.supportChannel = nextChannel;
+  try { localStorage.setItem(SUPPORT_CHANNEL_LS_KEY, JSON.stringify(nextChannel)); } catch (_) {}
+  applySupportChannelUi(currentLang);
+  try {
+    const res = await saveSupportChannelRow(nextChannel, state.user.uid);
+    if (state.config && res?.supportChannel) state.config.supportChannel = res.supportChannel;
+    try { localStorage.setItem(SUPPORT_CHANNEL_LS_KEY, JSON.stringify(state.config?.supportChannel || nextChannel)); } catch (_) {}
+    applySupportChannelUi(currentLang);
+    const okMsg = {
+      en: nextEnabled ? 'Telegram button is now VISIBLE on Deposit & Withdraw.' : 'Telegram button is now HIDDEN on Deposit & Withdraw.',
+      kmr: nextEnabled ? 'بوتونێ تیلیگرام نوکە ل دیپۆست و وێدراو یێ دیارە.' : 'بوتونێ تیلیگرام نوکە ل دیپۆست و وێدراو یێ ڤەشارتییە.',
+      ckb: nextEnabled ? 'دوگمەی تێلێگرام ئێستا لە دیپۆست و وێدراو دیارە.' : 'دوگمەی تێلێگرام ئێستا لە دیپۆست و وێدراو شاراوەیە.',
+      ar: nextEnabled ? 'زر تيليجرام ظاهر الآن في الإيداع والسحب.' : 'زر تيليجرام مخفي الآن في الإيداع والسحب.'
     }[currentLang] || 'Saved.';
     showFb(okMsg, true);
   } catch (err) {

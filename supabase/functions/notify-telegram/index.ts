@@ -76,7 +76,7 @@ Deno.serve(async (req) => {
 
   const { data: tgCfg, error: cfgErr } = await adminClient
     .from('integration_settings')
-    .select('enabled, bot_token, chat_id, notify_deposit, notify_withdraw')
+    .select('enabled, bot_token, chat_id, notify_deposit, notify_withdraw, notify_support')
     .eq('id', 'telegram')
     .maybeSingle();
 
@@ -88,6 +88,9 @@ Deno.serve(async (req) => {
     return jsonResponse({ ok: true, skipped: true });
   }
   if (kind === 'WITHDRAW' && tgCfg.notify_withdraw === false) {
+    return jsonResponse({ ok: true, skipped: true });
+  }
+  if (kind === 'SUPPORT' && tgCfg.notify_support === false) {
     return jsonResponse({ ok: true, skipped: true });
   }
 

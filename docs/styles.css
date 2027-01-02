@@ -13226,6 +13226,52 @@ body.light-mode .drawer-item.drawer-telegram-item {
   background: linear-gradient(135deg, rgba(42, 171, 238, 0.12) 0%, rgba(255, 255, 255, 0.9) 100%);
   border-color: rgba(34, 158, 217, 0.34);
 }
+button.cs-support-card {
+  font-family: inherit;
+  cursor: pointer;
+  text-align: start;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.2) 0%, rgba(15, 23, 42, 0.68) 100%);
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  color: #ecfdf5;
+}
+button.cs-support-card .cs-logo-badge {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #10b981 0%, #059669 100%);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 3px 10px rgba(16, 185, 129, 0.38);
+}
+button.cs-support-card .tg-support-card-text strong {
+  color: #ecfdf5;
+}
+button.cs-support-card .tg-support-card-text small {
+  color: #a7f3d0;
+}
+button.cs-support-card .tg-support-card-cta {
+  background: rgba(16, 185, 129, 0.24);
+  color: #6ee7b7;
+}
+body.light-mode button.cs-support-card {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.16) 0%, rgba(255, 255, 255, 0.96) 100%);
+  border-color: rgba(16, 185, 129, 0.42);
+  color: #064e3b;
+  box-shadow: 0 4px 14px rgba(5, 150, 105, 0.12);
+}
+body.light-mode button.cs-support-card .tg-support-card-text strong {
+  color: #064e3b;
+}
+body.light-mode button.cs-support-card .tg-support-card-text small {
+  color: #047857;
+}
+body.light-mode button.cs-support-card .tg-support-card-cta {
+  background: rgba(16, 185, 129, 0.2);
+  color: #059669;
+}
 /* Dynamic Support Channel presets (Telegram / WhatsApp / Instagram / Facebook / Messenger / Viber / Phone / Headset / Custom) */
 .sc-custom-logo-img {
   width: 100%;
