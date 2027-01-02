@@ -12889,6 +12889,9 @@ var fbState = {
   liveClockTimer: null,
   liveStatSnapshot: new Map(),
   livePitchTimeline: new Map(),
+  seenPitchEventTs: new Map(),
+  detailAccordionOpen: new Map(),
+  _detailTouchBusyUntil: 0,
   detailPrevOdds: new Map(),
   detailOddsDir: new Map(),
   activeInsights: null,
@@ -12921,7 +12924,6 @@ var fbState = {
   activeStandings: null,
   liveTab: 'markets', // 'pitch' | 'stats' | 'events' | 'lineups' | 'table' | 'markets'
   trackerTab: 'pitch', // 'pitch' | 'stats' | 'events' | 'lineups' | 'hide'
-  pitchMode: (() => { try { return localStorage.getItem('novak_sb_pitch_mode') === '2d' ? '2d' : '3d'; } catch (_) { return '3d'; } })(),
   marketCat: 'all',
   viewMode: 'home',   // 'home' (/overview, upcoming only) | 'live' (/livefootbalsport, live only)
   liveTotalCount: 0,
@@ -13779,14 +13781,21 @@ function startFootballLiveModalPolling() {
       fbState.activeMatch.state = fresh.state;
       fbState.activeMatch.completed = fresh.completed;
       const bodyEl = document.getElementById('fb-detail-body');
-      const prevScroll = bodyEl ? bodyEl.scrollTop : 0;
-      renderFootballLiveModal();
-      if (bodyEl && prevScroll > 0) bodyEl.scrollTop = prevScroll;
+      const isTouching = Date.now() < (fbState._detailTouchBusyUntil || 0);
+      if (isTouching && bodyEl) {
+        // Defer full DOM rebuild while user is tapping inside the modal so clicks are never swallowed
+        const clkEl = document.getElementById('db-live-clock-val');
+        if (clkEl) clkEl.textContent = formatDetailClockText(fresh, fbState.activeMatch);
+      } else {
+        const prevScroll = bodyEl ? bodyEl.scrollTop : 0;
+        renderFootballLiveModal();
+        if (bodyEl && prevScroll > 0) bodyEl.scrollTop = prevScroll;
+      }
     } catch (_) {
     } finally {
       busy = false;
     }
-  }, 2000);
+  }, 2500);
 }
 
 function updateFootballOfflineBanner() {
@@ -14560,7 +14569,11 @@ function toggleFootballSlipPick(item) {
   renderSbBetslipModal();
   renderSbDesktopSlip();
   if (fbState.activeMatch && !document.getElementById('fb-match-detail-modal')?.classList.contains('hidden')) {
-    renderFootballLiveModal();
+    if (String(fbState.activeMatch.id) === String(item.matchId)) {
+      syncDetailModalSelectionUi();
+    } else {
+      renderFootballLiveModal();
+    }
   }
 }
 
@@ -14920,7 +14933,7 @@ function renderSbFeaturedCarousel(matchById) {
           <strong class="mono">${m.away.score !== null ? m.away.score : '—'}</strong>
         </div>
       </div>
-      <div class="sb-feat-odds ${is3Way ? '' : 'cols-2'}">
+      <div class="sb-feat-odds ${is3Way ? '' : 'cols-2'}" dir="ltr">
         ${pill('HOME', '1', ml?.home)}
         ${is3Way ? pill('DRAW', 'X', ml?.draw) : ''}
         ${pill('AWAY', '2', ml?.away)}
@@ -15010,13 +15023,14 @@ function buildDbMarketCardHtml(m, g, oddsFmt, canBet, isOpen = true) {
   const isDc = mkKey === 'DOUBLE_CHANCE' || mkKey === 'DC';
   const is3 = g.options.length === 3 && !isDc;
   const colsCls = isDc ? 'cols-1' : (is3 ? 'cols-3' : 'cols-2');
+  const isHomeAwayOrder = ['1X2', 'MATCH_WINNER', 'DRAW_NO_BET', 'CORNERS_1X2', '1H_1X2', '2H_1X2', 'FIRST_GOAL'].includes(mkKey);
   const locTitle = humanMarketTitle(g.marketKey, g.title) || g.title;
   return `<details class="db-mkt-card" ${isOpen ? 'open' : ''}>
     <summary class="db-mkt-head">
       <span class="db-mkt-title"><span class="db-star">★</span>${escapeHtml(currentLang === 'en' ? (g.title || locTitle) : locTitle)}</span>
       <span class="db-mkt-chev" aria-hidden="true">⌃</span>
     </summary>
-    <div class="db-mkt-grid ${colsCls}">
+    <div class="db-mkt-grid ${colsCls}"${isHomeAwayOrder ? ' dir="ltr"' : ''}>
       ${g.options.slice(0, 24).map((opt) => {
         const optLbl = currentLang === 'en'
           ? (opt.label || humanPickLabel({ market: g.marketKey, pick: opt.pick, line: opt.line, homeName: m.home?.name, awayName: m.away?.name }))
@@ -15050,7 +15064,7 @@ function buildSbMatchRowHtml(m, matchById, fc, oddsFmt, showLeagueChip = false) 
   if (mktView === '1x2') {
     if (ml && ml.home && ml.away) {
       const mkKey = ml.is3Way ? '1X2' : 'MATCH_WINNER';
-      primaryRowHtml = `<div class="db-odds-row ${ml.is3Way ? 'cols-3' : 'cols-2'}">
+      primaryRowHtml = `<div class="db-odds-row ${ml.is3Way ? 'cols-3' : 'cols-2'}" dir="ltr">
         ${buildDbOddTile(m, mkKey, 'HOME', hLabel, ml.home, '', ml.source, oddsFmt, canBet, isLocked || !ml.bettable)}
         ${ml.is3Way ? buildDbOddTile(m, mkKey, 'DRAW', 'X', ml.draw, '', ml.source, oddsFmt, canBet, isLocked || !ml.bettable) : ''}
         ${buildDbOddTile(m, mkKey, 'AWAY', aLabel, ml.away, '', ml.source, oddsFmt, canBet, isLocked || !ml.bettable)}
@@ -17190,132 +17204,150 @@ function normalizePitchMinuteBadge(clk) {
   return m ? `${m[1]}'` : s.slice(0, 6);
 }
 
-function renderCorner3dSceneSvg(side, teamName, minBadge) {
+function renderCorner3dSceneSvg(side, teamName, minBadge, teamObj = null) {
   const isAway = side === 'away';
-  const badgeCol = '#16a34a';
-  const radarDotX = isAway ? 3.5 : 23.5;
-  const radarDotY = isAway ? 12.5 : 2.5;
+  const crestUrl = resolveTeamLogoUrl(teamObj) || '';
+  const cornerLbl = { en: 'CORNER KICK', ckb: 'کۆرنەر', kmr: 'کۆرنەر', ar: 'ركلة ركنية' }[currentLang] || 'CORNER KICK';
+  const trTeam = translateTeamName(teamName || '', currentLang);
   return `
-  <div class="db-pitch-pro">
-    <svg class="db-pitch-svg" viewBox="0 0 100 58" preserveAspectRatio="xMidYMid meet" aria-label="Corner kick live view">
-      <defs>
-        <linearGradient id="db3dGrass" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#5d9637" />
-          <stop offset="55%" stop-color="#6da740" />
-          <stop offset="100%" stop-color="#7eb94d" />
-        </linearGradient>
-        <pattern id="dbNetMesh" width="2.2" height="2.2" patternUnits="userSpaceOnUse">
-          <path d="M2.2 0L0 0 0 2.2" fill="none" stroke="rgba(255,255,255,0.45)" stroke-width="0.32" />
-        </pattern>
-      </defs>
-      <rect x="0" y="0" width="100" height="58" fill="url(#db3dGrass)" />
-      <!-- Mowed perspective stripes -->
-      <polygon points="0,8 28,0 44,0 0,24" fill="rgba(255,255,255,0.06)" />
-      <polygon points="0,34 62,0 78,0 24,58 0,58" fill="rgba(255,255,255,0.055)" />
-      <polygon points="48,58 92,0 100,0 100,18 68,58" fill="rgba(255,255,255,0.06)" />
-      <!-- Dark stadium perimeter rail -->
-      <path d="M0,4 L26,4 Q33,4 42,7 L100,26 L100,21 L44,2 Q34,0 25,0 L0,0 Z" fill="#1e1b4b" opacity="0.92" />
-      <!-- Touchlines & penalty box perspective -->
-      <g fill="none" stroke="rgba(255,255,255,0.88)" stroke-width="0.55">
-        <path d="M0,8 L29,8 Q34,8 40,10 L100,30" />
-        <line x1="29" y1="8" x2="0" y2="25" />
-        <path d="M12,18 L66,38 L44,58" />
-        <path d="M35,19 L74,33 L62,46 L23,31" />
-        <path d="M29,8 Q32,12 26,14" />
-        <ellipse cx="44" cy="36" rx="1.4" ry="0.6" fill="rgba(255,255,255,0.88)" stroke="none" />
-      </g>
-      <!-- Checkered corner flag -->
-      <g transform="translate(29,8)">
-        <line x1="0" y1="0" x2="0" y2="-10" stroke="#f8fafc" stroke-width="0.6" />
-        <rect x="0" y="-10" width="2.1" height="1.6" fill="#ef4444" />
-        <rect x="2.1" y="-10" width="2.1" height="1.6" fill="#facc15" />
-        <rect x="0" y="-8.4" width="2.1" height="1.6" fill="#facc15" />
-        <rect x="2.1" y="-8.4" width="2.1" height="1.6" fill="#ef4444" />
-      </g>
-      <!-- 3D White Goal Frame & Cross-hatched Net -->
-      <g transform="translate(65,12)">
-        <polygon points="0,4 16,10 16,22 0,16" fill="url(#dbNetMesh)" stroke="rgba(255,255,255,0.65)" stroke-width="0.4" />
-        <polygon points="0,4 5,1 21,7 16,10" fill="rgba(255,255,255,0.16)" stroke="rgba(255,255,255,0.75)" stroke-width="0.4" />
-        <polyline points="0,16 0,4 16,10 16,22" fill="none" stroke="#ffffff" stroke-width="0.9" stroke-linejoin="round" />
-        <line x1="16" y1="10" x2="21" y2="7" stroke="#ffffff" stroke-width="0.6" />
-        <line x1="21" y1="7" x2="21" y2="18" stroke="#ffffff" stroke-width="0.55" />
-        <line x1="16" y1="22" x2="21" y2="18" stroke="#ffffff" stroke-width="0.55" />
-      </g>
-      <!-- Curved dashed trajectory arc + soccer ball -->
-      <path class="db-arc-dash" d="M29,8 Q54,1 69,30" fill="none" stroke="rgba(255,255,255,0.92)" stroke-width="0.7" stroke-dasharray="2.1,1.6" />
-      <g transform="translate(69,30)">
-        <circle cx="0" cy="1.8" r="2.1" fill="rgba(0,0,0,0.3)" />
-        <circle cx="0" cy="0" r="2.2" fill="#ffffff" stroke="#0f172a" stroke-width="0.45" />
-        <polygon points="0,-1.1 1,-0.3 0.6,0.9 -0.6,0.9 -1,-0.3" fill="#0f172a" />
-      </g>
-      <!-- Bottom-left Mini Pitch Radar -->
-      <g transform="translate(3,40.5)">
-        <rect x="0" y="0" width="25" height="14.5" rx="0.8" fill="rgba(90,145,48,0.68)" stroke="rgba(255,255,255,0.62)" stroke-width="0.45" />
-        <line x1="12.5" y1="0" x2="12.5" y2="14.5" stroke="rgba(255,255,255,0.5)" stroke-width="0.35" />
-        <circle cx="12.5" cy="7.25" r="2.4" fill="none" stroke="rgba(255,255,255,0.5)" stroke-width="0.35" />
-        <rect x="0" y="3.5" width="4" height="7.5" fill="none" stroke="rgba(255,255,255,0.5)" stroke-width="0.35" />
-        <rect x="21" y="3.5" width="4" height="7.5" fill="none" stroke="rgba(255,255,255,0.5)" stroke-width="0.35" />
-        <circle class="db-ball-pulse-sm" cx="${radarDotX}" cy="${radarDotY}" r="1.4" fill="${badgeCol}" stroke="#ffffff" stroke-width="0.45" />
-      </g>
-      <!-- Dark Translucent Event Card (Exact IMG_0786 / IMG_0787!) -->
-      <g transform="translate(3,28)">
-        <rect x="0" y="0" width="25.5" height="10.2" rx="1.6" fill="rgba(12,18,16,0.82)" />
-        <text x="1.8" y="4.2" fill="#ffffff" font-size="2.75" font-weight="800" font-family="system-ui,-apple-system,sans-serif">${escapeHtml({ en: 'Corner Kick', ckb: 'کۆڕنەر', kmr: 'کۆرنەر', ar: 'ركلة ركنية' }[currentLang] || 'Corner Kick')}</text>
-        <text x="1.8" y="7.9" fill="rgba(255,255,255,0.74)" font-size="2.15" font-weight="600" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(translateTeamName(teamName || '', currentLang).slice(0, 14))}</text>
-        ${minBadge ? `<rect x="17.8" y="1.9" width="6.2" height="6.4" rx="1.1" fill="${badgeCol}" />
-        <text x="20.9" y="6.1" text-anchor="middle" fill="#ffffff" font-size="2.5" font-weight="900" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(minBadge)}</text>` : ''}
-      </g>
-    </svg>
+  <div class="db-pitch-pro db-pitch-3d-wrap is-live is-corner-scene">
+    <div class="db-pitch-3d-stage">
+      <svg class="db-pitch-svg db-pitch-3d-svg" viewBox="0 0 100 56" preserveAspectRatio="xMidYMid slice" aria-label="Corner kick live view">
+        <defs>
+          <linearGradient id="dbCorSky" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#07111e" />
+            <stop offset="100%" stop-color="#0e2238" />
+          </linearGradient>
+          <linearGradient id="dbCorGrass" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#14532d" />
+            <stop offset="45%" stop-color="#1f7a38" />
+            <stop offset="100%" stop-color="#27923f" />
+          </linearGradient>
+          <radialGradient id="dbCorGlow" cx="${isAway ? '18%' : '82%'}" cy="34%" r="48%">
+            <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.45" />
+            <stop offset="55%" stop-color="#0ea5e9" stop-opacity="0.14" />
+            <stop offset="100%" stop-color="#0ea5e9" stop-opacity="0" />
+          </radialGradient>
+          <pattern id="dbNetMesh" width="1.8" height="1.8" patternUnits="userSpaceOnUse">
+            <path d="M1.8 0L0 0 0 1.8" fill="none" stroke="rgba(255,255,255,0.55)" stroke-width="0.28" />
+          </pattern>
+        </defs>
+        <rect x="0" y="0" width="100" height="56" fill="url(#dbCorSky)" />
+        <path d="M-2,14 Q50,5 102,14 L102,21 L-2,21 Z" fill="#16283e" />
+        <line x1="0" y1="19.8" x2="100" y2="19.8" stroke="rgba(56,189,248,0.55)" stroke-width="0.45" />
+        <rect x="0" y="20.5" width="100" height="35.5" fill="url(#dbCorGrass)" />
+        <polygon points="0,20.5 22,20.5 14,56 0,56" fill="rgba(255,255,255,0.06)" />
+        <polygon points="36,20.5 54,20.5 56,56 32,56" fill="rgba(255,255,255,0.055)" />
+        <polygon points="70,20.5 92,20.5 100,56 78,56" fill="rgba(255,255,255,0.06)" />
+        <rect x="0" y="20.5" width="100" height="35.5" fill="url(#dbCorGlow)" />
+        <g ${isAway ? 'transform="translate(100,0) scale(-1,1)"' : ''}>
+          <!-- Goal area & corner quadrant perspective -->
+          <g fill="none" stroke="rgba(255,255,255,0.88)" stroke-width="0.5">
+            <polygon points="10,21 90,21 98,53 2,53" />
+            <polygon points="22,21 68,21 72,41 18,41" />
+            <polygon points="34,21 56,21 58,31 32,31" />
+            <path d="M84,21 Q82,25 89,26" stroke="#38bdf8" stroke-width="0.7" />
+          </g>
+          <!-- 3D Goal frame & net -->
+          <g transform="translate(34,9.5)">
+            <rect x="0" y="0" width="22" height="11.5" fill="url(#dbNetMesh)" stroke="#ffffff" stroke-width="0.75" />
+            <polygon points="0,0 2.5,-2 24.5,-2 22,0" fill="rgba(255,255,255,0.14)" stroke="rgba(255,255,255,0.55)" stroke-width="0.3" />
+          </g>
+          <!-- Corner Flag -->
+          <g transform="translate(88.5,21)">
+            <line x1="0" y1="0" x2="0" y2="-10" stroke="#f8fafc" stroke-width="0.55" />
+            <polygon points="0,-10 5.4,-8 0,-5.8" fill="#38bdf8" />
+          </g>
+          <!-- Curved corner delivery arc & spinning ball -->
+          <path class="db-arc-dash" d="M88,21 Q70,5 46,24" fill="none" stroke="#ffffff" stroke-width="0.82" stroke-dasharray="2.1,1.3" stroke-linecap="round" />
+          <ellipse cx="46" cy="24.8" rx="2.6" ry="1.05" fill="rgba(0,0,0,0.35)" />
+          <g class="db-ev-ball-pop" transform="translate(46,23.5)">
+            <circle cx="0" cy="0" r="2.15" fill="#ffffff" stroke="#0f172a" stroke-width="0.35" />
+            <polygon points="0,-1.0 0.95,-0.3 0.58,0.8 -0.58,0.8 -0.95,-0.3" fill="#0f172a" />
+          </g>
+          <circle class="db-3d-ring-pulse" cx="88" cy="21" r="2.8" fill="none" stroke="#38bdf8" stroke-width="0.6" />
+        </g>
+      </svg>
+      <div class="db-ev-banner is-corner" dir="auto">
+        <div class="db-ev-banner-ico" aria-hidden="true">⚑</div>
+        <div class="db-ev-banner-body">
+          <div class="db-ev-banner-title">${escapeHtml(cornerLbl)}</div>
+          <div class="db-ev-banner-team-row">
+            ${crestUrl ? `<img src="${escapeHtml(crestUrl)}" alt="" class="db-ev-banner-crest" />` : ''}
+            <span class="db-ev-banner-team">${escapeHtml(trTeam)}</span>
+          </div>
+        </div>
+        ${minBadge ? `<span class="db-ev-banner-min mono" dir="ltr">${escapeHtml(minBadge)}</span>` : ''}
+      </div>
+    </div>
   </div>`;
 }
 
-function renderGoal3dSceneSvg(evType, titleTxt, subTxt, minBadge, accentCol) {
+function renderGoal3dSceneSvg(evType, titleTxt, subTxt, minBadge, accentCol, teamObj = null, scoringTeamName = '') {
+  const isPen = evType === 'penalty';
+  const crestUrl = resolveTeamLogoUrl(teamObj) || '';
+  const trTeam = translateTeamName(scoringTeamName || subTxt || '', currentLang);
+  const trSub = subTxt && trTeam && String(subTxt).trim().toLowerCase() !== String(scoringTeamName || '').trim().toLowerCase()
+    ? String(subTxt).trim()
+    : '';
   return `
-  <div class="db-pitch-pro">
-    <svg class="db-pitch-svg" viewBox="0 0 100 58" preserveAspectRatio="xMidYMid meet" aria-label="${escapeHtml(titleTxt)}">
-      <defs>
-        <linearGradient id="dbGoalGrass" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#4e8a2f" />
-          <stop offset="100%" stop-color="#76b249" />
-        </linearGradient>
-        <radialGradient id="dbGoalBurst" cx="50%" cy="42%" r="45%">
-          <stop offset="0%" stop-color="${accentCol}" stop-opacity="0.55" />
-          <stop offset="100%" stop-color="${accentCol}" stop-opacity="0" />
-        </radialGradient>
-        <pattern id="dbGoalMesh" width="2" height="2" patternUnits="userSpaceOnUse">
-          <path d="M2 0L0 0 0 2" fill="none" stroke="rgba(255,255,255,0.42)" stroke-width="0.28" />
-        </pattern>
-      </defs>
-      <rect x="0" y="0" width="100" height="58" fill="url(#dbGoalGrass)" />
-      <rect x="0" y="0" width="100" height="14" fill="#1e293b" opacity="0.82" />
-      <rect x="0" y="14" width="100" height="44" fill="url(#dbGoalBurst)" />
-      <!-- Penalty area perspective -->
-      <g fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="0.55">
-        <line x1="0" y1="18" x2="100" y2="18" />
-        <polygon points="10,18 90,18 98,54 2,54" />
-        <polygon points="28,18 72,18 76,34 24,34" />
-        <circle cx="50" cy="43" r="1.2" fill="#ffffff" stroke="none" />
-      </g>
-      <!-- 3D Goal Frame centered -->
-      <g transform="translate(27,6)">
-        <rect x="0" y="0" width="46" height="15" fill="url(#dbGoalMesh)" stroke="#ffffff" stroke-width="0.9" />
-        <rect x="2" y="1.5" width="42" height="13.5" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.45)" stroke-width="0.35" />
-      </g>
-      ${evType === 'penalty'
-        ? `<path class="db-arc-dash" d="M50,43 Q58,28 63,14" fill="none" stroke="#facc15" stroke-width="0.85" stroke-dasharray="2.2,1.5" />
-           <circle cx="50" cy="43" r="2.2" fill="#ffffff" stroke="#0f172a" stroke-width="0.45" />`
-        : `<path class="db-arc-dash" d="M50,42 Q44,24 58,14" fill="none" stroke="#ffffff" stroke-width="0.8" stroke-dasharray="2,1.5" />
-           <circle class="db-goal-ring" cx="58" cy="14" r="3" fill="none" stroke="${accentCol}" stroke-width="1" />
-           <circle cx="58" cy="14" r="2.2" fill="#ffffff" stroke="#0f172a" stroke-width="0.45" />`}
-      <!-- Event Card -->
-      <g transform="translate(4,41)">
-        <rect x="0" y="0" width="38" height="12.5" rx="1.9" fill="rgba(12,18,16,0.88)" />
-        <text x="2.6" y="5.1" fill="#ffffff" font-size="3.4" font-weight="900" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(titleTxt)}</text>
-        <text x="2.6" y="9.6" fill="rgba(255,255,255,0.78)" font-size="2.55" font-weight="600" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(String(subTxt || '').slice(0, 22))}</text>
-        ${minBadge ? `<rect x="29.6" y="2.3" width="6.8" height="7.8" rx="1.2" fill="${accentCol}" />
-        <text x="33" y="7.4" text-anchor="middle" fill="#ffffff" font-size="2.75" font-weight="900" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(minBadge)}</text>` : ''}
-      </g>
-    </svg>
+  <div class="db-pitch-pro db-pitch-3d-wrap is-live ${isPen ? 'is-pen-scene' : 'is-goal-scene'}">
+    <div class="db-pitch-3d-stage">
+      <svg class="db-pitch-svg db-pitch-3d-svg" viewBox="0 0 100 56" preserveAspectRatio="xMidYMid slice" aria-label="${escapeHtml(titleTxt)}">
+        <defs>
+          <linearGradient id="dbGoalSky" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#051610" />
+            <stop offset="100%" stop-color="#0c2a1d" />
+          </linearGradient>
+          <linearGradient id="dbGoalGrass" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#14532d" />
+            <stop offset="45%" stop-color="#1e7837" />
+            <stop offset="100%" stop-color="#27923f" />
+          </linearGradient>
+          <radialGradient id="dbGoalBurst" cx="50%" cy="32%" r="54%">
+            <stop offset="0%" stop-color="${accentCol}" stop-opacity="0.62" />
+            <stop offset="48%" stop-color="${accentCol}" stop-opacity="0.22" />
+            <stop offset="100%" stop-color="${accentCol}" stop-opacity="0" />
+          </radialGradient>
+          <pattern id="dbGoalMesh" width="1.8" height="1.8" patternUnits="userSpaceOnUse">
+            <path d="M1.8 0L0 0 0 1.8" fill="none" stroke="rgba(255,255,255,0.52)" stroke-width="0.28" />
+          </pattern>
+        </defs>
+        <rect x="0" y="0" width="100" height="56" fill="url(#dbGoalSky)" />
+        <path d="M-2,13 Q50,3.5 102,13 L102,19 L-2,19 Z" fill="#0f231b" />
+        <rect x="0" y="18.5" width="100" height="37.5" fill="url(#dbGoalGrass)" />
+        <rect x="0" y="0" width="100" height="56" fill="url(#dbGoalBurst)" />
+        <g fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="0.5">
+          <line x1="0" y1="19.5" x2="100" y2="19.5" />
+          <polygon points="8,19.5 92,19.5 99,54 1,54" />
+          <polygon points="27,19.5 73,19.5 78,34 22,34" />
+          <circle cx="50" cy="43.5" r="1.15" fill="#ffffff" stroke="none" />
+        </g>
+        <!-- 3D Goal Frame centered -->
+        <g transform="translate(26,5.5)">
+          <rect x="0" y="0" width="48" height="14.5" fill="url(#dbGoalMesh)" stroke="#ffffff" stroke-width="0.95" />
+          <polygon points="0,0 4,-2 44,-2 48,0" fill="rgba(255,255,255,0.12)" stroke="rgba(255,255,255,0.45)" stroke-width="0.35" />
+        </g>
+        ${isPen
+          ? `<path class="db-arc-dash" d="M50,43.5 Q59,26 64,13" fill="none" stroke="#facc15" stroke-width="0.88" stroke-dasharray="2.1,1.3" />
+             <circle cx="50" cy="43.5" r="2.2" fill="#ffffff" stroke="#0f172a" stroke-width="0.45" />`
+          : `<path class="db-arc-dash" d="M50,42 Q43,23 59,12.5" fill="none" stroke="#ffffff" stroke-width="0.86" stroke-dasharray="2,1.3" />
+             <circle class="db-goal-ring" cx="59" cy="12.5" r="4.2" fill="none" stroke="${accentCol}" stroke-width="1.1" />
+             <circle cx="59" cy="12.5" r="2.35" fill="#ffffff" stroke="#0f172a" stroke-width="0.45" />`}
+      </svg>
+      <div class="db-ev-banner ${isPen ? 'is-pen' : 'is-goal'}" dir="auto">
+        <div class="db-ev-banner-ico" aria-hidden="true">${isPen ? '◎' : '⚽'}</div>
+        <div class="db-ev-banner-body">
+          <div class="db-ev-banner-title">${escapeHtml(titleTxt)}</div>
+          <div class="db-ev-banner-team-row">
+            ${crestUrl ? `<img src="${escapeHtml(crestUrl)}" alt="" class="db-ev-banner-crest" />` : ''}
+            <span class="db-ev-banner-team">${escapeHtml(trTeam)}</span>
+          </div>
+          ${trSub ? `<div class="db-ev-banner-sub">${escapeHtml(trSub)}</div>` : ''}
+        </div>
+        ${minBadge ? `<span class="db-ev-banner-min mono" dir="ltr">${escapeHtml(minBadge)}</span>` : ''}
+      </div>
+    </div>
   </div>`;
 }
 
@@ -17376,14 +17408,14 @@ function renderHtInsightsOverlayHtml(detail, match, isHt, isPost) {
       <div class="db-ht-lg">${escapeHtml(lgName)}</div>
       ${koText ? `<div class="db-ht-ko mono">${escapeHtml(koText)}</div>` : ''}
       <div class="db-ht-period">${escapeHtml(periodLbl)}</div>
-      <div class="db-ht-score-row">
-        <span class="db-ht-team">${escapeHtml(hName)}</span>
+      <div class="db-ht-score-row" dir="ltr">
+        <span class="db-ht-team" dir="auto">${escapeHtml(hName)}</span>
         <div class="db-ht-boxes mono" dir="ltr">
           <span class="db-ht-sbox">${hScore !== null && hScore !== undefined ? hScore : 0}</span>
           <span class="db-ht-colon">:</span>
           <span class="db-ht-sbox">${aScore !== null && aScore !== undefined ? aScore : 0}</span>
         </div>
-        <span class="db-ht-team away">${escapeHtml(aName)}</span>
+        <span class="db-ht-team away" dir="auto">${escapeHtml(aName)}</span>
       </div>
       ${(htH !== null && htA !== null) ? `<div class="db-ht-sub mono" dir="ltr">${escapeHtml(ovUi.ht)} ${htH} : ${htA}</div>` : ''}
     </div>
@@ -17409,10 +17441,10 @@ function renderHtInsightsOverlayHtml(detail, match, isHt, isPost) {
             <span class="seg-d" style="width:${prob.draw}%"></span>
             <span class="seg-a" style="width:${prob.away}%"></span>
           </div>
-          <div class="db-prob-lbls">
-            <span>${escapeHtml(hShort)}</span>
-            <span>${escapeHtml(ovUi.draws)}</span>
-            <span>${escapeHtml(aShort)}</span>
+          <div class="db-prob-lbls" dir="ltr">
+            <span dir="auto">${escapeHtml(hShort)}</span>
+            <span dir="auto">${escapeHtml(ovUi.draws)}</span>
+            <span dir="auto">${escapeHtml(aShort)}</span>
           </div>
         ` : ''}
         ${h2hTot > 0 ? `
@@ -17425,10 +17457,10 @@ function renderHtInsightsOverlayHtml(detail, match, isHt, isPost) {
             <span class="seg-d" style="width:${h2hD}%"></span>
             <span class="seg-a" style="width:${h2hA}%"></span>
           </div>
-          <div class="db-prob-lbls">
-            <span>${escapeHtml(hShort)}</span>
-            <span>${escapeHtml(ovUi.draws)}</span>
-            <span>${escapeHtml(aShort)}</span>
+          <div class="db-prob-lbls" dir="ltr">
+            <span dir="auto">${escapeHtml(hShort)}</span>
+            <span dir="auto">${escapeHtml(ovUi.draws)}</span>
+            <span dir="auto">${escapeHtml(aShort)}</span>
           </div>
         ` : ''}
       </div>
@@ -17803,50 +17835,6 @@ function renderLivePitch3dStadium(match, detail, ctx) {
       ${syncBadgeHtml}
       ${htOverlayHtml}
     </div>
-
-    <!-- Live Synced Possession / Momentum Split Bar -->
-    ${isLive ? `<div class="db-3d-mom-bar" dir="ltr" title="Possession">
-      <span class="db-3d-mom-pct mono">${hPossPct}%</span>
-      <div class="db-3d-mom-track">
-        <span class="db-3d-mom-home" style="width:${hPossPct}%"></span>
-        <span class="db-3d-mom-away" style="width:${aPossPct}%"></span>
-      </div>
-      <span class="db-3d-mom-pct mono">${aPossPct}%</span>
-    </div>` : ''}
-
-    <!-- Integrated Broadcast Bottom Scoreboard Bar (dir="ltr" so score & teams never flip in RTL!) -->
-    <div class="db-3d-scoreboard" dir="ltr">
-      <div class="db-3d-sb-team home">
-        ${teamCrestHtml(match.home, 26)}
-        <div class="db-3d-sb-meta">
-          <div class="db-3d-sb-name">${escapeHtml(trHome)}</div>
-          <div class="db-3d-sb-counters mono">
-            <span class="db-3d-cnt-pill" title="Corners"><span>⚑</span><span>${sCor.homeNum}</span></span>
-            <span class="db-3d-cnt-pill" title="Yellow Cards"><span class="db-3d-card-mini yellow"></span><span>${sYel.homeNum}</span></span>
-            <span class="db-3d-cnt-pill ${Number(sRed.homeNum) > 0 ? 'has-red' : 'is-zero'}" title="Red Cards"><span class="db-3d-card-mini red"></span><span>${sRed.homeNum}</span></span>
-          </div>
-        </div>
-      </div>
-      <div class="db-3d-sb-center">
-        <div id="db-3d-clock-val" class="db-3d-sb-clock mono">${escapeHtml(clkTxt)}</div>
-        <div class="db-3d-sb-score-row">
-          ${renderKitMiniSvg('#f8fafc', '#cbd5e1')}
-          <strong class="db-3d-sb-score mono">${hScore} : ${aScore}</strong>
-          ${renderKitMiniSvg('#fef08a', '#38bdf8')}
-        </div>
-      </div>
-      <div class="db-3d-sb-team away">
-        <div class="db-3d-sb-meta away">
-          <div class="db-3d-sb-name">${escapeHtml(trAway)}</div>
-          <div class="db-3d-sb-counters mono">
-            <span class="db-3d-cnt-pill" title="Corners"><span>⚑</span><span>${sCor.awayNum}</span></span>
-            <span class="db-3d-cnt-pill" title="Yellow Cards"><span class="db-3d-card-mini yellow"></span><span>${sYel.awayNum}</span></span>
-            <span class="db-3d-cnt-pill ${Number(sRed.awayNum) > 0 ? 'has-red' : 'is-zero'}" title="Red Cards"><span class="db-3d-card-mini red"></span><span>${sRed.awayNum}</span></span>
-          </div>
-        </div>
-        ${teamCrestHtml(match.away, 26)}
-      </div>
-    </div>
   </div>`;
 }
 
@@ -17861,7 +17849,8 @@ function renderLivePitchSvg(detail, match) {
   const id = String(match.id);
   const now = Date.now();
   const realEvents = Array.isArray(detail?.pitchEvents) ? detail.pitchEvents : [];
-  const deltaEvents = (fbState.livePitchTimeline?.get(id) || []).filter((e) => (now - Number(e.ts || 0)) < 26000);
+  const evDisplayMs = (t) => (t === 'goal' || t === 'penalty' ? 10500 : (t === 'corner' ? 8500 : (t === 'red' || t === 'yellow' ? 8500 : 10000)));
+  const deltaEvents = (fbState.livePitchTimeline?.get(id) || []).filter((e) => (now - Number(e.ts || 0)) < evDisplayMs(e.type));
   const latestDelta = deltaEvents.length ? deltaEvents[deltaEvents.length - 1] : null;
   const latestReal = realEvents.length ? realEvents[realEvents.length - 1] : null;
   const clockMetaMin = Number.isFinite(Number(detail?.matchClockMeta?.minute)) ? Number(detail.matchClockMeta.minute) : NaN;
@@ -17869,12 +17858,23 @@ function renderLivePitchSvg(detail, match) {
     ? clockMetaMin
     : (String(detail?.clock || match?.clock || '').match(/^(\d{1,3})/) ? Number(RegExp.$1) : NaN);
   const evMin = Number.isFinite(Number(latestReal?.minute)) ? Number(latestReal.minute) : NaN;
-  const isRealRecent = Boolean(
-    latestReal
-    && ['goal', 'penalty', 'red', 'yellow', 'corner', 'sub', 'var', 'throw_in', 'free_kick', 'shot_on_target', 'shot_off_target', 'offside'].includes(latestReal.type)
-    && (!isLive || !Number.isFinite(parsedClkMin) || !Number.isFinite(evMin) || evMin >= (parsedClkMin - 2))
-  );
-  const activeEv = latestDelta || (isRealRecent ? latestReal : null);
+  let isRealFresh = false;
+  if (latestReal && ['goal', 'penalty', 'red', 'yellow', 'corner', 'sub', 'var', 'throw_in', 'free_kick', 'shot_on_target', 'shot_off_target', 'offside'].includes(latestReal.type)) {
+    const withinCurrentMin = !isLive || !Number.isFinite(parsedClkMin) || !Number.isFinite(evMin) || evMin >= parsedClkMin;
+    if (withinCurrentMin) {
+      const seenKey = `${id}:${latestReal.type}:${latestReal.clock || latestReal.minute || ''}:${latestReal.side || ''}:${latestReal.team || ''}:${latestReal.player || ''}`;
+      if (!fbState.seenPitchEventTs.has(seenKey)) {
+        fbState.seenPitchEventTs.set(seenKey, now);
+        if (fbState.seenPitchEventTs.size > 160) {
+          const oldest = fbState.seenPitchEventTs.keys().next().value;
+          if (oldest) fbState.seenPitchEventTs.delete(oldest);
+        }
+      }
+      const firstSeenAt = fbState.seenPitchEventTs.get(seenKey) || now;
+      isRealFresh = (now - firstSeenAt) < evDisplayMs(latestReal.type);
+    }
+  }
+  const activeEv = latestDelta || (isRealFresh ? latestReal : null);
 
   const stats = Array.isArray(detail?.stats) ? detail.stats : [];
   const findStat = (k) => stats.find((x) => x.labelKey === k) || null;
@@ -17901,18 +17901,20 @@ function renderLivePitchSvg(detail, match) {
     kmr: { goal: 'گۆڵ!', pen: 'پێناڵتی', red: 'کارتا سور', yellow: 'کارتا زەر', sub: 'گوهۆڕین', var: 'پشکنینا ڤار', throwIn: 'ئاڤێتنا ژ دەرڤە', freeKick: 'لێدانا ئازاد', goalKick: 'لێدانا گۆڵێ', sot: 'شوت بۆ سەر گۆڵێ', soff: 'شوت دەرڤەی گۆڵێ', offside: 'ئۆفساید', danger: 'هێرشا مەترسیدار', attack: 'هێرش', poss: 'تۆپ ل دەستێ', ft: 'دوماهیا یاریێ' },
     ar: { goal: 'هدف!', pen: 'ركلة جزاء', red: 'بطاقة حمراء', yellow: 'بطاقة صفراء', sub: 'تبديل', var: 'فحص VAR', throwIn: 'رمية تماس', freeKick: 'ركلة حرة', goalKick: 'ركلة مرمى', sot: 'تسديدة على المرمى', soff: 'تسديدة خارج المرمى', offside: 'تسلل', danger: 'هجمة خطيرة', attack: 'هجمة', poss: 'الاستحواذ', ft: 'نهاية المباراة' }
   }[currentLang] || { goal: 'GOAL!', pen: 'Penalty', red: 'Red Card', yellow: 'Yellow Card', sub: 'Substitution', var: 'VAR Check', throwIn: 'Throw-In', freeKick: 'Free Kick', goalKick: 'Goal Kick', sot: 'Shot on Target', soff: 'Shot off Target', offside: 'Offside', danger: 'Dangerous Attack', attack: 'Attack', poss: 'In Possession', ft: 'Full Time' };
-  const activeTeamName = translateTeamName(activeEv?.team || (isHomeLead ? match.home.name : match.away.name), currentLang);
+  const activeSideTeam = isHomeLead ? match.home : match.away;
+  const rawTeamName = activeEv?.team || (isHomeLead ? match.home.name : match.away.name);
+  const activeTeamName = translateTeamName(rawTeamName, currentLang);
   const minBadge = normalizePitchMinuteBadge(activeEv?.clock || formatDetailClockText(detail, match));
 
-  // Dedicated 3D scenes for Corner Kick, Goal & Penalty (matching IMG_0786 / IMG_0787!)
+  // Dedicated 3D scenes for Corner Kick, Goal & Penalty inside unified stadium stage (auto-clears cleanly!)
   if (activeEv?.type === 'corner') {
-    return renderCorner3dSceneSvg(activeEv.side || (isHomeLead ? 'home' : 'away'), activeTeamName, minBadge);
+    return renderCorner3dSceneSvg(activeEv.side || (isHomeLead ? 'home' : 'away'), rawTeamName, minBadge, activeSideTeam);
   }
   if (activeEv?.type === 'goal') {
-    return renderGoal3dSceneSvg('goal', evUi.goal, activeEv.player || activeTeamName, minBadge, '#16a34a');
+    return renderGoal3dSceneSvg('goal', evUi.goal, activeEv.player || '', minBadge, '#22c55e', activeSideTeam, rawTeamName);
   }
   if (activeEv?.type === 'penalty') {
-    return renderGoal3dSceneSvg('penalty', evUi.pen, activeEv.player || activeTeamName, minBadge, '#eab308');
+    return renderGoal3dSceneSvg('penalty', evUi.pen, activeEv.player || '', minBadge, '#eab308', activeSideTeam, rawTeamName);
   }
 
   // Top-down realistic mowed striped pitch (smooth AiScore / 365Scores motion!)
@@ -18067,66 +18069,10 @@ function renderLivePitchSvg(detail, match) {
 
   const showHtOverlay = isHt || isPost || (isPre && Boolean(fbState.activeInsights));
   const htOverlayHtml = showHtOverlay ? renderHtInsightsOverlayHtml(detail, match, isHt, isPost) : '';
-  if ((fbState.pitchMode || '3d') === '3d') {
-    return renderLivePitch3dStadium(match, detail, {
-      isLive, isPost, isHomeLead, activeEv, momPhase, dotX, dotY, dotCol,
-      titleLabel, subLabel, evUi, minBadge, showHtOverlay, htOverlayHtml
-    });
-  }
-  return `
-    <div class="db-pitch-pro ${isLive ? 'is-live' : ''} ${showHtOverlay ? 'has-overlay' : ''}">
-      <svg class="db-pitch-svg" viewBox="0 0 100 58" preserveAspectRatio="xMidYMid meet" aria-label="Live match pitch">
-        <defs>
-          <linearGradient id="dbGrassMain" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#4e8a2c" />
-            <stop offset="50%" stop-color="#5fa135" />
-            <stop offset="100%" stop-color="#4b852a" />
-          </linearGradient>
-        </defs>
-        <rect x="0" y="0" width="100" height="58" fill="url(#dbGrassMain)" />
-        ${[0, 14, 28, 42, 56, 70, 84].map((sx) => `<rect x="${sx}" y="0" width="7" height="58" fill="rgba(255,255,255,0.055)" />`).join('')}
-        ${!showHtOverlay && hasHomeShade ? `<rect class="db-pitch-wave-zone" x="50" y="2" width="46.5" height="54" fill="rgba(8,22,12,0.22)" />` : ''}
-        ${!showHtOverlay && hasAwayShade ? `<rect class="db-pitch-wave-zone" x="3.5" y="2" width="46.5" height="54" fill="rgba(8,22,12,0.22)" />` : ''}
-        <!-- Crisp White Pitch Markings -->
-        <g fill="none" stroke="rgba(255,255,255,0.78)" stroke-width="0.4">
-          <rect x="3.5" y="2" width="93" height="54" />
-          <line x1="50" y1="2" x2="50" y2="56" />
-          <circle cx="50" cy="29" r="7.8" />
-          <circle cx="50" cy="29" r="0.65" fill="rgba(255,255,255,0.9)" stroke="none" />
-          <!-- Left penalty & 6-yd box + arc + goal -->
-          <rect x="3.5" y="13" width="13.5" height="32" />
-          <rect x="3.5" y="21" width="5" height="16" />
-          <path d="M17,24 A6.2,6.2 0 0,1 17,34" />
-          <circle cx="13.5" cy="29" r="0.55" fill="rgba(255,255,255,0.9)" stroke="none" />
-          <rect x="1.8" y="24.5" width="1.7" height="9" stroke="#ffffff" stroke-width="0.5" fill="rgba(255,255,255,0.16)" />
-          <!-- Right penalty & 6-yd box + arc + goal -->
-          <rect x="83" y="13" width="13.5" height="32" />
-          <rect x="91.5" y="21" width="5" height="16" />
-          <path d="M83,24 A6.2,6.2 0 0,0 83,34" />
-          <circle cx="86.5" cy="29" r="0.55" fill="rgba(255,255,255,0.9)" stroke="none" />
-          <rect x="96.5" y="24.5" width="1.7" height="9" stroke="#ffffff" stroke-width="0.5" fill="rgba(255,255,255,0.16)" />
-          <!-- Corner arcs -->
-          <path d="M3.5,4 A2,2 0 0,0 5.5,2" />
-          <path d="M94.5,2 A2,2 0 0,0 96.5,4" />
-          <path d="M3.5,54 A2,2 0 0,1 5.5,56" />
-          <path d="M94.5,56 A2,2 0 0,1 96.5,54" />
-        </g>
-        ${!showHtOverlay ? extraOverlay : ''}
-        ${!showHtOverlay ? `
-        <!-- Smooth Continuously Animated Ball Marker (AiScore / 365Scores feel) -->
-        <g class="db-pitch-dot-group" transform="translate(${dotX}, ${dotY})">
-          <g class="db-ball-mover ${moverCls}">
-            ${isLive ? `<circle class="db-ball-radar" cx="0" cy="0" r="2.6" fill="none" stroke="${dotCol}" stroke-width="0.55" />` : ''}
-            ${isLive ? `<circle class="db-ball-pulse-ring" cx="0" cy="0" r="2.4" fill="none" stroke="rgba(255,255,255,0.65)" stroke-width="0.4" />` : ''}
-            <circle cx="0" cy="0" r="2.0" fill="#ffffff" stroke="rgba(0,0,0,0.35)" stroke-width="0.32" />
-            <circle cx="0" cy="0" r="1.28" fill="${dotCol}" />
-          </g>
-        </g>
-        ${eventLabelHtml}` : ''}
-      </svg>
-      ${htOverlayHtml}
-    </div>
-  `;
+  return renderLivePitch3dStadium(match, detail, {
+    isLive, isPost, isHomeLead, activeEv, momPhase, dotX, dotY, dotCol,
+    titleLabel, subLabel, evUi, minBadge, showHtOverlay, htOverlayHtml
+  });
 }
 
 function renderRingGaugeSvg(label, hv, av, suffix = '') {
@@ -18195,12 +18141,12 @@ function renderLiveTrackerBlock(match, d, isLive, autoLock) {
     const hasStats = stats.length > 0;
     panelHtml = hasStats ? `<div class="db-stats-panel">
       <div class="db-stats-title">${escapeHtml(trUi.stats)}</div>
-      <div class="db-rings-grid">
+      <div class="db-rings-grid" dir="ltr">
         ${renderRingGaugeSvg(trUi.poss, poss.homeNum || 50, poss.awayNum || 50, '')}
         ${renderRingGaugeSvg(trUi.shots, shots.homeNum, shots.awayNum, '')}
         ${renderRingGaugeSvg(trUi.sot, sot.homeNum, sot.awayNum, '')}
       </div>
-      <div class="db-card-cor-row">
+      <div class="db-card-cor-row" dir="ltr">
         <div class="db-cc-grp"><span class="mono">${red.homeNum}</span><span class="db-card-ico red"></span><span class="mono">${red.awayNum}</span></div>
         <div class="db-cc-grp"><span class="mono">${yel.homeNum}</span><span class="db-card-ico yellow"></span><span class="mono">${yel.awayNum}</span></div>
         <div class="db-cc-grp"><span class="mono">${cor.homeNum}</span><span class="db-cor-ico">⚑</span><span class="mono">${cor.awayNum}</span></div>
@@ -18215,26 +18161,12 @@ function renderLiveTrackerBlock(match, d, isLive, autoLock) {
     const lh = d?.lineups?.home?.starters || [];
     const la = d?.lineups?.away?.starters || [];
     panelHtml = (lh.length || la.length)
-      ? `<div class="db-lineups-grid">
-          <div><div class="db-lu-head">${escapeHtml(translateTeamName(match.home.shortName || match.home.name, currentLang))} ${escapeHtml(d.lineups.home.formation || '')}</div>${lh.slice(0, 11).map((p) => `<div class="db-lu-row"><span class="mono">${escapeHtml(p.jersey)}</span> ${escapeHtml(p.name)}</div>`).join('')}</div>
-          <div><div class="db-lu-head">${escapeHtml(translateTeamName(match.away.shortName || match.away.name, currentLang))} ${escapeHtml(d.lineups.away.formation || '')}</div>${la.slice(0, 11).map((p) => `<div class="db-lu-row"><span class="mono">${escapeHtml(p.jersey)}</span> ${escapeHtml(p.name)}</div>`).join('')}</div>
+      ? `<div class="db-lineups-grid" dir="ltr">
+          <div><div class="db-lu-head" dir="auto">${escapeHtml(translateTeamName(match.home.shortName || match.home.name, currentLang))} ${escapeHtml(d.lineups.home.formation || '')}</div>${lh.slice(0, 11).map((p) => `<div class="db-lu-row"><span class="mono">${escapeHtml(p.jersey)}</span> ${escapeHtml(p.name)}</div>`).join('')}</div>
+          <div><div class="db-lu-head" dir="auto">${escapeHtml(translateTeamName(match.away.shortName || match.away.name, currentLang))} ${escapeHtml(d.lineups.away.formation || '')}</div>${la.slice(0, 11).map((p) => `<div class="db-lu-row"><span class="mono">${escapeHtml(p.jersey)}</span> ${escapeHtml(p.name)}</div>`).join('')}</div>
         </div>`
       : `<div class="db-tracker-empty">${escapeHtml(trUi.noLu)}</div>`;
   }
-
-  const hudStats = Array.isArray(d?.stats) ? d.stats : [];
-  const hudFind = (k) => hudStats.find((x) => x.labelKey === k) || { homeNum: 0, awayNum: 0 };
-  const hudCor = hudFind('corners');
-  const hudYel = hudFind('yellowCards');
-  const hudRed = hudFind('redCards');
-  const hudSot = hudFind('shotsOnTarget');
-  const showHud = isLive && tab === 'pitch' && hudStats.length > 0;
-  const liveHudHtml = showHud ? `<div class="db-tracker-live-hud mono" dir="ltr">
-    <span class="db-tlh-item"><span class="db-tlh-lbl">⚑ COR</span>${hudCor.homeNum}-${hudCor.awayNum}</span>
-    <span class="db-tlh-item"><span class="db-tlh-ico yellow"></span>${hudYel.homeNum}-${hudYel.awayNum}</span>
-    <span class="db-tlh-item"><span class="db-tlh-ico red"></span>${hudRed.homeNum}-${hudRed.awayNum}</span>
-    <span class="db-tlh-item"><span class="db-tlh-lbl">SOT</span>${hudSot.homeNum}-${hudSot.awayNum}</span>
-  </div>` : '';
 
   return `<div class="db-tracker-wrap">
     ${autoLock ? `<button type="button" class="db-period-bar is-locked" data-fb-ttab="${tab === 'hide' ? 'pitch' : 'hide'}">
@@ -18242,7 +18174,6 @@ function renderLiveTrackerBlock(match, d, isLive, autoLock) {
       <span aria-hidden="true">${tab === 'hide' ? '▾' : '▴'}</span>
     </button>` : ''}
     ${tab === 'hide' ? '' : panelHtml}
-    ${liveHudHtml}
     <div class="db-tracker-icons">
       <button type="button" class="db-tico-btn ${tab === 'pitch' ? 'active' : ''}" data-fb-ttab="pitch" aria-label="Live Pitch">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="5" width="20" height="14" rx="2"></rect><line x1="12" y1="5" x2="12" y2="19"></line><circle cx="12" cy="12" r="2.8"></circle></svg>
@@ -18256,14 +18187,52 @@ function renderLiveTrackerBlock(match, d, isLive, autoLock) {
       <button type="button" class="db-tico-btn ${tab === 'lineups' ? 'active' : ''}" data-fb-ttab="lineups" aria-label="Lineups">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M16 4l4 3-2 4-2-1v10H8V10l-2 1-2-4 4-3a4 4 0 0 0 8 0z"></path></svg>
       </button>
-      <button type="button" class="db-tico-btn db-3d-toggle-btn ${fbState.pitchMode !== '2d' ? 'active' : ''}" data-fb-pmode="toggle" aria-label="Toggle 3D or 2D Pitch">
-        <span class="mono">${fbState.pitchMode === '2d' ? '2D' : '3D'}</span>
-      </button>
       <button type="button" class="db-tico-btn ${tab === 'hide' ? 'active' : ''}" data-fb-ttab="${tab === 'hide' ? 'pitch' : 'hide'}" aria-label="Toggle Tracker">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><polyline points="6 9 12 15 18 9"></polyline></svg>
       </button>
     </div>
   </div>`;
+}
+
+function syncDetailModalSelectionUi() {
+  const bodyEl = document.getElementById('fb-detail-body');
+  const match = fbState.activeMatch;
+  if (!bodyEl || !match) return;
+  bodyEl.querySelectorAll('[data-fb-mpick]').forEach((btn) => {
+    const [market, pick] = String(btn.dataset.fbMpick || '').split('|');
+    const sel = isSlipSelected(match.id, market, pick);
+    btn.classList.toggle('selected', sel);
+  });
+  const listWrap = bodyEl.querySelector('.db-detail-list');
+  if (!listWrap) return;
+  const matchLegs = fbState.slip.filter((s) => String(s.matchId) === String(match.id));
+  const existingBar = bodyEl.querySelector('#db-detail-builder-bar');
+  const bbDetTxt = {
+    en: { bb: 'Bet Builder', slip: 'Betslip →' },
+    ckb: { bb: 'بێت بیڵدەر', slip: 'پسوولە ←' },
+    kmr: { bb: 'بێت بیڵدەر', slip: 'پسوولە ←' },
+    ar: { bb: 'بناء الرهان', slip: 'قسيمة الرهان ←' }
+  }[currentLang] || { bb: 'Bet Builder', slip: 'Betslip →' };
+  if (!matchLegs.length) {
+    if (existingBar) existingBar.remove();
+    return;
+  }
+  const barInner = `<div><strong>${escapeHtml(bbDetTxt.bb)} (${matchLegs.length})</strong> • <span class="mono" dir="ltr">${evaluateBetBuilderOdds(matchLegs, fbState.settings, () => match).toFixed(2)}x</span></div>
+    <button type="button" class="db-go-slip-btn" id="btn-fb-goto-slip">${escapeHtml(bbDetTxt.slip)}</button>`;
+  if (existingBar) {
+    existingBar.innerHTML = barInner;
+  } else {
+    const barEl = document.createElement('div');
+    barEl.className = 'db-builder-bar';
+    barEl.id = 'db-detail-builder-bar';
+    barEl.innerHTML = barInner;
+    listWrap.prepend(barEl);
+  }
+  bodyEl.querySelector('#btn-fb-goto-slip')?.addEventListener('click', () => {
+    stopFootballLiveModalPolling();
+    document.getElementById('fb-match-detail-modal')?.classList.add('hidden');
+    openSbBetslipModal();
+  });
 }
 
 function renderFootballLiveModal() {
@@ -18275,6 +18244,8 @@ function renderFootballLiveModal() {
   const match = fbState.activeMatch;
   const d = fbState.activeDetail;
   if (!bodyEl || !match) return;
+  const prevCatScroll = bodyEl.querySelector('.db-det-cat-strip')?.scrollLeft || 0;
+  const prevBodyScroll = bodyEl.scrollTop || 0;
   const oddsFmt = fbState.settings?.odds_format || 'decimal';
   const isLive = (d?.state || match.state) === 'in';
   const rawAutoLock = getMatchAutoLock(match.id);
@@ -18296,12 +18267,16 @@ function renderFootballLiveModal() {
   const trLeague = translateLeagueName(match.leagueName, currentLang);
   const trCountry = translateCountryName(match.leagueCountry || 'World', currentLang);
 
-  if (titleEl) titleEl.textContent = `${trHomeShort} vs ${trAwayShort}`;
+  if (titleEl) {
+    titleEl.setAttribute('dir', 'ltr');
+    titleEl.innerHTML = `<bdi>${escapeHtml(trHomeShort)}</bdi> vs <bdi>${escapeHtml(trAwayShort)}</bdi>`;
+  }
   if (subEl) subEl.textContent = `${match.leagueFlag} ${trLeague}`;
   const bcEl = document.getElementById('fb-detail-breadcrumb');
   if (bcEl) {
     bcEl.classList.remove('hidden');
-    bcEl.innerHTML = `<span>${escapeHtml(trCountry)}</span><span class="sb-bc-sep">/</span><span>${escapeHtml(trLeague)}</span><span class="sb-bc-sep">/</span><strong>${escapeHtml(trHomeShort)} vs ${escapeHtml(trAwayShort)}</strong>`;
+    bcEl.setAttribute('dir', 'ltr');
+    bcEl.innerHTML = `<span>${escapeHtml(trCountry)}</span><span class="sb-bc-sep">/</span><span>${escapeHtml(trLeague)}</span><span class="sb-bc-sep">/</span><strong><bdi>${escapeHtml(trHomeShort)}</bdi> vs <bdi>${escapeHtml(trAwayShort)}</bdi></strong>`;
   }
   if (liveBadge) liveBadge.classList.toggle('hidden', !isLive);
   if (lockBtn) {
@@ -18319,19 +18294,18 @@ function renderFootballLiveModal() {
 
   const hScore = d?.home?.score ?? match.home.score;
   const aScore = d?.away?.score ?? match.away.score;
-  const kickoffShort = match.date ? formatShortMatchDate(match.date) : (d?.statusDetail || match.statusDetail || '');
   const clockLbl = formatDetailClockText(d, match);
   const bannerHtml = `
     <div class="db-detail-banner">
       <div class="db-detail-lg-row">${leagueBadgeHtml(match, 17)} <span>${escapeHtml(trLeague)}${match.leagueCountry ? ` • ${escapeHtml(trCountry)}` : ''}</span></div>
-      <div class="db-detail-teams-row">
-        <div class="db-detail-team-wrap">${teamCrestHtml(match.home, 30)}<strong class="db-detail-team">${escapeHtml(trHomeFull)}</strong></div>
-        <div class="db-detail-mid">
+      <div class="db-detail-teams-row" dir="ltr">
+        <div class="db-detail-team-wrap">${teamCrestHtml(match.home, 30)}<strong class="db-detail-team" dir="auto">${escapeHtml(trHomeFull)}</strong></div>
+        <div class="db-detail-mid" dir="ltr">
           ${isLive
-            ? `<div id="db-live-clock-val" class="db-detail-clock live mono">${escapeHtml(clockLbl)}</div><div class="db-detail-score mono">${hScore !== null ? hScore : 0} : ${aScore !== null ? aScore : 0}</div>`
-            : `<div class="db-detail-today">${escapeHtml(currentLang === 'ckb' ? 'ئەمڕۆ' : (currentLang === 'kmr' ? 'ئەڤرۆ' : (currentLang === 'ar' ? 'اليوم' : 'Today')))}</div><div class="db-detail-clock mono">${escapeHtml(clockLbl)}</div>`}
+            ? `<div id="db-live-clock-val" class="db-detail-clock live mono" dir="ltr">${escapeHtml(clockLbl)}</div><div class="db-detail-score mono" dir="ltr">${hScore !== null ? hScore : 0} : ${aScore !== null ? aScore : 0}</div>`
+            : `<div class="db-detail-today">${escapeHtml(currentLang === 'ckb' ? 'ئەمڕۆ' : (currentLang === 'kmr' ? 'ئەڤرۆ' : (currentLang === 'ar' ? 'اليوم' : 'Today')))}</div><div class="db-detail-clock mono" dir="ltr">${escapeHtml(clockLbl)}</div>`}
         </div>
-        <div class="db-detail-team-wrap">${teamCrestHtml(match.away, 30)}<strong class="db-detail-team away">${escapeHtml(trAwayFull)}</strong></div>
+        <div class="db-detail-team-wrap">${teamCrestHtml(match.away, 30)}<strong class="db-detail-team away" dir="auto">${escapeHtml(trAwayFull)}</strong></div>
       </div>
     </div>
     ${(match.sport || 'football') === 'football' ? renderLiveTrackerBlock(match, d, isLive, autoLock) : ''}
@@ -18381,23 +18355,26 @@ function renderFootballLiveModal() {
       ar: { bb: 'بناء الرهان', slip: 'قسيمة الرهان ←' }
     }[currentLang] || { bb: 'Bet Builder', slip: 'Betslip →' };
     const builderBar = matchLegs.length
-      ? `<div class="db-builder-bar">
-          <div><strong>${escapeHtml(bbDetTxt.bb)} (${matchLegs.length})</strong> • <span class="mono">${evaluateBetBuilderOdds(matchLegs, fbState.settings, () => match).toFixed(2)}x</span></div>
+      ? `<div class="db-builder-bar" id="db-detail-builder-bar">
+          <div><strong>${escapeHtml(bbDetTxt.bb)} (${matchLegs.length})</strong> • <span class="mono" dir="ltr">${evaluateBetBuilderOdds(matchLegs, fbState.settings, () => match).toFixed(2)}x</span></div>
           <button type="button" class="db-go-slip-btn" id="btn-fb-goto-slip">${escapeHtml(bbDetTxt.slip)}</button>
         </div>`
       : '';
     const groupsHtml = visGroups.length ? visGroups.map((g, gi) => {
       const mkKey = String(g.marketKey || '').toUpperCase();
+      const accKey = `${match.id}:${mkKey}`;
+      const isOpen = fbState.detailAccordionOpen.has(accKey) ? fbState.detailAccordionOpen.get(accKey) : (gi < 10);
       const isDc = mkKey === 'DOUBLE_CHANCE' || mkKey === 'DC';
       const is3 = g.options.length === 3 && !isDc;
       const colsCls = isDc ? 'cols-1' : (is3 ? 'cols-3' : 'cols-2');
+      const isHomeAwayOrder = ['1X2', 'MATCH_WINNER', 'DRAW_NO_BET', 'CORNERS_1X2', '1H_1X2', '2H_1X2', 'FIRST_GOAL'].includes(mkKey);
       const locTitle = humanMarketTitle(g.marketKey, g.title) || g.title;
-      return `<details class="db-mkt-card" ${gi < 10 ? 'open' : ''}>
+      return `<details class="db-mkt-card" data-mkt-key="${escapeHtml(accKey)}" ${isOpen ? 'open' : ''}>
         <summary class="db-mkt-head">
           <span class="db-mkt-title"><span class="db-star">★</span>${escapeHtml(currentLang === 'en' ? (g.title || locTitle) : locTitle)}</span>
           <span class="db-mkt-chev" aria-hidden="true">⌃</span>
         </summary>
-        <div class="db-mkt-grid ${colsCls}">
+        <div class="db-mkt-grid ${colsCls}"${isHomeAwayOrder ? ' dir="ltr"' : ''}>
           ${g.options.slice(0, 36).map((opt) => {
             const sel = isSlipSelected(match.id, g.marketKey, opt.pick);
             const dis = !canBetDetail || Boolean(g.suspended || opt.suspended);
@@ -18424,7 +18401,23 @@ function renderFootballLiveModal() {
   }
 
   bodyEl.innerHTML = `${bannerHtml}${catHtml}<div class="db-detail-list">${contentHtml}</div>`;
+  const newCatStrip = bodyEl.querySelector('.db-det-cat-strip');
+  if (newCatStrip && prevCatScroll > 0) newCatStrip.scrollLeft = prevCatScroll;
+  if (prevBodyScroll > 0) bodyEl.scrollTop = prevBodyScroll;
 
+  if (!bodyEl._nkTouchGuardBound) {
+    bodyEl._nkTouchGuardBound = true;
+    const markBusy = () => { fbState._detailTouchBusyUntil = Date.now() + 650; };
+    bodyEl.addEventListener('pointerdown', markBusy, { passive: true });
+    bodyEl.addEventListener('touchstart', markBusy, { passive: true });
+  }
+
+  bodyEl.querySelectorAll('details.db-mkt-card[data-mkt-key]').forEach((detEl) => {
+    detEl.addEventListener('toggle', () => {
+      const k = detEl.dataset.mktKey;
+      if (k) fbState.detailAccordionOpen.set(k, detEl.open);
+    });
+  });
   bodyEl.querySelectorAll('[data-ht-slide]').forEach((btn) => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -18454,14 +18447,6 @@ function renderFootballLiveModal() {
       renderFootballLiveModal();
     });
   });
-  bodyEl.querySelectorAll('[data-fb-pmode]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      fbState.pitchMode = fbState.pitchMode === '2d' ? '3d' : '2d';
-      try { localStorage.setItem('novak_sb_pitch_mode', fbState.pitchMode); } catch (_) {}
-      fbState.trackerTab = 'pitch';
-      renderFootballLiveModal();
-    });
-  });
   bodyEl.querySelectorAll('[data-fb-mcat]').forEach((btn) => {
     btn.addEventListener('click', () => {
       fbState.marketCat = btn.dataset.fbMcat || 'all';
@@ -18470,6 +18455,7 @@ function renderFootballLiveModal() {
   });
   bodyEl.querySelectorAll('[data-fb-mpick]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      fbState._detailTouchBusyUntil = Date.now() + 400;
       const [market, pick, oddsStr, lineStr, source] = String(btn.dataset.fbMpick || '').split('|');
       const odds = Number(oddsStr);
       if (!Number.isFinite(odds) || odds <= 1) return;

@@ -15695,13 +15695,15 @@ body.light-mode #fb-match-detail-modal #fb-detail-body {
   gap: 10px;
 }
 .db-detail-team {
-  font-size: 14.5px;
+  font-size: 14px;
   font-weight: 900;
   color: var(--db-text);
-  text-align: start;
-  line-height: 1.25;
+  text-align: center;
+  line-height: 1.3;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
-.db-detail-team.away { text-align: end; }
+.db-detail-team.away { text-align: center; }
 .db-detail-mid { text-align: center; min-width: 78px; }
 .db-detail-today {
   font-size: 11px;
@@ -18692,11 +18694,10 @@ body.light-mode .db-tracker-live-hud {
 /* AiScore-style Watermark-Free 3D Stadium Live Match Tracker */
 .db-pitch-3d-wrap {
   background: #07131f;
-  border-radius: 14px 14px 0 0 !important;
+  border-radius: 12px 12px 0 0 !important;
   overflow: hidden !important;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-bottom: none;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.42);
+  border: none;
+  box-shadow: none;
 }
 .db-pitch-3d-stage {
   position: relative;
@@ -18712,32 +18713,33 @@ body.light-mode .db-tracker-live-hud {
 }
 .db-3d-hud-pill {
   position: absolute;
-  top: 8px;
+  top: 10px;
   left: 10px;
-  max-width: calc(100% - 88px);
+  max-width: calc(100% - 96px);
+  min-height: 30px;
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 5px 10px;
+  padding: 6px 11px;
   border-radius: 999px;
-  background: rgba(7, 17, 30, 0.78);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(7, 17, 30, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.18);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.36);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.38);
   pointer-events: none;
   z-index: 4;
 }
 .db-3d-hud-pill.is-danger {
-  background: rgba(127, 29, 29, 0.84);
-  border-color: rgba(248, 113, 113, 0.5);
+  background: rgba(127, 29, 29, 0.88);
+  border-color: rgba(248, 113, 113, 0.55);
 }
 .db-3d-hud-pill.is-yellow {
-  border-color: rgba(250, 204, 21, 0.55);
+  border-color: rgba(250, 204, 21, 0.6);
 }
 .db-3d-hud-pill.is-red {
-  background: rgba(153, 27, 27, 0.9);
-  border-color: rgba(252, 165, 165, 0.65);
+  background: rgba(153, 27, 27, 0.92);
+  border-color: rgba(252, 165, 165, 0.7);
 }
 .db-3d-hud-dot {
   width: 7px;
@@ -18757,7 +18759,8 @@ body.light-mode .db-tracker-live-hud {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  line-height: 1.12;
+  gap: 1px;
+  line-height: 1.32;
 }
 .db-3d-hud-title {
   font-size: 10.5px;
@@ -18766,11 +18769,12 @@ body.light-mode .db-tracker-live-hud {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  padding-top: 1px;
 }
 .db-3d-hud-sub {
   font-size: 9.5px;
   font-weight: 600;
-  color: rgba(226, 232, 240, 0.82);
+  color: rgba(226, 232, 240, 0.86);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -18781,6 +18785,132 @@ body.light-mode .db-tracker-live-hud {
   color: #fde047;
   padding-inline-start: 4px;
   flex-shrink: 0;
+}
+/* Modern Unclipped Broadcast Goal / Penalty / Corner Celebration Overlay */
+.db-ev-banner {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  width: min(92%, 336px);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 14px;
+  background: rgba(7, 17, 28, 0.9);
+  border: 1.5px solid rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.52);
+  z-index: 6;
+  pointer-events: none;
+  animation: dbEvPopIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.db-ev-banner.is-goal {
+  background: linear-gradient(135deg, rgba(6, 78, 59, 0.94), rgba(5, 46, 22, 0.94));
+  border-color: rgba(74, 222, 128, 0.72);
+  box-shadow: 0 10px 30px rgba(22, 163, 74, 0.42), 0 0 0 1px rgba(134, 239, 172, 0.25);
+}
+.db-ev-banner.is-pen {
+  background: linear-gradient(135deg, rgba(113, 63, 18, 0.94), rgba(66, 32, 6, 0.94));
+  border-color: rgba(250, 204, 21, 0.75);
+  box-shadow: 0 10px 30px rgba(234, 179, 8, 0.38);
+}
+.db-ev-banner.is-corner {
+  background: linear-gradient(135deg, rgba(12, 74, 110, 0.93), rgba(7, 29, 54, 0.94));
+  border-color: rgba(56, 189, 248, 0.7);
+  box-shadow: 0 10px 28px rgba(14, 165, 233, 0.36);
+}
+.db-ev-banner-ico {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+.db-ev-banner.is-goal .db-ev-banner-ico {
+  background: rgba(34, 197, 94, 0.28);
+  animation: dbEvPulse 1.1s ease-in-out infinite;
+}
+.db-ev-banner.is-corner .db-ev-banner-ico {
+  background: rgba(56, 189, 248, 0.28);
+  color: #7dd3fc;
+}
+.db-ev-banner-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  gap: 2px;
+  line-height: 1.25;
+}
+.db-ev-banner-title {
+  font-size: 13.5px;
+  font-weight: 900;
+  color: #ffffff;
+  letter-spacing: 0.02em;
+}
+.db-ev-banner.is-goal .db-ev-banner-title { color: #86efac; }
+.db-ev-banner.is-pen .db-ev-banner-title { color: #fde047; }
+.db-ev-banner.is-corner .db-ev-banner-title { color: #7dd3fc; }
+.db-ev-banner-team-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.db-ev-banner-crest {
+  width: 17px;
+  height: 17px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+.db-ev-banner-team {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.db-ev-banner-sub {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: rgba(226, 232, 240, 0.85);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.db-ev-banner-min {
+  padding: 5px 8px;
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 900;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  flex-shrink: 0;
+}
+.db-ev-banner.is-goal .db-ev-banner-min { background: #16a34a; }
+.db-ev-banner.is-pen .db-ev-banner-min { background: #ca8a04; }
+.db-ev-banner.is-corner .db-ev-banner-min { background: #0284c7; }
+.db-ev-ball-pop {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: dbEvPulse 1.1s ease-in-out infinite;
+}
+@keyframes dbEvPopIn {
+  0% { opacity: 0; transform: translate(-50%, 14px) scale(0.94); }
+  100% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+@keyframes dbEvPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.1); }
 }
 .db-3d-sync-badge {
   position: absolute;
