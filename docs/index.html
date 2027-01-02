@@ -27,7 +27,7 @@
   <link rel="preload" as="image" href="./assets/studio_bg.jpg" />
   <link rel="preload" as="audio" href="./assets/keno_music.mp3?v=5" />
   <link rel="preload" as="audio" href="./assets/keno_voices_en.mp3?v=1" />
-  <link rel="stylesheet" href="./styles.css?v=59" />
+  <link rel="stylesheet" href="./styles.css?v=60" />
   <link rel="stylesheet" href="./casino.css?v=6" />
   <style>
     html,body{background:#0b0d12;color:#f8fafc;margin:0}
@@ -50,11 +50,31 @@
   <script>
     (function(){
       try{
+        var isManualLang=localStorage.getItem('novakeno_lang_manual')==='1';
         var savedLang=localStorage.getItem('novakeno_lang');
-        if(savedLang==='ckb'||savedLang==='kmr'||savedLang==='ar'||savedLang==='en'){
-          document.documentElement.lang=savedLang;
-          document.documentElement.dir=(savedLang==='en'?'ltr':'rtl');
+        var geoLang=localStorage.getItem('novakeno_geo_lang_v1');
+        var validLang=function(x){return x==='ckb'||x==='kmr'||x==='ar'||x==='en';};
+        var bootLang='';
+        if(isManualLang&&validLang(savedLang)){
+          bootLang=savedLang;
+        }else{
+          var langs=(navigator.languages&&navigator.languages.length)?navigator.languages:[navigator.language||''];
+          var first=(langs[0]||'').toLowerCase();
+          if(first.indexOf('kmr')===0||first.indexOf('sdh')===0||first.indexOf('ku-latn')===0) bootLang='kmr';
+          else if(first.indexOf('ckb')===0||first.indexOf('ku')===0) bootLang='ckb';
+          else if(geoLang==='kmr'||geoLang==='ckb') bootLang=geoLang;
+          else if(first.indexOf('ar')===0) bootLang='ar';
+          else if(first.indexOf('en')===0) bootLang='en';
+          else if(geoLang==='ar') bootLang='ar';
+          else{
+            var tz='';
+            try{tz=Intl.DateTimeFormat().resolvedOptions().timeZone||'';}catch(_t){}
+            if(/Baghdad|Riyadh|Dubai|Amman|Kuwait|Qatar|Bahrain|Muscat|Beirut|Damascus|Gaza|Hebron|Aden|Cairo|Tripoli|Tunis|Algiers|Casablanca|Khartoum|Nouakchott|Mogadishu|Djibouti|Comoro/i.test(tz)) bootLang='ar';
+            else bootLang=validLang(savedLang)?savedLang:'en';
+          }
         }
+        document.documentElement.lang=bootLang;
+        document.documentElement.dir=(bootLang==='en'?'ltr':'rtl');
         try{
           var glFlag=localStorage.getItem('novakeno_google_login_enabled_v1');
           var glHidden=(glFlag==='0');
@@ -80,8 +100,6 @@
             var tok=(s&&s.access_token)||(p&&p.access_token)||(s&&s.refresh_token)||(p&&p.refresh_token);
             if(u&&u.id&&tok){
               hasToken=true;
-              document.documentElement.classList.add('auth-restoring');
-              setTimeout(function(){document.documentElement.classList.remove('auth-restoring');},5000);
               break;
             }
           }
@@ -182,7 +200,7 @@
       </div>
     </div>
 
-    <section id="auth-view" class="auth-screen">
+    <section id="auth-view" class="auth-screen hidden">
       <div class="auth-bg-decor" aria-hidden="true">
         <div class="auth-bg-pattern"></div>
         <div class="auth-logo-glow"></div>
@@ -230,6 +248,12 @@
 
       <div class="auth-minimal-shell">
         <div class="ios-top-controls">
+          <button id="btn-auth-back-keno" class="ios-top-pill" type="button" aria-label="Back to Live Keno">
+            <svg class="ios-pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="15 18 9 12 15 6"></polyline>
+            </svg>
+            <span id="auth-back-keno-label">Live Keno</span>
+          </button>
           <div class="ios-lang-wrap">
             <button id="btn-lang-toggle" class="ios-top-pill" type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="Change language">
               <svg class="ios-pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -303,7 +327,7 @@
     </section>
 
     <!-- MAIN APP SHELL -->
-    <section id="shell-view" class="app-shell hidden">
+    <section id="shell-view" class="app-shell">
       <header class="top-nav-bar">
         <div class="nav-brand">
           <img src="./assets/app_icon_192.png?v=7" onerror="this.onerror=null;this.src='./assets/app_icon_180.png';" alt="NovaKeno" class="nav-logo-img" />
@@ -329,13 +353,14 @@
 
       <nav class="nav-tabs" id="main-nav-tabs" aria-label="Primary navigation">
         <button class="nav-tab active" data-nav="arena">Live Keno</button>
-        <button class="nav-tab hidden" id="nav-tab-sportsbook" data-nav="sportsbook" data-pro-only="true">Sportsbook</button>
+        <button class="nav-tab hidden" id="nav-tab-sportsbook" data-nav="sportsbook">Sportsbook</button>
         <button class="nav-tab hidden" id="nav-tab-casino" data-nav="casino">Casino</button>
-        <button class="nav-tab" data-nav="dashboard">Dashboard</button>
+        <button class="nav-tab hidden" id="nav-tab-dashboard" data-nav="dashboard">Dashboard</button>
         <button class="nav-tab hidden" id="nav-tab-admin" data-nav="admin">
           <span id="nav-tab-admin-label">Admin Pro</span>
           <span id="nav-tab-admin-badge" class="nav-badge hidden">0</span>
         </button>
+        <button class="nav-tab" id="nav-tab-login" data-nav="login" type="button">Login</button>
       </nav>
 
       <!-- ARENA VIEW -->
@@ -3231,6 +3256,14 @@
           <span class="drawer-item-chevron" aria-hidden="true">↗</span>
         </a>
 
+        <button id="drawer-item-rules" class="drawer-item" type="button">
+          <span class="drawer-item-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+          </span>
+          <span id="drawer-lbl-rules" class="drawer-item-label">Rules</span>
+          <span class="drawer-item-chevron" aria-hidden="true">›</span>
+        </button>
+
         <div class="drawer-section-block">
           <div class="drawer-section-head">
             <span class="drawer-item-icon" aria-hidden="true">
@@ -3275,7 +3308,15 @@
       </div>
 
       <div class="side-drawer-footer">
-        <button id="drawer-item-logout" class="drawer-logout-btn" type="button">
+        <button id="drawer-item-login" class="drawer-login-btn" type="button">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"></path>
+            <polyline points="10 17 15 12 10 7"></polyline>
+            <line x1="15" y1="12" x2="3" y2="12"></line>
+          </svg>
+          <span id="drawer-lbl-login">Login / Sign up</span>
+        </button>
+        <button id="drawer-item-logout" class="drawer-logout-btn hidden" type="button">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
             <polyline points="16 17 21 12 16 7"></polyline>
@@ -3608,6 +3649,6 @@
     <div id="cas-player-body" class="cas-player-body"></div>
   </div>
 
-  <script type="module" src="./app.js?v=101"></script>
+  <script type="module" src="./app.js?v=102"></script>
 </body>
 </html>

@@ -89,7 +89,7 @@ import {
   consumePendingAuthUrlError,
   syncAuthSessionNow,
   recheckAuthSessionOnResume
-} from './supabase-data.js?v=31';
+} from './supabase-data.js?v=32';
 import { KenoStudioRenderer } from './keno-studio.js?v=13';
 import { KenoAudioEngine } from './audio.js?v=7';
 import { AUTH_I18N } from './auth-i18n.js?v=3';
@@ -221,6 +221,8 @@ let activeSessionGen = 0;
 const state = {
   user: null,
   profile: null,
+  pendingRedirect: null,
+  guestOpenedAuth: false,
   isAdmin: false,
   isProAdmin: false,
   isNormalAdmin: false,
@@ -1992,14 +1994,71 @@ const I18N = {
   }
 };
 
-let currentLang = (() => {
+const LANG_MANUAL_KEY = 'novakeno_lang_manual';
+const GEO_LANG_CACHE_KEY = 'novakeno_geo_lang_v1';
+const GEO_LANG_TS_KEY = 'novakeno_geo_lang_ts_v1';
+const GEO_LANG_TTL_MS = 24 * 60 * 60 * 1000;
+const ARAB_COUNTRY_CODES = new Set([
+  'AE', 'BH', 'DJ', 'DZ', 'EG', 'IQ', 'JO', 'KM', 'KW', 'LB', 'LY',
+  'MA', 'MR', 'OM', 'PS', 'QA', 'SA', 'SD', 'SO', 'SY', 'TN', 'YE'
+]);
+const ARAB_TZ_RE = /Baghdad|Riyadh|Dubai|Amman|Kuwait|Qatar|Bahrain|Muscat|Beirut|Damascus|Gaza|Hebron|Aden|Cairo|Tripoli|Tunis|Algiers|Casablanca|Khartoum|Nouakchott|Mogadishu|Djibouti|Comoro/i;
+const BADINI_REGION_HINTS = ['duhok', 'dohuk', 'dahuk', 'zakho', 'amedi', 'amadiyah', 'akre', 'aqrah', 'sumel', 'semel', 'shekhan', 'bardarash', 'دهۆک', 'دهوك', 'زاخۆ', 'زاخو'];
+const SORANI_REGION_HINTS = ['erbil', 'hawler', 'arbil', 'irbil', 'sulaymaniyah', 'sulaimaniyah', 'sulaimani', 'slemani', 'halabja', 'koya', 'soran', 'ranya', 'chamchamal', 'kalar', 'darbandikhan', 'raparin', 'penjwen', 'kirkuk', 'kurdistan', 'krg', 'هەولێر', 'اربيل', 'أربيل', 'سلێمانی', 'السليمانية', 'هەڵەبجە', 'کەرکووک', 'كركوك', 'کوردستان'];
+
+function mapBrowserLocaleTag(rawTag) {
+  const tag = String(rawTag || '').trim().toLowerCase();
+  if (!tag) return null;
+  if (tag.startsWith('kmr') || tag.startsWith('sdh') || tag.startsWith('ku-latn')) return 'kmr';
+  if (tag.startsWith('ckb') || tag.startsWith('ku')) return 'ckb';
+  if (tag.startsWith('ar')) return 'ar';
+  if (tag.startsWith('en')) return 'en';
+  return null;
+}
+
+function resolveRegionLang(countryCode, region, city, timezone) {
+  const text = `${region || ''} ${city || ''}`.toLowerCase();
+  if (BADINI_REGION_HINTS.some((h) => text.includes(h))) return 'kmr';
+  if (SORANI_REGION_HINTS.some((h) => text.includes(h))) return 'ckb';
+  if (ARAB_COUNTRY_CODES.has(String(countryCode || '').toUpperCase())) return 'ar';
+  if (ARAB_TZ_RE.test(String(timezone || ''))) return 'ar';
+  return null;
+}
+
+function getPrimaryBrowserLang() {
+  const langs = (Array.isArray(navigator.languages) && navigator.languages.length)
+    ? navigator.languages
+    : [navigator.language || ''];
+  return mapBrowserLocaleTag(langs[0]);
+}
+
+function detectDefaultWebLang() {
   try {
+    const isManual = localStorage.getItem(LANG_MANUAL_KEY) === '1';
     const saved = localStorage.getItem('novakeno_lang');
-    return saved && I18N[saved] ? saved : 'en';
+    if (isManual && saved && I18N[saved]) return saved;
+
+    const cachedGeo = localStorage.getItem(GEO_LANG_CACHE_KEY);
+    const primary = getPrimaryBrowserLang();
+    if (primary === 'kmr' || primary === 'ckb') return primary;
+    if (cachedGeo === 'kmr' || cachedGeo === 'ckb') return cachedGeo;
+    if (primary === 'ar' || primary === 'en') return primary;
+
+    const langs = Array.isArray(navigator.languages) ? navigator.languages : [];
+    for (let i = 1; i < langs.length; i++) {
+      const m = mapBrowserLocaleTag(langs[i]);
+      if (m) return m;
+    }
+    if (cachedGeo === 'ar') return 'ar';
+    const tz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (_) { return ''; } })();
+    if (ARAB_TZ_RE.test(tz)) return 'ar';
+    return (saved && I18N[saved]) ? saved : 'en';
   } catch (_) {
     return 'en';
   }
-})();
+}
+
+let currentLang = detectDefaultWebLang();
 
 let currentTheme = (() => {
   try {
@@ -2598,10 +2657,13 @@ function aTr() {
   return AUTH_I18N[currentLang] || AUTH_I18N.en;
 }
 
-function applyLanguage(lang) {
+function applyLanguage(lang, isManual = true) {
   currentLang = I18N[lang] ? lang : 'en';
   const t = I18N[currentLang];
-  try { localStorage.setItem('novakeno_lang', currentLang); } catch (_) {}
+  try {
+    localStorage.setItem('novakeno_lang', currentLang);
+    if (isManual) localStorage.setItem(LANG_MANUAL_KEY, '1');
+  } catch (_) {}
 
   document.documentElement.dir = t.dir;
   document.documentElement.lang = currentLang;
@@ -2954,7 +3016,42 @@ document.getElementById('btn-dash-theme-toggle')?.addEventListener('click', () =
   applyTheme(currentTheme === 'dark' ? 'light' : 'dark');
 });
 
-applyLanguage(currentLang);
+applyLanguage(currentLang, false);
+
+(async function autoDetectGeoLanguage() {
+  try {
+    if (localStorage.getItem(LANG_MANUAL_KEY) === '1') return;
+    const now = Date.now();
+    const cachedTs = Number(localStorage.getItem(GEO_LANG_TS_KEY) || 0);
+    let geoLang = localStorage.getItem(GEO_LANG_CACHE_KEY);
+    if (!geoLang || !I18N[geoLang] || (now - cachedTs) > GEO_LANG_TTL_MS) {
+      const controller = typeof AbortController === 'function' ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 3500) : null;
+      try {
+        const res = await fetch('https://get.geojs.io/v1/ip/geo.json', {
+          signal: controller ? controller.signal : undefined,
+          headers: { Accept: 'application/json' }
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        geoLang = resolveRegionLang(data.country_code, data.region, data.city, data.timezone) || 'en';
+        localStorage.setItem(GEO_LANG_CACHE_KEY, geoLang);
+        localStorage.setItem(GEO_LANG_TS_KEY, String(now));
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
+    if (localStorage.getItem(LANG_MANUAL_KEY) === '1') return;
+    const primary = getPrimaryBrowserLang();
+    const shouldSwitch = (
+      (primary !== 'kmr' && primary !== 'ckb' && (geoLang === 'kmr' || geoLang === 'ckb')) ||
+      (!primary && geoLang === 'ar')
+    );
+    if (shouldSwitch && I18N[geoLang] && geoLang !== currentLang) {
+      applyLanguage(geoLang, false);
+    }
+  } catch (_) {}
+})();
 
 // --- UTILITY HELPERS ---
 function normalizeUsernameToEmail(rawInput) {
@@ -4235,6 +4332,185 @@ function forceKickBlockedUser(reasonText) {
 let authInitializedForAd = false;
 let prevAuthUidForAd = null;
 
+let guestRoundsUnsub = null;
+
+function openLoginForRedirect(target = null, noticeText = '') {
+  if (target) state.pendingRedirect = target;
+  state.guestOpenedAuth = true;
+  const errBox = document.getElementById('auth-error-box');
+  if (errBox) {
+    if (noticeText) {
+      errBox.textContent = noticeText;
+      errBox.classList.remove('hidden');
+    } else {
+      errBox.textContent = '';
+      errBox.classList.add('hidden');
+    }
+  }
+  transitionToAuthView();
+}
+
+function stopGuestRoundsSubscription() {
+  if (typeof guestRoundsUnsub === 'function') {
+    try { guestRoundsUnsub(); } catch (_) {}
+    guestRoundsUnsub = null;
+  }
+}
+
+function ensureStudioRendererInstance() {
+  if (studioRenderer) {
+    try { studioRenderer.setActive?.(state.activeNavTab === 'arena'); } catch (_) {}
+    return;
+  }
+  try {
+    const studioCanvas = document.getElementById('keno-studio-canvas');
+    if (studioCanvas) {
+      studioRenderer = new KenoStudioRenderer(studioCanvas, {
+        onBallLaunch: () => {
+          kenoAudio.playBallLaunch();
+        },
+        onBallAnnounce: (_announcedCount, ballNum) => {
+          if (!state.isDrawing || !state.queueBalls.length) return;
+          kenoAudio.announceBallNumber(ballNum, String(state.drawingRoundNumber || state.globalRoundNumber || ''));
+        },
+        onRevealChange: (revealedCount, ballNum) => {
+          if (!state.isDrawing || !state.queueBalls.length) return;
+          const prevCount = state.revealedBalls.length;
+          state.revealedBalls = state.queueBalls.slice(0, revealedCount);
+          state.lastPopBall = ballNum;
+          if (revealedCount > prevCount) {
+            kenoAudio.playBallReveal(revealedCount);
+            if (revealedCount === prevCount + 1) {
+              kenoAudio.announceBallNumber(ballNum, String(state.drawingRoundNumber || state.globalRoundNumber || ''));
+            }
+          }
+          renderStudioAndActiveSets();
+          renderKenoGrid();
+        },
+        onBallLand: () => {
+          kenoAudio.playBallClack();
+        },
+        onRoundAnimationComplete: async (roundNum) => {
+          if (!state.user || settledRoundsDone.has(Number(roundNum))) return;
+          const balls = await ensureGlobalRoundNumbers(roundNum);
+          if (balls && balls.length === 20) {
+            await settlePendingTickets(roundNum, balls, state.config.happyHourMultiplier || 1.0);
+          }
+        }
+      });
+      studioRenderer.setActive?.(state.activeNavTab === 'arena');
+    }
+  } catch (err) {
+    console.warn('Studio canvas init skipped safely:', err?.message || err);
+  }
+}
+
+function ensureGuestLiveEngine() {
+  if (state.user) return;
+  ensureStudioRendererInstance();
+  try { updateStudioDockUi(); } catch (_) {}
+  try { syncServerClock(true).catch(() => {}); } catch (_) {}
+  if (!guestRoundsUnsub) {
+    try {
+      guestRoundsUnsub = subscribeRounds((rounds) => {
+        if (state.user) return;
+        state.rounds = rounds;
+        state.rounds.forEach((r) => {
+          if (Array.isArray(r.drawnNumbers) && r.drawnNumbers.length === 20) {
+            roundNumbersCache.set(Number(r.roundNumber), r.drawnNumbers);
+          }
+        });
+        renderStudioAndActiveSets();
+        renderHistorySection();
+        renderOutcomeSection();
+      });
+    } catch (_) {}
+  }
+  try {
+    renderKenoGrid();
+    renderBetSlipControls();
+    renderOutcomeSection();
+    renderHistorySection();
+    renderStudioAndActiveSets();
+    syncLiveClockTick();
+  } catch (_) {}
+}
+
+function applyGuestModeUi() {
+  const isGuest = !state.user;
+  const isAdmin = Boolean(state.user && state.isAdmin);
+  const isPro = Boolean(isAdmin && state.isProAdmin);
+  const sbHidden = typeof isSportsbookNavHidden === 'function' && isSportsbookNavHidden();
+  const canShowSb = isGuest ? !sbHidden : (isPro && !sbHidden);
+  const casinoVisible = !isGuest && typeof isCasinoVisibleToUsers === 'function' && isCasinoVisibleToUsers();
+  const c = (typeof getStage1Copy === 'function') ? getStage1Copy(currentLang) : {};
+
+  document.body?.classList?.toggle('guest-mode', isGuest);
+
+  // Header & Arena account-bound elements
+  document.getElementById('btn-open-notifications')?.classList.toggle('hidden', isGuest);
+  document.querySelector('.wallet-strip .wallet-left')?.classList.toggle('hidden', isGuest);
+  document.getElementById('btn-open-promo')?.classList.toggle('hidden', isGuest);
+  document.querySelector('.jackpot-strip')?.classList.toggle('hidden', isGuest);
+  if (isGuest) {
+    document.getElementById('active-sets-panel')?.classList.add('hidden');
+    document.getElementById('rebet-last-round-bar')?.classList.add('hidden');
+  }
+
+  // History tabs: guests see public LAST RESULTS only (no empty personal bets/wins)
+  const histBets = document.getElementById('tab-history-bets');
+  const histResults = document.getElementById('tab-history-results');
+  const histWins = document.getElementById('tab-history-wins');
+  histBets?.classList.toggle('hidden', isGuest);
+  histWins?.classList.toggle('hidden', isGuest);
+  if (isGuest && state.historyTab !== 'results') {
+    state.historyTab = 'results';
+    histBets?.classList.remove('active');
+    histWins?.classList.remove('active');
+    histResults?.classList.add('active');
+  }
+
+  // Bottom navigation tabs
+  document.getElementById('nav-tab-login')?.classList.toggle('hidden', !isGuest);
+  document.getElementById('nav-tab-dashboard')?.classList.toggle('hidden', isGuest);
+  document.getElementById('nav-tab-sportsbook')?.classList.toggle('hidden', !canShowSb);
+  document.getElementById('nav-tab-casino')?.classList.toggle('hidden', !casinoVisible);
+  document.getElementById('nav-tab-admin')?.classList.toggle('hidden', isGuest || !isAdmin || casinoVisible);
+
+  const navLoginEl = document.getElementById('nav-tab-login');
+  if (navLoginEl && c.loginNav) navLoginEl.textContent = c.loginNav;
+
+  // Sportsbook view-only controls for guests
+  document.getElementById('fb-wallet-strip')?.classList.toggle('hidden', isGuest);
+  document.getElementById('fb-tab-btn-bets')?.classList.toggle('hidden', isGuest);
+  if (isGuest) {
+    document.getElementById('fb-tab-btn-control')?.classList.add('hidden');
+    document.getElementById('fb-tab-btn-monitor')?.classList.add('hidden');
+  }
+
+  // Side drawer: guests see ONLY Rules, Language, Theme, Terms, Privacy, and Login / Sign up
+  document.querySelector('.side-drawer-user')?.classList.toggle('hidden', isGuest);
+  document.getElementById('drawer-item-admin-pro')?.classList.toggle('hidden', isGuest || !(isAdmin && casinoVisible));
+  document.getElementById('drawer-item-profile')?.classList.toggle('hidden', isGuest);
+  document.getElementById('drawer-item-change-pw')?.classList.toggle('hidden', isGuest || !isCurrentUserPasswordAccount());
+  document.getElementById('drawer-item-transactions')?.classList.toggle('hidden', isGuest);
+  document.getElementById('drawer-item-past-sets')?.classList.toggle('hidden', isGuest);
+  document.getElementById('drawer-item-support')?.classList.toggle('hidden', isGuest);
+  document.getElementById('drawer-item-telegram-support')?.classList.toggle('hidden', isGuest);
+  document.getElementById('drawer-item-rules')?.classList.remove('hidden');
+  document.getElementById('drawer-item-login')?.classList.toggle('hidden', !isGuest);
+  document.getElementById('drawer-item-logout')?.classList.toggle('hidden', isGuest);
+
+  const loginBtnLbl = document.getElementById('drawer-lbl-login');
+  if (loginBtnLbl && c.loginSignup) loginBtnLbl.textContent = c.loginSignup;
+  const rulesLbl = document.getElementById('drawer-lbl-rules');
+  if (rulesLbl && c.rules) rulesLbl.textContent = c.rules;
+  const backKenoLbl = document.getElementById('auth-back-keno-label');
+  if (backKenoLbl && c.backToLiveKeno) backKenoLbl.textContent = c.backToLiveKeno;
+  const backKenoBtn = document.getElementById('btn-auth-back-keno');
+  if (backKenoBtn && c.backToLiveKeno) backKenoBtn.setAttribute('aria-label', c.backToLiveKeno);
+}
+
 function transitionToShellView() {
   const authView = document.getElementById('auth-view');
   const shellView = document.getElementById('shell-view');
@@ -4244,10 +4520,12 @@ function transitionToShellView() {
     errBox.textContent = '';
     errBox.classList.add('hidden');
   }
+  state.guestOpenedAuth = false;
   if (authView) authView.classList.add('hidden');
   if (shellView) shellView.classList.remove('hidden');
   document.documentElement.classList.remove('auth-active', 'auth-restoring');
   document.body?.classList.remove('auth-active');
+  try { applyGuestModeUi(); } catch (_) {}
   try { updateChromeThemeState(); } catch (_) {}
 }
 
@@ -4387,23 +4665,49 @@ async function handleAuthSessionTransition(user) {
     try { clearUserSnapshot(signedOutUid); } catch (_) {}
     try { setDashboardHydrating(false); } catch (_) {}
     try { resetAdminSessionStateAndDom(); } catch (_) {}
-    try { if (typeof switchDashboardPage === 'function') switchDashboardPage('overview'); } catch (_) {}
-    try { switchNavTab('arena'); } catch (_) {}
+    try { if (typeof switchDashboardPage === 'function') switchDashboardPage('overview', true); } catch (_) {}
+    try { switchNavTab('arena', true); } catch (_) {}
     try { syncAudioState(); } catch (_) {}
-    transitionToAuthView();
+    if (!state.guestOpenedAuth) transitionToShellView();
+    try { applyGuestModeUi(); } catch (_) {}
+    try { ensureGuestLiveEngine(); } catch (_) {}
     try { renderMaintenanceUi(); } catch (_) {}
     return;
   }
+
+  // Stop guest-only rounds channel before attaching authenticated session listeners
+  stopGuestRoundsSubscription();
+
+  // Consume any intended redirect target saved before opening Login screen
+  const pendingRedirect = state.pendingRedirect;
+  state.pendingRedirect = null;
 
   // IMMEDIATELY switch to the authenticated Home Screen so NO secondary UI error can ever trap users on Sign In!
   transitionToShellView();
 
   try { resetAdminSessionStateAndDom(); } catch (err) { console.warn('resetAdminSessionStateAndDom warning:', err?.message || err); }
-  // Preserve current URL / refresh route BEFORE resetting initial view to arena!
+  // Preserve current URL / refresh route OR intended guest redirect!
   const _bootRoute = (typeof captureInitialBootRoute === 'function') ? captureInitialBootRoute() : null;
   window.__nkBootRoute = _bootRoute;
   window.__nkBooting = true;
-  if (_bootRoute && _bootRoute.tab && _bootRoute.tab !== 'sportsbook') {
+  if (pendingRedirect?.type === 'tab' && pendingRedirect.tab) {
+    try { if (typeof switchDashboardPage === 'function') switchDashboardPage('overview', true); } catch (_) {}
+    try { switchNavTab(pendingRedirect.tab === 'admin' ? 'arena' : pendingRedirect.tab, false); } catch (_) {}
+  } else if (pendingRedirect?.type === 'dash' && pendingRedirect.page) {
+    try { if (typeof switchDashboardPage === 'function') switchDashboardPage(pendingRedirect.page, true); } catch (_) {}
+    try { switchNavTab('dashboard', false); } catch (_) {}
+  } else if (pendingRedirect?.type === 'action' && pendingRedirect.action === 'place_keno_bets') {
+    try { switchNavTab('arena', false); } catch (_) {}
+    if (state.stagedDrafts.length > 0) {
+      setTimeout(() => {
+        try {
+          setSlipError(null);
+          renderBetSlipControls();
+          document.getElementById('bet-slip-modal')?.classList.remove('hidden');
+        } catch (_) {}
+      }, 250);
+    }
+  } else if (_bootRoute && _bootRoute.tab && _bootRoute.tab !== 'sportsbook') {
     try { if (typeof switchDashboardPage === 'function' && _bootRoute.dashPage) switchDashboardPage(_bootRoute.dashPage); } catch (_) {}
     try { switchNavTab(_bootRoute.tab === 'admin' ? 'arena' : _bootRoute.tab, true); } catch (_) {}
   } else {
@@ -4446,52 +4750,7 @@ async function handleAuthSessionTransition(user) {
     try { showInstallAdBanner(); } catch (_) {}
   }
 
-  if (!studioRenderer) {
-    try {
-      const studioCanvas = document.getElementById('keno-studio-canvas');
-      if (studioCanvas) {
-        studioRenderer = new KenoStudioRenderer(studioCanvas, {
-          onBallLaunch: () => {
-            kenoAudio.playBallLaunch();
-          },
-          onBallAnnounce: (_announcedCount, ballNum) => {
-            if (!state.isDrawing || !state.queueBalls.length) return;
-            kenoAudio.announceBallNumber(ballNum, String(state.drawingRoundNumber || state.globalRoundNumber || ''));
-          },
-          onRevealChange: (revealedCount, ballNum) => {
-            if (!state.isDrawing || !state.queueBalls.length) return;
-            const prevCount = state.revealedBalls.length;
-            state.revealedBalls = state.queueBalls.slice(0, revealedCount);
-            state.lastPopBall = ballNum;
-            if (revealedCount > prevCount) {
-              kenoAudio.playBallReveal(revealedCount);
-              // Announce only the newly landed ball (avoid spamming pre-settled balls when joining mid-draw)
-              if (revealedCount === prevCount + 1) {
-                kenoAudio.announceBallNumber(ballNum, String(state.drawingRoundNumber || state.globalRoundNumber || ''));
-              }
-            }
-            renderStudioAndActiveSets();
-            renderKenoGrid();
-          },
-          onBallLand: () => {
-            kenoAudio.playBallClack();
-          },
-          onRoundAnimationComplete: async (roundNum) => {
-            if (settledRoundsDone.has(Number(roundNum))) return;
-            const balls = await ensureGlobalRoundNumbers(roundNum);
-            if (balls && balls.length === 20) {
-              await settlePendingTickets(roundNum, balls, state.config.happyHourMultiplier || 1.0);
-            }
-          }
-        });
-        studioRenderer.setActive?.(state.activeNavTab === 'arena');
-      }
-    } catch (err) {
-      console.warn('Studio canvas init skipped safely:', err?.message || err);
-    }
-  } else {
-    try { studioRenderer.setActive?.(state.activeNavTab === 'arena'); } catch (_) {}
-  }
+  ensureStudioRendererInstance();
   try { updateStudioDockUi(); } catch (_) {}
 
   // Reconcile server clock & profile/role/wallet in parallel for fastest cold-start hydration
@@ -4503,6 +4762,21 @@ async function handleAuthSessionTransition(user) {
     if (!allowed || myGen !== activeSessionGen) return;
     attachListeners(user);
     syncLiveClockTick();
+    try { applyGuestModeUi(); } catch (_) {}
+    if (pendingRedirect?.type === 'action' && pendingRedirect.action === 'place_sportsbook_bet' && state.isAdmin && state.isProAdmin) {
+      switchNavTab('sportsbook', false);
+    } else if (pendingRedirect?.type === 'drawer') {
+      if (pendingRedirect.action === 'profile') openProfilePage();
+      else if (pendingRedirect.action === 'transactions') openTransactionsPage();
+      else if (pendingRedirect.action === 'support') openSupportChatModal();
+      else if (pendingRedirect.action === 'change_pw' && isCurrentUserPasswordAccount()) openChangePasswordPage();
+      else if (pendingRedirect.action === 'past_sets') {
+        renderPastSetsModal();
+        document.getElementById('past-sets-modal')?.classList.remove('hidden');
+      } else if (pendingRedirect.action === 'promo') {
+        document.getElementById('promo-modal')?.classList.remove('hidden');
+      }
+    }
   } catch (syncErr) {
     console.warn('Session sync warning:', syncErr?.message || syncErr);
   }
@@ -4835,6 +5109,13 @@ function setSportsbookNavHidden(hide) {
 }
 
 function syncCasinoNavLayout() {
+  if (!state.user) {
+    document.body.classList.remove('casino-nav-active');
+    document.getElementById('nav-tab-casino')?.classList.add('hidden');
+    document.getElementById('drawer-item-admin-pro')?.classList.add('hidden');
+    document.getElementById('nav-tab-admin')?.classList.add('hidden');
+    return;
+  }
   const isAdmin = Boolean(state.isAdmin);
   const isPro = Boolean(isAdmin && state.isProAdmin);
   const casinoVisible = typeof isCasinoVisibleToUsers === 'function' && isCasinoVisibleToUsers();
@@ -4857,14 +5138,16 @@ function syncCasinoNavLayout() {
 }
 
 function applyAdminRoleUi() {
-  const isAdmin = Boolean(state.isAdmin);
+  const isGuest = !state.user;
+  const isAdmin = Boolean(state.user && state.isAdmin);
   const isPro = Boolean(isAdmin && state.isProAdmin);
   const isNormal = Boolean(isAdmin && state.isNormalAdmin && !isPro);
   const sbHidden = isSportsbookNavHidden();
-  const canShowSb = isPro && !sbHidden;
+  const canShowSb = isGuest ? !sbHidden : (isPro && !sbHidden);
   syncCasinoNavLayout();
   document.getElementById('nav-tab-sportsbook')?.classList.toggle('hidden', !canShowSb);
   syncSportsbookNavToggleUi();
+  try { applyGuestModeUi(); } catch (_) {}
   if (!isAdmin) {
     document.getElementById('tab-admin')?.classList.add('hidden');
     if (state.activeNavTab === 'admin') {
@@ -5163,14 +5446,14 @@ function attachListeners(user) {
 async function ensureGlobalRoundNumbers(roundNum) {
   const num = Number(roundNum);
   if (roundNumbersCache.has(num)) return roundNumbersCache.get(num);
-  if (roundFetchInFlight.has(num) || !state.user) return null;
+  if (roundFetchInFlight.has(num)) return null;
   const now = Date.now();
   const cooldownUntil = roundFetchCooldownUntil.get(num) || 0;
   if (now < cooldownUntil) return null;
 
   roundFetchInFlight.add(num);
   try {
-    const round = await fetchOrSyncRound(num);
+    const round = await fetchOrSyncRound(num, { allowSync: Boolean(state.user) });
     if (round && Array.isArray(round.drawnNumbers) && round.drawnNumbers.length === 20) {
       roundNumbersCache.set(num, round.drawnNumbers);
       roundFetchCooldownUntil.delete(num);
@@ -5186,7 +5469,6 @@ async function ensureGlobalRoundNumbers(roundNum) {
 }
 
 async function syncLiveClockTick() {
-  if (!state.user) return;
   const cfg = getCfg();
   const dur = Math.max(60, Math.min(300, Number(cfg.roundDurationSeconds || 180)));
   const revealMs = Math.max(1000, Math.min(10000, Number(cfg.ballRevealSeconds || 3) * 1000));
@@ -5291,6 +5573,7 @@ async function syncLiveClockTick() {
       .map((t) => Number(t.roundNumber))
   );
 
+  if (!state.user) return;
   for (const rNum of pendingFinishedRounds) {
     if (settledRoundsDone.has(rNum) || settlingRoundsInFlight.has(rNum)) continue;
     const balls = await ensureGlobalRoundNumbers(rNum);
@@ -5351,7 +5634,9 @@ async function placeDrafts(drafts) {
   const cfg = getCfg();
 
   if (!state.user) {
-    setSlipError(tr.errSignInFirst);
+    const c = (typeof getStage1Copy === 'function') ? getStage1Copy(currentLang) : {};
+    document.getElementById('bet-slip-modal')?.classList.add('hidden');
+    openLoginForRedirect({ type: 'action', action: 'place_keno_bets' }, c.loginToPlaceBet || 'Log in to place your bet');
     return;
   }
   if (!state.profile) {
@@ -6660,6 +6945,7 @@ function renderHistorySection() {
   const tr = I18N[currentLang] || I18N.en;
   const el = document.getElementById('history-content');
   if (!el) return;
+  if (!state.user && state.historyTab !== 'results') state.historyTab = 'results';
   if (state.historyTab === 'bets') {
     el.innerHTML = state.tickets.length
       ? state.tickets.slice(0, 15).map((t) => {
@@ -9148,6 +9434,10 @@ async function endAdminSupportChat() {
 }
 
 function switchDashboardPage(page, skipUrl = false) {
+  if (!state.user && page !== 'overview') {
+    openLoginForRedirect({ type: 'dash', page });
+    return;
+  }
   state.dashPage = page;
   ['overview', 'deposit', 'withdraw'].forEach((p) => {
     document.getElementById(`dash-page-${p}`)?.classList.toggle('hidden', p !== page);
@@ -9159,11 +9449,27 @@ function switchDashboardPage(page, skipUrl = false) {
 }
 
 function switchNavTab(requestedTab = 'arena', skipUrl = false) {
+  if (requestedTab === 'login') {
+    openLoginForRedirect(state.activeNavTab === 'sportsbook' ? { type: 'tab', tab: 'sportsbook' } : { type: 'tab', tab: 'arena' });
+    return;
+  }
+  const isGuest = !state.user;
+  const sbHidden = typeof isSportsbookNavHidden === 'function' && isSportsbookNavHidden();
+  if (isGuest) {
+    if (requestedTab === 'dashboard') {
+      openLoginForRedirect({ type: 'tab', tab: 'dashboard' });
+      return;
+    }
+    if (requestedTab === 'admin' || requestedTab === 'casino') {
+      openLoginForRedirect({ type: 'tab', tab: 'arena' });
+      return;
+    }
+  }
   const validTabs = ['arena', 'sportsbook', 'casino', 'dashboard', 'admin'];
   let tab = validTabs.includes(requestedTab) ? requestedTab : 'arena';
-  const isPro = Boolean(state.isAdmin && state.isProAdmin);
-  const canShowSb = isPro && (typeof isSportsbookNavHidden !== 'function' || !isSportsbookNavHidden());
-  const canShowCasino = isPro || (typeof isCasinoVisibleToUsers === 'function' && isCasinoVisibleToUsers());
+  const isPro = Boolean(state.user && state.isAdmin && state.isProAdmin);
+  const canShowSb = isGuest ? !sbHidden : (isPro && !sbHidden);
+  const canShowCasino = !isGuest && (isPro || (typeof isCasinoVisibleToUsers === 'function' && isCasinoVisibleToUsers()));
   if (tab === 'sportsbook' && !canShowSb) {
     tab = 'arena';
   }
@@ -9186,7 +9492,7 @@ function switchNavTab(requestedTab = 'arena', skipUrl = false) {
   if (typeof syncSbSlipFabVisibility === 'function') syncSbSlipFabVisibility();
   else document.getElementById('btn-sb-fab-slip')?.classList.toggle('hidden', !(canShowSb && tab === 'sportsbook'));
   try {
-    studioRenderer?.setActive?.(Boolean(state.user) && tab === 'arena');
+    studioRenderer?.setActive?.(!state.guestOpenedAuth && tab === 'arena');
   } catch (_) {}
   if (typeof syncAudioState === 'function') syncAudioState();
   if (tab !== 'sportsbook' && typeof stopFootballAutoRefresh === 'function') {
@@ -9195,15 +9501,17 @@ function switchNavTab(requestedTab = 'arena', skipUrl = false) {
   if (!skipUrl && !window.__nkBooting && typeof syncAppUrlRoute === 'function') {
     syncAppUrlRoute();
   }
-  if (!state.user) return;
-  if (typeof sendPresenceHeartbeat === 'function') {
-    sendPresenceHeartbeat(tab);
-  }
   if (tab === 'sportsbook' && canShowSb) {
     if (typeof warmLiveSportsLogos === 'function') warmLiveSportsLogos(fbState.sport || 'football', onBulkLogosWarmed);
     if (typeof openFootballHub === 'function') openFootballHub();
     if (typeof startFootballAutoRefresh === 'function') startFootballAutoRefresh();
-  } else if (tab === 'casino' && canShowCasino) {
+    if (isGuest) return;
+  }
+  if (!state.user) return;
+  if (typeof sendPresenceHeartbeat === 'function') {
+    sendPresenceHeartbeat(tab);
+  }
+  if (tab === 'casino' && canShowCasino) {
     if (typeof renderCasinoLobby === 'function') renderCasinoLobby();
     if (typeof refreshCasinoSettings === 'function') refreshCasinoSettings().catch(() => {});
     const pendingGameId = window.__nkBootRoute?.casinoGameId
@@ -9493,6 +9801,10 @@ document.getElementById('admin-notif-target')?.addEventListener('change', (e) =>
 document.getElementById('btn-admin-send-notif')?.addEventListener('click', sendAdminCustomNotification);
 
 document.getElementById('btn-open-notifications')?.addEventListener('click', () => {
+  if (!state.user) {
+    openLoginForRedirect({ type: 'tab', tab: 'arena' });
+    return;
+  }
   if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
     Notification.requestPermission().catch(() => {});
   }
@@ -9545,6 +9857,10 @@ document.getElementById('btn-toggle-withdraw-history')?.addEventListener('click'
 });
 
 function openSupportChatModal() {
+  if (!state.user) {
+    openLoginForRedirect({ type: 'drawer', action: 'support' });
+    return;
+  }
   setSupportError('');
   if (state.user) {
     loadUserSupportChat(state.user.uid).then(({ chat, messages }) => {
@@ -9953,8 +10269,14 @@ document.querySelectorAll('[data-history]').forEach((btn) => {
 });
 
 document.getElementById('btn-sign-out')?.addEventListener('click', () => performAppSignOut());
-document.getElementById('btn-open-promo')?.addEventListener('click', () => document.getElementById('promo-modal')?.classList.remove('hidden'));
-document.getElementById('btn-dash-promo')?.addEventListener('click', () => document.getElementById('promo-modal')?.classList.remove('hidden'));
+document.getElementById('btn-open-promo')?.addEventListener('click', () => {
+  if (!state.user) { openLoginForRedirect({ type: 'drawer', action: 'promo' }); return; }
+  document.getElementById('promo-modal')?.classList.remove('hidden');
+});
+document.getElementById('btn-dash-promo')?.addEventListener('click', () => {
+  if (!state.user) { openLoginForRedirect({ type: 'drawer', action: 'promo' }); return; }
+  document.getElementById('promo-modal')?.classList.remove('hidden');
+});
 document.getElementById('btn-close-promo')?.addEventListener('click', () => document.getElementById('promo-modal')?.classList.add('hidden'));
 document.getElementById('btn-redeem-promo')?.addEventListener('click', async () => {
   const tr = I18N[currentLang] || I18N.en;
@@ -10345,6 +10667,11 @@ function getStage1Copy(lang) {
       terms: 'Terms of Use',
       privacy: 'Privacy Policy',
       logout: 'Logout',
+      loginSignup: 'Login / Sign up',
+      loginNav: 'Login',
+      rules: 'Rules',
+      loginToPlaceBet: 'Log in to place your bet',
+      backToLiveKeno: 'Live Keno',
       logoutTitle: 'Logout',
       logoutCopy: 'Are you sure you want to log out of your account?',
       cancel: 'Cancel',
@@ -10407,6 +10734,11 @@ function getStage1Copy(lang) {
       terms: 'مەرجێن بکارئینانێ',
       privacy: 'سیاسەتا نهێنیپارێزیێ',
       logout: 'دەرکەتن',
+      loginSignup: 'چوونا ژوور / تۆمارکرن',
+      loginNav: 'چوونا ژوور',
+      rules: 'یاسایێن یاریێ',
+      loginToPlaceBet: 'بچۆ ژوور بۆ دانانا گرەوێ خۆ',
+      backToLiveKeno: 'کینۆیا لایڤ',
       logoutTitle: 'دەرکەتن',
       logoutCopy: 'تۆ پشتڕاستی کو تە دڤێت ژ ئەکاونتێ خو دەرکەڤی؟',
       cancel: 'هەلوەشاندن',
@@ -10469,6 +10801,11 @@ function getStage1Copy(lang) {
       terms: 'مەرجەکانی بەکارهێنان',
       privacy: 'سیاسەتی پاراستنی نهێنی',
       logout: 'چوونەدەرەوە',
+      loginSignup: 'چوونەژوورەوە / خۆتۆمارکردن',
+      loginNav: 'چوونەژوورەوە',
+      rules: 'یاساکانی یاری',
+      loginToPlaceBet: 'بچۆ ژوورەوە بۆ دانانی گرەوەکەت',
+      backToLiveKeno: 'کینۆی ڕاستەوخۆ',
       logoutTitle: 'چوونەدەرەوە',
       logoutCopy: 'دڵنیایت دەتەوێت لە هەژمارەکەت بچیتە دەرەوە؟',
       cancel: 'پاشگەزبوونەوە',
@@ -10531,6 +10868,11 @@ function getStage1Copy(lang) {
       terms: 'شروط الاستخدام',
       privacy: 'سياسة الخصوصية',
       logout: 'تسجيل الخروج',
+      loginSignup: 'تسجيل الدخول / إنشاء حساب',
+      loginNav: 'دخول',
+      rules: 'القواعد',
+      loginToPlaceBet: 'سجّل الدخول لوضع رهانك',
+      backToLiveKeno: 'كينو مباشر',
       logoutTitle: 'تسجيل الخروج',
       logoutCopy: 'هل أنت متأكد من أنك تريد تسجيل الخروج من حسابك؟',
       cancel: 'إلغاء',
@@ -10647,6 +10989,11 @@ function applyStage1Language(lang) {
   setText('drawer-lbl-terms', c.terms);
   setText('drawer-lbl-privacy', c.privacy);
   setText('drawer-lbl-logout', c.logout);
+  setText('drawer-lbl-login', c.loginSignup);
+  setText('drawer-lbl-rules', c.rules);
+  setText('nav-tab-login', c.loginNav);
+  setText('auth-back-keno-label', c.backToLiveKeno);
+  document.getElementById('btn-auth-back-keno')?.setAttribute('aria-label', c.backToLiveKeno);
 
   setText('logout-confirm-title', c.logoutTitle);
   setText('logout-confirm-copy', c.logoutCopy);
@@ -10715,7 +11062,7 @@ let drawerCloseTimer = null;
 function openSideDrawer() {
   if (!sideDrawerEl || !sideDrawerBackdropEl) return;
   if (drawerCloseTimer) { clearTimeout(drawerCloseTimer); drawerCloseTimer = null; }
-  document.getElementById('drawer-item-change-pw')?.classList.toggle('hidden', !isCurrentUserPasswordAccount());
+  applyGuestModeUi();
   sideDrawerBackdropEl.classList.remove('hidden');
   sideDrawerEl.classList.remove('hidden');
   document.body.classList.add('drawer-open');
@@ -10762,30 +11109,48 @@ sideDrawerEl?.addEventListener('touchend', (e) => {
 }, { passive: true });
 
 // Drawer menu item actions
+document.getElementById('btn-auth-back-keno')?.addEventListener('click', () => {
+  transitionToShellView();
+  if (!state.user) ensureGuestLiveEngine();
+});
+document.getElementById('drawer-item-rules')?.addEventListener('click', () => {
+  closeSideDrawer();
+  openRulesModal();
+});
+document.getElementById('drawer-item-login')?.addEventListener('click', () => {
+  closeSideDrawer();
+  openLoginForRedirect(state.activeNavTab === 'sportsbook' ? { type: 'tab', tab: 'sportsbook' } : { type: 'tab', tab: 'arena' });
+});
 document.getElementById('drawer-item-admin-pro')?.addEventListener('click', () => {
   closeSideDrawer();
+  if (!state.user) { openLoginForRedirect({ type: 'tab', tab: 'arena' }); return; }
   if (state.isAdmin) switchNavTab('admin');
 });
 document.getElementById('drawer-item-profile')?.addEventListener('click', () => {
   closeSideDrawer();
+  if (!state.user) { openLoginForRedirect({ type: 'drawer', action: 'profile' }); return; }
   openProfilePage();
 });
 document.getElementById('drawer-item-change-pw')?.addEventListener('click', () => {
   closeSideDrawer();
+  if (!state.user) { openLoginForRedirect({ type: 'drawer', action: 'change_pw' }); return; }
   if (!isCurrentUserPasswordAccount()) return;
   openChangePasswordPage();
 });
 document.getElementById('drawer-item-transactions')?.addEventListener('click', () => {
   closeSideDrawer();
+  if (!state.user) { openLoginForRedirect({ type: 'drawer', action: 'transactions' }); return; }
   openTransactionsPage();
 });
 document.getElementById('drawer-item-past-sets')?.addEventListener('click', () => {
   closeSideDrawer();
+  if (!state.user) { openLoginForRedirect({ type: 'drawer', action: 'past_sets' }); return; }
   renderPastSetsModal();
   document.getElementById('past-sets-modal')?.classList.remove('hidden');
 });
 document.getElementById('drawer-item-support')?.addEventListener('click', () => {
   closeSideDrawer();
+  if (!state.user) { openLoginForRedirect({ type: 'drawer', action: 'support' }); return; }
   openSupportChatModal();
 });
 document.querySelectorAll('#drawer-lang-pills .drawer-lang-chip').forEach((btn) => {
@@ -10835,6 +11200,10 @@ function updateCpStrengthMeter() {
 }
 
 function openChangePasswordPage() {
+  if (!state.user) {
+    openLoginForRedirect({ type: 'drawer', action: 'change_pw' });
+    return;
+  }
   const pg = document.getElementById('change-password-page');
   if (!pg) return;
   const fb = document.getElementById('cp-feedback');
@@ -11135,6 +11504,10 @@ function applyTxExtraTabLabels() {
 }
 
 function openTransactionsPage(initialTab = 'ALL') {
+  if (!state.user) {
+    openLoginForRedirect({ type: 'drawer', action: 'transactions' });
+    return;
+  }
   const pg = document.getElementById('transactions-page');
   if (!pg) return;
   const allowed = ['ALL', 'DEPOSIT', 'WITHDRAW', 'BET', 'WIN', 'PROMO', 'REWARD'];
@@ -11270,6 +11643,10 @@ function renderProfilePage(vaultData = null) {
 }
 
 async function openProfilePage() {
+  if (!state.user) {
+    openLoginForRedirect({ type: 'drawer', action: 'profile' });
+    return;
+  }
   const pg = document.getElementById('profile-page');
   if (!pg) return;
   const fb = document.getElementById('prof-save-feedback');
@@ -13974,7 +14351,11 @@ function activateSportsbookViewMode(mode, updateUrl = true) {
 }
 
 function switchFootballTab(tab, skipUrl = false) {
-  const allowed = state.isProAdmin ? ['matches', 'slip', 'bets', 'control', 'monitor'] : ['matches', 'slip', 'bets'];
+  if (!state.user && tab === 'bets') {
+    openLoginForRedirect({ type: 'tab', tab: 'sportsbook' });
+    return;
+  }
+  const allowed = state.isProAdmin ? ['matches', 'slip', 'bets', 'control', 'monitor'] : (state.user ? ['matches', 'slip', 'bets'] : ['matches', 'slip']);
   fbState.tab = allowed.includes(tab) ? tab : 'matches';
   if (fbState.tab === 'matches') {
     activateSportsbookViewMode('home', !skipUrl);
@@ -19073,7 +19454,8 @@ function renderUnresolvedBetsAdminUi() {
 }
 
 function openFootballHub() {
-  if (!state.isAdmin || !state.isProAdmin || isSportsbookNavHidden()) {
+  const isGuest = !state.user;
+  if (isSportsbookNavHidden() || (!isGuest && (!state.isAdmin || !state.isProAdmin))) {
     clearSportsbookUrlParam();
     switchNavTab('arena');
     return;
@@ -19081,14 +19463,17 @@ function openFootballHub() {
   const routeMode = detectSportsbookRoute();
   if (routeMode) fbState.viewMode = routeMode;
   if (!fbState.date && fbState.viewMode !== 'live') fbState.date = todayIsoDate();
-  ensureFootballSimLoaded();
+  if (!isGuest) ensureFootballSimLoaded();
   updateFootballOfflineBanner();
   updateAdminModeBadge();
   renderFootballWallet();
-  syncSportsbookServerData();
+  if (!isGuest) syncSportsbookServerData();
   activateSportsbookViewMode(fbState.viewMode || 'home', true);
-  ensureGlobalAutoSettleLoop();
-  settlePendingFootballSimBets({ silent: true }).catch(() => {});
+  if (!isGuest) {
+    ensureGlobalAutoSettleLoop();
+    settlePendingFootballSimBets({ silent: true }).catch(() => {});
+  }
+  try { applyGuestModeUi(); } catch (_) {}
 }
 
 // Event bindings for Sportsbook V3 & Admin Pro Hide/Show toggle
@@ -19702,7 +20087,13 @@ document.getElementById('btn-fb-refresh-monitor')?.addEventListener('click', () 
 document.getElementById('btn-fb-check-health')?.addEventListener('click', () => checkSportsbookProxyHealth());
 
 async function submitSportsbookBetFromUi(stakeInputId, policySelectId, feedbackElId, modeOverride = 'multiple') {
-  if (!state.isProAdmin || !state.user?.uid) return;
+  if (!state.user?.uid) {
+    const c = (typeof getStage1Copy === 'function') ? getStage1Copy(currentLang) : {};
+    document.getElementById('fb-betslip-modal')?.classList.add('hidden');
+    openLoginForRedirect({ type: 'action', action: 'place_sportsbook_bet' }, c.loginToPlaceBet || 'Log in to place your bet');
+    return;
+  }
+  if (!state.isProAdmin) return;
   if (fbState._slipVerifying) return;
   ensureFootballSimLoaded();
   const fc = getFbCopy();
@@ -19968,6 +20359,8 @@ initCasinoEngine({
   }
 });
 syncCasinoNavLayout();
+applyGuestModeUi();
+if (!state.user) ensureGuestLiveEngine();
 initAdminProAnalytics({
   getLang: () => currentLang,
   getCurrentPage: () => state.activeNavTab || 'home',

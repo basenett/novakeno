@@ -51,6 +51,8 @@ class NovaKenoRepository {
     companion object {
         const val BOOTSTRAP_ADMIN_EMAIL = SupabaseConfig.BOOTSTRAP_ADMIN_EMAIL
         const val CONFIG_DOC_ID = "live_settings"
+        const val PUBLIC_ROUND_COLUMNS =
+            "round_number,drawn_numbers,status,boost_multiplier,opens_at,closes_at,draw_started_at,settled_at,created_at,updated_at"
 
         @Volatile
         private var serverClockOffsetMs: Long = 0L
@@ -293,13 +295,14 @@ class NovaKenoRepository {
         }
     }
 
-    fun observeRecentRounds(): Flow<List<KenoRound>> = channelFlow {
+    fun observeRecentRounds(publicAnonOnly: Boolean = false): Flow<List<KenoRound>> = channelFlow {
         var current = mutableListOf<KenoRound>()
 
         suspend fun loadInitial() {
             val resp = SupabaseHttpClient.getRest(
                 "rounds",
-                "select=*&order=round_number.desc&limit=20"
+                "select=$PUBLIC_ROUND_COLUMNS&order=round_number.desc&limit=20",
+                publicAnonOnly = publicAnonOnly
             )
             if (resp.isSuccessful) {
                 val list = ArrayList<KenoRound>()
@@ -438,13 +441,25 @@ class NovaKenoRepository {
         }
     }
 
+    suspend fun getPublicRound(roundNumber: Long): KenoRound? {
+        return runCatching {
+            val resp = SupabaseHttpClient.getRest(
+                "rounds",
+                "round_number=eq.$roundNumber&select=$PUBLIC_ROUND_COLUMNS",
+                publicAnonOnly = true
+            )
+            val row = resp.asJsonArray().optJSONObject(0) ?: return null
+            SupabaseMappers.mapRound(row)
+        }.getOrNull()
+    }
+
     suspend fun getOrCreateGlobalRound(
         roundNumber: Long,
         boostMultiplier: Double
     ): Result<KenoRound> {
         return try {
             requireUserId()
-            val first = SupabaseHttpClient.getRest("rounds", "round_number=eq.$roundNumber&select=*")
+            val first = SupabaseHttpClient.getRest("rounds", "round_number=eq.$roundNumber&select=$PUBLIC_ROUND_COLUMNS")
             val existingRow = first.asJsonArray().optJSONObject(0)
             if (existingRow != null) {
                 val mapped = SupabaseMappers.mapRound(existingRow)
@@ -453,7 +468,7 @@ class NovaKenoRepository {
 
             // Server-side CSPRNG draw trigger if round boundary reached
             SupabaseHttpClient.rpc("ensure_round_synced")
-            val retry = SupabaseHttpClient.getRest("rounds", "round_number=eq.$roundNumber&select=*")
+            val retry = SupabaseHttpClient.getRest("rounds", "round_number=eq.$roundNumber&select=$PUBLIC_ROUND_COLUMNS")
             val row = retry.asJsonArray().optJSONObject(0)
             if (row != null) {
                 val mapped = SupabaseMappers.mapRound(row)

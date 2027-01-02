@@ -59,9 +59,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -92,6 +94,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.localization.AppLanguage
+import com.example.localization.NovaPreferences
 import com.example.localization.stringsFor
 import com.example.model.KenoRound
 import com.example.model.formatIqd
@@ -124,13 +127,18 @@ private val KENO_BALL_PALETTES = listOf(
     BallShadePalette(Color(0xFFFF75CE), Color(0xFFD81B8A), Color(0xFF5E0639))  // 71..80 Magenta
 )
 
-private enum class StudioStreamQuality(val label: String, val badge: String) {
-    OFF("Off", "OFF"),
-    AUTO("Auto", "AUTO"),
-    UHD_4K("4K HD", "4K"),
-    HD_720("720p", "720P"),
-    SD_480("480p", "480P"),
-    LD_360("360p", "360P")
+private enum class StudioStreamQuality(val key: String, val label: String, val badge: String) {
+    OFF("off", "Off", "OFF"),
+    AUTO("auto", "Auto", "AUTO"),
+    UHD_4K("4k", "4K HD", "4K"),
+    HD_720("720p", "720p", "720P"),
+    SD_480("480p", "480p", "480P"),
+    LD_360("360p", "360p", "360P");
+
+    companion object {
+        fun fromKey(key: String?): StudioStreamQuality =
+            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: AUTO
+    }
 }
 
 private fun detectAutoStudioQuality(context: Context): StudioStreamQuality {
@@ -204,14 +212,178 @@ internal fun resolveSettledRevealCount(
     }
 }
 
-private data class StudioMixingBall(
+private fun hashSeed(n: Int): Float {
+    val x = sin(n * 127.1 + 311.7) * 43758.5453123
+    return (x - kotlin.math.floor(x)).toFloat()
+}
+
+/**
+ * Exact 3D physics ball drum matching docs/keno-studio.js:
+ * 44 organic lottery balls packed along the curved lower crystal bowl with
+ * pneumatic center air jet, ceiling fan-out, side downdrafts, turbulent flutter,
+ * wall spin friction, multi-pass collision relaxation, and back-to-front Z sorting.
+ */
+private class StudioSimBall(
     val number: Int,
-    val phaseOffset: Float,
-    val lane: Float,
-    val speedFactor: Float,
-    val bowlAngle: Float,
-    val bowlDepth: Float
+    var x: Float,
+    var y: Float,
+    var z: Float,
+    var vx: Float,
+    var vy: Float,
+    var vz: Float,
+    var prevX: Float,
+    var prevY: Float,
+    var rot: Float,
+    var vrot: Float,
+    val phase: Float,
+    val freq: Float
 )
+
+private class StudioGlobePhysics {
+    val balls: List<StudioSimBall> = List(44) { idx ->
+        val r1 = hashSeed(idx + 1)
+        val r2 = hashSeed(idx + 101)
+        val r3 = hashSeed(idx + 201)
+        val r4 = hashSeed(idx + 301)
+        val spreadAngle = (PI * 0.14 + r1 * (PI * 0.72)).toFloat()
+        val bowlRadius = 0.56f + r2 * 0.30f
+        val sx = cos(spreadAngle) * bowlRadius * 0.88f
+        val sy = minOf(0.84f, 0.32f + sin(spreadAngle) * bowlRadius * 0.58f)
+        StudioSimBall(
+            number = ((idx * 17 + 5) % 80) + 1,
+            x = sx,
+            y = sy,
+            z = r3 * 2f - 1f,
+            vx = (r4 - 0.5f) * 0.25f,
+            vy = -r1 * 0.08f,
+            vz = (r2 - 0.5f) * 0.45f,
+            prevX = sx,
+            prevY = sy,
+            rot = r3 * (2f * PI).toFloat(),
+            vrot = (r4 - 0.5f) * 3.8f,
+            phase = r1 * (2f * PI).toFloat(),
+            freq = 1.7f + r2 * 2.1f
+        )
+    }
+    val sortedBalls: MutableList<StudioSimBall> = balls.toMutableList()
+    private var timeSec: Float = 0f
+
+    fun step(dtRaw: Float, isDrawing: Boolean) {
+        val dt = dtRaw.coerceIn(0.004f, 0.032f)
+        timeSec += dt
+        val rNorm = 0.072f
+        val maxR = 0.945f - rNorm
+        val n = balls.size
+        val tSec = timeSec
+
+        for (i in 0 until n) {
+            val b = balls[i]
+            b.prevX = b.x
+            b.prevY = b.y
+
+            if (isDrawing) {
+                b.vy += 1.45f * dt
+                val inCenterJet = maxOf(0f, 1f - kotlin.math.abs(b.x) / 0.42f)
+                if (inCenterJet > 0f && b.y > -0.35f) {
+                    val jetPulse = 3.9f + 1.8f * sin(tSec * b.freq * 1.4f + b.phase)
+                    b.vy -= jetPulse * inCenterJet * (0.45f + 0.55f * (b.y + 0.5f)) * dt
+                    val fanOut = maxOf(0f, 0.2f - b.y)
+                    b.vx += (if (b.x >= 0f) 1f else -1f) * (1.2f + fanOut * 2.4f) * inCenterJet * dt
+                }
+                if (kotlin.math.abs(b.x) > 0.34f) {
+                    b.vy += 0.95f * dt
+                    val signX = if (b.x >= 0f) 1f else -1f
+                    b.vx -= signX * 0.72f * (if (b.y > 0.2f) 1.5f else 0.45f) * dt
+                }
+                b.vx += sin(tSec * b.freq * 1.9f + b.phase * 2.3f) * 0.95f * dt
+                b.vy += cos(tSec * b.freq * 1.6f + b.phase * 1.7f) * 0.65f * dt
+                b.vz += sin(tSec * b.freq * 1.1f + b.phase) * 0.75f * dt
+
+                b.vx *= 0.986f
+                b.vy *= 0.986f
+                b.vz *= 0.96f
+                val speed = hypot(b.vx, b.vy)
+                if (speed > 2.25f) {
+                    b.vx = (b.vx / speed) * 2.25f
+                    b.vy = (b.vy / speed) * 2.25f
+                }
+                b.vrot += (b.vx * 1.4f - b.vrot) * 2.2f * dt
+            } else {
+                b.vy += 2.35f * dt
+                b.vx *= 0.84f
+                b.vy *= 0.86f
+                b.vz *= 0.90f
+                b.vrot *= 0.85f
+            }
+
+            b.x += b.vx * dt
+            b.y += b.vy * dt
+            b.z = (b.z + b.vz * dt).coerceIn(-1f, 1f)
+            if (kotlin.math.abs(b.z) >= 0.99f) b.vz *= -0.7f
+            b.rot += b.vrot * dt
+
+            val d = hypot(b.x, b.y)
+            if (d > maxR) {
+                val nx = b.x / d
+                val ny = b.y / d
+                b.x = nx * maxR
+                b.y = ny * maxR
+                val vn = b.vx * nx + b.vy * ny
+                if (vn > 0f) {
+                    val bounce = if (isDrawing) 0.78f else 0.16f
+                    b.vx -= (1f + bounce) * vn * nx
+                    b.vy -= (1f + bounce) * vn * ny
+                    b.vrot += (-ny * b.vx + nx * b.vy) * 0.85f
+                }
+            }
+        }
+
+        val minDist = rNorm * 2.02f
+        val passes = if (isDrawing) 2 else 4
+        for (pass in 0 until passes) {
+            for (i in 0 until n) {
+                for (j in i + 1 until n) {
+                    val a = balls[i]
+                    val b = balls[j]
+                    val dx = b.x - a.x
+                    val dy = b.y - a.y
+                    val d = hypot(dx, dy)
+                    if (d > 0.0001f && d < minDist) {
+                        val nx = dx / d
+                        val ny = dy / d
+                        val overlap = (minDist - d) * 0.5f
+                        a.x -= nx * overlap
+                        a.y -= ny * overlap
+                        b.x += nx * overlap
+                        b.y += ny * overlap
+
+                        val rvx = b.vx - a.vx
+                        val rvy = b.vy - a.vy
+                        val sep = rvx * nx + rvy * ny
+                        if (sep < 0f) {
+                            val imp = -sep * (if (isDrawing) 0.72f else 0.28f)
+                            a.vx -= imp * nx
+                            a.vy -= imp * ny
+                            b.vx += imp * nx
+                            b.vy += imp * ny
+                        }
+                    }
+                }
+            }
+            for (i in 0 until n) {
+                val b = balls[i]
+                val d = hypot(b.x, b.y)
+                if (d > maxR) {
+                    val nx = b.x / d
+                    val ny = b.y / d
+                    b.x = nx * maxR
+                    b.y = ny * maxR
+                }
+            }
+        }
+        sortedBalls.sortBy { it.z }
+    }
+}
 
 internal data class ArcPolyline(
     val points: List<Offset>,
@@ -299,6 +471,7 @@ fun KenoLiveStudioStage(
     onBallAnnounce: (Int) -> Unit = {},
     onBallLand: (Int) -> Unit = {},
     onSettledBallsChange: (List<Int>) -> Unit = {},
+    isGuest: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -311,7 +484,9 @@ fun KenoLiveStudioStage(
     var overlayPage by remember { mutableIntStateOf(0) } // 0 = 20-ball results, 1 = Top 3 winnings
     var manualZoomPip by remember { mutableStateOf(false) }
     var isFullscreen by remember { mutableStateOf(false) }
-    var qualityMode by remember { mutableStateOf(StudioStreamQuality.AUTO) }
+    var qualityMode by remember {
+        mutableStateOf(StudioStreamQuality.fromKey(NovaPreferences.loadStudioQuality(context)))
+    }
     var showQualityMenu by remember { mutableStateOf(false) }
     val resolvedQuality = remember(qualityMode, context) {
         if (qualityMode == StudioStreamQuality.AUTO) detectAutoStudioQuality(context) else qualityMode
@@ -393,18 +568,22 @@ fun KenoLiveStudioStage(
         label = "globeAirSwirl"
     )
 
-    // Organic bowl-shaped coordinates so resting balls look nestled cleanly at the bottom of the smaller dome!
-    val mixingBalls = remember {
-        (1..42).map { idx ->
-            val frac = (idx - 1) / 41f
-            StudioMixingBall(
-                number = ((idx * 17 + 3) % 80) + 1,
-                phaseOffset = (idx * 0.57f) % (2f * PI.toFloat()),
-                lane = ((idx % 7) - 3) / 3f,
-                speedFactor = 0.78f + ((idx * 11) % 7) * 0.12f,
-                bowlAngle = (0.22f + frac * 2.70f), // bottom arc (radians 0.22..2.92)
-                bowlDepth = 0.56f + ((idx * 13) % 34) / 100f
-            )
+    val globePhysics = remember { StudioGlobePhysics() }
+    var physicsFrameTick by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(isDrawing) {
+        var lastNs = 0L
+        var lastCommitNs = 0L
+        val minFrameIntervalNs = if (isDrawing) 16_000_000L else 33_000_000L
+        while (true) {
+            withFrameNanos { frameNs ->
+                val dt = if (lastNs == 0L) 0.016f else ((frameNs - lastNs) / 1_000_000_000f)
+                lastNs = frameNs
+                globePhysics.step(dt, isDrawing)
+                if (frameNs - lastCommitNs >= minFrameIntervalNs) {
+                    lastCommitNs = frameNs
+                    physicsFrameTick++
+                }
+            }
         }
     }
 
@@ -420,248 +599,93 @@ fun KenoLiveStudioStage(
         String.format("%02d:%02d", m, s)
     }
 
-    Column(
+    val activePhaseColor = if (isDrawing) AppleGold else Color(0xFF20D060)
+
+    Surface(
         modifier = modifier
             .fillMaxWidth()
-            .background(Color(0xFF0A0C10))
+            .padding(horizontal = 10.dp),
+        shape = RoundedCornerShape(14.dp),
+        color = Color(0xFF120D0A),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f))
     ) {
-        // 1. REAL STUDIO STAGE (Exact 1206:636 studio frame matching IMG_0302..0310!)
+        Column(modifier = Modifier.fillMaxWidth()) {
+        // 1. REAL STUDIO STAGE (Exact 1206:636 studio frame matching docs/index.html)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1206f / 636f)
-                .clip(RoundedCornerShape(bottomStart = 6.dp, bottomEnd = 6.dp))
+                .background(Color(0xFF0C0F15))
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                drawStudioScene(
-                    studioBitmap = studioBitmap,
-                    mixingBalls = mixingBalls,
-                    revealedBalls = revealedBalls,
-                    settledBalls = settledBalls,
-                    latestBall = latestBall,
-                    isDrawing = isDrawing,
-                    showZoomedPip = showZoomedPip,
-                    airPhase = airPhase,
-                    travelProgress = travelProgress.value,
-                    totalLabel = strings.totalLabel,
-                    includeTopFade = true,
-                    quality = resolvedQuality,
-                    cache = canvasCache
-                )
-            }
-
-            // Top Bar: Brand Pill | Compact Timer (when Zoom PiP open) | Round Tag
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 5.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = Color(0xFF0B0E14)
-                    ) {
-                        Text(
-                            text = "NOVAKENO",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 10.sp
-                            ),
-                            color = AppleGold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .clip(CircleShape)
-                            .background(StudioGreenTimer)
-                            .border(1.dp, Color.White.copy(alpha = 0.7f), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("K", fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
-                    }
-                }
-
-                if (showZoomedPip) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = Color(0xFF0B0E14).copy(alpha = 0.88f),
-                        border = BorderStroke(1.dp, if (isDrawing) AppleGold else StudioGreenTimer)
-                    ) {
-                        Text(
-                            text = if (isDrawing) "${strings.liveDrawShort} • ${settledBalls.size}/20" else "$formattedTimer • ${strings.placeBetsShort}",
-                            fontFamily = JetBrainsMonoFamily,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isDrawing) AppleGold else Color.White,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-                        )
-                    }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(5.dp),
-                    color = Color(0xFF0B0E14),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f))
-                ) {
-                    Text(
-                        text = "KENO  KN$roundNumber",
-                        fontFamily = JetBrainsMonoFamily,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                // Read physics tick so Canvas redraws in sync with the 3D physics loop
+                val framePulse = physicsFrameTick
+                if (framePulse >= 0L) {
+                    drawStudioScene(
+                        studioBitmap = studioBitmap,
+                        globePhysics = globePhysics,
+                        revealedBalls = revealedBalls,
+                        settledBalls = settledBalls,
+                        latestBall = latestBall,
+                        isDrawing = isDrawing,
+                        showZoomedPip = showZoomedPip,
+                        airPhase = airPhase,
+                        travelProgress = travelProgress.value,
+                        totalLabel = strings.totalLabel,
+                        includeTopFade = true,
+                        quality = resolvedQuality,
+                        cache = canvasCache
                     )
                 }
             }
 
-            // Center Circular Green 3-Minute Timer (Shown cleanly when Zoom PiP is closed, zero overlap!)
-            if (!showZoomedPip) {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+            // Top Meta Row matching `.studio-top-meta` (right-aligned round pill; clean unobscured canvas!)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = Color.Black.copy(alpha = 0.72f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.20f))
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(56.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF0E1318).copy(alpha = 0.88f))
-                            .border(3.5.dp, StudioGreenTimer, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = formattedTimer,
-                            fontFamily = JetBrainsMonoFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            color = Color.White
-                        )
-                    }
-                    Spacer(Modifier.height(3.dp))
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = Color.Black.copy(alpha = 0.80f),
-                        border = BorderStroke(1.dp, StudioGreenTimer.copy(alpha = 0.85f))
-                    ) {
-                        Text(
-                            text = if (isDrawing) strings.drawingInProgress else strings.placeYourBets,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                        )
-                    }
+                    Text(
+                        text = "KENO KN$roundNumber",
+                        fontFamily = JetBrainsMonoFamily,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
                 }
             }
 
-            // Compact 4-icon Studio Control Dock (Mute, Tube Zoom, Quality, Fullscreen)
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(bottom = 2.dp),
-                shape = RoundedCornerShape(topStart = 10.dp),
-                color = Color(0xFF0A0D13).copy(alpha = 0.88f),
-                border = BorderStroke(0.75.dp, StudioBrassGold.copy(alpha = 0.42f))
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(0.dp),
-                    modifier = Modifier.padding(horizontal = 0.dp, vertical = 0.dp)
-                ) {
-                    IconButton(
-                        onClick = onToggleMute,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("toggle_studio_mute_button")
-                    ) {
-                        Icon(
-                            imageVector = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-                            contentDescription = "Mute / Unmute Sound",
-                            tint = if (isMuted) Color.White.copy(alpha = 0.50f) else StudioBrassGold,
-                            modifier = Modifier.size(15.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = { manualZoomPip = !manualZoomPip },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("toggle_zoom_pip_button")
-                    ) {
-                        Icon(
-                            imageVector = if (showZoomedPip) Icons.Rounded.ZoomIn else Icons.Rounded.Videocam,
-                            contentDescription = "Zoom Ball Tube",
-                            tint = if (showZoomedPip) StudioBrassGold else Color.White.copy(alpha = 0.90f),
-                            modifier = Modifier.size(15.dp)
-                        )
-                    }
-                    Box {
-                        IconButton(
-                            onClick = { showQualityMenu = true },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("toggle_studio_quality_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Settings,
-                                contentDescription = "Video Quality",
-                                tint = StudioBrassGold,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = showQualityMenu,
-                            onDismissRequest = { showQualityMenu = false },
-                            modifier = Modifier.background(Color(0xFF10131A))
-                        ) {
-                            StudioStreamQuality.entries.forEach { preset ->
-                                val selected = qualityMode == preset
-                                val label = if (preset == StudioStreamQuality.AUTO) {
-                                    "Auto (${resolvedQuality.badge})"
-                                } else preset.label
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = label,
-                                            color = if (selected) Color(0xFF111216) else Color.White,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 12.sp
-                                        )
-                                    },
-                                    onClick = {
-                                        qualityMode = preset
-                                        showQualityMenu = false
-                                    },
-                                    modifier = Modifier.background(if (selected) Color(0xFFE5B63C) else Color.Transparent)
-                                )
-                            }
-                        }
-                    }
-                    IconButton(
-                        onClick = {
-                            showQualityMenu = false
-                            isFullscreen = !isFullscreen
-                        },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("toggle_studio_fullscreen_button")
-                    ) {
-                        Icon(
-                            imageVector = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                            contentDescription = "Fullscreen Live Game",
-                            tint = if (isFullscreen) StudioBrassGold else Color.White.copy(alpha = 0.90f),
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-            }
+            // Compact 4-icon Studio Control Dock matching `.studio-controls-dock` in docs/styles.css
+            StudioControlsDock(
+                isMuted = isMuted,
+                isZoomActive = showZoomedPip,
+                isFullscreen = isFullscreen,
+                qualityMode = qualityMode,
+                resolvedQuality = resolvedQuality,
+                showQualityMenu = showQualityMenu,
+                onToggleMute = onToggleMute,
+                onToggleZoom = { manualZoomPip = !manualZoomPip },
+                onToggleQualityMenu = { showQualityMenu = !showQualityMenu },
+                onDismissQualityMenu = { showQualityMenu = false },
+                onSelectQuality = { preset ->
+                    qualityMode = preset
+                    NovaPreferences.saveStudioQuality(context, preset.key)
+                    showQualityMenu = false
+                },
+                onToggleFullscreen = {
+                    showQualityMenu = false
+                    isFullscreen = !isFullscreen
+                },
+                modifier = Modifier.align(Alignment.BottomEnd)
+            )
 
             // Bottom Green Progress Bar
             val fraction = if (roundDurationSeconds > 0) {
@@ -683,55 +707,124 @@ fun KenoLiveStudioStage(
             }
         }
 
-        // 2. 20-BALL LIVE RESULT BOX BELOW STAGE (Multi-colored IMG_0311 balls matching Grid!)
-        Surface(
+        // 2. STUDIO OVERLAY HUD BELOW CANVAS (Exact match to `.studio-overlay-hud` in docs/styles.css)
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp)
-                .clickable { overlayPage = (overlayPage + 1) % 2 },
-            shape = RoundedCornerShape(10.dp),
-            color = Color(0xFF0C0E12),
-            border = BorderStroke(1.dp, StudioBrassGold.copy(alpha = 0.45f))
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to Color(0xFF100C09).copy(alpha = 0.50f),
+                        0.35f to Color(0xFF0F1116),
+                        1.0f to Color(0xFF0F1116)
+                    )
+                )
+                .padding(10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Column(modifier = Modifier.padding(12.dp)) {
-                AnimatedContent(targetState = overlayPage, label = "resultOverlayPage") { page ->
-                    if (page == 0) {
-                        Column {
+            // 64dp Countdown Ring
+            Box(
+                modifier = Modifier
+                    .size(64.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.72f))
+                    .border(4.dp, activePhaseColor, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = formattedTimer,
+                    fontFamily = JetBrainsMonoFamily,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 15.sp,
+                    color = Color.White
+                )
+            }
+
+            // Phase Pill
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = Color.Black.copy(alpha = 0.75f),
+                border = BorderStroke(1.dp, activePhaseColor)
+            ) {
+                Text(
+                    text = if (isDrawing) strings.drawingInProgress else strings.placeYourBets,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.8.sp,
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                )
+            }
+
+            // Live Result Card (matching `.live-result-card`)
+            val activePage = if (isGuest) 0 else overlayPage
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = Color(0xFF0F1013).copy(alpha = 0.94f),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    // Header row: title + total on left, dot switchers on top-right
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = if (activePage == 0) {
+                                    if (isDrawing) "${strings.currentLiveDrawTitle} (${settledBalls.size}/20)" else strings.lastGameResultTitle
+                                } else {
+                                    strings.lastGameWinningsTitle
+                                },
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 13.sp,
+                                color = Color.White
+                            )
+                            Text(
+                                text = if (activePage == 0) "${strings.totalLabel} $runningTotal" else strings.top3Label,
+                                fontFamily = JetBrainsMonoFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                color = Color(0xFF8C94A4)
+                            )
+                        }
+                        if (!isGuest) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = if (isDrawing) "${strings.currentLiveDrawTitle} (${settledBalls.size}/20)" else strings.lastGameResultTitle,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp,
-                                    color = Color.White
-                                )
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Schedule,
-                                        contentDescription = null,
-                                        tint = Color.White.copy(alpha = 0.7f),
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(
-                                        text = "${strings.totalLabel} $runningTotal",
-                                        fontFamily = JetBrainsMonoFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp,
-                                        color = AppleGold
-                                    )
+                                listOf(0, 1).forEach { idx ->
+                                    Box(
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .size(28.dp)
+                                            .clickable { overlayPage = idx },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(12.dp)
+                                                .clip(CircleShape)
+                                                .background(if (activePage == idx) Color.White else Color.Transparent)
+                                                .border(1.5.dp, Color.White, CircleShape)
+                                        )
+                                    }
                                 }
                             }
-                            Spacer(Modifier.height(10.dp))
+                        }
+                    }
 
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Spacer(Modifier.height(10.dp))
+
+                    AnimatedContent(targetState = activePage, label = "resultOverlayPage") { page ->
+                        if (page == 0) {
+                            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                 for (rowIdx in 0..1) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         for (colIdx in 0..9) {
                                             val ballIndex = rowIdx * 10 + colIdx
@@ -761,89 +854,45 @@ fun KenoLiveStudioStage(
                                     }
                                 }
                             }
-                        }
-                    } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = strings.lastGameWinningsTitle,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp,
-                                    color = Color.White
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                val medals = listOf(
+                                    Triple(1, Color(0xFFF5B718), topThreeWinningsIqd.getOrElse(0) { 205292L }),
+                                    Triple(2, Color(0xFFB8C0CC), topThreeWinningsIqd.getOrElse(1) { 110166L }),
+                                    Triple(3, Color(0xFFD47B3D), topThreeWinningsIqd.getOrElse(2) { 83525L })
                                 )
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.EmojiEvents,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(
-                                        text = strings.top3Label,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp,
-                                        color = Color.White
-                                    )
-                                }
-                            }
-
-                            val medals = listOf(
-                                Triple(1, Color(0xFFF5B718), topThreeWinningsIqd.getOrElse(0) { 205292L }),
-                                Triple(2, Color(0xFFB8C0CC), topThreeWinningsIqd.getOrElse(1) { 110166L }),
-                                Triple(3, Color(0xFFD47B3D), topThreeWinningsIqd.getOrElse(2) { 83525L })
-                            )
-                            medals.forEach { (rank, medalColor, amount) ->
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(22.dp)
-                                            .clip(CircleShape)
-                                            .background(medalColor),
-                                        contentAlignment = Alignment.Center
-                                    ) {
+                                medals.forEach { (rank, medalColor, amount) ->
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(22.dp)
+                                                .clip(CircleShape)
+                                                .background(medalColor),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = rank.toString(),
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 12.sp,
+                                                color = Color.Black
+                                            )
+                                        }
+                                        Spacer(Modifier.width(10.dp))
                                         Text(
-                                            text = rank.toString(),
-                                            fontWeight = FontWeight.ExtraBold,
-                                            fontSize = 12.sp,
-                                            color = Color.Black
+                                            text = formatIqd(amount),
+                                            fontFamily = JetBrainsMonoFamily,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
                                         )
                                     }
-                                    Spacer(Modifier.width(10.dp))
-                                    Text(
-                                        text = formatIqd(amount),
-                                        fontFamily = JetBrainsMonoFamily,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
-                                    )
                                 }
                             }
                         }
-                    }
-                }
-
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    repeat(2) { idx ->
-                        Box(
-                            modifier = Modifier
-                                .padding(horizontal = 3.dp)
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(if (overlayPage == idx) Color.White else Color(0xFF474E5D))
-                        )
                     }
                 }
             }
+        }
         }
     }
 
@@ -905,117 +954,228 @@ fun KenoLiveStudioStage(
                             .aspectRatio(1206f / 636f)
                     ) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
-                            drawStudioScene(
-                                studioBitmap = studioBitmap,
-                                mixingBalls = mixingBalls,
-                                revealedBalls = revealedBalls,
-                                settledBalls = settledBalls,
-                                latestBall = latestBall,
-                                isDrawing = isDrawing,
-                                showZoomedPip = showZoomedPip,
-                                airPhase = airPhase,
-                                travelProgress = travelProgress.value,
-                                totalLabel = strings.totalLabel,
-                                includeTopFade = false,
-                                quality = resolvedQuality,
-                                cache = canvasCache
-                            )
-                        }
-
-                        Surface(
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(bottom = 2.dp),
-                            shape = RoundedCornerShape(topStart = 10.dp),
-                            color = Color(0xFF0A0D13).copy(alpha = 0.90f),
-                            border = BorderStroke(0.75.dp, StudioBrassGold.copy(alpha = 0.45f))
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 2.dp, vertical = 0.dp)
-                            ) {
-                                IconButton(
-                                    onClick = onToggleMute,
-                                    modifier = Modifier.minimumInteractiveComponentSize()
-                                ) {
-                                    Icon(
-                                        imageVector = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-                                        contentDescription = "Mute / Unmute Sound",
-                                        tint = if (isMuted) Color.White.copy(alpha = 0.50f) else StudioBrassGold,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { manualZoomPip = !manualZoomPip },
-                                    modifier = Modifier.minimumInteractiveComponentSize()
-                                ) {
-                                    Icon(
-                                        imageVector = if (showZoomedPip) Icons.Rounded.ZoomIn else Icons.Rounded.Videocam,
-                                        contentDescription = "Zoom Ball Tube",
-                                        tint = if (showZoomedPip) StudioBrassGold else Color.White.copy(alpha = 0.90f),
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                                Box {
-                                    IconButton(
-                                        onClick = { showQualityMenu = true },
-                                        modifier = Modifier.minimumInteractiveComponentSize()
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Settings,
-                                            contentDescription = "Video Quality",
-                                            tint = StudioBrassGold,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                    DropdownMenu(
-                                        expanded = showQualityMenu,
-                                        onDismissRequest = { showQualityMenu = false },
-                                        modifier = Modifier.background(Color(0xFF10131A))
-                                    ) {
-                                        StudioStreamQuality.entries.forEach { preset ->
-                                            val selected = qualityMode == preset
-                                            val label = if (preset == StudioStreamQuality.AUTO) {
-                                                "Auto (${resolvedQuality.badge})"
-                                            } else preset.label
-                                            DropdownMenuItem(
-                                                text = {
-                                                    Text(
-                                                        text = label,
-                                                        color = if (selected) Color(0xFF111216) else Color.White,
-                                                        fontWeight = FontWeight.Bold,
-                                                        fontSize = 12.sp
-                                                    )
-                                                },
-                                                onClick = {
-                                                    qualityMode = preset
-                                                    showQualityMenu = false
-                                                },
-                                                modifier = Modifier.background(if (selected) Color(0xFFE5B63C) else Color.Transparent)
-                                            )
-                                        }
-                                    }
-                                }
-                                IconButton(
-                                    onClick = {
-                                        showQualityMenu = false
-                                        isFullscreen = false
-                                    },
-                                    modifier = Modifier.minimumInteractiveComponentSize()
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.FullscreenExit,
-                                        contentDescription = "Exit Fullscreen",
-                                        tint = StudioBrassGold,
-                                        modifier = Modifier.size(17.dp)
-                                    )
-                                }
+                            val framePulse = physicsFrameTick
+                            if (framePulse >= 0L) {
+                                drawStudioScene(
+                                    studioBitmap = studioBitmap,
+                                    globePhysics = globePhysics,
+                                    revealedBalls = revealedBalls,
+                                    settledBalls = settledBalls,
+                                    latestBall = latestBall,
+                                    isDrawing = isDrawing,
+                                    showZoomedPip = showZoomedPip,
+                                    airPhase = airPhase,
+                                    travelProgress = travelProgress.value,
+                                    totalLabel = strings.totalLabel,
+                                    includeTopFade = false,
+                                    quality = resolvedQuality,
+                                    cache = canvasCache
+                                )
                             }
                         }
+
+                        StudioControlsDock(
+                            isMuted = isMuted,
+                            isZoomActive = showZoomedPip,
+                            isFullscreen = true,
+                            qualityMode = qualityMode,
+                            resolvedQuality = resolvedQuality,
+                            showQualityMenu = showQualityMenu,
+                            onToggleMute = onToggleMute,
+                            onToggleZoom = { manualZoomPip = !manualZoomPip },
+                            onToggleQualityMenu = { showQualityMenu = !showQualityMenu },
+                            onDismissQualityMenu = { showQualityMenu = false },
+                            onSelectQuality = { preset ->
+                                qualityMode = preset
+                                NovaPreferences.saveStudioQuality(context, preset.key)
+                                showQualityMenu = false
+                            },
+                            onToggleFullscreen = {
+                                showQualityMenu = false
+                                isFullscreen = false
+                            },
+                            modifier = Modifier.align(Alignment.BottomEnd)
+                        )
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * Sleek bottom-right control dock matching `.studio-controls-dock` in docs/index.html & docs/styles.css:
+ * Mute / Unmute, Zoom Ball Tube, Quality gear with golden badge (`AUTO` -> resolved `4K`/`720P`/`480P`/`360P`/`OFF`), and Fullscreen.
+ */
+@Composable
+private fun StudioControlsDock(
+    isMuted: Boolean,
+    isZoomActive: Boolean,
+    isFullscreen: Boolean,
+    qualityMode: StudioStreamQuality,
+    resolvedQuality: StudioStreamQuality,
+    showQualityMenu: Boolean,
+    onToggleMute: () -> Unit,
+    onToggleZoom: () -> Unit,
+    onToggleQualityMenu: () -> Unit,
+    onDismissQualityMenu: () -> Unit,
+    onSelectQuality: (StudioStreamQuality) -> Unit,
+    onToggleFullscreen: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val qualityBadgeText = if (qualityMode == StudioStreamQuality.AUTO) {
+        resolvedQuality.badge
+    } else if (qualityMode == StudioStreamQuality.OFF) {
+        "OFF"
+    } else {
+        qualityMode.badge
+    }
+
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(topStart = 10.dp))
+            .background(Color(0xFF0A0D13).copy(alpha = 0.90f))
+            .border(1.dp, StudioBrassGold.copy(alpha = 0.38f), RoundedCornerShape(topStart = 10.dp))
+            .padding(horizontal = 4.dp, vertical = 3.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            // 1. Sound Mute / Unmute
+            StudioDockButton(
+                active = false,
+                muted = isMuted,
+                testTag = "toggle_studio_mute_button",
+                onClick = onToggleMute
+            ) {
+                Icon(
+                    imageVector = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                    contentDescription = "Mute / Unmute Sound",
+                    tint = if (isMuted) Color.White.copy(alpha = 0.48f) else Color.White.copy(alpha = 0.92f),
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+
+            // 2. Zoom Ball Tube (Videocam icon matching web SVG)
+            StudioDockButton(
+                active = isZoomActive,
+                muted = false,
+                testTag = "toggle_zoom_pip_button",
+                onClick = onToggleZoom
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Videocam,
+                    contentDescription = "Zoom Ball Tube",
+                    tint = if (isZoomActive) StudioBrassGold else Color.White.copy(alpha = 0.92f),
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+
+            // 3. Quality Gear with Gold Micro-Badge
+            Box {
+                StudioDockButton(
+                    active = showQualityMenu || qualityMode != StudioStreamQuality.AUTO,
+                    muted = qualityMode == StudioStreamQuality.OFF,
+                    testTag = "toggle_studio_quality_button",
+                    onClick = onToggleQualityMenu
+                ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = "Video Quality",
+                            tint = if (showQualityMenu) StudioBrassGold else Color.White.copy(alpha = 0.92f),
+                            modifier = Modifier
+                                .size(14.dp)
+                                .align(Alignment.Center)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 1.dp, end = 0.dp)
+                                .clip(RoundedCornerShape(2.5.dp))
+                                .background(StudioBrassGold.copy(alpha = 0.96f))
+                                .padding(horizontal = 2.dp, vertical = 0.5.dp)
+                        ) {
+                            Text(
+                                text = qualityBadgeText,
+                                color = Color(0xFF111111),
+                                fontSize = 5.5.sp,
+                                lineHeight = 6.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+                DropdownMenu(
+                    expanded = showQualityMenu,
+                    onDismissRequest = onDismissQualityMenu,
+                    modifier = Modifier
+                        .background(Color(0xFF0E1016).copy(alpha = 0.96f))
+                        .border(1.dp, StudioBrassGold.copy(alpha = 0.48f), RoundedCornerShape(10.dp))
+                ) {
+                    StudioStreamQuality.entries.forEach { preset ->
+                        val selected = qualityMode == preset
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = preset.label,
+                                    color = if (selected) Color(0xFF111216) else Color.White.copy(alpha = 0.92f),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            },
+                            onClick = { onSelectQuality(preset) },
+                            modifier = Modifier
+                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(if (selected) Color(0xFFE5B63C) else Color.Transparent)
+                        )
+                    }
+                }
+            }
+
+            // 4. Fullscreen toggle
+            StudioDockButton(
+                active = isFullscreen,
+                muted = false,
+                testTag = "toggle_studio_fullscreen_button",
+                onClick = onToggleFullscreen
+            ) {
+                Icon(
+                    imageVector = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                    contentDescription = "Fullscreen Live Game",
+                    tint = if (isFullscreen) StudioBrassGold else Color.White.copy(alpha = 0.92f),
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudioDockButton(
+    active: Boolean,
+    muted: Boolean,
+    testTag: String,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val bg = if (active) StudioBrassGold.copy(alpha = 0.16f) else Color.Transparent
+    val borderColor = if (active) StudioBrassGold.copy(alpha = 0.50f) else Color.Transparent
+    Box(
+        modifier = Modifier
+            .size(width = 30.dp, height = 26.dp)
+            .clip(RoundedCornerShape(7.dp))
+            .background(bg)
+            .border(1.dp, borderColor, RoundedCornerShape(7.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag),
+        contentAlignment = Alignment.Center
+    ) {
+        content()
     }
 }
 
@@ -1059,7 +1219,7 @@ private fun easeTubeTravel(tNorm: Float): Float {
 
 private fun DrawScope.drawStudioScene(
     studioBitmap: ImageBitmap,
-    mixingBalls: List<StudioMixingBall>,
+    globePhysics: StudioGlobePhysics,
     revealedBalls: List<Int>,
     settledBalls: List<Int>,
     latestBall: Int?,
@@ -1100,6 +1260,15 @@ private fun DrawScope.drawStudioScene(
         dstOffset = IntOffset((0.825f * w).roundToInt(), (0.855f * h).roundToInt()),
         dstSize = IntSize((0.176f * w).roundToInt(), (0.138f * h).roundToInt()),
         filterQuality = imgQuality
+    )
+    drawRect(
+        brush = Brush.horizontalGradient(
+            colors = listOf(Color(0xFF261910).copy(alpha = 0f), Color(0xFF1C130C).copy(alpha = 0.18f)),
+            startX = 0.820f * w,
+            endX = 0.855f * w
+        ),
+        topLeft = Offset(0.820f * w, 0.855f * h),
+        size = Size(0.04f * w, 0.138f * h)
     )
     // Erase top-right baked KENO KN839863 badge
     drawImage(
@@ -1155,45 +1324,45 @@ private fun DrawScope.drawStudioScene(
             )
         }
 
-        mixingBalls.forEach { pt ->
-            val pos = if (isDrawing) {
-                val t = (airPhase * pt.speedFactor + pt.phaseOffset) % (2f * PI.toFloat())
-                val lift = sin(t)
-                val spread = cos(t * 0.72f + pt.lane)
-                val bx = globeCx + spread * (globeR * 0.72f) + pt.lane * globeR * 0.11f
-                val by = globeCy + lift * (globeR * 0.66f) + globeR * 0.06f
-                if (quality != StudioStreamQuality.OFF) {
-                    val prevT = t - 0.16f
-                    val px = globeCx + cos(prevT * 0.72f + pt.lane) * (globeR * 0.72f) + pt.lane * globeR * 0.11f
-                    val py = globeCy + sin(prevT) * (globeR * 0.66f) + globeR * 0.06f
+        val sortedBalls = globePhysics.sortedBalls
+        for (i in sortedBalls.indices) {
+            val b = sortedBalls[i]
+            val bx = globeCx + b.x * globeR
+            val by = globeCy + b.y * globeR
+            val depthNorm = (b.z + 1f) * 0.5f
+            val bowlShade = if (b.y > 0.45f) maxOf(0.68f, 1f - (b.y - 0.45f) * 0.52f) else 1f
+            val shade = (0.64f + 0.36f * depthNorm) * bowlShade
+            val drawR = globeBallR * (0.88f + 0.14f * depthNorm)
+
+            if (isDrawing && quality != StudioStreamQuality.OFF) {
+                val px = globeCx + b.prevX * globeR
+                val py = globeCy + b.prevY * globeR
+                val dx = bx - px
+                val dy = by - py
+                if (hypot(dx, dy) > 0.5f) {
                     drawRealisticMultiFaceKenoBall(
-                        center = Offset(px, py),
-                        radius = globeBallR * 0.94f,
-                        number = pt.number,
-                        rotationRad = airPhase * pt.speedFactor,
+                        center = Offset(bx - dx * 1.9f, by - dy * 1.9f),
+                        radius = drawR * 0.94f,
+                        number = b.number,
+                        rotationRad = b.rot,
                         showDigits = false,
                         glassDepthAlpha = 0.20f,
+                        inGlobe = true,
+                        shade = shade * 0.85f,
                         cache = cache
                     )
                 }
-                Offset(bx, by)
-            } else {
-                // Organic curved bottom cradle hugging exact inner glass sphere arc (no flat shelf!)
-                val jitterX = sin(airPhase * 0.9f + pt.phaseOffset) * (globeR * 0.009f)
-                val jitterY = cos(airPhase * 1.1f + pt.phaseOffset) * (globeR * 0.007f)
-                val bx = globeCx + cos(pt.bowlAngle) * (globeR * 0.78f * pt.bowlDepth) + jitterX
-                val by = globeCy + globeR * 0.26f + sin(pt.bowlAngle) * (globeR * 0.56f * pt.bowlDepth) + jitterY
-                Offset(bx, by)
             }
-            val relY = ((pos.y - globeCy) / globeR).coerceIn(-1f, 1f)
-            val depthAlpha = (0.84f + 0.14f * (1f - relY * 0.4f)).coerceIn(0.70f, 0.96f)
+
             drawRealisticMultiFaceKenoBall(
-                center = pos,
-                radius = globeBallR * (0.92f + 0.08f * (1f - (relY * 0.5f + 0.5f))),
-                number = pt.number,
-                rotationRad = if (isDrawing) airPhase * pt.speedFactor else pt.phaseOffset,
-                showDigits = relY < 0.72f,
-                glassDepthAlpha = depthAlpha,
+                center = Offset(bx, by),
+                radius = drawR,
+                number = b.number,
+                rotationRad = b.rot,
+                showDigits = shade >= 0.78f,
+                glassDepthAlpha = (0.82f + 0.16f * depthNorm).coerceIn(0.70f, 0.98f),
+                inGlobe = true,
+                shade = shade,
                 cache = cache
             )
         }
@@ -1315,6 +1484,7 @@ private fun DrawScope.drawStudioScene(
 
     // Mask wide tube balls strictly inside the real glass S-tube channel via DST_IN layer
     val wideCheckpoint = drawContext.canvas.nativeCanvas.saveLayer(0f, 0f, w, h, null)
+    val isLastThree = tubeBalls.size >= 18
     wideBallPositions.forEachIndexed { i, (pos, num) ->
         drawRealisticMultiFaceKenoBall(
             center = pos,
@@ -1324,6 +1494,7 @@ private fun DrawScope.drawStudioScene(
             showDigits = true,
             glassDepthAlpha = 0.98f,
             drawShadow = true,
+            glowColor = if (i >= 17 && quality != StudioStreamQuality.OFF && quality != StudioStreamQuality.LD_360) Color(0xFFFFD60A).copy(alpha = 0.34f) else null,
             cache = cache
         )
     }
@@ -1336,6 +1507,7 @@ private fun DrawScope.drawStudioScene(
             showDigits = true,
             glassDepthAlpha = 0.99f,
             drawShadow = true,
+            glowColor = if (isLastThree && quality != StudioStreamQuality.OFF && quality != StudioStreamQuality.LD_360) Color(0xFFFFD60A).copy(alpha = 0.50f) else null,
             cache = cache
         )
     }
@@ -1445,6 +1617,7 @@ private fun DrawScope.drawStudioScene(
                         showDigits = true,
                         glassDepthAlpha = 0.99f,
                         drawShadow = true,
+                        glowColor = if (idx >= 17 && quality != StudioStreamQuality.OFF && quality != StudioStreamQuality.LD_360) Color(0xFFFFD60A).copy(alpha = 0.36f) else null,
                         cache = cache
                     )
                 }
@@ -1463,6 +1636,7 @@ private fun DrawScope.drawStudioScene(
                         showDigits = true,
                         glassDepthAlpha = 0.99f,
                         drawShadow = true,
+                        glowColor = if (isLastThree && quality != StudioStreamQuality.OFF && quality != StudioStreamQuality.LD_360) Color(0xFFFFD60A).copy(alpha = 0.54f) else null,
                         cache = cache
                     )
                 }
@@ -1483,7 +1657,7 @@ private fun DrawScope.drawStudioScene(
                 )
             }
 
-            // Pure ruby-red spotlight badge & auto-fitted TOTAL/سەرجەم strictly inside the open gap between S-tube arms!
+            // Pure glossy spotlight badge & auto-fitted TOTAL/سەرجەم strictly inside the open gap between S-tube arms!
             val spotBall = settledBalls.lastOrNull()
             val spotCenter = Offset(pipLeft + pipWidth * 0.18f, pipTop + pipHeight * 0.595f)
             val spotRadius = pipHeight * 0.145f
@@ -1501,6 +1675,7 @@ private fun DrawScope.drawStudioScene(
                     rotationRad = 0f,
                     showDigits = true,
                     isSpotlight = true,
+                    glowColor = if (isLastThree && quality != StudioStreamQuality.OFF && quality != StudioStreamQuality.LD_360) Color(0xFFFFD60A).copy(alpha = 0.55f) else null,
                     cache = cache
                 )
             }
@@ -1636,15 +1811,30 @@ private fun DrawScope.drawRealisticMultiFaceKenoBall(
     isSpotlight: Boolean = false,
     glassDepthAlpha: Float = 1.0f,
     drawShadow: Boolean = false,
+    glowColor: Color? = null,
+    inGlobe: Boolean = false,
+    shade: Float = 1.0f,
     cache: StudioCanvasCache
 ) {
     val pal = paletteForKenoNumber(number)
 
     if (drawShadow) {
         drawOval(
-            color = Color.Black.copy(alpha = 0.42f * glassDepthAlpha),
+            color = Color.Black.copy(alpha = 0.44f * glassDepthAlpha),
             topLeft = Offset(center.x - radius * 0.86f, center.y + radius * 0.64f),
             size = Size(radius * 1.72f, radius * 0.48f)
+        )
+    }
+
+    if (glowColor != null) {
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(glowColor, Color.Transparent),
+                center = center,
+                radius = radius * 1.85f
+            ),
+            radius = radius * 1.85f,
+            center = center
         )
     }
 
@@ -1662,10 +1852,10 @@ private fun DrawScope.drawRealisticMultiFaceKenoBall(
                     pal.deep.copy(alpha = glassDepthAlpha)
                 ),
                 center = Offset(
-                    center.x - radius * if (isSpotlight) 0.26f else 0.28f,
-                    center.y - radius * if (isSpotlight) 0.34f else 0.30f
+                    center.x - radius * if (isSpotlight) 0.28f else 0.28f,
+                    center.y - radius * if (isSpotlight) 0.34f else 0.32f
                 ),
-                radius = radius * if (isSpotlight) 1.18f else 1.28f
+                radius = radius * if (isSpotlight) 1.16f else 1.24f
             ),
             radius = radius,
             center = center
@@ -1699,7 +1889,6 @@ private fun DrawScope.drawRealisticMultiFaceKenoBall(
                 )
                 paint.alpha = 255
             }
-            // Crisp upper glossy studio highlight crescent
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(Color.White.copy(alpha = 0.52f * glassDepthAlpha), Color.Transparent),
@@ -1710,10 +1899,9 @@ private fun DrawScope.drawRealisticMultiFaceKenoBall(
                 center = Offset(center.x - radius * 0.18f, center.y - radius * 0.58f)
             )
         } else {
-            // Exact 5-window rotating Full HD obsidian-black lottery ball
             val tiltDeg = (sin(rotationRad) * 16f)
-            val shiftX = sin(rotationRad * 0.9f) * radius * 0.09f
-            val shiftY = cos(rotationRad * 0.7f) * radius * 0.06f
+            val shiftX = sin(rotationRad * 0.9f) * radius * 0.10f
+            val shiftY = cos(rotationRad * 0.7f) * radius * 0.07f
 
             drawFaceDisc(center.x - radius * 0.04f + shiftX * 0.6f, center.y - radius * 0.69f, radius * 0.30f, radius * 0.17f, tiltDeg * 0.4f, label, radius * 0.28f, glassDepthAlpha, cache)
             drawFaceDisc(center.x + radius * 0.06f - shiftX * 0.6f, center.y + radius * 0.71f, radius * 0.29f, radius * 0.16f, -tiltDeg * 0.4f + 180f, label, radius * 0.26f, glassDepthAlpha, cache)
@@ -1723,9 +1911,17 @@ private fun DrawScope.drawRealisticMultiFaceKenoBall(
             val discR = radius * 0.41f
             drawFaceDisc(center.x + shiftX * 0.4f, center.y + shiftY * 0.4f, discR, discR, tiltDeg * 0.22f, label, discR * 1.24f, glassDepthAlpha, cache)
 
+            if (shade < 0.99f) {
+                drawRect(
+                    color = Color(0xFF04070C).copy(alpha = ((1f - shade) * 0.62f).coerceIn(0f, 0.55f) * glassDepthAlpha),
+                    topLeft = Offset(center.x - radius, center.y - radius),
+                    size = Size(radius * 2f, radius * 2f)
+                )
+            }
+
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color.White.copy(alpha = 0.78f * glassDepthAlpha), Color.Transparent),
+                    colors = listOf(Color.White.copy(alpha = (if (inGlobe) 0.58f * shade else 0.78f) * glassDepthAlpha), Color.Transparent),
                     center = Offset(center.x - radius * 0.34f, center.y - radius * 0.38f),
                     radius = radius * 0.46f
                 ),
@@ -1736,10 +1932,15 @@ private fun DrawScope.drawRealisticMultiFaceKenoBall(
     }
 
     drawCircle(
-        color = if (isMatchedRing) AppleEmerald else Color(0xFFDCE8F8).copy(alpha = if (isSpotlight) 0.42f else 0.34f),
+        color = when {
+            isMatchedRing -> AppleEmerald
+            inGlobe -> Color(0xFFD8E4F5).copy(alpha = 0.26f)
+            isSpotlight -> Color(0xFFDCE8F8).copy(alpha = 0.42f)
+            else -> Color(0xFFDCE8F8).copy(alpha = 0.38f)
+        },
         radius = radius,
         center = center,
-        style = Stroke(width = if (isMatchedRing) 2.dp.toPx() else (if (isSpotlight) 1.0f else 0.7f).dp.toPx())
+        style = Stroke(width = if (isMatchedRing) 2.dp.toPx() else (if (isSpotlight) 1.0f else 0.65f).dp.toPx())
     )
 }
 

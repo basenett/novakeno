@@ -1,6 +1,14 @@
 package com.example.localization
 
 import android.content.Context
+import android.os.Build
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Locale
+import java.util.TimeZone
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 enum class AppLanguage(
     val code: String,
@@ -16,6 +24,9 @@ enum class AppLanguage(
     companion object {
         fun fromCode(code: String?): AppLanguage =
             entries.firstOrNull { it.code == code } ?: EN
+
+        fun fromCodeOrNull(code: String?): AppLanguage? =
+            if (code == null) null else entries.firstOrNull { it.code == code }
     }
 }
 
@@ -2141,18 +2152,210 @@ private fun arabicStrings(): NovaStrings = NovaStrings(
 object NovaPreferences {
     private const val PREFS_NAME = "novakeno_prefs"
     private const val KEY_LANG = "app_language"
+    private const val KEY_LANG_MANUAL = "app_language_manual"
+    private const val KEY_GEO_LANG = "geo_detected_lang"
+    private const val KEY_GEO_TS = "geo_detected_ts"
+    private const val KEY_STUDIO_QUALITY = "studio_quality_mode"
     private const val KEY_DARK_MODE = "dark_mode"
     private const val KEY_AUDIO_MUTED = "audio_muted"
+    private const val GEO_CACHE_TTL_MS = 24L * 60L * 60L * 1000L
+
+    private val ARAB_COUNTRY_CODES = setOf(
+        "AE", "BH", "DJ", "DZ", "EG", "IQ", "JO", "KM", "KW", "LB", "LY",
+        "MA", "MR", "OM", "PS", "QA", "SA", "SD", "SO", "SY", "TN", "YE"
+    )
+
+    private val ARAB_TIMEZONE_PREFIXES_OR_IDS = setOf(
+        "Asia/Baghdad", "Asia/Riyadh", "Asia/Dubai", "Asia/Amman", "Asia/Kuwait",
+        "Asia/Qatar", "Asia/Bahrain", "Asia/Muscat", "Asia/Beirut", "Asia/Damascus",
+        "Asia/Gaza", "Asia/Hebron", "Asia/Aden", "Africa/Cairo", "Africa/Tripoli",
+        "Africa/Tunis", "Africa/Algiers", "Africa/Casablanca", "Africa/Khartoum",
+        "Africa/Nouakchott", "Africa/Mogadishu", "Africa/Djibouti", "Indian/Comoro"
+    )
+
+    private val BADINI_REGION_HINTS = listOf(
+        "duhok", "dohuk", "dahuk", "zakho", "amedi", "amadiyah", "akre", "aqrah",
+        "sumel", "semel", "shekhan", "bardarash", "duh", "دهۆک", "دهوك", "زاخۆ", "زاخو"
+    )
+
+    private val SORANI_REGION_HINTS = listOf(
+        "erbil", "hawler", "arbil", "irbil", "sulaymaniyah", "sulaimaniyah", "sulaimani",
+        "slemani", "halabja", "koya", "soran", "ranya", "chamchamal", "kalar", "darbandikhan",
+        "raparin", "penjwen", "kirkuk", "kurdistan", "krg", "هەولێر", "اربيل", "أربيل",
+        "سلێمانی", "السليمانية", "هەڵەبجە", "کەرکووک", "كركوك", "کوردستان"
+    )
+
+    private fun mapLocaleToLanguage(locale: Locale?): AppLanguage? {
+        if (locale == null) return null
+        val lang = locale.language.lowercase(Locale.ROOT)
+        val script = locale.script.lowercase(Locale.ROOT)
+        val country = locale.country.uppercase(Locale.ROOT)
+        return when {
+            lang == "kmr" || lang == "sdh" -> AppLanguage.BADINI
+            lang == "ku" && script == "latn" -> AppLanguage.BADINI
+            lang == "ckb" || lang == "ku" -> AppLanguage.SORANI
+            lang == "ar" -> AppLanguage.ARABIC
+            lang == "en" -> AppLanguage.EN
+            country in ARAB_COUNTRY_CODES && lang.isBlank() -> AppLanguage.ARABIC
+            else -> null
+        }
+    }
+
+    private fun resolveKurdistanOrArab(
+        countryCode: String?,
+        region: String?,
+        city: String?,
+        timezone: String?
+    ): AppLanguage? {
+        val locText = "${region.orEmpty()} ${city.orEmpty()}".lowercase(Locale.ROOT)
+        if (BADINI_REGION_HINTS.any { locText.contains(it) }) return AppLanguage.BADINI
+        if (SORANI_REGION_HINTS.any { locText.contains(it) }) return AppLanguage.SORANI
+        val cc = countryCode?.uppercase(Locale.ROOT).orEmpty()
+        if (cc in ARAB_COUNTRY_CODES) return AppLanguage.ARABIC
+        val tz = timezone.orEmpty()
+        if (tz in ARAB_TIMEZONE_PREFIXES_OR_IDS) return AppLanguage.ARABIC
+        return null
+    }
+
+    private fun primaryDeviceLocale(context: Context): Locale {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            val list = context.resources.configuration.locales
+            if (!list.isEmpty) list[0] else Locale.getDefault()
+        } else {
+            @Suppress("DEPRECATION")
+            context.resources.configuration.locale ?: Locale.getDefault()
+        }
+    }
+
+    private fun deviceLocalesList(context: Context): List<Locale> {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            val list = context.resources.configuration.locales
+            (0 until list.size()).map { list[it] }
+        } else {
+            @Suppress("DEPRECATION")
+            listOfNotNull(context.resources.configuration.locale ?: Locale.getDefault())
+        }
+    }
+
+    fun hasManualLanguage(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_LANG_MANUAL, false)
+    }
+
+    fun detectDeviceLanguage(context: Context): AppLanguage {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val cachedGeo = AppLanguage.fromCodeOrNull(prefs.getString(KEY_GEO_LANG, null))
+        val primary = primaryDeviceLocale(context)
+        val primaryMapped = mapLocaleToLanguage(primary)
+
+        // 1. Explicit Kurdish device language always wins.
+        if (primaryMapped == AppLanguage.BADINI || primaryMapped == AppLanguage.SORANI) {
+            return primaryMapped
+        }
+        // 2. Cached Kurdistan Geo-IP wins when user hasn't picked manually.
+        if (cachedGeo == AppLanguage.BADINI || cachedGeo == AppLanguage.SORANI) {
+            return cachedGeo
+        }
+        // 3. Explicit Arabic or English device language.
+        if (primaryMapped == AppLanguage.ARABIC || primaryMapped == AppLanguage.EN) {
+            return primaryMapped
+        }
+        // 4. Secondary device locales.
+        deviceLocalesList(context).drop(1).forEach { loc ->
+            mapLocaleToLanguage(loc)?.let { return it }
+        }
+        // 5. Geo-IP Arab country or device country/timezone fallback for unsupported OS languages.
+        if (cachedGeo == AppLanguage.ARABIC) return AppLanguage.ARABIC
+        resolveKurdistanOrArab(
+            countryCode = primary.country,
+            region = null,
+            city = null,
+            timezone = TimeZone.getDefault().id
+        )?.let { return it }
+        return AppLanguage.EN
+    }
 
     fun loadLanguage(context: Context): AppLanguage {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return AppLanguage.fromCode(prefs.getString(KEY_LANG, AppLanguage.EN.code))
+        if (prefs.getBoolean(KEY_LANG_MANUAL, false)) {
+            return AppLanguage.fromCode(prefs.getString(KEY_LANG, AppLanguage.EN.code))
+        }
+        return detectDeviceLanguage(context)
     }
 
-    fun saveLanguage(context: Context, language: AppLanguage) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    fun saveLanguage(context: Context, language: AppLanguage, isManual: Boolean = true) {
+        val editor = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_LANG, language.code)
+        if (isManual) {
+            editor.putBoolean(KEY_LANG_MANUAL, true)
+        }
+        editor.apply()
+    }
+
+    suspend fun detectLanguageFromGeoIfNeeded(context: Context): AppLanguage? {
+        if (hasManualLanguage(context)) return null
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val cachedTs = prefs.getLong(KEY_GEO_TS, 0L)
+        val cachedGeo = AppLanguage.fromCodeOrNull(prefs.getString(KEY_GEO_LANG, null))
+        val now = System.currentTimeMillis()
+        val geoResolved = if (cachedGeo != null && now - cachedTs < GEO_CACHE_TTL_MS) {
+            cachedGeo
+        } else {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val conn = (URL("https://get.geojs.io/v1/ip/geo.json").openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 3500
+                        readTimeout = 3500
+                        requestMethod = "GET"
+                        setRequestProperty("Accept", "application/json")
+                    }
+                    try {
+                        if (conn.responseCode in 200..299) {
+                            val body = conn.inputStream.bufferedReader().use { it.readText() }
+                            val json = JSONObject(body)
+                            val detected = resolveKurdistanOrArab(
+                                countryCode = json.optString("country_code"),
+                                region = json.optString("region"),
+                                city = json.optString("city"),
+                                timezone = json.optString("timezone")
+                            ) ?: AppLanguage.EN
+                            prefs.edit()
+                                .putString(KEY_GEO_LANG, detected.code)
+                                .putLong(KEY_GEO_TS, now)
+                                .apply()
+                            detected
+                        } else null
+                    } finally {
+                        conn.disconnect()
+                    }
+                }.getOrNull()
+            }
+        } ?: return null
+
+        if (hasManualLanguage(context)) return null
+        val primaryMapped = mapLocaleToLanguage(primaryDeviceLocale(context))
+        val shouldApply = when {
+            primaryMapped == AppLanguage.BADINI || primaryMapped == AppLanguage.SORANI -> false
+            geoResolved == AppLanguage.BADINI || geoResolved == AppLanguage.SORANI -> true
+            primaryMapped == null && geoResolved == AppLanguage.ARABIC -> true
+            else -> false
+        }
+        return if (shouldApply) {
+            saveLanguage(context, geoResolved, isManual = false)
+            geoResolved
+        } else null
+    }
+
+    fun loadStudioQuality(context: Context): String {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getString(KEY_STUDIO_QUALITY, "auto") ?: "auto"
+    }
+
+    fun saveStudioQuality(context: Context, mode: String) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_STUDIO_QUALITY, mode)
             .apply()
     }
 
@@ -2258,4 +2461,95 @@ object NovaPreferences {
         val prefs = context.getSharedPreferences("novakeno_admin_seen", Context.MODE_PRIVATE)
         prefs.edit().putInt("seen_${uid}_$key", count.coerceAtLeast(0)).apply()
     }
+}
+
+data class GuestAccessCopy(
+    val loginNav: String,
+    val loginSignup: String,
+    val rules: String,
+    val loginToPlaceBet: String,
+    val backToLiveKeno: String,
+    val menu: String,
+    val appearance: String,
+    val profile: String,
+    val transactions: String,
+    val support: String,
+    val logout: String,
+    val notifications: String,
+    val termsOfUse: String,
+    val privacyPolicy: String,
+    val lockedForRoundPrefix: String
+) {
+    fun lockedForRound(roundNumber: Long): String = "$lockedForRoundPrefix KN$roundNumber"
+}
+
+fun guestAccessCopyFor(language: AppLanguage): GuestAccessCopy = when (language) {
+    AppLanguage.EN -> GuestAccessCopy(
+        loginNav = "Login",
+        loginSignup = "Login / Sign up",
+        rules = "Rules",
+        loginToPlaceBet = "Log in to place your bet",
+        backToLiveKeno = "Live Keno",
+        menu = "Menu",
+        appearance = "Appearance",
+        profile = "Profile",
+        transactions = "Transactions",
+        support = "Customer Support",
+        logout = "Logout",
+        notifications = "Notifications",
+        termsOfUse = "Terms of Use",
+        privacyPolicy = "Privacy Policy",
+        lockedForRoundPrefix = "Locked for Round"
+    )
+    AppLanguage.SORANI -> GuestAccessCopy(
+        loginNav = "چوونەژوورەوە",
+        loginSignup = "چوونەژوورەوە / خۆتۆمارکردن",
+        rules = "یاساکانی یاری",
+        loginToPlaceBet = "بچۆ ژوورەوە بۆ دانانی گرەوەکەت",
+        backToLiveKeno = "کینۆی ڕاستەوخۆ",
+        menu = "مێنۆ",
+        appearance = "ڕووناکی / تاریک",
+        profile = "پڕۆفایل",
+        transactions = "مامەڵەکان",
+        support = "پشتگیری کڕیاران",
+        logout = "چوونەدەرەوە",
+        notifications = "ئاگادارکردنەوەکان",
+        termsOfUse = "مەرجەکانی بەکارهێنان",
+        privacyPolicy = "سیاسەتی نهێنی",
+        lockedForRoundPrefix = "تۆماردەکرێت بۆ گەڕی"
+    )
+    AppLanguage.BADINI -> GuestAccessCopy(
+        loginNav = "چوونا ژوور",
+        loginSignup = "چوونا ژوور / تۆمارکرن",
+        rules = "یاسایێن یاریێ",
+        loginToPlaceBet = "بچۆ ژوور بۆ دانانا گرەوێ خۆ",
+        backToLiveKeno = "کینۆیا لایڤ",
+        menu = "مێنیو",
+        appearance = "ڕۆناهی / تاری",
+        profile = "پڕۆفایل",
+        transactions = "مامەلە",
+        support = "پشتگیریا کریاران",
+        logout = "دەرکەفتن",
+        notifications = "ئاگەهداری",
+        termsOfUse = "مەرجێن بکارئینانێ",
+        privacyPolicy = "سیاسەتا نهێنیێ",
+        lockedForRoundPrefix = "تۆماردبیت بۆ گەڕا"
+    )
+    AppLanguage.ARABIC -> GuestAccessCopy(
+        loginNav = "دخول",
+        loginSignup = "تسجيل الدخول / إنشاء حساب",
+        rules = "القواعد",
+        loginToPlaceBet = "سجّل الدخول لوضع رهانك",
+        backToLiveKeno = "كينو مباشر",
+        menu = "القائمة",
+        appearance = "المظهر",
+        profile = "الملف الشخصي",
+        transactions = "المعاملات",
+        support = "دعم العملاء",
+        logout = "تسجيل الخروج",
+        notifications = "الإشعارات",
+        termsOfUse = "شروط الاستخدام",
+        privacyPolicy = "سياسة الخصوصية",
+        lockedForRoundPrefix = "مثبت للجولة"
+    )
 }

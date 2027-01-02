@@ -1155,6 +1155,8 @@ let _activeRoundsCh = null;
 let _activeBetsCh = null;
 let _activeNotifsCh = null;
 
+const PUBLIC_ROUND_COLUMNS = 'round_number,drawn_numbers,status,boost_multiplier,opens_at,closes_at,draw_started_at,settled_at,created_at,updated_at';
+
 export function subscribeRounds(onRounds) {
   if (!supabase) return () => {};
   if (_activeRoundsCh) {
@@ -1165,7 +1167,7 @@ export function subscribeRounds(onRounds) {
   const load = async () => {
     const { data } = await supabase
       .from('rounds')
-      .select('*')
+      .select(PUBLIC_ROUND_COLUMNS)
       .order('round_number', { ascending: false })
       .limit(20);
     if (Array.isArray(data)) {
@@ -1427,7 +1429,7 @@ export async function loadUserTransactionsPage({
 
 // --- ROUNDS & MONEY RPCs (100% SERVER-AUTHORITATIVE, IN-FLIGHT DEDUPED) ---
 const _roundRpcInFlight = new Map();
-export async function fetchOrSyncRound(roundNumber) {
+export async function fetchOrSyncRound(roundNumber, { allowSync = true } = {}) {
   if (!supabase) return null;
   const rn = Number(roundNumber);
   if (_roundRpcInFlight.has(rn)) return _roundRpcInFlight.get(rn);
@@ -1440,17 +1442,17 @@ export async function fetchOrSyncRound(roundNumber) {
     };
     const { data } = await supabase
       .from('rounds')
-      .select('*')
+      .select(PUBLIC_ROUND_COLUMNS)
       .eq('round_number', rn)
       .maybeSingle();
     const ready = extractDrawn(data);
-    if (ready) return ready;
+    if (ready || !allowSync) return ready;
 
-    // Safe boundary trigger fallback (server generates CSPRNG 20 numbers if round time reached)
+    // Safe boundary trigger fallback (authenticated only — server generates CSPRNG 20 numbers if round time reached)
     await supabase.rpc('ensure_round_synced').catch(() => {});
     const { data: retry } = await supabase
       .from('rounds')
-      .select('*')
+      .select(PUBLIC_ROUND_COLUMNS)
       .eq('round_number', rn)
       .maybeSingle();
     return extractDrawn(retry);

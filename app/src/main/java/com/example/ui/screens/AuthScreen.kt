@@ -99,6 +99,7 @@ import com.example.localization.AppLanguage
 import com.example.localization.ErrorFallback
 import com.example.localization.authSuiteCopyFor
 import com.example.localization.friendlyErrorMessage
+import com.example.localization.guestAccessCopyFor
 import com.example.localization.stringsFor
 import com.example.model.GameConfig
 import com.example.ui.components.CreateAccountModalDialog
@@ -150,7 +151,9 @@ fun AuthScreen(
     onSelectLanguage: (AppLanguage) -> Unit,
     onToggleDarkMode: () -> Unit,
     onPrepareSignupExtras: (displayName: String?, promoCode: String?) -> Unit,
-    onAuthSuccess: () -> Unit
+    onAuthSuccess: () -> Unit,
+    onBackToLiveKeno: (() -> Unit)? = null,
+    noticeMessage: String? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -159,6 +162,7 @@ fun AuthScreen(
     }
     val strings = remember(language) { stringsFor(language) }
     val authCopy = remember(language) { authSuiteCopyFor(language) }
+    val guestCopy = remember(language) { guestAccessCopyFor(language) }
 
     var visible by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(false) }
@@ -589,12 +593,48 @@ fun AuthScreen(
                 .widthIn(max = 420.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Top Controls: Glass-style rounded chips for Language & Theme
+            // Top Controls: Optional Back-to-Keno pill + Language & Theme chips
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (onBackToLiveKeno != null) {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = chipSurfaceColor,
+                        border = BorderStroke(1.dp, chipBorderColor),
+                        shadowElevation = if (isDarkMode) 0.dp else 2.dp,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable(onClick = onBackToLiveKeno)
+                            .testTag("auth_back_to_keno_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = guestCopy.backToLiveKeno,
+                                tint = chipIconBlue,
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .graphicsLayer { rotationZ = 90f }
+                            )
+                            Text(
+                                text = guestCopy.backToLiveKeno,
+                                fontFamily = InterFontFamily,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 12.sp,
+                                color = labelPrimary
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.weight(1f))
+                }
                 Box {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
@@ -874,19 +914,28 @@ fun AuthScreen(
                         )
                     }
 
-                    if (!errorMessage.isNullOrBlank()) {
+                    val bannerMsg = errorMessage?.takeIf { it.isNotBlank() } ?: noticeMessage?.takeIf { it.isNotBlank() }
+                    if (!bannerMsg.isNullOrBlank()) {
                         Spacer(modifier = Modifier.height(8.dp))
+                        val isErrorBanner = !errorMessage.isNullOrBlank()
                         Surface(
                             shape = RoundedCornerShape(16.dp),
-                            color = AuthErrorRed.copy(alpha = 0.16f),
-                            border = BorderStroke(1.dp, AuthErrorRed.copy(alpha = 0.38f)),
+                            color = if (isErrorBanner) AuthErrorRed.copy(alpha = 0.16f) else chipIconBlue.copy(alpha = 0.16f),
+                            border = BorderStroke(
+                                1.dp,
+                                if (isErrorBanner) AuthErrorRed.copy(alpha = 0.38f) else chipIconBlue.copy(alpha = 0.42f)
+                            ),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = errorMessage ?: "",
+                                text = bannerMsg,
                                 fontFamily = InterFontFamily,
                                 fontSize = 13.sp,
-                                color = if (isDarkMode) Color(0xFFFFB3AE) else Color(0xFFD70015),
+                                color = if (isErrorBanner) {
+                                    if (isDarkMode) Color(0xFFFFB3AE) else Color(0xFFD70015)
+                                } else {
+                                    labelPrimary
+                                },
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                             )

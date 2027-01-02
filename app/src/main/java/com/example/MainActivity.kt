@@ -24,16 +24,20 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Casino
 import androidx.compose.material.icons.outlined.Dashboard
@@ -42,13 +46,25 @@ import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Gavel
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -59,6 +75,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -99,12 +116,26 @@ import com.example.firebase.configureAppCheck
 import com.example.localization.AppLanguage
 import com.example.localization.NovaPreferences
 import com.example.localization.authSuiteCopyFor
+import com.example.localization.guestAccessCopyFor
 import com.example.localization.localizeNotification
 import com.example.localization.stringsFor
 import com.example.model.AppNotification
+import com.example.model.BetType
+import com.example.model.GameConfig
+import com.example.model.KenoPayoutEngine
+import com.example.model.KenoRound
+import com.example.model.StagedTicketDraft
 import com.example.model.SupportChat
 import com.example.model.SupportMessage
+import com.example.model.UiState
 import com.example.notifications.NovaNotificationHelper
+import com.example.ui.components.LegalDocType
+import com.example.ui.components.LegalDocumentDialog
+import com.example.ui.components.RulesAndLimitsBottomSheet
+import com.example.ui.components.WebNavItemSpec
+import com.example.ui.components.WebStyleFloatingBottomNav
+import com.example.ui.components.WebStyleSideDrawer
+import com.example.ui.components.WebStyleTopBar
 import com.example.ui.screens.AdminScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.DashboardScreen
@@ -118,8 +149,12 @@ import com.example.ui.theme.AppleGold
 import com.example.ui.theme.MidnightSurface
 import com.example.ui.theme.NovaKenoTheme
 import com.example.ui.theme.ObsidianBg
+import com.example.viewmodel.ArenaUiState
 import com.example.viewmodel.NovaKenoViewModel
+import java.util.UUID
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.launch
 
 enum class NovaTab(
     val labelRes: Int,
@@ -179,10 +214,21 @@ fun AppContent() {
     val publicGameConfig by publicConfigFlow.collectAsStateWithLifecycle(initialValue = com.example.model.GameConfig())
 
     var selectedLanguage by remember { mutableStateOf(runCatching { NovaPreferences.loadLanguage(context) }.getOrDefault(AppLanguage.EN)) }
+    LaunchedEffect(Unit) {
+        if (!NovaPreferences.hasManualLanguage(context)) {
+            val geoLang = runCatching { NovaPreferences.detectLanguageFromGeoIfNeeded(context) }.getOrNull()
+            if (geoLang != null && !NovaPreferences.hasManualLanguage(context)) {
+                selectedLanguage = geoLang
+            }
+        }
+    }
     var isDarkMode by remember { mutableStateOf(runCatching { NovaPreferences.loadDarkMode(context) }.getOrDefault(true)) }
     var pendingSignupName by remember { mutableStateOf<String?>(null) }
     var pendingPromoCode by remember { mutableStateOf<String?>(null) }
     var maintAdminAuthLoading by remember { mutableStateOf(false) }
+    var showGuestAuth by remember { mutableStateOf(false) }
+    var guestAuthNotice by remember { mutableStateOf<String?>(null) }
+    var pendingPostLoginTab by remember { mutableStateOf<NovaTab?>(null) }
     val rootScope = rememberCoroutineScope()
     val rootCredManager = remember(context) {
         runCatching { CredentialManager.create(context) }.getOrNull()
@@ -229,7 +275,12 @@ fun AppContent() {
                         },
                         onSignOutClick = {}
                     )
-                } else {
+                } else if (showGuestAuth) {
+                    BackHandler {
+                        showGuestAuth = false
+                        guestAuthNotice = null
+                        pendingPostLoginTab = null
+                    }
                     AuthScreen(
                         language = selectedLanguage,
                         isDarkMode = isDarkMode,
@@ -246,7 +297,36 @@ fun AppContent() {
                             pendingSignupName = name
                             pendingPromoCode = promo
                         },
-                        onAuthSuccess = {}
+                        onAuthSuccess = {
+                            showGuestAuth = false
+                            guestAuthNotice = null
+                        },
+                        onBackToLiveKeno = {
+                            showGuestAuth = false
+                            guestAuthNotice = null
+                            pendingPostLoginTab = null
+                        },
+                        noticeMessage = guestAuthNotice
+                    )
+                } else {
+                    GuestNovaShell(
+                        language = selectedLanguage,
+                        isDarkMode = isDarkMode,
+                        gameConfig = publicGameConfig,
+                        onSelectLanguage = { lang ->
+                            selectedLanguage = lang
+                            NovaPreferences.saveLanguage(context, lang)
+                        },
+                        onToggleDarkMode = {
+                            val next = !isDarkMode
+                            isDarkMode = next
+                            NovaPreferences.saveDarkMode(context, next)
+                        },
+                        onOpenLogin = { notice, intendedTab ->
+                            guestAuthNotice = notice
+                            pendingPostLoginTab = intendedTab
+                            showGuestAuth = true
+                        }
                     )
                 }
             } else {
@@ -269,6 +349,10 @@ fun AppContent() {
                         onConsumeSignupExtras = {
                             pendingSignupName = null
                             pendingPromoCode = null
+                        },
+                        initialTab = pendingPostLoginTab ?: NovaTab.ARENA,
+                        onConsumeInitialTab = {
+                            pendingPostLoginTab = null
                         }
                     )
                 }
@@ -286,7 +370,9 @@ private fun AuthenticatedNovaShell(
     onToggleDarkMode: () -> Unit,
     pendingSignupName: String?,
     pendingPromoCode: String?,
-    onConsumeSignupExtras: () -> Unit
+    onConsumeSignupExtras: () -> Unit,
+    initialTab: NovaTab = NovaTab.ARENA,
+    onConsumeInitialTab: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -503,10 +589,11 @@ private fun AuthenticatedNovaShell(
         }
     }
 
-    var currentTab by remember(user.uid) { mutableStateOf(NovaTab.ARENA) }
+    var currentTab by remember(user.uid) { mutableStateOf(initialTab) }
 
     LaunchedEffect(user.uid) {
-        currentTab = NovaTab.ARENA
+        currentTab = initialTab
+        onConsumeInitialTab()
     }
     LaunchedEffect(isAdmin) {
         if (!isAdmin && currentTab == NovaTab.ADMIN) {
@@ -518,8 +605,13 @@ private fun AuthenticatedNovaShell(
         BackHandler { currentTab = NovaTab.ARENA }
     }
 
+    var showSideDrawer by remember { mutableStateOf(false) }
+    var showDrawerRulesSheet by remember { mutableStateOf(false) }
+    var drawerLegalDoc by remember { mutableStateOf<LegalDocType?>(null) }
+
     val visibleTabs = remember(isAdmin) {
-        if (isAdmin) NovaTab.entries else listOf(NovaTab.ARENA, NovaTab.DASHBOARD, NovaTab.ALERTS)
+        if (isAdmin) listOf(NovaTab.ARENA, NovaTab.DASHBOARD, NovaTab.ADMIN)
+        else listOf(NovaTab.ARENA, NovaTab.DASHBOARD)
     }
 
     val shellBgModifier = if (isDarkMode) {
@@ -583,139 +675,52 @@ private fun AuthenticatedNovaShell(
         val isWide = maxWidth >= 720.dp
         val navSurface = if (isDarkMode) MidnightSurface else MaterialTheme.colorScheme.surface
 
-        if (isWide) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.statusBars)
-            ) {
-                NavigationRail(
-                    containerColor = navSurface.copy(alpha = 0.88f),
-                    modifier = Modifier.fillMaxHeight()
-                ) {
-                    visibleTabs.forEach { tab ->
-                        val selected = currentTab == tab
-                        val badgeCount = when (tab) {
-                            NovaTab.ADMIN -> totalAdminBadgeCount
-                            NovaTab.ALERTS -> unreadNotifCount
-                            NovaTab.DASHBOARD -> userSupportUnreadCount
-                            else -> 0
-                        }
-                        NavigationRailItem(
-                            selected = selected,
-                            onClick = { currentTab = tab },
-                            icon = {
-                                BadgedBox(
-                                    badge = {
-                                        if (badgeCount > 0) {
-                                            Badge(
-                                                containerColor = AppleCoral,
-                                                contentColor = Color.White
-                                            ) {
-                                                Text(
-                                                    text = if (badgeCount > 99) "99+" else badgeCount.toString()
-                                                )
-                                            }
-                                        }
-                                    }
-                                ) {
-                                    Icon(
-                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = tabLabel(tab)
-                                    )
-                                }
-                            },
-                            label = { Text(tabLabel(tab)) },
-                            colors = NavigationRailItemDefaults.colors(
-                                selectedIconColor = Color.White,
-                                selectedTextColor = AppleBlue,
-                                indicatorColor = AppleBlue
-                            ),
-                            modifier = Modifier.testTag(tab.tag)
-                        )
-                    }
+        val webBottomNavItems = remember(visibleTabs, currentTab, totalAdminBadgeCount, userSupportUnreadCount, language) {
+            visibleTabs.map { tab ->
+                val selected = currentTab == tab
+                val badgeCount = when (tab) {
+                    NovaTab.ADMIN -> totalAdminBadgeCount
+                    NovaTab.DASHBOARD -> userSupportUnreadCount
+                    else -> 0
                 }
-                Box(modifier = Modifier.weight(1f)) {
-                    TabContent(
-                        currentTab = currentTab,
-                        isWideLayout = true,
-                        language = language,
-                        isDarkMode = isDarkMode,
-                        onSelectLanguage = onSelectLanguage,
-                        onToggleDarkMode = onToggleDarkMode,
-                        viewModel = viewModel,
-                        profileState = profileState,
-                        isAdmin = isAdmin,
-                        currentUserUid = user.uid,
-                        isProAdmin = isProAdmin,
-                        isNormalAdmin = isNormalAdmin,
-                        normalAdminBalance = normalAdminBalance,
-                        adminMembersState = adminMembersState,
-                        userBalanceLogs = userBalanceLogs,
-                        userRedeemedPromos = userRedeemedPromos,
-                        ticketsState = ticketsState,
-                        roundsState = roundsState,
-                        walletRequestsState = walletRequestsState,
-                        paymentMethods = paymentMethods,
-                        gameConfig = gameConfig,
-                        arenaState = arenaState,
-                        activeRoundTicketsSorted = activeRoundTicketsSorted,
-                        adminUsersState = adminUsersState,
-                        adminPromoCodesState = adminPromoCodesState,
-                        adminWalletRequestsState = adminWalletRequestsState,
-                        adminBalanceLogsState = adminBalanceLogsState,
-                        adminNotificationsState = adminNotificationsState,
-                        adminSupportChatsState = adminSupportChatsState,
-                        selectedAdminChatId = selectedAdminChatId,
-                        selectedAdminSupportMessages = selectedAdminSupportMessages,
-                        userSupportUnreadCount = userSupportUnreadCount,
-                        onOpenSupportChat = {
-                            if (userSupportChat?.status == "CLOSED") {
-                                clearUserSupportSessionLocal(emptyList())
-                            }
-                            viewModel.markUserSupportRead()
-                            showSupportModal = true
-                        },
-                        userNotifications = userNotifications,
-                        readNotifIds = effectiveReadNotifIds,
-                        onMarkNotifRead = { id ->
-                            NovaPreferences.markNotificationsRead(context, user.uid, listOf(id))
-                            readNotifIds = NovaPreferences.getReadNotificationIds(context, user.uid)
-                        },
-                        onMarkAllNotifsRead = {
-                            val maxMs = maxOf(
-                                System.currentTimeMillis(),
-                                userNotifications.maxOfOrNull { it.createdAt?.toDate()?.time ?: 0L } ?: 0L
-                            )
-                            NovaPreferences.markNotificationsRead(context, user.uid, userNotifications.map { it.id })
-                            NovaPreferences.setNotifsReadAtMs(context, user.uid, maxMs)
-                            localNotifsReadAtMs = maxMs
-                            readNotifIds = NovaPreferences.getReadNotificationIds(context, user.uid)
-                            viewModel.syncNotifsReadAtMs(maxMs)
-                        },
-                        telegramConfig = telegramConfig,
-                        onSignOut = { signOutUser(credentialManager, scope) }
-                    )
-                }
+                WebNavItemSpec(
+                    id = tab.name,
+                    label = tabLabel(tab),
+                    icon = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                    selected = selected,
+                    badgeCount = badgeCount,
+                    testTag = tab.tag,
+                    onClick = { currentTab = tab }
+                )
             }
-        } else {
-            Scaffold(
-                containerColor = Color.Transparent,
-                contentWindowInsets = WindowInsets.statusBars,
-                bottomBar = {
-                    NavigationBar(
-                        containerColor = navSurface.copy(alpha = 0.86f),
-                        tonalElevation = 10.dp
+        }
+
+        Column(modifier = Modifier.fillMaxSize()) {
+            WebStyleTopBar(
+                isDarkMode = isDarkMode,
+                language = language,
+                unreadNotifCount = unreadNotifCount,
+                onBellClick = { currentTab = NovaTab.ALERTS },
+                onMenuClick = { showSideDrawer = true }
+            )
+            if (isWide) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    NavigationRail(
+                        containerColor = navSurface.copy(alpha = 0.88f),
+                        modifier = Modifier.fillMaxHeight()
                     ) {
                         visibleTabs.forEach { tab ->
                             val selected = currentTab == tab
                             val badgeCount = when (tab) {
                                 NovaTab.ADMIN -> totalAdminBadgeCount
-                                NovaTab.ALERTS -> unreadNotifCount
                                 NovaTab.DASHBOARD -> userSupportUnreadCount
                                 else -> 0
                             }
-                            NavigationBarItem(
+                            NavigationRailItem(
                                 selected = selected,
                                 onClick = { currentTab = tab },
                                 icon = {
@@ -740,7 +745,7 @@ private fun AuthenticatedNovaShell(
                                     }
                                 },
                                 label = { Text(tabLabel(tab)) },
-                                colors = NavigationBarItemDefaults.colors(
+                                colors = NavigationRailItemDefaults.colors(
                                     selectedIconColor = Color.White,
                                     selectedTextColor = AppleBlue,
                                     indicatorColor = AppleBlue
@@ -749,9 +754,75 @@ private fun AuthenticatedNovaShell(
                             )
                         }
                     }
+                    Box(modifier = Modifier.weight(1f)) {
+                        TabContent(
+                            currentTab = currentTab,
+                            isWideLayout = true,
+                            language = language,
+                            isDarkMode = isDarkMode,
+                            onSelectLanguage = onSelectLanguage,
+                            onToggleDarkMode = onToggleDarkMode,
+                            viewModel = viewModel,
+                            profileState = profileState,
+                            isAdmin = isAdmin,
+                            currentUserUid = user.uid,
+                            isProAdmin = isProAdmin,
+                            isNormalAdmin = isNormalAdmin,
+                            normalAdminBalance = normalAdminBalance,
+                            adminMembersState = adminMembersState,
+                            userBalanceLogs = userBalanceLogs,
+                            userRedeemedPromos = userRedeemedPromos,
+                            ticketsState = ticketsState,
+                            roundsState = roundsState,
+                            walletRequestsState = walletRequestsState,
+                            paymentMethods = paymentMethods,
+                            gameConfig = gameConfig,
+                            arenaState = arenaState,
+                            activeRoundTicketsSorted = activeRoundTicketsSorted,
+                            adminUsersState = adminUsersState,
+                            adminPromoCodesState = adminPromoCodesState,
+                            adminWalletRequestsState = adminWalletRequestsState,
+                            adminBalanceLogsState = adminBalanceLogsState,
+                            adminNotificationsState = adminNotificationsState,
+                            adminSupportChatsState = adminSupportChatsState,
+                            selectedAdminChatId = selectedAdminChatId,
+                            selectedAdminSupportMessages = selectedAdminSupportMessages,
+                            userSupportUnreadCount = userSupportUnreadCount,
+                            onOpenSupportChat = {
+                                if (userSupportChat?.status == "CLOSED") {
+                                    clearUserSupportSessionLocal(emptyList())
+                                }
+                                viewModel.markUserSupportRead()
+                                showSupportModal = true
+                            },
+                            userNotifications = userNotifications,
+                            readNotifIds = effectiveReadNotifIds,
+                            onMarkNotifRead = { id ->
+                                NovaPreferences.markNotificationsRead(context, user.uid, listOf(id))
+                                readNotifIds = NovaPreferences.getReadNotificationIds(context, user.uid)
+                            },
+                            onMarkAllNotifsRead = {
+                                val maxMs = maxOf(
+                                    System.currentTimeMillis(),
+                                    userNotifications.maxOfOrNull { it.createdAt?.toDate()?.time ?: 0L } ?: 0L
+                                )
+                                NovaPreferences.markNotificationsRead(context, user.uid, userNotifications.map { it.id })
+                                NovaPreferences.setNotifsReadAtMs(context, user.uid, maxMs)
+                                localNotifsReadAtMs = maxMs
+                                readNotifIds = NovaPreferences.getReadNotificationIds(context, user.uid)
+                                viewModel.syncNotifsReadAtMs(maxMs)
+                            },
+                            telegramConfig = telegramConfig,
+                            onSignOut = { signOutUser(credentialManager, scope) }
+                        )
+                    }
                 }
-            ) { innerPadding ->
-                Box(modifier = Modifier.padding(innerPadding)) {
+            } else {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
                     TabContent(
                         currentTab = currentTab,
                         isWideLayout = false,
@@ -811,6 +882,11 @@ private fun AuthenticatedNovaShell(
                         },
                         telegramConfig = telegramConfig,
                         onSignOut = { signOutUser(credentialManager, scope) }
+                    )
+                    WebStyleFloatingBottomNav(
+                        items = webBottomNavItems,
+                        isDarkMode = isDarkMode,
+                        modifier = Modifier.align(Alignment.BottomCenter)
                     )
                 }
             }
@@ -910,6 +986,57 @@ private fun AuthenticatedNovaShell(
                     }
                 }
             }
+        }
+
+        WebStyleSideDrawer(
+            visible = showSideDrawer,
+            isGuest = false,
+            isAdmin = isAdmin,
+            isDarkMode = isDarkMode,
+            language = language,
+            userName = loadedProfile?.displayName ?: user.displayName,
+            userEmail = user.email.orEmpty(),
+            userBalance = loadedProfile?.balance ?: 0L,
+            supportUnreadCount = userSupportUnreadCount,
+            onDismiss = { showSideDrawer = false },
+            onSelectLanguage = onSelectLanguage,
+            onToggleDarkMode = onToggleDarkMode,
+            onOpenRules = { showDrawerRulesSheet = true },
+            onOpenTerms = { drawerLegalDoc = LegalDocType.TERMS },
+            onOpenPrivacy = { drawerLegalDoc = LegalDocType.PRIVACY },
+            onOpenLogin = {},
+            onOpenAdmin = { currentTab = NovaTab.ADMIN },
+            onOpenProfile = { currentTab = NovaTab.DASHBOARD },
+            onOpenTransactions = { currentTab = NovaTab.DASHBOARD },
+            onOpenSupport = {
+                if (userSupportChat?.status == "CLOSED") {
+                    clearUserSupportSessionLocal(emptyList())
+                }
+                viewModel.markUserSupportRead()
+                showSupportModal = true
+            },
+            onLogout = { signOutUser(credentialManager, scope) }
+        )
+
+        if (showDrawerRulesSheet) {
+            RulesAndLimitsBottomSheet(
+                language = language,
+                gameConfig = gameConfig,
+                onDismiss = { showDrawerRulesSheet = false },
+                onOpenLegal = { doc ->
+                    showDrawerRulesSheet = false
+                    drawerLegalDoc = doc
+                }
+            )
+        }
+
+        drawerLegalDoc?.let { doc ->
+            LegalDocumentDialog(
+                docType = doc,
+                language = language,
+                gameConfig = gameConfig,
+                onDismiss = { drawerLegalDoc = null }
+            )
         }
 
         if (showSupportModal) {
@@ -1090,6 +1217,428 @@ private fun TabContent(
             onTestTelegramAlert = viewModel::testTelegramAlert,
             onSendNotification = viewModel::sendCustomNotification,
             onDeleteNotification = viewModel::deleteNotification
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GuestNovaShell(
+    language: AppLanguage,
+    isDarkMode: Boolean,
+    gameConfig: GameConfig,
+    onSelectLanguage: (AppLanguage) -> Unit,
+    onToggleDarkMode: () -> Unit,
+    onOpenLogin: (notice: String?, intendedTab: NovaTab?) -> Unit
+) {
+    val strings = remember(language) { stringsFor(language) }
+    val guestCopy = remember(language) { guestAccessCopyFor(language) }
+    val repo = remember { NovaKenoRepository() }
+    val scope = rememberCoroutineScope()
+
+    var recentRounds by remember { mutableStateOf<List<KenoRound>>(emptyList()) }
+    var fetchedPublicRoundNums by remember { mutableStateOf<Map<Long, List<Int>>>(emptyMap()) }
+    var showGuestMenu by remember { mutableStateOf(false) }
+    var showRulesSheet by remember { mutableStateOf(false) }
+    var activeLegalDoc by remember { mutableStateOf<LegalDocType?>(null) }
+
+    var arenaState by remember {
+        mutableStateOf(
+            ArenaUiState(
+                stake = gameConfig.minStake,
+                selectedNumbers = setOf(6, 7, 67, 77)
+            )
+        )
+    }
+
+    // Read-only public rounds subscription (anon-safe columns only)
+    LaunchedEffect(repo) {
+        repo.observeRecentRounds(publicAnonOnly = true)
+            .catch { /* keep last known public rounds */ }
+            .collect { rounds ->
+                recentRounds = rounds
+                val merged = fetchedPublicRoundNums.toMutableMap()
+                rounds.forEach { r ->
+                    if (r.drawnNumbers.size == 20) {
+                        merged[r.roundNumber] = r.drawnNumbers
+                    }
+                }
+                fetchedPublicRoundNums = merged
+            }
+    }
+
+    // Server-synced live clock loop (read-only; never creates rounds or mutates server state)
+    LaunchedEffect(repo, gameConfig.roundDurationSeconds, gameConfig.ballRevealSeconds, gameConfig.autoDrawEnabled, gameConfig.maintenanceMode) {
+        runCatching { repo.syncServerClock(false) }
+        var ticks = 0
+        var inFlightRound: Long? = null
+        while (true) {
+            if (ticks > 0 && ticks % 300 == 0) {
+                scope.launch { runCatching { repo.syncServerClock(false) } }
+            }
+            ticks++
+            val duration = gameConfig.roundDurationSeconds.coerceIn(60, 300)
+            val revealMs = gameConfig.ballRevealSeconds.coerceIn(1, 10) * 1000L
+            val nowMs = repo.getServerNowMs()
+            val cycleMs = duration * 1000L
+            val roundNum = (nowMs / cycleMs) + 839850L
+            val elapsedMs = nowMs % cycleMs
+            val remaining = (duration - (elapsedMs / 1000L).toInt()).coerceAtLeast(1)
+            val drawWindowMs = minOf(20L * revealMs, maxOf(20_000L, (duration - 4L) * 1000L))
+            val ballIntervalMs = (drawWindowMs / 20L).coerceAtLeast(1000L)
+            val justClosedRound = roundNum - 1L
+            val autoDrawActive = gameConfig.autoDrawEnabled && !gameConfig.maintenanceMode
+
+            val roundChanged = arenaState.lastObservedRound != null && arenaState.lastObservedRound != roundNum
+            val baseState = if (roundChanged) {
+                arenaState.copy(
+                    selectedNumbers = emptySet(),
+                    stake = gameConfig.minStake,
+                    lastObservedRound = roundNum
+                )
+            } else if (arenaState.lastObservedRound == null) {
+                arenaState.copy(lastObservedRound = roundNum)
+            } else {
+                arenaState
+            }
+
+            if (autoDrawActive && elapsedMs < drawWindowMs) {
+                val nums = fetchedPublicRoundNums[justClosedRound]
+                    ?: recentRounds.firstOrNull { it.roundNumber == justClosedRound && it.drawnNumbers.size == 20 }?.drawnNumbers
+                if (nums == null && inFlightRound != justClosedRound) {
+                    inFlightRound = justClosedRound
+                    scope.launch {
+                        val pub = runCatching { repo.getPublicRound(justClosedRound) }.getOrNull()
+                        if (pub != null && pub.drawnNumbers.size == 20) {
+                            fetchedPublicRoundNums = fetchedPublicRoundNums + (justClosedRound to pub.drawnNumbers)
+                        }
+                        if (inFlightRound == justClosedRound) inFlightRound = null
+                    }
+                }
+                if (nums != null && nums.size == 20) {
+                    val rawTarget = ((elapsedMs / ballIntervalMs).toInt() + 1).coerceIn(1, 20)
+                    val targetCount = when {
+                        baseState.drawingRoundNumber != justClosedRound && elapsedMs < ballIntervalMs * 2.5 -> 1
+                        baseState.drawingRoundNumber == justClosedRound && rawTarget > baseState.revealedBalls.size + 1 -> baseState.revealedBalls.size + 1
+                        else -> rawTarget
+                    }
+                    arenaState = baseState.copy(
+                        globalRoundNumber = roundNum,
+                        secondsRemaining = remaining,
+                        isDrawing = true,
+                        drawingRoundNumber = justClosedRound,
+                        revealedBalls = nums.take(targetCount)
+                    )
+                } else {
+                    arenaState = baseState.copy(
+                        globalRoundNumber = roundNum,
+                        secondsRemaining = remaining
+                    )
+                }
+            } else {
+                arenaState = baseState.copy(
+                    globalRoundNumber = roundNum,
+                    secondsRemaining = remaining,
+                    isDrawing = false,
+                    drawingRoundNumber = null,
+                    revealedBalls = emptyList()
+                )
+            }
+            delay(1000L)
+        }
+    }
+
+    val requireBetLogin: () -> Unit = {
+        onOpenLogin(guestCopy.loginToPlaceBet, NovaTab.ARENA)
+    }
+
+    val shellBgModifier = if (isDarkMode) {
+        Modifier.background(
+            Brush.verticalGradient(
+                colors = listOf(Color(0xFF0E1422), ObsidianBg, Color(0xFF090B10))
+            )
+        )
+    } else {
+        Modifier.background(MaterialTheme.colorScheme.background)
+    }
+    val navSurface = if (isDarkMode) MidnightSurface else MaterialTheme.colorScheme.surface
+    val topBarTextColor = if (isDarkMode) Color.White else Color(0xFF0F172A)
+
+    val arenaContent: @Composable (Boolean) -> Unit = { isWideLayout ->
+        KenoArenaScreen(
+                    isWideLayout = isWideLayout,
+                    language = language,
+                    profileState = UiState.Success(null),
+                    ticketsState = UiState.Success(emptyList()),
+                    roundsState = UiState.Success(recentRounds),
+                    gameConfig = gameConfig,
+                    arenaState = arenaState,
+                    activeRoundTicketsSorted = emptyList(),
+                    onToggleNumber = { num ->
+                        val next = arenaState.selectedNumbers.toMutableSet()
+                        if (next.contains(num)) {
+                            next.remove(num)
+                        } else if (next.size < 10) {
+                            next.add(num)
+                        }
+                        arenaState = arenaState.copy(selectedNumbers = next)
+                    },
+                    onToggleRow = { rowIndex ->
+                        val rowNums = ((rowIndex * 10 + 1)..(rowIndex * 10 + 10)).toList()
+                        val allSelected = rowNums.all { it in arenaState.selectedNumbers }
+                        val next = arenaState.selectedNumbers.toMutableSet()
+                        if (allSelected) {
+                            next.removeAll(rowNums.toSet())
+                        } else {
+                            for (n in rowNums) {
+                                if (next.size >= 10) break
+                                next.add(n)
+                            }
+                        }
+                        arenaState = arenaState.copy(selectedNumbers = next)
+                    },
+                    onRandomCountChange = { count ->
+                        arenaState = arenaState.copy(randomCount = count.coerceIn(1, 10))
+                    },
+                    onQuickRandom = {
+                        val picked = (1..80).shuffled().take(arenaState.randomCount).toSet()
+                        arenaState = arenaState.copy(selectedNumbers = picked)
+                    },
+                    onQuickPerimeter = {
+                        val perimeter = listOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 20, 21, 30, 31, 40, 41, 50, 51, 60, 61, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80)
+                        arenaState = arenaState.copy(selectedNumbers = perimeter.shuffled().take(arenaState.randomCount).toSet())
+                    },
+                    onQuickCenter = {
+                        val center = listOf(24, 25, 26, 27, 34, 35, 36, 37, 44, 45, 46, 47, 54, 55, 56, 57)
+                        arenaState = arenaState.copy(selectedNumbers = center.shuffled().take(arenaState.randomCount).toSet())
+                    },
+                    onClear = {
+                        arenaState = arenaState.copy(selectedNumbers = emptySet())
+                    },
+                    onBetTypeChange = { type ->
+                        val capped = if (type == BetType.SYSTEM) arenaState.selectedNumbers else arenaState.selectedNumbers
+                        arenaState = arenaState.copy(betType = type, selectedNumbers = capped)
+                    },
+                    onAdjustStake = { delta ->
+                        val next = (arenaState.stake + delta).coerceIn(gameConfig.minStake, gameConfig.maxStake)
+                        arenaState = arenaState.copy(stake = next)
+                    },
+                    onSetStakeExact = { exact ->
+                        val clamped = exact.coerceIn(gameConfig.minStake, gameConfig.maxStake)
+                        val updated = arenaState.stagedDrafts.map { it.copy(stake = clamped) }
+                        arenaState = arenaState.copy(stake = clamped, stagedDrafts = updated)
+                    },
+                    onToggleOneClick = { enabled ->
+                        arenaState = arenaState.copy(oneClickBet = enabled)
+                    },
+                    onConfirmSelection = {
+                        if (arenaState.selectedNumbers.isNotEmpty()) {
+                            if (arenaState.oneClickBet) {
+                                requireBetLogin()
+                            } else {
+                                val picks = arenaState.selectedNumbers.sorted()
+                                val maxMult = KenoPayoutEngine.maxMultiplierFor(
+                                    picks.size,
+                                    arenaState.betType,
+                                    gameConfig.happyHourMultiplier,
+                                    gameConfig
+                                )
+                                val draft = StagedTicketDraft(
+                                    localId = UUID.randomUUID().toString(),
+                                    selectedNumbers = picks,
+                                    betType = arenaState.betType,
+                                    stake = arenaState.stake.coerceIn(gameConfig.minStake, gameConfig.maxStake),
+                                    maxMultiplier = maxMult
+                                )
+                                arenaState = arenaState.copy(
+                                    stagedDrafts = arenaState.stagedDrafts + draft,
+                                    selectedNumbers = emptySet(),
+                                    isBetSlipOpen = true
+                                )
+                            }
+                        } else if (arenaState.stagedDrafts.isNotEmpty()) {
+                            arenaState = arenaState.copy(isBetSlipOpen = true)
+                        }
+                    },
+                    onAddAnotherSet = {
+                        val picked = (1..80).shuffled().take(arenaState.randomCount).sorted()
+                        val maxMult = KenoPayoutEngine.maxMultiplierFor(
+                            picked.size,
+                            arenaState.betType,
+                            gameConfig.happyHourMultiplier,
+                            gameConfig
+                        )
+                        val draft = StagedTicketDraft(
+                            localId = UUID.randomUUID().toString(),
+                            selectedNumbers = picked,
+                            betType = arenaState.betType,
+                            stake = arenaState.stake.coerceIn(gameConfig.minStake, gameConfig.maxStake),
+                            maxMultiplier = maxMult
+                        )
+                        arenaState = arenaState.copy(
+                            stagedDrafts = arenaState.stagedDrafts + draft,
+                            isBetSlipOpen = true
+                        )
+                    },
+                    onRemoveStagedDraft = { localId ->
+                        val next = arenaState.stagedDrafts.filterNot { it.localId == localId }
+                        arenaState = arenaState.copy(
+                            stagedDrafts = next,
+                            isBetSlipOpen = next.isNotEmpty()
+                        )
+                    },
+                    onOpenBetSlip = {
+                        arenaState = arenaState.copy(isBetSlipOpen = true)
+                    },
+                    onCloseBetSlip = {
+                        arenaState = arenaState.copy(isBetSlipOpen = false)
+                    },
+                    onPlaceAllBets = { requireBetLogin() },
+                    onRedeemPromo = { _, _ -> onOpenLogin(null, NovaTab.ARENA) },
+                    onDismissBanner = { arenaState = arenaState.copy(statusBanner = null) },
+                    onCancelTicket = { requireBetLogin() },
+                    onAcceptTerms = { requireBetLogin() },
+                    onDismissTerms = {},
+                    onRebetLastRound = { requireBetLogin() },
+                    isGuest = true,
+                    onRequireLogin = { msg -> onOpenLogin(msg ?: guestCopy.loginToPlaceBet, NovaTab.ARENA) }
+                )
+    }
+
+    val guestNavItems = remember(language) {
+        listOf(
+            WebNavItemSpec(
+                id = "arena",
+                label = strings.navArena,
+                icon = NovaTab.ARENA.selectedIcon,
+                selected = true,
+                testTag = "nav_tab_arena",
+                onClick = {}
+            ),
+            WebNavItemSpec(
+                id = "login",
+                label = guestCopy.loginNav,
+                icon = Icons.AutoMirrored.Rounded.Login,
+                selected = false,
+                testTag = "nav_tab_login",
+                onClick = { onOpenLogin(null, NovaTab.ARENA) }
+            )
+        )
+    }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .then(shellBgModifier)
+    ) {
+        val isWide = maxWidth >= 720.dp
+        Column(modifier = Modifier.fillMaxSize()) {
+            WebStyleTopBar(
+                isDarkMode = isDarkMode,
+                language = language,
+                unreadNotifCount = 0,
+                onBellClick = { onOpenLogin(null, NovaTab.ALERTS) },
+                onMenuClick = { showGuestMenu = true }
+            )
+            if (isWide) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    NavigationRail(
+                        containerColor = navSurface.copy(alpha = 0.88f),
+                        modifier = Modifier.fillMaxHeight()
+                    ) {
+                        NavigationRailItem(
+                            selected = true,
+                            onClick = {},
+                            icon = {
+                                Icon(
+                                    imageVector = NovaTab.ARENA.selectedIcon,
+                                    contentDescription = strings.navArena
+                                )
+                            },
+                            label = { Text(strings.navArena) },
+                            colors = NavigationRailItemDefaults.colors(
+                                selectedIconColor = Color.White,
+                                selectedTextColor = AppleBlue,
+                                indicatorColor = AppleBlue
+                            ),
+                            modifier = Modifier.testTag("nav_tab_arena")
+                        )
+                        NavigationRailItem(
+                            selected = false,
+                            onClick = { onOpenLogin(null, NovaTab.ARENA) },
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Login,
+                                    contentDescription = guestCopy.loginNav
+                                )
+                            },
+                            label = { Text(guestCopy.loginNav) },
+                            colors = NavigationRailItemDefaults.colors(
+                                selectedIconColor = Color.White,
+                                selectedTextColor = AppleBlue,
+                                indicatorColor = AppleBlue
+                            ),
+                            modifier = Modifier.testTag("nav_tab_login")
+                        )
+                    }
+                    Box(modifier = Modifier.weight(1f)) {
+                        arenaContent(true)
+                    }
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    arenaContent(false)
+                    WebStyleFloatingBottomNav(
+                        items = guestNavItems,
+                        isDarkMode = isDarkMode,
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                    )
+                }
+            }
+        }
+
+        WebStyleSideDrawer(
+            visible = showGuestMenu,
+            isGuest = true,
+            isAdmin = false,
+            isDarkMode = isDarkMode,
+            language = language,
+            onDismiss = { showGuestMenu = false },
+            onSelectLanguage = onSelectLanguage,
+            onToggleDarkMode = onToggleDarkMode,
+            onOpenRules = { showRulesSheet = true },
+            onOpenTerms = { activeLegalDoc = LegalDocType.TERMS },
+            onOpenPrivacy = { activeLegalDoc = LegalDocType.PRIVACY },
+            onOpenLogin = { onOpenLogin(null, NovaTab.ARENA) }
+        )
+    }
+
+    if (showRulesSheet) {
+        RulesAndLimitsBottomSheet(
+            language = language,
+            gameConfig = gameConfig,
+            onDismiss = { showRulesSheet = false },
+            onOpenLegal = { doc ->
+                showRulesSheet = false
+                activeLegalDoc = doc
+            }
+        )
+    }
+
+    activeLegalDoc?.let { doc ->
+        LegalDocumentDialog(
+            docType = doc,
+            language = language,
+            gameConfig = gameConfig,
+            onDismiss = { activeLegalDoc = null }
         )
     }
 }

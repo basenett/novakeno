@@ -51,8 +51,18 @@
     import { DEFAULT_GAME_CONFIG, normalizeGameConfig } from './keno-config.js?v=15';
 
     let cfg = normalizeGameConfig(DEFAULT_GAME_CONFIG);
-    let lang = (localStorage.getItem('novakeno_lang') || new URLSearchParams(location.search).get('lang') || 'en');
-    if (!['en', 'ckb', 'kmr', 'ar'].includes(lang)) lang = 'en';
+    const detectLegalLang = () => {
+      const q = new URLSearchParams(location.search).get('lang');
+      if (q && ['en', 'ckb', 'kmr', 'ar'].includes(q)) return q;
+      const saved = localStorage.getItem('novakeno_lang');
+      if (saved && ['en', 'ckb', 'kmr', 'ar'].includes(saved)) return saved;
+      const bl = String((navigator.languages && navigator.languages[0]) || navigator.language || '').toLowerCase();
+      if (bl.startsWith('kmr') || bl.startsWith('sdh') || bl.startsWith('ku-latn')) return 'kmr';
+      if (bl.startsWith('ckb') || bl.startsWith('ku')) return 'ckb';
+      if (bl.startsWith('ar')) return 'ar';
+      return 'en';
+    };
+    let lang = detectLegalLang();
 
     const copy = {
       en: {
